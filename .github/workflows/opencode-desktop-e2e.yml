@@ -44,16 +44,24 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     strategy:
       fail-fast: false
+      # Keep the long catalog and Windows startup-cleanup qualification on
+      # independent disposable runners. Each retains its original full checks.
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            scenario: catalog
+          - os: windows-latest
+            scenario: catalog
+          - os: windows-latest
+            scenario: startup-cleanup
     runs-on: ${{ matrix.os == 'ubuntu-latest' && (vars.CI_LINUX_RUNNER || 'ubuntu-latest') || matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
       - name: Enable Windows long paths
         if: runner.os == 'Windows'
         shell: pwsh
         run: git config --global core.longpaths true
+      - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -62,35 +70,56 @@ jobs:
       - run: node ./scripts/ci/install-dependencies-with-retry.mjs
       - name: Verify harness safety
         run: node --test scripts/e2e/opencode-diagnostics/platform.test.mjs scripts/e2e/opencode-diagnostics/catalog.test.mjs test/scripts/opencodeStartupCleanupFixture.test.mjs
+      # Stage1 extracts Host imports consumed by the Electron main bundle.
+      # pnpm install alone does not materialize the workspace dist exports.
+      - name: Build isolated Host before Electron startup
+        run: pnpm --filter @agent-teams/legacy-agent-host build
+      # dev:mcp builds and stages the Windows Host broker before it opens CDP. Inside the
+      # app that cold MSVC build leaves mspdbsrv.exe running under the app's process tree,
+      # which the owned quit census then reports. Stage it here so startup only reuses it.
+      - name: Stage Windows Host broker before Electron startup
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: node scripts/legacy-agent-host/stage-windows-broker.ts
       - name: Configure disposable artifact directory
         shell: bash
         run: |
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      # Preserve the normal toolchain in the existing isolated environment allowlist.
+      - name: Initialize Windows native build environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
       - name: Verify Linux desktop
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.scenario == 'catalog'
         run: xvfb-run -a node scripts/e2e/opencode-diagnostics/run.mjs
       - name: Verify Windows desktop
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.scenario == 'catalog'
         shell: pwsh
         run: |
           node scripts/e2e/opencode-diagnostics/run.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Diagnose isolated Windows enumeration
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.scenario == 'catalog'
         run: node scripts/e2e/opencode-diagnostics/windows-enumeration-probe.mjs
       - name: Verify Windows startup cleanup recovery
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.scenario == 'startup-cleanup'
         shell: pwsh
         run: |
           node scripts/e2e/opencode-diagnostics/run.mjs --startup-cleanup
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Exact user-data paths only. A recursive glob also walks the sandbox HOME,
+      # where Windows can create ACL-protected profile folders (INetCache) that
+      # make the artifact scan fail with EPERM after a passing E2E. The app error log
+      # keeps one rotated generation next to it (app-errors.1.ndjson).
       - name: Preserve diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: opencode-desktop-${{ runner.os }}-${{ github.sha }}
+          name: opencode-desktop-${{ runner.os }}-${{ matrix.scenario }}-${{ github.sha }}
           retention-days: 14
           if-no-files-found: warn
           path: |
@@ -100,6 +129,6 @@ jobs:
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/*.ndjson
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/manifest.json
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/desktop.log
-            ${{ runner.temp }}/opencode-diagnostics-e2e-*/**/app-errors.ndjson
-            ${{ runner.temp }}/opencode-diagnostics-e2e-*/**/opencode-bridge/diagnostics/latest.json
-            ${{ runner.temp }}/opencode-diagnostics-e2e-*/**/opencode-bridge/diagnostics/events.ndjson
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/user-data/logs/app-errors*.ndjson
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/user-data/opencode-bridge/diagnostics/latest.json
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/user-data/opencode-bridge/diagnostics/events.ndjson

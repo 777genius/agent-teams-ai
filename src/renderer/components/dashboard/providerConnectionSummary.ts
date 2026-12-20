@@ -1,3 +1,4 @@
+import { resolveOpenCodeQuickConnectRuntimeRevision } from '@features/runtime-provider-management';
 import { isGeminiUiFrozen } from '@renderer/utils/geminiUiFreeze';
 
 import type {
@@ -44,7 +45,7 @@ interface ConnectionSummaryInput {
   countChecking?: boolean;
   runtimeStatus: Pick<
     OpenCodeRuntimeStatus,
-    'installed' | 'state' | 'version' | 'binaryPath'
+    'installed' | 'state' | 'version' | 'binaryPath' | 'sourceRevision' | 'nativeGeneration'
   > | null;
   nowMs?: number;
 }
@@ -154,7 +155,7 @@ export function getDashboardConnectionSummary({
 
   const runtimeRevision =
     runtimeStatus?.installed === true && runtimeStatus.state === 'ready'
-      ? JSON.stringify(['ready', runtimeStatus.version ?? null, runtimeStatus.binaryPath ?? null])
+      ? resolveOpenCodeQuickConnectRuntimeRevision({ gate: 'ready', runtimeStatus })
       : null;
   // A complete connected-only observation is scoped and independent of the
   // full provider/model directory. It never grants permission to launch.

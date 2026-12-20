@@ -3,17 +3,34 @@ import os from 'node:os';
 import { readGatewayLegacyDraftObservation } from '../../core/domain';
 
 import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
-import { retireGatewayUsageSource } from './GatewayProviderStateHelpers';
+import {
+  getManagedModelRoute,
+  isGatewayCredentialCleanupPending,
+  removeUnreferencedGatewayCredentials,
+  retainGatewayCredentialCleanup,
+  retireGatewayUsageSource,
+} from './GatewayProviderStateHelpers';
 
-import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/application/ports';
+import type {
+  GatewayClockPort,
+  GatewayProviderStorePort,
+  GatewaySavedMemberModel,
+  GatewaySavedModelReadOptions,
+} from '../../core/application/ports';
 import type { GatewayLegacyDraftObservation } from '../../core/domain';
+import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
 
 interface GatewayDraftRecoveryPort {
-  isMemberSaved(teamName: string, memberName: string): Promise<boolean>;
+  isMemberSaved(
+    teamName: string,
+    memberName: string,
+    ownershipSelection?: string
+  ): Promise<boolean>;
   getMemberModel?(
     teamName: string,
-    memberName: string
-  ): Promise<{ saved: boolean; model?: string }>;
+    memberName: string,
+    options?: GatewaySavedModelReadOptions
+  ): Promise<GatewaySavedMemberModel>;
   hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
   onRecoveryFailure?(teamName: string): void;
   configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
@@ -59,6 +76,7 @@ export async function recoverGatewayDraftBindings(input: {
   liveDraftOwners: Set<string>;
   owner?: string;
   onBindingsChanged?: () => void;
+  credentials?: Pick<GatewayCredentialStore, 'remove'>;
 }): Promise<void> {
   const { store, clock, drafts, liveDraftOwners, owner, onBindingsChanged } = input;
   if (owner !== undefined) liveDraftOwners.delete(owner);
@@ -187,6 +205,8 @@ export async function recoverGatewayDraftBindings(input: {
           },
           receipt,
           owner,
+          ownershipSelection: receipt.ownershipSelection,
+          credentials: input.credentials,
           shouldRecover: (binding) =>
             eligible(
               binding.draftOwner,
@@ -197,16 +217,21 @@ export async function recoverGatewayDraftBindings(input: {
         });
         return;
       }
-      const saved = await drafts.isMemberSaved(receipt.teamName, receipt.memberName);
+      const saved = await drafts.isMemberSaved(
+        receipt.teamName,
+        receipt.memberName,
+        receipt.ownershipSelection
+      );
       const used = await drafts.hasSourceHistory(receipt.gatewayUsageRef);
-      await store.mutate((state) => {
+      const removedStorageRef = await store.mutate((state) => {
         const index = state.bindings.findIndex(
           (binding) =>
             binding.teamName === receipt.teamName &&
             binding.memberName === receipt.memberName &&
             binding.gatewayUsageRef === receipt.gatewayUsageRef &&
             binding.boundAt === receipt.boundAt &&
-            binding.draftOwner === receipt.draftOwner
+            binding.draftOwner === receipt.draftOwner &&
+            binding.ownershipSelection === receipt.ownershipSelection
         );
         if (
           index === -1 ||
@@ -232,52 +257,88 @@ export async function recoverGatewayDraftBindings(input: {
         } else {
           state.bindings.splice(index, 1);
           retireGatewayUsageSource(state, receipt.gatewayUsageRef, clock.now().toISOString());
-          if (source?.draftOnly) state.sources = state.sources.filter((entry) => entry !== source);
+          if (source?.draftOnly) return retainGatewayCredentialCleanup(state, source);
         }
       });
+      if (removedStorageRef)
+        await removeUnreferencedGatewayCredentials(store, input.credentials, [removedStorageRef]);
     });
   }
   for (const receipt of snapshot.sources.filter(
     (source) =>
       source.draftOnly &&
-      eligible(
-        source.draftOwner,
-        source.gatewayUsageRef,
-        source.lastBoundAt,
-        source.legacyDraftObservation
-      )
+      (isGatewayCredentialCleanupPending(source) ||
+        eligible(
+          source.draftOwner,
+          source.gatewayUsageRef,
+          source.lastBoundAt,
+          source.legacyDraftObservation
+        ))
   )) {
     await attempt(receipt.teamName, async () => {
-      const saved = await drafts.isMemberSaved(receipt.teamName, receipt.memberName);
+      let saved: boolean;
+      let ownershipSelection: string | undefined;
+      if (receipt.hostCreation) {
+        if (!drafts.getMemberModel) throw new Error('Host creation ownership is unavailable.');
+        const original = await drafts.getMemberModel(receipt.teamName, receipt.memberName, {
+          requireModel: false,
+          ownershipSelection: receipt.ownershipSelection,
+          hostCreation: receipt.hostCreation,
+        });
+        saved =
+          original.saved &&
+          original.providerId === 'opencode' &&
+          original.model === getManagedModelRoute(receipt);
+        ownershipSelection = original.ownershipSelection;
+      } else {
+        saved = isGatewayCredentialCleanupPending(receipt)
+          ? false
+          : await drafts.isMemberSaved(
+              receipt.teamName,
+              receipt.memberName,
+              receipt.ownershipSelection
+            );
+      }
       const used = await drafts.hasSourceHistory(receipt.gatewayUsageRef);
-      await store.mutate((state) => {
+      const removedStorageRef = await store.mutate((state) => {
         const source = state.sources.find(
           (entry) =>
             entry.gatewayUsageRef === receipt.gatewayUsageRef &&
             entry.draftOwner === receipt.draftOwner &&
-            entry.lastBoundAt === receipt.lastBoundAt
+            entry.lastBoundAt === receipt.lastBoundAt &&
+            entry.ownershipSelection === receipt.ownershipSelection
         );
         if (
           !source ||
           !source.draftOnly ||
-          !eligible(
-            source.draftOwner,
-            source.gatewayUsageRef,
-            source.lastBoundAt,
-            source.legacyDraftObservation
-          )
+          (!isGatewayCredentialCleanupPending(source) &&
+            !eligible(
+              source.draftOwner,
+              source.gatewayUsageRef,
+              source.lastBoundAt,
+              source.legacyDraftObservation
+            ))
         )
           return;
         if (saved || used || source.hasRuntimeArtifact) {
+          delete source.hostCreation;
+          if (ownershipSelection) source.ownershipSelection = ownershipSelection;
           delete source.draftOnly;
           delete source.draftOwner;
           delete source.legacyDraftObservation;
         } else if (
-          !state.bindings.some((binding) => binding.gatewayUsageRef === source.gatewayUsageRef)
+          !state.bindings.some(
+            (binding) =>
+              binding.gatewayUsageRef === source.gatewayUsageRef ||
+              binding.draftChange?.previous?.gatewayUsageRef === source.gatewayUsageRef
+          )
         ) {
-          state.sources = state.sources.filter((entry) => entry !== source);
+          retireGatewayUsageSource(state, source.gatewayUsageRef, clock.now().toISOString());
+          return retainGatewayCredentialCleanup(state, source);
         }
       });
+      if (removedStorageRef)
+        await removeUnreferencedGatewayCredentials(store, input.credentials, [removedStorageRef]);
     });
   }
   if (pending.length) onBindingsChanged?.();

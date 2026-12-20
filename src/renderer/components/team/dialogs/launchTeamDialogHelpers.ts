@@ -6,6 +6,7 @@ import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
 import { formatTeamModelSummary } from './teamModelSummary';
 
+import type { useAppTranslation } from '@features/localization/renderer';
 import type { MemberDraft } from '@renderer/components/team/members/membersEditorTypes';
 import type {
   EffortLevel,
@@ -51,12 +52,49 @@ export function getProviderLabel(providerId: TeamProviderId): string {
   return getCatalogTeamProviderLabel(providerId) ?? 'Anthropic';
 }
 
+export function getLaunchDialogActionLabels(
+  mode: 'launch' | 'relaunch' | 'schedule',
+  editing: boolean,
+  t: ReturnType<typeof useAppTranslation>['t']
+) {
+  return {
+    dialogTitle:
+      mode === 'relaunch'
+        ? t('launch.title.relaunch')
+        : mode === 'launch'
+          ? t('launch.title.launch')
+          : editing
+            ? t('launch.title.editSchedule')
+            : t('launch.title.createSchedule'),
+    submitLabel:
+      mode === 'relaunch'
+        ? t('launch.actions.relaunchTeam')
+        : mode === 'launch'
+          ? t('launch.actions.launchTeam')
+          : editing
+            ? t('launch.actions.saveChanges')
+            : t('launch.actions.createSchedule'),
+    submittingLabel:
+      mode === 'relaunch'
+        ? t('launch.actions.relaunching')
+        : mode === 'launch'
+          ? t('launch.actions.launching')
+          : editing
+            ? t('launch.actions.saving')
+            : t('launch.actions.creating'),
+  };
+}
+
 export function resolveMemberDraftRuntime(
   member: Pick<MemberDraft, 'providerId' | 'model' | 'effort'>,
   inheritedProviderId: TeamProviderId,
   inheritedModel: string,
   inheritedEffort: EffortLevel | undefined
-): { providerId: TeamProviderId; model: string; effort: EffortLevel | undefined } {
+): {
+  providerId: TeamProviderId;
+  model: string;
+  effort: EffortLevel | undefined;
+} {
   return {
     providerId: member.providerId ?? inheritedProviderId,
     model: member.model?.trim() || inheritedModel,
@@ -69,7 +107,11 @@ export function resolveResolvedMemberRuntime(
   inheritedProviderId: TeamProviderId,
   inheritedModel: string,
   inheritedEffort: EffortLevel | undefined
-): { providerId: TeamProviderId; model: string; effort: EffortLevel | undefined } {
+): {
+  providerId: TeamProviderId;
+  model: string;
+  effort: EffortLevel | undefined;
+} {
   return {
     providerId: normalizeOptionalTeamProviderId(member.providerId) ?? inheritedProviderId,
     model: member.model?.trim() || inheritedModel,
@@ -78,7 +120,11 @@ export function resolveResolvedMemberRuntime(
 }
 
 export function deriveTeammateWorktreeDefault(
-  members: readonly { name: string; isolation?: 'worktree'; removedAt?: number | string | null }[]
+  members: readonly {
+    name: string;
+    isolation?: 'worktree';
+    removedAt?: number | string | null;
+  }[]
 ): boolean {
   const activeTeammates = members.filter(
     (member) => !member.removedAt && member.name.trim().toLowerCase() !== 'team-lead'

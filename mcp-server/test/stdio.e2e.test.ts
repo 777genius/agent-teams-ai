@@ -61,9 +61,9 @@ async function startControlServer(
         const result = await handler({ method: req.method, url: req.url, body });
         res.writeHead(result.statusCode ?? 200, { 'content-type': 'application/json' });
         res.end(JSON.stringify(result.body));
-      } catch (error) {
+      } catch {
         res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+        res.end(JSON.stringify({ error: 'Internal server error' }));
       }
     });
   });
@@ -173,6 +173,23 @@ describe('agent-teams-mcp stdio e2e', () => {
 
   afterEach(async () => {
     await rm(claudeDir, { recursive: true, force: true });
+  });
+
+  it('does not expose control-server handler failures over HTTP', async () => {
+    const privateDetail = 'TEST private control handler detail';
+    const control = await startControlServer(() => {
+      throw new Error(privateDetail);
+    });
+    try {
+      const response = await fetch(control.baseUrl);
+      const body = await response.text();
+      expect(response.status).toBe(500);
+      expect(response.headers.get('content-type')).toBe('application/json');
+      expect(JSON.parse(body)).toEqual({ error: 'Internal server error' });
+      expect(body).not.toContain(privateDetail);
+    } finally {
+      await control.close();
+    }
   });
 
   // Fails if client permissions can discover or invoke lifecycle tools in a native run.
@@ -377,8 +394,15 @@ describe('agent-teams-mcp stdio e2e', () => {
       connectionGeneration: 1,
     };
     const catalogRequests: unknown[] = [];
-    // Controlled catalog HTTP fixture: this exercises the bundle, not a live desktop or team.
+    const boardRequests: unknown[] = [];
+    // Controlled routing/catalog HTTP fixture: this exercises the bundle, not a live desktop or team.
     const control = await startControlServer(({ method, url, body }) => {
+      if (url === '/api/teams/e2e-team/board-target') {
+        expect(method).toBe('GET');
+        expect(body).toBeUndefined();
+        boardRequests.push({ method, url, body });
+        return { body: { teamName: 'e2e-team' } };
+      }
       expect(method).toBe('POST');
       expect(url).toBe('/api/teams/e2e-team/group-chats/list');
       catalogRequests.push(body);
@@ -437,6 +461,9 @@ describe('agent-teams-mcp stdio e2e', () => {
       expect(createdTask.owner).toBe('alice');
       expect(typeof createdTask.id).toBe('string');
       expect(createdTask.groupChatId).toBe(groupChatId);
+      expect(boardRequests).toEqual([
+        { method: 'GET', url: '/api/teams/e2e-team/board-target', body: undefined },
+      ]);
       expect(catalogRequests[0]).toEqual({ from: 'team-lead' });
       const associatedGet = await client.callTool(
         'task_get',

@@ -48,17 +48,23 @@ const mainSource = ts.createSourceFile(
   ts.ScriptTarget.Latest,
   true
 );
-function sourceNode(name: string): ts.Node {
+const shutdownStepSource = ts.createSourceFile(
+  'shutdownStep.ts',
+  readFileSync('src/main/utils/shutdownStep.ts', 'utf8'),
+  ts.ScriptTarget.Latest,
+  true
+);
+function sourceNode(name: string, source: ts.SourceFile = mainSource): ts.Node {
   let found: ts.Node | undefined;
   function visit(node: ts.Node) {
     if (
       (ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) &&
-      node.name?.getText(mainSource) === name
+      node.name?.getText(source) === name
     )
       found = node;
     ts.forEachChild(node, visit);
   }
-  visit(mainSource);
+  visit(source);
   if (!found) throw new Error(`Source boundary missing: ${name}`);
   return found;
 }
@@ -120,6 +126,7 @@ function bridgeResolver(env: Record<string, string>, overrides: Record<string, u
     bridgeEnv: env,
     getTeamControlApiBaseUrl: () => 'http://127.0.0.1:41000',
     useHttpMcpBridge: true,
+    legacyMcpStdio: false,
     agentTeamsMcpHttpServer: server,
     ensureOpenCodeRuntimeBinaryEnv: vi.fn().mockResolvedValue(undefined),
     ensureOpenCodeLocalMcpLaunchEnv: vi.fn().mockResolvedValue(undefined),
@@ -134,6 +141,139 @@ function bridgeResolver(env: Record<string, string>, overrides: Record<string, u
 }
 
 describe('shutdown MCP transport authority', () => {
+  it.each([true, false])(
+    'keeps the original Main bridge recipe through readiness/launch/send/Stop (Host=%s)',
+    async (legacyMcpStdio) => {
+      const env = hostEnv();
+      const original = { ...env };
+      const revokeApp = server.appContext.bind(env, true);
+      const live = vi.spyOn(server, 'getCurrentHandle').mockReturnValue(handle);
+      const start = vi.spyOn(server, 'ensureStarted').mockResolvedValue(handle);
+      const bound = {
+        AGENT_TEAMS_BOUND_CONTROL_URL: 'http://127.0.0.1:41000',
+        AGENT_TEAMS_BOUND_CONTEXT_JSON: '{"context":"TEST-retained"}',
+      };
+      const revokeEnvironment = configureDesktopMcpEnvironment(() => bound);
+      const resolveEnv = bridgeResolver(env, {
+        legacyMcpStdio,
+        refreshDesktopBridgeEnvironment,
+      }) as NonNullable<
+        ConstructorParameters<typeof OpenCodeBridgeCommandClient>[0]['envProvider']
+      >;
+      try {
+        for (const command of [
+          'opencode.readiness',
+          'opencode.launchTeam',
+          'opencode.sendMessage',
+          'opencode.stopTeam',
+        ] as const) {
+          const actual = await resolveEnv(command);
+          expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_COMMAND).toBe(
+            original.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_COMMAND
+          );
+          expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ARGS_JSON).toBe(
+            original.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ARGS_JSON
+          );
+          expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ENTRY).toBe(
+            original.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ENTRY
+          );
+          expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_URL).toBe(
+            legacyMcpStdio
+              ? undefined
+              : buildOpenCodeAppScopedMcpUrl(handle.url, 'review-host', profile)
+          );
+          expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_URL_HASH).toBe(
+            legacyMcpStdio ? undefined : handle.urlHash
+          );
+          expect(actual).toMatchObject(bound);
+          const child: unknown = JSON.parse(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ENV_JSON!);
+          expect(child).toMatchObject({
+            ...bound,
+            AGENT_TEAMS_MCP_CLAUDE_DIR: getClaudeBasePath(),
+            CLAUDE_TEAM_APP_INSTANCE_ID: 'review-host',
+            CLAUDE_TEAM_APP_PROFILE_SCOPE: profile,
+          });
+          for (const key of [
+            'AGENT_TEAMS_MCP_REGISTRATION_TOKEN',
+            'AGENT_TEAMS_MCP_BRIDGE_TOKEN',
+          ]) {
+            expect(actual).not.toHaveProperty(key);
+            expect(child).not.toHaveProperty(key);
+          }
+        }
+        expect(start).toHaveBeenCalledTimes(legacyMcpStdio ? 0 : 4);
+        if (legacyMcpStdio) expect(env).toEqual(original);
+      } finally {
+        revokeEnvironment();
+        revokeApp();
+        start.mockRestore();
+        live.mockRestore();
+      }
+    }
+  );
+
+  it('refreshes the retained stdio root and refuses a revoked context before dispatch', async () => {
+    const env = {
+      ...hostEnv(),
+      AGENT_TEAMS_MCP_CLAUDE_DIR: '/sandbox/old',
+      AGENT_TEAMS_RUNTIME_TURN_SETTLED_SPOOL_ROOT: '/sandbox/old/spool',
+    };
+    const original = { ...env };
+    const current = {
+      AGENT_TEAMS_MCP_CLAUDE_DIR: '/sandbox/new',
+      CLAUDE_TEAM_APP_INSTANCE_ID: 'review-host',
+      CLAUDE_TEAM_APP_PROFILE_SCOPE: 'b'.repeat(64),
+    };
+    const root = vi.spyOn(pathDecoder, 'getClaudeBasePath').mockReturnValue('/sandbox/new');
+    const teams = vi.spyOn(pathDecoder, 'getTeamsBasePath').mockReturnValue('/sandbox/new/teams');
+    const spool = vi
+      .spyOn(memberWorkSync, 'buildMemberWorkSyncRuntimeTurnSettledEnvironment')
+      .mockResolvedValue({ AGENT_TEAMS_RUNTIME_TURN_SETTLED_SPOOL_ROOT: '/sandbox/new/spool' });
+    const live = vi.spyOn(server, 'getCurrentHandle').mockReturnValue(handle);
+    const start = vi.spyOn(server, 'ensureStarted').mockResolvedValue(handle);
+    const revokeApp = server.appContext.bind(current, true);
+    let available = true;
+    const revokeEnvironment = configureDesktopMcpEnvironment(() => {
+      if (!available) throw new Error('Desktop MCP control context is unavailable');
+      return {
+        AGENT_TEAMS_BOUND_CONTROL_URL: 'http://127.0.0.1:41000',
+        AGENT_TEAMS_BOUND_CONTEXT_JSON: '{"context":"TEST-current-root"}',
+      };
+    });
+    const resolveEnv = bridgeResolver(env, {
+      legacyMcpStdio: true,
+      refreshDesktopBridgeEnvironment,
+    }) as NonNullable<ConstructorParameters<typeof OpenCodeBridgeCommandClient>[0]['envProvider']>;
+    try {
+      const actual = await resolveEnv('opencode.readiness');
+      expect(actual).toMatchObject({
+        ...current,
+        AGENT_TEAMS_RUNTIME_TURN_SETTLED_SPOOL_ROOT: '/sandbox/new/spool',
+        AGENT_TEAMS_BOUND_CONTEXT_JSON: '{"context":"TEST-current-root"}',
+      });
+      expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_URL).toBeUndefined();
+      expect(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_URL_HASH).toBeUndefined();
+      expect(JSON.parse(actual.CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ENV_JSON!)).toMatchObject({
+        ...current,
+        AGENT_TEAMS_BOUND_CONTEXT_JSON: '{"context":"TEST-current-root"}',
+      });
+      expect(env).toEqual(original);
+      available = false;
+      await expect(resolveEnv('opencode.launchTeam')).rejects.toThrow(
+        'Desktop MCP control context is unavailable'
+      );
+      expect(start).not.toHaveBeenCalled();
+    } finally {
+      revokeEnvironment();
+      revokeApp();
+      start.mockRestore();
+      live.mockRestore();
+      spool.mockRestore();
+      teams.mockRestore();
+      root.mockRestore();
+    }
+  });
+
   it.each([false, true])(
     'dispatches startup retirement without control, but refuses launch (HTTP=%s)',
     async (useHttpMcpBridge) => {
@@ -242,6 +382,8 @@ describe('shutdown MCP transport authority', () => {
         read: async () => ({ cdp: { status: 'disabled' }, reason: null }),
       } as unknown as NativeRendererCdp,
       getMainContents: () => null,
+      getRendererUrl: () => undefined,
+      captureBackendOwner: () => ({ selected: false, isCurrent: () => true }),
       isLocalContext: () => true,
       getControlUrl: () => 'http://127.0.0.1:41000',
       startControl: async () => undefined,
@@ -348,6 +490,11 @@ describe('shutdown MCP transport authority', () => {
         ) => {
           connection = createDesktopExternalAgentConnection({
             ...options,
+            mcpCredentials: {
+              read: async () => 'a'.repeat(43),
+              rotate: async () => 'b'.repeat(43),
+            },
+            isTrustedRenderer: () => false,
             userDataPath: '/sandbox/app-profile',
             getRoot: getClaudeBasePath,
             getAppVersion: () => 'test',
@@ -367,6 +514,7 @@ describe('shutdown MCP transport authority', () => {
         startPreparedMemberWorkSyncFeature,
         memberWorkSyncStallObservation: { attach: vi.fn() },
         mainWindow: null,
+        prMonitorRendererUrl: undefined,
         openCodeManagedHostInstanceId: 'review-host',
         nativeRendererCdp: {
           read: async () => ({ cdp: { status: 'disabled' }, reason: null }),
@@ -374,6 +522,7 @@ describe('shutdown MCP transport authority', () => {
         contextRegistry: { getActiveContextId: () => 'local' },
         sshConnectionManager: { getStatus: () => ({ state: 'disconnected' }) },
         getTeamControlApiBaseUrl: () => controlUrl,
+        captureDesktopAgentBackendHttpScope: () => ({ selected: false, isCurrent: () => true }),
         startHttpServer: async () => {
           controlUrl = 'http://127.0.0.1:41000';
         },
@@ -475,6 +624,7 @@ describe('shutdown MCP transport authority', () => {
     };
     const finished = new Error('bounded shutdown completed MCP teardown');
     const stopStartupAdmission = vi.fn();
+    const legacyMaintenance = vi.fn().mockResolvedValue(true);
     const disposeTokenUsage = vi.fn();
     const prepareShutdownStop = vi.fn();
     const openShutdownStop = vi.fn();
@@ -494,7 +644,10 @@ describe('shutdown MCP transport authority', () => {
     });
     const shutdown = compileExpression(sourceNode('shutdownServices').getText(mainSource), {
       shutdownPromise: null,
+      committedShutdownStops: new Set<() => void>(),
       stopAdmittingOpenCodeStartupCleanup: stopStartupAdmission,
+      nativeLegacyMaintenanceRequired: legacyMaintenance,
+      shutdownDesktopAgentBackend: vi.fn().mockResolvedValue(undefined),
       openCodeLifecycleBridge: { prepareShutdownStop, openShutdownStop, releaseShutdownStop },
       runtimeProviderManagementFeature: { shutdown: drainCatalog },
       externalAgentConnection: {
@@ -515,13 +668,22 @@ describe('shutdown MCP transport authority', () => {
         expect(stopContinuityScan).toHaveBeenCalledExactlyOnceWith();
         return await step();
       },
+      startupTimers: new Set<ReturnType<typeof setTimeout>>(),
       clearStartupTimers: noOp,
       clearInboxNotifyTimers: noOp,
       rendererRecoveryController: null,
       openCodePromptDeliveryContinuityScan: { stop: stopContinuityScan },
       stopPeriodicOpenCodeHostStartupLockPurge: null,
       teamRuntimeRecoveryFeature: null,
-      teamProvisioningService: { setRuntimeRecoveryFailureObserver: noOp, stopAllTeams: stop },
+      teamProvisioningService: {
+        setRuntimeRecoveryFailureObserver: noOp,
+        hasTrackedRuntimeObligations: () => true,
+        stopAllTeams: () => {
+          // Capture late legacy work before stopAll removes the owner maps.
+          expect(legacyMaintenance).toHaveBeenCalledTimes(2);
+          return stop();
+        },
+      },
       cleanupOpenCodeHostsForLifecycle: stop,
       agentTeamsMcpHttpServer: server,
       killTrackedCliProcesses: () => {
@@ -583,6 +745,12 @@ describe('shutdown MCP transport authority', () => {
       const start = vi.spyOn(server, 'ensureStarted').mockResolvedValue(handle);
       const teardown = vi.spyOn(server, 'stop').mockResolvedValue(undefined);
       const connection = createDesktopExternalAgentConnection({
+        captureBackendOwner: () => ({ selected: false, isCurrent: () => true }),
+        mcpCredentials: {
+          read: async () => 'a'.repeat(43),
+          rotate: async () => 'b'.repeat(43),
+        },
+        isTrustedRenderer: () => false,
         appInstanceId: 'review-host',
         userDataPath: '/sandbox/app-profile',
         cdp: {
@@ -667,7 +835,9 @@ describe('shutdown MCP transport authority', () => {
         client.execute(command, body, { cwd: directory, timeoutMs: 1000 });
       const logger = { info: vi.fn(), warn: vi.fn(), diagnostic: vi.fn() };
       const realRunShutdownStep = compileExpression(
-        sourceNode('runShutdownStep').getText(mainSource),
+        sourceNode('runShutdownStep', shutdownStepSource)
+          .getText(shutdownStepSource)
+          .replace(/^export\s+/, ''),
         { logger, SHUTDOWN_STEP_TIMEOUT_MS: 10_000 }
       ) as (label: string, action: () => unknown, timeoutMs?: number) => Promise<void>;
       const prepare = vi.spyOn(bridge, 'prepareShutdownStop');
@@ -711,7 +881,10 @@ describe('shutdown MCP transport authority', () => {
       const finished = new Error('bounded shutdown reached subprocess cleanup');
       const shutdown = compileExpression(sourceNode('shutdownServices').getText(mainSource), {
         shutdownPromise: null,
+        committedShutdownStops: new Set<() => void>(),
         stopAdmittingOpenCodeStartupCleanup: vi.fn(),
+        nativeLegacyMaintenanceRequired: () => Promise.resolve(false),
+        shutdownDesktopAgentBackend: () => Promise.resolve(),
         openCodeLifecycleBridge: bridge,
         runtimeProviderManagementFeature: null,
         externalAgentConnection: { ...connection, closeAdmission },
@@ -729,6 +902,7 @@ describe('shutdown MCP transport authority', () => {
         rendererRecoveryController: null,
         openCodePromptDeliveryContinuityScan: null,
         stopPeriodicOpenCodeHostStartupLockPurge: null,
+        startupTimers: new Set<ReturnType<typeof setTimeout>>(),
         clearStartupTimers: vi.fn(),
         clearInboxNotifyTimers: vi.fn(),
         runShutdownStep: (label: string, step: () => unknown, timeoutMs?: number) =>
@@ -736,6 +910,7 @@ describe('shutdown MCP transport authority', () => {
         teamRuntimeRecoveryFeature: null,
         teamProvisioningService: {
           setRuntimeRecoveryFailureObserver: vi.fn(),
+          hasTrackedRuntimeObligations: () => false,
           stopAllTeams: () => (stopAllTeamsRun = stopAllTeams()),
         },
         cleanupOpenCodeHostsForLifecycle: async () => {
@@ -793,15 +968,22 @@ describe('shutdown MCP transport authority', () => {
           expect(logger.warn).toHaveBeenCalledWith(
             'Shutdown step failed (stop all teams): stop all teams failed'
           );
-        expect(logger.diagnostic).toHaveBeenCalledExactlyOnceWith(
-          expect.stringMatching(
-            new RegExp(
-              `^Shutdown stop all teams took \\d+ms; OpenCode lane stops confirmed=2 unconfirmed=0 pending=${
-                outcome === 'times out' ? 1 : 0
-              } capturedStopAuthority=true$`
-            )
+        expect(
+          logger.diagnostic.mock.calls.filter(
+            ([message]) =>
+              typeof message === 'string' && message.startsWith('Shutdown stop all teams took ')
           )
-        );
+        ).toEqual([
+          [
+            expect.stringMatching(
+              new RegExp(
+                `^Shutdown stop all teams took \\d+ms; OpenCode lane stops confirmed=2 unconfirmed=0 pending=${
+                  outcome === 'times out' ? 1 : 0
+                } capturedStopAuthority=true$`
+              )
+            ),
+          ],
+        ]);
         if (outcome === 'times out') {
           finishHungChild();
           expect(await settlesSoon(lateLaneStop!, 'the late lane stop')).toMatchObject({
@@ -841,6 +1023,85 @@ describe('shutdown MCP transport authority', () => {
       }
     }
   );
+
+  it('seals the captured backend before the first shutdown await and on repeated entry', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const drain = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const finished = new Error('stop after verifying backend drain');
+    const backend = vi.fn(() => {
+      order.push('backend-sealed');
+      return drain;
+    });
+    const shutdown = compileExpression(sourceNode('shutdownServices').getText(mainSource), {
+      shutdownPromise: null,
+      committedShutdownStops: new Set([() => order.push('gettok-runtime-stopped')]),
+      stopAdmittingOpenCodeStartupCleanup: () => order.push('legacy-admission-sealed'),
+      nativeLegacyMaintenanceRequired: () => {
+        order.push('legacy-census-captured');
+        return Promise.resolve(false);
+      },
+      shutdownDesktopAgentBackend: backend,
+      tokenUsageFeature: null,
+      rendererRecoveryController: null,
+      openCodePromptDeliveryContinuityScan: null,
+      removeExternalAgentConnectionIpc: vi.fn(),
+      ipcMain: {},
+      openCodeLifecycleBridge: null,
+      startupTimers: new Set<ReturnType<typeof setTimeout>>(),
+      clearStartupTimers: () => order.push('startup-timers-cleared'),
+      clearInboxNotifyTimers: () => order.push('inbox-timers-cleared'),
+      stopPeriodicOpenCodeHostStartupLockPurge: () => order.push('purge-stopped'),
+      runtimeProviderManagementFeature: {
+        shutdown: async () => {
+          order.push('catalog-sealed');
+        },
+      },
+      externalAgentConnection: { closeAdmission: vi.fn() },
+      logger: { info: vi.fn() },
+      runShutdownStep: async (name: string, step: () => unknown) => {
+        order.push(name);
+        if (
+          name !== 'provider model catalog drain' &&
+          name !== 'agent backend cleanup' &&
+          name !== 'external connection admission drain'
+        )
+          throw finished;
+        await step();
+      },
+    }) as () => Promise<void>;
+    const first = shutdown();
+    const rejectedFirst = expect(first).rejects.toBe(finished);
+    expect(order).toEqual([
+      'legacy-admission-sealed',
+      'legacy-census-captured',
+      'backend-sealed',
+      'gettok-runtime-stopped',
+      'startup-timers-cleared',
+      'inbox-timers-cleared',
+      'purge-stopped',
+      'provider model catalog drain',
+      'catalog-sealed',
+    ]);
+    const repeated = shutdown();
+    const rejectedRepeated = expect(repeated).rejects.toBe(finished);
+    expect(backend).toHaveBeenCalledTimes(2);
+    expect(order.filter((entry) => entry === 'gettok-runtime-stopped')).toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(order.filter((entry) => entry === 'agent backend cleanup')).toHaveLength(1);
+    });
+    expect(order.indexOf('provider model catalog drain')).toBeLessThan(
+      order.indexOf('external connection admission drain')
+    );
+    expect(order.indexOf('external connection admission drain')).toBeLessThan(
+      order.indexOf('agent backend cleanup')
+    );
+    release();
+    await rejectedFirst;
+    await rejectedRepeated;
+  });
 
   it.each([true, false])(
     'refreshes a new main command spool with current authority=%s',

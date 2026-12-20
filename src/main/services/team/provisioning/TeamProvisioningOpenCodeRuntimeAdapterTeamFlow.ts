@@ -40,7 +40,8 @@ export interface OpenCodeRuntimeAdapterTeamFlowPorts {
   ): Promise<void>;
   writeOpenCodeTeamConfig(
     request: TeamCreateRequest,
-    members: TeamCreateRequest['members']
+    members: TeamCreateRequest['members'],
+    createdAt: number
   ): Promise<void>;
   prepareOpenCodeRuntimeAdapterLaunch<
     TRequest extends TeamCreateRequest | TeamLaunchRequest,
@@ -104,7 +105,9 @@ export async function createOpenCodeTeamThroughRuntimeAdapterFlow(
   if (createdTeamDirectory) await ports.mkdir(path.join(teamDir, 'inboxes'));
   // Before any spawn and fail-closed, like the launch admission claim.
   await ports.claimCreatedTeam(launchRequest.teamName);
+  const createdAt = ports.nowMs();
   await ports.writeTeamMeta(launchRequest.teamName, {
+    runtimeSelectionVersion: launchRequest.runtimeSelectionVersion,
     displayName: launchRequest.displayName,
     description: launchRequest.description,
     color: launchRequest.color,
@@ -119,7 +122,7 @@ export async function createOpenCodeTeamThroughRuntimeAdapterFlow(
     worktree: launchRequest.worktree,
     extraCliArgs: launchRequest.extraCliArgs,
     limitContext: launchRequest.limitContext,
-    createdAt: ports.nowMs(),
+    createdAt,
   });
   await ports.writeMembersMeta(
     launchRequest.teamName,
@@ -128,7 +131,7 @@ export async function createOpenCodeTeamThroughRuntimeAdapterFlow(
     ),
     { providerBackendId: launchRequest.providerBackendId }
   );
-  await ports.writeOpenCodeTeamConfig(launchRequest, effectiveMembers);
+  await ports.writeOpenCodeTeamConfig(launchRequest, effectiveMembers, createdAt);
 
   const prompt = launchRequest.prompt?.trim() ?? '';
   if (isPureOpenCodeMemberLanePlan(lanePlan)) {

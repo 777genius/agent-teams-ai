@@ -1,5 +1,6 @@
 const taskStore = require('./taskStore.js');
 const runtimeHelpers = require('./runtimeHelpers.js');
+const { TaskPolicyRefusal } = require('./taskPolicyRefusal.js');
 
 function normalizeActorName(value) {
     return typeof value === 'string' && value.trim() ? value.trim() : '';
@@ -36,7 +37,7 @@ function resolveAgentTaskMutationActor(context, actor, action) {
         return normalizedActor || undefined;
     }
     if (!normalizedActor) {
-        throw new Error(`${action} requires actor to be your configured teammate name.`);
+        throw new TaskPolicyRefusal(`${action} requires actor to be your configured teammate name.`);
     }
     return assertKnownTaskActor(context, normalizedActor, 'task actor');
 }
@@ -63,12 +64,12 @@ function assertTaskOwnerMutation(context, task, actor, action, options = {}) {
 
     const taskLabel = `#${task.displayId || task.id}`;
     if (!owner) {
-        throw new Error(
+        throw new TaskPolicyRefusal(
             `Task ${taskLabel} is unassigned; ${resolvedActor} cannot ${action}. ` +
                 'Claim it with task_set_owner before changing its lifecycle.'
         );
     }
-    throw new Error(
+    throw new TaskPolicyRefusal(
         `Task ${taskLabel} is owned by ${owner}; ${resolvedActor} cannot ${action}. ` +
             'Refresh with task_get and ask the current owner or lead to reassign it first.'
     );
@@ -98,12 +99,12 @@ function assertTaskOwnerChange(context, task, nextOwner, actor) {
 
     const taskLabel = `#${task.displayId || task.id}`;
     if (!currentOwner) {
-        throw new Error(
+        throw new TaskPolicyRefusal(
             `Task ${taskLabel} is unassigned; ${resolvedActor} may only assign it to themselves. ` +
                 'Ask the lead to assign another owner.'
         );
     }
-    throw new Error(
+    throw new TaskPolicyRefusal(
         `Task ${taskLabel} is owned by ${currentOwner}; ${resolvedActor} cannot reassign it. ` +
             'Ask the current owner or lead to hand it off.'
     );
@@ -111,7 +112,7 @@ function assertTaskOwnerChange(context, task, nextOwner, actor) {
 
 function assertTaskNotDeleted(task, action) {
     if (task && task.status === 'deleted') {
-        throw new Error(`Task #${task.displayId || task.id} is deleted; use task_restore before ${action}`);
+        throw new TaskPolicyRefusal(`Task #${task.displayId || task.id} is deleted; use task_restore before ${action}`);
     }
 }
 

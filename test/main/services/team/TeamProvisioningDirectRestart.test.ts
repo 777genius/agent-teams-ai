@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { access, readFile, stat } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 
 import {
   buildDirectTmuxRestartCommand,
   buildDirectTmuxRestartEnvAssignments,
   buildDirectTmuxRestartLauncher,
+  ensureCwdExists,
   hasAnthropicCompatibleAuthTokenEnv,
   isAnthropicCompatibleBaseUrl,
   isInteractiveShellCommand,
@@ -15,6 +17,22 @@ import { AGENT_TEAMS_ANTHROPIC_CONNECTION_MODE_ENV } from '@shared/constants/ant
 import { describe, expect, it } from 'vitest';
 
 describe('TeamProvisioningDirectRestart', () => {
+  it('admits only an existing directory for a direct teammate restart', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'TEST-direct-restart-'));
+    try {
+      await writeFile(join(root, 'file'), 'TEST');
+      await expect(ensureCwdExists(root)).resolves.toBeUndefined();
+      await expect(ensureCwdExists(join(root, 'missing'))).rejects.toThrow(
+        'Project path is not available'
+      );
+      await expect(ensureCwdExists(join(root, 'file'))).rejects.toThrow(
+        'Project path is not available'
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('carries the 200K context cap into a tmux restart command', () => {
     const assignments = buildDirectTmuxRestartEnvAssignments(
       { CLAUDE_CODE_DISABLE_1M_CONTEXT: '1' },

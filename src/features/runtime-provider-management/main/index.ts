@@ -1,15 +1,27 @@
+export type { RuntimeProviderStatusPort } from '../core/application';
 export {
   registerRuntimeProviderManagementIpc,
   removeRuntimeProviderManagementIpc,
 } from './adapters/input/registerRuntimeProviderManagementIpc';
 export {
+  type CapturedRuntimeProviderManagementDependencies,
+  createCapturedRuntimeProviderManagementClient,
+} from './adapters/output/CapturedRuntimeProviderManagementClient';
+export { createCapturedRuntimeProviderStatusClient } from './adapters/output/CapturedRuntimeProviderStatusClient';
+export { captureNativeExtensionSelection } from './adapters/output/captureNativeExtensionSelection';
+export { createCapturedCodexFeatures } from './adapters/output/createCapturedCodexFeatures';
+export { captureManagedProviderRuntimePreferences } from './application/captureManagedProviderRuntimePreferences';
+export {
   createRuntimeProviderManagementFeature,
   type RuntimeProviderManagementFeatureFacade,
 } from './composition/createRuntimeProviderManagementFeature';
+export { FileCodexAuthIntentStore } from './infrastructure/FileCodexAuthIntentStore';
+export { FileProviderOAuthIntentStore } from './infrastructure/FileProviderOAuthIntentStore';
 export type {
   OpenCodeGatewayProviderRetireTarget,
   OpenCodeGatewayProviderTarget,
 } from './infrastructure/OpenCodeGatewayArtifactOwnership';
+export { assertOpenCodeInlineConfigOverrideSafe } from './infrastructure/openCodeGlobalConfigOverrides';
 export {
   inspectOpenCodeLocalModelRuntimeReadiness,
   MIN_AGENT_TEAMS_LOCAL_CONTEXT_TOKENS,
@@ -22,3 +34,16 @@ export {
   type OpenCodeBinaryVersionProbe,
   probeOpenCodeBinaryVersion,
 } from './infrastructure/openCodeVersionDiagnostics';
+
+// Explicit Main-only helpers for the original local-model readiness capture.
+export {
+  createOpenCodeGlobalConfigEnvironmentResolver,
+  isPrivateNetworkRuntimeLocalProviderUrl,
+  JsonLocalProviderPrivateNetworkApprovalStore,
+  LocalProviderOperationError,
+  normalizeRuntimeLocalProviderTarget,
+  OPENCODE_GLOBAL_CONFIG_FILENAMES,
+  OPENCODE_PROJECT_CONFIG_CANDIDATES,
+  readOpenCodeConfigTarget,
+  resolveConfiguredProviderPreset,
+} from './readiness';

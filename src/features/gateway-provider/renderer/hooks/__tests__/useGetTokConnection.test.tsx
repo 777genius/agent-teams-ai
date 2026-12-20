@@ -57,11 +57,14 @@ async function emit(value: GetTokSnapshot) {
   await act(async () => changed(value));
 }
 function pending() {
+  let resolve!: (value: GetTokSnapshot) => void;
   let reject!: (error: Error) => void;
   return {
-    promise: new Promise<GetTokSnapshot>((_resolve, fail) => {
+    promise: new Promise<GetTokSnapshot>((success, fail) => {
+      resolve = success;
       reject = fail;
     }),
+    resolve: (value: GetTokSnapshot) => resolve(value),
     reject: (error: Error) => reject(error),
   };
 }
@@ -85,7 +88,7 @@ describe('shared native GetTok renderer snapshot freshness', () => {
     await mount();
     expect(current).toMatchObject({ phase: 'unavailable', stale: true });
     const refresh = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Refresh GetTok subscription"]'
+      '[aria-label="Refresh Agent Teams AI subscription"]'
     );
     expect(refresh).not.toBeNull();
     await act(async () => refresh!.click());
@@ -104,7 +107,7 @@ describe('shared native GetTok renderer snapshot freshness', () => {
       sequence,
       accountId: '1',
       stale: true,
-      message: 'Could not read GetTok status',
+      message: 'Could not read Agent Teams AI subscription status',
     });
     await emit(healthy(sequence + 1));
     expect(current).toEqual(healthy(sequence + 1));
@@ -122,13 +125,21 @@ describe('shared native GetTok renderer snapshot freshness', () => {
   });
 
   it('ignores failures belonging to a previous subscription lifetime', async () => {
+    await mount();
+    await unmount();
     const read = pending();
+    const successor = pending();
     mocks.getSnapshot.mockReturnValueOnce(read.promise);
     await mount();
     await unmount();
+    mocks.getSnapshot.mockReturnValueOnce(successor.promise);
     await mount();
+    // Reject the old read while the new subscription is still waiting. A newer
+    // publication must not mask a missing subscription-lifetime guard.
     await act(async () => read.reject(new Error('unmounted synthetic IPC failure')));
     expect(current).toEqual(healthy());
+    await act(async () => successor.resolve(healthy(sequence + 1)));
+    expect(current).toEqual(healthy(sequence + 1));
   });
   it('disconnects the account captured by the current renderer snapshot', async () => {
     await mount();

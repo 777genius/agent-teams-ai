@@ -124,7 +124,8 @@
       "finishSetup": "完成团队设置",
       "creating": "正在创建…",
       "openExisting": "打开现有团队",
-      "skipPreflightAndCreate": "跳过预检并创建"
+      "skipPreflightAndCreate": "跳过预检并创建",
+      "queued": "正在检查设置，完成后创建..."
     },
     "conflict": {
       "description": "在同一目录中运行两个团队是有风险的 - 它们可能会在编辑相同文件时发生冲突。考虑使用不同的目录或 Git worktree进行隔离。",
@@ -139,7 +140,8 @@
       "nameExists": "团团队名称称已存在",
       "nameLaunching": "具有此名称的团队目前正在启动",
       "createConfigFailed": "无法创建团队配置",
-      "loadProjectsFailed": "无法加载项目"
+      "loadProjectsFailed": "无法加载项目",
+      "contextChanged": "创建团队时你切换了工作区。请切回原工作区并查看团队列表，然后再重试。"
     },
     "fields": {
       "color": "颜色（可选）",
@@ -187,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "当前preload 版本不支持 team:prepareProvisioning。重新启动开发应用。",
       "selectWorkingDirectory": "选择一个工作目录来验证启动环境。",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "部分选定提供商需要注意。",
       "readyWithNotes": "所有选定的提供商均已准备就绪，并附有注释。",
       "ready": "所有选定提供商均已就绪。",
@@ -234,7 +238,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "团队已保存",
+      "message": "团队已保存，但未能确认其已启动。请打开团队查看状态，如有需要再启动。",
+      "open": "打开团队"
+    }
   },
   "editTeam": {
     "actions": {
@@ -264,7 +273,8 @@
       "unsupportedMixedPrimaryMutation": "尚不支持对混合 OpenCode 团队中主要拥有的队友进行实时编辑。停止团队，编辑名单，然后重新启动。受影响：{{names}}",
       "refusedProjectCopy": "这是某个团队的项目副本。请在团队本身中更改其设置。",
       "refusedProjectUnreconciled": "该团队的某个项目仍在准备中，或上次启动被中断。请在该项目中重新启动团队，然后再编辑。",
-      "refusedTeamUnreadable": "无法读取该团队已保存的设置，因此没有进行任何更改。"
+      "refusedTeamUnreadable": "无法读取该团队已保存的设置，因此没有进行任何更改。",
+      "savedSettingsUnavailable": "无法加载此团队的已保存设置。请关闭此窗口后重新打开。"
     },
     "fields": {
       "colorOptional": "颜色（可选）",
@@ -358,7 +368,10 @@
     },
     "addMembers": {
       "title": "添加成员",
-      "description": "添加新成员至 {{teamName}}"
+      "description": "添加新成员至 {{teamName}}",
+      "errorEmpty": "请至少添加一名成员",
+      "submitOne": "添加成员",
+      "submitMany": "添加 {{count}} 名成员"
     },
     "placeholders": {
       "name": "成员名称",
@@ -386,7 +399,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "加载过程中团队数据发生了变化。请重试。"
     }
   },
   "detail": {
@@ -433,6 +447,12 @@
     "stopUnknown": {
       "title": "无法确认停止",
       "message": "未收到运行时响应。请刷新团队状态后再试。"
+    },
+    "hostUnavailable": {
+      "title": "团队后台服务已停止",
+      "message": "点击“重新启动”以恢复服务。团队不会自动继续：重新启动后请再次启动团队。之前启动的代理可能仍在完成其工作。",
+      "restart": "重新启动",
+      "restartFailed": "无法重新启动后台服务。请重试或重新启动应用。"
     },
     "invalidTab": "团队选项卡无效",
     "kanbanSafeData": "无法完全加载看板。显示安全数据。",
@@ -737,7 +757,8 @@
         "medium": "中等置信度",
         "low": "信心度低",
         "bestEffort": "尽最大努力"
-      }
+      },
+      "changesMayBeIncomplete": "更改可能不完整"
     },
     "shortcuts": {
       "title": "键盘快捷键",
@@ -903,6 +924,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "查看 {{provider}} 不会取消 Agent Teams AI 付费支持。请确认切换服务商。",
+    "getTokOrdinaryActivate": "使用 {{provider}}",
     "codexCatalogFallbackMessage": "正在显示备用模型列表。特定于账户的模型和最新发布的模型可能会缺失。",
     "codexCatalogFallbackTitle": "实时 Codex 模型不可用",
     "badges": {
@@ -1004,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode 配置",
       "builtinFree": "免费内置",
@@ -1031,7 +1055,11 @@
     "multimodelOff": "多模型关闭",
     "unavailableInRuntime": "当前运行时不可用",
     "defaultWithResolved": "默认 - {{model}}",
-    "explicitChoice": "明确选择 - {{model}}"
+    "explicitChoice": "明确选择 - {{model}}",
+    "getTokFundingCheckRequired": "选择模型前需要先检查参与者的资金来源。请刷新后重试。",
+    "getTokFundingChangeBlocked": "更改此参与者前需要先检查 Agent Teams AI 订阅的资金来源。请刷新后重试。",
+    "getTokNameRequired": "选择模型前，请先为团队和参与者命名。",
+    "getTokRecoveryNeeded": "Agent Teams AI 订阅的模型设置需要恢复。请先刷新参与者的资金来源。"
   },
   "taskDetail": {
     "actions": {
@@ -1455,7 +1483,9 @@
       "relaunching": "重新启动…",
       "saveChanges": "保存更改",
       "saving": "保存…",
-      "skipPreflightAndLaunch": "跳过预检并启动"
+      "skipPreflightAndLaunch": "跳过预检并启动",
+      "queuedLaunch": "正在检查设置，完成后启动...",
+      "queuedRelaunch": "正在检查设置，完成后重新启动..."
     },
     "workspaceTrust": {
       "description": "团队启动时可能会运行项目命令和 MCP 服务器。"
@@ -1515,6 +1545,7 @@
       "labelPlaceholder": "例如，每日代码审核、每晚测试……",
       "maxBudgetUsd": "最高预算（美元）",
       "maxTurns": "最大转数",
+      "executionLimitsNote": "这些限制仅适用于独立的一次性运行，不适用于分配给已在运行的团队的任务。",
       "noLimit": "无限制",
       "noMatches": "没有团队符合您的搜索。",
       "noTeams": "没有可用的团队。首先创建一个团队。",
@@ -1548,7 +1579,10 @@
       "loadProjectsFailed": "无法加载项目",
       "saveScheduleFailed": "保存日程失败",
       "relaunchFailed": "无法重新启动团队",
-      "launchFailed": "启动团队失败"
+      "launchFailed": "启动团队失败",
+      "launchUnconfirmed": "团队已保存，但未能确认其已启动。再次启动前，请打开团队查看状态。",
+      "savedSettingsUnavailable": "无法加载此团队的已保存设置。请关闭此窗口后重新打开启动界面。",
+      "stoppedTeamUnavailable": "无法加载此团队。请尝试重新选择。"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode 引线需要选定的模型。",
@@ -1562,6 +1596,14 @@
       "title": "可选启动设置",
       "relaunchDescription": "在重新启动团队之前，请检查名单和领导运行时。",
       "description": "将启动流程集中在项目路径上，并且仅在需要额外控制时才扩展此流程。"
+    },
+    "hostResume": {
+      "waiting": "有一名成员仍在停止中。几秒后即可启动。",
+      "stuck": "有一名成员停止时间过长。团队将重新开始，不保留之前的对话。",
+      "unavailable": "没有团队之前的对话。团队将重新开始。",
+      "edited": "你更改了设置，因此团队将重新开始，不保留之前的对话。",
+      "membersFailed": "部分团队成员启动失败。请查看团队启动诊断。",
+      "stillStarting": "团队仍在启动中。请再次启动以检查其状态。"
     }
   },
   "teamImport": {
@@ -1695,6 +1737,21 @@
       "title": "删除团队失败",
       "fallbackMessage": "发生意外错误",
       "confirmLabel": "好的"
+    },
+    "aggregate": {
+      "title": "部分内容未加载",
+      "teamsDescription": "部分团队未能加载，因此列表和数字可能不完整。点击“刷新”重试。",
+      "tasksDescription": "部分任务未能加载，因此列表和数字可能不完整。点击“刷新”重试。",
+      "staleDescription": "无法刷新。当前显示的是上次加载的数据，可能已过时。点击“刷新”重试。",
+      "unavailableTeams": "以下团队未能加载：",
+      "loadedCount": "已加载 {{count}} 个",
+      "loadedTasks": "已加载的任务",
+      "unknown": "未知",
+      "unknownTasks": "任务未加载",
+      "emptyTeams": "没有符合此视图的已加载团队。",
+      "emptyTasks": "没有符合此视图的已加载任务。",
+      "openTeam": "打开 {{name}}",
+      "refresh": "刷新"
     }
   },
   "messageComposer": {
@@ -1981,7 +2038,11 @@
       "footer_one": "{{count}} 会话·计算出的 {{computedAgo}}",
       "footer_few": "{{count}} 会话·计算出的 {{computedAgo}}",
       "footer_many": "{{count}} 会话·计算出的 {{computedAgo}}",
-      "footer_other": "{{count}} 会话·计算出的 {{computedAgo}}"
+      "footer_other": "{{count}} 会话·计算出的 {{computedAgo}}",
+      "tokensIn": "输入 Token",
+      "tokensOut": "输出 Token",
+      "cost": "成本",
+      "messages": "消息"
     },
     "logs": {
       "searching": "正在搜索日志…",
@@ -2150,7 +2211,9 @@
     "status": {
       "active": "活跃",
       "paused": "已暂停",
-      "disabled": "已停用"
+      "disabled": "已停用",
+      "hostUnsupported": "Host 调度不可用",
+      "saved": "已保存"
     },
     "runStatus": {
       "pending": "待办的",
@@ -2186,7 +2249,9 @@
     "removeFilter": "移除过滤器",
     "filterBySession": "按此会话过滤",
     "openSession": "公开会话",
-    "title": "会话"
+    "title": "会话",
+    "previous": "上一页",
+    "next": "下一页"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2597,7 +2662,8 @@
     "openInBrowser": "在浏览器中打开",
     "open": "打开",
     "pid": "PID{{pid}}",
-    "title": "CLI 进程"
+    "title": "CLI 进程",
+    "checkingStop": "正在检查停止..."
   },
   "taskActivity": {
     "loadingDetails": "正在加载活动详细信息…",
@@ -3315,10 +3381,100 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "该团队尚未在任何项目中启动。请选择一个项目以在其中启动。",
+    "chooseProject": "选择项目",
     "incomplete": "团队在项目“{{project}}”中的启动未完成。请重试启动。",
     "unknown": "尚未确认项目“{{project}}”中的上一次运行已停止。请先检查状态，再重新启动。",
     "retryLaunch": "重试启动",
     "recoveryProject": "编辑此团队前，请检查项目“{{project}}”中未完成的启动。",
-    "openProject": "打开项目"
+    "openProject": "打开项目",
+    "runningElsewhere": "该团队正在项目“{{project}}”中运行。"
+  },
+  "queuedSubmit": {
+    "draftChanged": "你修改了表单，因此已停止等待。准备好后请再次点击。",
+    "timeout": "设置检查耗时过长，因此已停止等待。请再次点击重试。"
+  },
+  "hostActivity": {
+    "partial": "部分历史记录不可用",
+    "changed": "历史记录已更改。请刷新以查看最新内容。",
+    "unavailable": "此活动已不可用。"
+  },
+  "autonomousGoal": {
+    "title": "持续到完成",
+    "toggle": "目标",
+    "toggleOn": "目标 · 已开启",
+    "description": "持续处理此请求，直到完成、需要你的输入或达到上限。",
+    "limitsInvalid": "请选择 1–{{maxHours}} 小时和 1–{{maxAttempts}} 次自动尝试。",
+    "sharedNote": "上限由整个团队共享。请保持应用运行。工具和提供商权限仍然适用。",
+    "fields": {
+      "hours": "小时",
+      "attempts": "自动尝试",
+      "hoursFromNow": "从现在起的小时数",
+      "totalAttempts": "自动尝试总数"
+    },
+    "state": {
+      "active": "正在继续工作",
+      "finalizing": "正在检查结果",
+      "publishing": "正在发布结果",
+      "stopped": "已停止继续",
+      "completed": "已完成",
+      "timeUp": "已达到时间上限",
+      "attemptsUsedUp": "自动尝试已用完"
+    },
+    "attempts": "自动尝试：{{used}}/{{limit}}",
+    "until": "截止 {{time}}",
+    "reason": {
+      "deadlineReached": "已达到时间上限。延长时间以继续，或关闭此目标。",
+      "attemptLimitReached": "自动尝试已全部用完。提高上限以继续，或关闭此目标。",
+      "stoppedByUser": "你已停止自动工作。可以恢复，或关闭此目标以开始新目标。",
+      "runtimeStopped": "团队已停止。重新启动团队以恢复，或关闭此目标。",
+      "verificationChanged": "最终检查期间工作发生了变化。团队正在重新检查。",
+      "verificationWaiting": "正在等待必需的检查，然后才能接受结果。",
+      "waitingForInputSettlement": "正在等待进行中的工作完成，然后才能接受结果。",
+      "other": "团队需要处理一些事项才能继续。详情请查看团队消息。"
+    },
+    "updating": "正在更新…",
+    "actions": {
+      "stop": "停止继续",
+      "resume": "恢复继续",
+      "close": "关闭",
+      "extend": "提高上限",
+      "applyExtension": "应用",
+      "checkOriginal": "检查原始请求",
+      "refreshStatus": "刷新状态"
+    },
+    "extendHint": "设置更晚的截止时间和更高的尝试总上限。已用的尝试次数会保留。",
+    "extendNoChange": "请选择比当前上限更多的小时数或尝试次数后再应用。",
+    "errors": {
+      "refreshFailed": "无法刷新团队状态。请重试。",
+      "appliedRefreshFailed": "更改已应用，但无法刷新团队状态。",
+      "refused": "无法应用此更改。请先刷新状态再重试。",
+      "unconfirmed": "更改尚未确认。在进行其他更改前，请先检查原始请求。",
+      "closeWaiting": "关闭正在等待原始请求完成。如果团队已停止且请求尚未送达，请启动团队以便送达，然后再检查。"
+    },
+    "restriction": {
+      "restoreOriginal": "请恢复未修改的原始目标以检查其投递情况。",
+      "chooseMode": "请选择 Do 或 Delegate 以持续到完成。",
+      "objectiveExists": "此团队已有目标。请先关闭它，或关闭此选项。",
+      "needsLead": "需要正在运行的团队，并直接发消息给其负责人。"
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "团队迁移到 Host 的过程被中断",
+    "retryMessage": "此团队迁移到 Host 的过程在完成前停止了。要重试吗？团队文件保持不变。",
+    "retryConfirm": "重试",
+    "retryCancel": "关闭",
+    "outcomeUnknown": "无法确认团队是否已迁移到 Host。未启动任何内容。请重新打开“启动”进行检查。",
+    "liveProcess": "此团队暂时无法迁移到 Host：它之前的运行可能仍在进行，可能还打开着另一个 Agent Teams 窗口，或者无法检查正在运行的进程。请等待团队完成并关闭其他应用窗口，然后重新启动它。",
+    "held": {
+      "unsupported": "此团队无法迁移到 Host，因为它的部分数据暂不受支持。团队文件保持不变。",
+      "invalid": "此团队无法迁移到 Host，因为它的部分文件已损坏或不完整。团队文件保持不变。",
+      "sourceChanged": "团队文件在迁移到 Host 期间发生了变化。请重新打开“启动”以重试。",
+      "ownerActive": "Host 仍在完成此团队的另一项操作。请稍候，然后重新打开“启动”。",
+      "commandUnknown": "Host 找不到此团队之前的迁移记录。请重新打开“启动”检查其状态。",
+      "sourceUnreadable": "无法读取团队文件。请确保文件可以访问，然后重新打开“启动”。",
+      "paused": "此团队迁移到 Host 的过程已暂停。请重新打开“启动”检查其状态。",
+      "unknown": "迁移此团队到 Host 时出现问题。团队文件保持不变。请重新打开“启动”以重试。"
+    }
   }
 }

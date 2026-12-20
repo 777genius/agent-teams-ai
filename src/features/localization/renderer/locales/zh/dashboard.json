@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "OpenCode V2 设置缺失或已损坏，因此团队无法启动。请在 OpenCode 部分点击“Finish OpenCode V2 setup”或“Reinstall V2 support”，然后重启应用。你的团队不受影响。",
+      "accountSettingsChanged": "这些团队设置完成后，你的服务商账号发生了变化，因此无法启动。请使用之前的账号重新登录，然后重启应用。你的团队不受影响。",
+      "missingComponents": "应用缺少部分文件，因此团队无法启动。请下载并安装最新版本的应用。你的团队不受影响。",
+      "preparationFailed": "团队无法启动。请重启应用后重试。你的团队不受影响。",
+      "downloadApp": "下载最新版本",
+      "restartApp": "重启应用",
+      "restarting": "正在重启…",
+      "restartFailed": "无法重启应用。请关闭后重新打开。"
+    },
     "actions": {
       "alreadyLoggedIn": "已经登录？",
       "becomeSponsor": "成为赞助商",
@@ -294,7 +304,7 @@
       "label": "用量来源",
       "all": "全部",
       "other": "其他",
-      "getTokHistory": "延迟结算后，GetTok 历史记录可能发生变化。订阅可用额度显示在 GetTok 卡片中。"
+      "getTokHistory": "延迟结算后，Agent Teams AI 历史记录可能发生变化。订阅可用额度显示在 Agent Teams AI 卡片中。"
     },
     "title": "用量",
     "gateway": {

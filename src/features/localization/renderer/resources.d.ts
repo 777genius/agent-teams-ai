@@ -257,6 +257,11 @@ export default interface Resources {
       "switchWorkspace": "Switch Workspace",
       "switchingTo": "Switching to {{workspace}}"
     },
+    "composerTips": {
+      "delegate": "Tip: Don't overload the team lead with tasks - ask them to delegate to teammates",
+      "mention": "Tip: Use @ for members/files and # for tasks",
+      "task": "Tip: Mention \"create a task\" to add it to the kanban"
+    },
     "contextBadge": {
       "badge": "Context",
       "breakdown": {
@@ -1106,6 +1111,16 @@ export default interface Resources {
         "loginRequiredForTeams": "Browsing sessions and projects works without login. Login is only needed to run agent teams.",
         "troubleshootTitle": "If you're sure you're logged in, try these steps:"
       },
+      "hostSetup": {
+        "accountSettingsChanged": "Your provider accounts changed after these teams were set up, so they can't start. Sign back in with the accounts you used before, then restart the app. Your teams are not affected.",
+        "downloadApp": "Download latest version",
+        "missingComponents": "Some app files are missing, so teams can't start. Download and install the latest version of the app to fix this. Your teams are not affected.",
+        "opencodeSupportMissing": "OpenCode V2 setup is missing or broken, so teams can't start. In the OpenCode section, click \"Finish OpenCode V2 setup\" or \"Reinstall V2 support\", then restart the app. Your teams are not affected.",
+        "preparationFailed": "Teams couldn't start. Restart the app to try again. Your teams are not affected.",
+        "restartApp": "Restart app",
+        "restartFailed": "Couldn't restart the app. Close it and open it again.",
+        "restarting": "Restarting…"
+      },
       "installer": {
         "checkingLatest": "Checking latest version...",
         "downloading": "Downloading {{runtime}}...",
@@ -1550,7 +1565,7 @@ export default interface Resources {
       },
       "sourceFilter": {
         "all": "All",
-        "getTokHistory": "GetTok history can change after delayed settlement. Subscription allowance is shown in the GetTok card.",
+        "getTokHistory": "Agent Teams AI subscription history can change after delayed settlement. Subscription allowance is shown in the Agent Teams AI subscription card.",
         "label": "Usage source",
         "other": "Other"
       },
@@ -2771,6 +2786,7 @@ export default interface Resources {
       "externalAgentConnection": {
         "addressChanges": "If the address changes after a restart, remove the old server entry from your client, then register the new command or address shown here.",
         "advanced": "Advanced: UI access and diagnostics",
+        "authenticatedOtherInstructions": "Add a Streamable HTTP server in your client using this URL and Authorization header. Copy setup to include the private connection credential.",
         "cdpDescription": "Optional. Local processes gain full access to the app interface and its exposed APIs; the browser endpoint can see other app targets. Enabling or disabling requires restarting the app.",
         "cdpEnableHint": "Enable this to connect both MCP and the interface. A regular app launch requires a restart.",
         "cdpError": "Interface access is unavailable. Check diagnostics or restart the app.",
@@ -2781,6 +2797,7 @@ export default interface Resources {
         "chooseClient": "Set up manually",
         "chooseMethod": "Choose how to connect",
         "cliInstructions": "Run this command in a macOS/Linux terminal or Windows PowerShell where your agent is installed.",
+        "codexConfigInstructions": "For Codex, copy this setup and add the TOML section to your user configuration. Keep the Authorization header private.",
         "confirmationBoth": "{{agentName}} reports it connected to both MCP and the interface (CDP). The app received this request through MCP; the client reports its name and CDP verification.",
         "confirmationClose": "Done",
         "confirmationDescription": "{{agentName}} reached this app through MCP and requested this confirmation. The agent name is supplied by the client.",
@@ -2791,6 +2808,7 @@ export default interface Resources {
         "copyCommand": "Copy command",
         "copyFailed": "Could not copy. Refresh the connection and try again.",
         "copyPrompt": "Copy connection prompt",
+        "copySetup": "Copy setup",
         "copyUnavailable": "The app connection changed or became unavailable. Wait for the current connection and try again.",
         "copyingPrompt": "Copying…",
         "dashboardLine1": "Connect AI",
@@ -2906,6 +2924,13 @@ export default interface Resources {
         },
         "title": "Startup"
       }
+    },
+    "getTok": {
+      "connect": "Use your Agent Teams AI subscription",
+      "connected": "Connected to Agent Teams AI",
+      "remainingAllowance": "{{remaining}} {{unit}} remaining",
+      "signIn": "Sign in",
+      "unlimitedAllowance": "Unlimited {{unit}}"
     },
     "notificationTriggers": {
       "add": {
@@ -3515,6 +3540,11 @@ export default interface Resources {
         "title": "Fast mode default",
         "unavailableForRuntime": "Fast mode is currently unavailable for this Anthropic runtime."
       },
+      "nativeNextPrompt": {
+        "description": "Suggests a next message in the composer after this provider's teammates reply. Uses extra model requests on your account. On by default; turn it off here. Applies to new teammate sessions after restarting Agent Teams.",
+        "error": "Could not save the setting.",
+        "title": "Next-message suggestions"
+      },
       "progress": {
         "applyingConnectionChanges": "Applying connection changes...",
         "refreshingProviderStatus": "Refreshing provider status...",
@@ -4018,6 +4048,66 @@ export default interface Resources {
         "launchDetailsDescription": "Detailed team launch progress, live output and CLI logs."
       }
     },
+    "autonomousGoal": {
+      "actions": {
+        "applyExtension": "Apply extension",
+        "checkOriginal": "Check original request",
+        "close": "Close",
+        "extend": "Extend limits",
+        "refreshStatus": "Refresh status",
+        "resume": "Resume continuation",
+        "stop": "Stop continuation"
+      },
+      "attempts": "Automatic attempts: {{used}}/{{limit}}",
+      "description": "Keep working on this request until it is finished, needs your input, or reaches a limit.",
+      "errors": {
+        "appliedRefreshFailed": "The change was applied, but team status could not be refreshed.",
+        "closeWaiting": "Close is waiting for the original request to finish. If the team is stopped and the request has not reached it yet, start the team so it can be delivered, then check again.",
+        "refreshFailed": "Team status could not be refreshed. Try again.",
+        "refused": "The change could not be applied. Refresh the current status before trying again.",
+        "unconfirmed": "The change is not confirmed. Check the original request before making another change."
+      },
+      "extendHint": "Set a later deadline and a larger total attempt limit. Used attempts are kept.",
+      "extendNoChange": "Choose more hours or more attempts than the current limits to apply.",
+      "fields": {
+        "attempts": "Automatic attempts",
+        "hours": "Hours",
+        "hoursFromNow": "Hours from now",
+        "totalAttempts": "Total automatic attempts"
+      },
+      "limitsInvalid": "Choose 1–{{maxHours}} hours and 1–{{maxAttempts}} automatic attempts.",
+      "reason": {
+        "attemptLimitReached": "All automatic attempts were used. Extend the limit to keep going, or close this objective.",
+        "deadlineReached": "The time limit was reached. Extend it to keep going, or close this objective.",
+        "other": "The team needs attention before it can continue. Check the team messages for details.",
+        "runtimeStopped": "The team was stopped. Start the team again to resume, or close this objective.",
+        "stoppedByUser": "You stopped automatic work. Resume it, or close this objective to start a new one.",
+        "verificationChanged": "The work changed during final checks. The team is checking it again.",
+        "verificationWaiting": "Waiting for a required check before accepting the result.",
+        "waitingForInputSettlement": "Waiting for running work to finish before accepting the result."
+      },
+      "restriction": {
+        "chooseMode": "Choose Do or Delegate to continue until done.",
+        "needsLead": "Continue until done needs a running team and a direct message to its lead.",
+        "objectiveExists": "This team already has an objective. Close it first, or turn this option off.",
+        "restoreOriginal": "Restore the unchanged original objective to check its delivery."
+      },
+      "sharedNote": "Limits are shared by the whole team. Keep the app running. Tool and provider permissions still apply.",
+      "state": {
+        "active": "Continuing work",
+        "attemptsUsedUp": "Automatic attempts used up",
+        "completed": "Completed",
+        "finalizing": "Checking the result",
+        "publishing": "Publishing the result",
+        "stopped": "Continuation stopped",
+        "timeUp": "Time limit reached"
+      },
+      "title": "Continue until done",
+      "toggle": "Goal",
+      "toggleOn": "Goal · On",
+      "until": "Until {{time}}",
+      "updating": "Updating…"
+    },
     "claudeLogs": {
       "clearSearch": "Clear search",
       "emptyRawLogs": "{{count}}; none are assistant/tool output yet.",
@@ -4092,6 +4182,7 @@ export default interface Resources {
         "creating": "Creating...",
         "finishSetup": "Finish team setup",
         "openExisting": "Open Existing Team",
+        "queued": "Checking the setup, then creating...",
         "skipPreflightAndCreate": "Skip preflight and create"
       },
       "conflict": {
@@ -4116,6 +4207,7 @@ export default interface Resources {
         "replaceConfirmation": "You have an unfinished team draft. Starting this action will replace it. Continue?"
       },
       "errors": {
+        "contextChanged": "You switched workspaces while the team was being created. Switch back and check the team list before trying again.",
         "createConfigFailed": "Failed to create team config",
         "loadProjectsFailed": "Failed to load projects",
         "nameExists": "Team name already exists",
@@ -4172,6 +4264,11 @@ export default interface Resources {
         "organizationPlaceholder": "Organization",
         "title": "Organization placement"
       },
+      "partial": {
+        "message": "The team was saved, but its start wasn't confirmed. Open the team to check its status and launch it if needed.",
+        "open": "Open team",
+        "title": "Team saved"
+      },
       "placeholders": {
         "description": "Brief description of the team purpose",
         "prompt": "Instructions for the team lead during provisioning..."
@@ -4182,6 +4279,8 @@ export default interface Resources {
         "title": "Team created, but not added to the organization"
       },
       "prepare": {
+        "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+        "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
         "checkingProviders": "Checking selected providers...",
         "failed": "Failed to prepare selected providers",
         "preparingEnvironment": "Preparing environment...",
@@ -4520,6 +4619,12 @@ export default interface Resources {
         "memberNotFound": "This member is no longer in the team settings. Reopen the team to see its current members.",
         "notFound": "The team settings could not be found"
       },
+      "hostUnavailable": {
+        "message": "Press Restart to bring it back. Teams do not resume on their own: launch them again after the restart. Agents started earlier may still be finishing their work.",
+        "restart": "Restart",
+        "restartFailed": "Could not restart the background service. Try again, or restart the app.",
+        "title": "The background team service stopped"
+      },
       "invalidTab": "Invalid team tab",
       "kanbanSafeData": "Failed to fully load kanban. Displaying safe data.",
       "loadFailed": "Failed to load team",
@@ -4606,6 +4711,7 @@ export default interface Resources {
         "restartFailedMany": "Team saved, but failed to restart these teammates: {{failures}}",
         "restartFailedOne": "Team saved, but failed to restart this teammate: {{failures}}",
         "saveFailed": "Failed to save",
+        "savedSettingsUnavailable": "Couldn't load this team's saved settings. Close this window and open it again.",
         "settingsChanged": "Team settings changed while this dialog was open. Reopen it and review the latest state before saving.",
         "settingsSavedMembersAndRefreshFailed": "Team settings were saved, but member changes failed: {{message}}. Refresh also failed: {{refreshError}}",
         "settingsSavedMembersFailed": "Team settings were saved, but member changes failed: {{message}}",
@@ -4878,6 +4984,11 @@ export default interface Resources {
       "title": "Manage with a prompt",
       "trashAvailable": "Reversible trash for draft/stopped teams is available."
     },
+    "hostActivity": {
+      "changed": "History changed. Refresh to see the latest.",
+      "partial": "Part of the history is unavailable",
+      "unavailable": "This activity is no longer available."
+    },
     "kanban": {
       "board": {
         "addTask": "Add task",
@@ -4985,6 +5096,8 @@ export default interface Resources {
         "goToDashboard": "Go to Dashboard",
         "launchTeam": "Launch team",
         "launching": "Launching...",
+        "queuedLaunch": "Checking the setup, then launching...",
+        "queuedRelaunch": "Checking the setup, then relaunching...",
         "relaunchTeam": "Relaunch team",
         "relaunching": "Relaunching...",
         "saveChanges": "Save Changes",
@@ -5012,9 +5125,20 @@ export default interface Resources {
       },
       "errors": {
         "launchFailed": "Failed to launch team",
+        "launchUnconfirmed": "The team was saved, but its start wasn't confirmed. Open the team to check its status before launching it again.",
         "loadProjectsFailed": "Failed to load projects",
         "relaunchFailed": "Failed to relaunch team",
-        "saveScheduleFailed": "Failed to save schedule"
+        "saveScheduleFailed": "Failed to save schedule",
+        "savedSettingsUnavailable": "Couldn't load this team's saved settings. Close this window and open Launch again.",
+        "stoppedTeamUnavailable": "Couldn't load this team. Try selecting it again."
+      },
+      "hostResume": {
+        "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
+        "membersFailed": "Some teammates failed to start. Review the team launch diagnostics.",
+        "stillStarting": "The team is still starting. Launch again to check its status.",
+        "stuck": "A teammate is taking too long to stop. The team will start fresh, without its previous conversation.",
+        "unavailable": "The team's previous conversation could not be loaded. The team will start fresh.",
+        "waiting": "A teammate is still stopping. You can launch in a few seconds."
       },
       "optionalSettings": {
         "description": "Keep the launch flow focused on the project path and only expand this when you want extra control.",
@@ -5059,6 +5183,7 @@ export default interface Resources {
       "schedule": {
         "agentDescription": "When the team is off, runs an isolated agent. When live, creates an assigned task.",
         "execution": "Execution",
+        "executionLimitsNote": "These limits apply only to standalone one-shot runs. Tasks assigned to a running team do not use them.",
         "historicalPromptAcknowledged": "I've reviewed the saved prompt and separated any lasting instructions. Keep the old prompt, but never run it for scheduled work.",
         "historicalPromptReviewRequired": "Review the team's saved one-time instructions before scheduling. Clear or separate the old launch prompt first.",
         "labelOptional": "Label (optional)",
@@ -5123,6 +5248,21 @@ export default interface Resources {
         "retry": "Retry",
         "stopTeam": "Stop team",
         "stopping": "Stopping..."
+      },
+      "aggregate": {
+        "emptyTasks": "No loaded tasks match this view.",
+        "emptyTeams": "No loaded teams match this view.",
+        "loadedCount": "{{count}} loaded",
+        "loadedTasks": "Loaded tasks",
+        "openTeam": "Open {{name}}",
+        "refresh": "Refresh",
+        "staleDescription": "Couldn't refresh. You're seeing the last loaded data, which may be out of date. Click Refresh to try again.",
+        "tasksDescription": "Some tasks couldn't be loaded, so the list and numbers may be incomplete. Click Refresh to try again.",
+        "teamsDescription": "Some teams couldn't be loaded, so the list and numbers may be incomplete. Click Refresh to try again.",
+        "title": "Not everything loaded",
+        "unavailableTeams": "These teams didn't load:",
+        "unknown": "Unknown",
+        "unknownTasks": "Tasks not loaded"
       },
       "deleteDraft": {
         "cancelLabel": "Cancel",
@@ -5250,6 +5390,9 @@ export default interface Resources {
       },
       "addMembers": {
         "description": "Add new members to {{teamName}}",
+        "errorEmpty": "Add at least one member",
+        "submitMany": "Add {{count}} members",
+        "submitOne": "Add member",
         "title": "Add Members"
       },
       "anthropicContext": {
@@ -5277,6 +5420,7 @@ export default interface Resources {
         "profilePlaceholder": "Select a gateway profile",
         "profileRequired": "Select a gateway profile first.",
         "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
+        "staleSnapshot": "The team data changed while loading. Try again.",
         "title": "Gateway provider",
         "unavailable": "The gateway is unavailable right now.",
         "unbindButton": "Unbind"
@@ -5499,6 +5643,7 @@ export default interface Resources {
       },
       "stats": {
         "computing": "Computing stats...",
+        "cost": "Cost",
         "empty": "No stats available",
         "files": "Files",
         "filesTouched": "Files Touched ({{count}})",
@@ -5509,9 +5654,12 @@ export default interface Resources {
         "footer_other": "{{count}} sessions · computed {{computedAgo}}",
         "lines": "Lines",
         "linesInfo": "Approximate. Accurate for Edit and Write tools. Bash file writes are estimated from command patterns (heredoc, echo, sed) and may be underreported.",
+        "messages": "Messages",
         "moreFiles": "+{{count}} more",
         "showLess": "Show less",
         "tokens": "Tokens",
+        "tokensIn": "Tokens in",
+        "tokensOut": "Tokens out",
         "toolCalls": "Tool Calls",
         "toolUsage": "Tool Usage",
         "viewAllChanges": "View All Changes"
@@ -5585,6 +5733,11 @@ export default interface Resources {
         "previousDeliveryUnknown": "Previous delivery is unknown; sending again may create a duplicate",
         "reusedCrossTeamRequest": "Reused recent cross-team request",
         "teamOffline": "offline"
+      },
+      "suggestions": {
+        "dismiss": "Dismiss suggestion",
+        "insert": "Insert",
+        "tab": "Tab"
       },
       "teamSelector": {
         "current": "current",
@@ -5846,6 +5999,17 @@ export default interface Resources {
         "optionalLabel": "Fast mode (optional)",
         "runtimeBackedHint": "Fast mode is runtime-backed and only unlocks when the resolved Anthropic launch model supports it."
       },
+      "getTokApplyMode": "Choose a model to apply this mode.",
+      "getTokFundingChangeBlocked": "Agent Teams AI subscription funding must be checked before changing this participant. Refresh and retry.",
+      "getTokFundingCheckRequired": "Participant funding must be checked before selecting a model. Refresh and retry.",
+      "getTokNameRequired": "Name this team and participant before selecting a model.",
+      "getTokOrdinaryActivate": "Use {{provider}}",
+      "getTokOrdinaryInspection": "Inspecting {{provider}} does not remove Agent Teams AI subscription funding. Confirm to switch providers.",
+      "getTokProfileNamesUnavailable": "Profile names are unavailable. Refresh the catalog before choosing a model.",
+      "getTokProfileNoModels": "No eligible models are available for this mode.",
+      "getTokProfileReselect": "Choose a usage mode, then select a model for this participant.",
+      "getTokRecoveryNeeded": "Agent Teams AI subscription model setup needs recovery. Refresh participant funding first.",
+      "getTokUsageMode": "Usage mode",
       "label": "Model (optional)",
       "localModels": {
         "addAndTest": "Add and test",
@@ -5963,6 +6127,7 @@ export default interface Resources {
         "perMillionSummary": "{{summary}} / 1M"
       },
       "reason": "Reason: {{reason}}",
+      "refreshNeeded": "Refresh needed",
       "routeGroups": {
         "builtinFree": "Free built-in",
         "connectedProviders": "Connected providers",
@@ -6271,23 +6436,23 @@ export default interface Resources {
       "details": "Details",
       "dismiss": "Dismiss plan limit notice",
       "hideDetails": "Hide details",
-      "hint": "Upgrade your plan or wait for the reset. Plans and remaining allowance live in your GetTok account.",
-      "hintPeriodEnd": "The allowance comes back when the paid period renews. Plans and remaining allowance live in your GetTok account.",
+      "hint": "Upgrade your plan or wait for the reset. Plans and remaining allowance live in your Agent Teams AI account.",
+      "hintPeriodEnd": "The allowance comes back when the paid period renews. Plans and remaining allowance live in your Agent Teams AI account.",
       "labels": {
         "agents": "Agents",
-        "message": "GetTok says",
+        "message": "Agent Teams AI says",
         "periodEnds": "Period ends",
         "plan": "Plan",
         "resets": "Resets",
         "window": "Limit"
       },
-      "openFailed": "Could not open GetTok. Try again or use Manage subscription in Settings.",
+      "openFailed": "Could not open Agent Teams AI. Try again or use Manage subscription in Settings.",
       "periodEnds": "Paid period ends: {{date}}",
       "plan": "{{plan}} plan",
       "resetUnknown": "Reset time unknown",
       "resets": "Resets: {{date}}",
-      "title": "GetTok plan limit reached",
-      "titleWithWindow": "GetTok plan limit reached ({{window}})",
+      "title": "Agent Teams AI subscription limit reached",
+      "titleWithWindow": "Agent Teams AI subscription limit reached ({{window}})",
       "upgrade": "Upgrade plan",
       "window": {
         "daily": "daily",
@@ -6297,6 +6462,7 @@ export default interface Resources {
     },
     "processes": {
       "ago": "{{time}} ago",
+      "checkingStop": "Checking stop...",
       "kill": "Kill",
       "open": "Open",
       "openInBrowser": "Open in browser",
@@ -6308,16 +6474,19 @@ export default interface Resources {
       "title": "CLI Processes"
     },
     "projectContextView": {
+      "chooseProject": "Choose project",
       "empty": "{{team}} has no tasks or chats in this project yet. Click Launch to start it here.",
       "emptyTitle": "Not launched in this project yet",
       "incomplete": "The team launch in project “{{project}}” did not finish. Retry the launch.",
       "loading": "Loading team project history…",
+      "neverLaunched": "This team hasn't been launched in any project yet. Choose a project to launch it there.",
       "openProject": "Open project",
       "pending": "Preparing this project's team context. Tasks and messages will appear once the runtime is ready.",
       "projectMissing": "This history belongs to a project that is no longer in your project list.",
       "recoveryProject": "Check the unfinished launch in project “{{project}}” before editing this team.",
       "retry": "Retry",
       "retryLaunch": "Retry launch",
+      "runningElsewhere": "This team is running in project “{{project}}”.",
       "selectProject": "Open a project to see this team's tasks and chats.",
       "unknown": "The previous run in project “{{project}}” has not been confirmed stopped. Check its status before launching again."
     },
@@ -6560,6 +6729,10 @@ export default interface Resources {
         "starting": "Starting"
       }
     },
+    "queuedSubmit": {
+      "draftChanged": "You changed the form, so we stopped waiting. Click again when you're ready.",
+      "timeout": "The setup check took too long, so we stopped waiting. Click again to retry."
+    },
     "review": {
       "conflict": {
         "cancel": "Cancel",
@@ -6737,6 +6910,7 @@ export default interface Resources {
       },
       "restore": "Restore",
       "scope": {
+        "changesMayBeIncomplete": "Changes may be incomplete",
         "confidence": {
           "bestEffort": "Best effort",
           "high": "High confidence",
@@ -6936,6 +7110,7 @@ export default interface Resources {
         "searchPlaceholder": "Search teams"
       },
       "title": "Review flow",
+      "unavailable": "Settings for {{count}} team or owner could not be read. Retry before editing those teams.",
       "unreadable": {
         "heading": "Teams with unreadable settings ({{count}})"
       },
@@ -7043,7 +7218,9 @@ export default interface Resources {
       "status": {
         "active": "Active",
         "disabled": "Disabled",
-        "paused": "Paused"
+        "hostUnsupported": "Host scheduling unavailable",
+        "paused": "Paused",
+        "saved": "Saved"
       },
       "title": "Schedules"
     },
@@ -7076,13 +7253,33 @@ export default interface Resources {
       "filterBySession": "Filter by this session",
       "lead": "lead",
       "loading": "Loading sessions...",
+      "next": "Next",
       "noProjectPath": "No project path linked",
       "openSession": "Open session",
+      "previous": "Previous",
       "projectNotFound": "Project not found",
       "provisioningHint": "Sessions will appear after team provisioning",
       "removeFilter": "Remove filter",
       "showAllSessions": "Show for all sessions",
       "title": "Sessions"
+    },
+    "stoppedImport": {
+      "held": {
+        "commandUnknown": "Host couldn't find the earlier move of this team. Open Launch again to check its state.",
+        "invalid": "This team can't be moved to Host because some of its files are damaged or incomplete. The team's files stay unchanged.",
+        "ownerActive": "Host is still finishing another operation for this team. Wait a moment, then open Launch again.",
+        "paused": "Moving this team to Host is paused. Open Launch again to check its state.",
+        "sourceChanged": "The team's files changed while it was being moved to Host. Open Launch again to retry.",
+        "sourceUnreadable": "The team's files couldn't be read. Make sure they're accessible, then open Launch again.",
+        "unknown": "Something went wrong while moving this team to Host. The team's files stay unchanged. Open Launch again to retry.",
+        "unsupported": "This team can't be moved to Host because some of its data isn't supported yet. The team's files stay unchanged."
+      },
+      "liveProcess": "This team can't be moved to Host yet: its previous run may still be active, another Agent Teams window may be open, or running processes couldn't be checked. Wait for the team to finish and close other app windows, then launch it again.",
+      "outcomeUnknown": "Couldn't confirm whether the team was moved to Host. Nothing was launched. Open Launch again to check.",
+      "retryCancel": "Close",
+      "retryConfirm": "Try again",
+      "retryMessage": "Moving this team to Host stopped before it finished. Try again? The team's files stay unchanged.",
+      "retryTitle": "Moving the team to Host was interrupted"
     },
     "taskActivity": {
       "contextUnavailable": "Detailed transcript context is no longer available for this activity.",

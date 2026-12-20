@@ -34,6 +34,11 @@
     "linesParenthesized": "（第 {{from}}-{{to}} 行）",
     "mermaidSyntaxError": "Mermaid 语法错误"
   },
+  "composerTips": {
+    "delegate": "Tip: Don't overload the team lead with tasks - ask them to delegate to teammates",
+    "mention": "Tip: Use @ for members/files and # for tasks",
+    "task": "Tip: Mention \"create a task\" to add it to the kanban"
+  },
   "contextBadge": {
     "badge": "上下文",
     "breakdown": {

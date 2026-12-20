@@ -124,7 +124,8 @@
       "finishSetup": "Tapusin ang pag-set up ng team",
       "creating": "Lumilikha...",
       "openExisting": "Buksan ang Umiiral na Team",
-      "skipPreflightAndCreate": "Laktawan ang preflight at lumikha"
+      "skipPreflightAndCreate": "Laktawan ang preflight at lumikha",
+      "queued": "Sinusuri ang setup, saka gagawin..."
     },
     "conflict": {
       "description": "Mapanganib ang pagpapatakbo ng dalawang team sa parehong directory - maaaring magkasalungat sila sa pag-edit ng parehong mga file. Isaalang-alang ang paggamit ng ibang directory o git worktree para sa isolation.",
@@ -139,7 +140,8 @@
       "nameExists": "Umiiral na ang pangalan ng team",
       "nameLaunching": "May team na may ganitong pangalan na kasalukuyang inilulunsad",
       "createConfigFailed": "Nabigong lumikha ng team config",
-      "loadProjectsFailed": "Nabigong i-load ang mga proyekto"
+      "loadProjectsFailed": "Nabigong i-load ang mga proyekto",
+      "contextChanged": "Lumipat ka ng workspace habang ginagawa ang team. Bumalik doon at tingnan ang listahan ng team bago subukan ulit."
     },
     "fields": {
       "color": "Kulay (opsyonal)",
@@ -187,6 +189,8 @@
     "prepare": {
       "unsupportedPreload": "Hindi sinusuportahan ng kasalukuyang preload version ang team:prepareProvisioning. I-restart ang dev app.",
       "selectWorkingDirectory": "Pumili ng working directory para i-validate ang launch environment.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "May ilang napiling provider na nangangailangan ng atensyon.",
       "readyWithNotes": "Handa na ang lahat ng napiling provider, may mga nota.",
       "ready": "Handa na ang lahat ng napiling provider.",
@@ -234,7 +238,12 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Na-save ang team",
+      "message": "Na-save ang team, pero hindi nakumpirma ang pagsisimula nito. Buksan ang team para tingnan ang status nito at simulan kung kailangan.",
+      "open": "Buksan ang team"
+    }
   },
   "editTeam": {
     "actions": {
@@ -264,7 +273,8 @@
       "unsupportedMixedPrimaryMutation": "Hindi pa sinusuportahan ang mga live na pag-edit sa mga primary-owned na teammate sa mga mixed na OpenCode team. Ihinto ang team, i-edit ang roster, pagkatapos ay ilunsad muli. Apektado: {{names}}",
       "refusedProjectCopy": "Isa itong project copy ng isang team. Baguhin ang settings nito sa mismong team.",
       "refusedProjectUnreconciled": "May project ng team na ito na inihahanda pa, o naputol ang huling pagsisimula nito. Ilunsad muli ang team sa project na iyon, saka i-edit.",
-      "refusedTeamUnreadable": "Hindi mabasa ang naka-save na settings ng team na ito, kaya walang binago."
+      "refusedTeamUnreadable": "Hindi mabasa ang naka-save na settings ng team na ito, kaya walang binago.",
+      "savedSettingsUnavailable": "Hindi ma-load ang mga naka-save na setting ng team na ito. Isara ang window na ito at buksan ulit."
     },
     "fields": {
       "colorOptional": "Kulay (opsyonal)",
@@ -358,7 +368,10 @@
     },
     "addMembers": {
       "title": "Magdagdag ng Mga Miyembro",
-      "description": "Magdagdag ng mga bagong miyembro sa {{teamName}}"
+      "description": "Magdagdag ng mga bagong miyembro sa {{teamName}}",
+      "errorEmpty": "Magdagdag ng kahit isang miyembro",
+      "submitOne": "Magdagdag ng miyembro",
+      "submitMany": "Magdagdag ng {{count}} miyembro"
     },
     "placeholders": {
       "name": "member-name",
@@ -386,7 +399,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "Nagbago ang data ng team habang naglo-load. Subukan muli."
     }
   },
   "detail": {
@@ -433,6 +447,12 @@
     "stopUnknown": {
       "title": "Hindi makumpirma ang paghinto",
       "message": "Walang natanggap na tugon mula sa runtime. I-refresh ang status ng team bago subukang muli."
+    },
+    "hostUnavailable": {
+      "title": "Huminto ang background na serbisyo ng mga team",
+      "message": "Pindutin ang “I-restart” para ibalik ito. Hindi kusang magpapatuloy ang mga team: patakbuhin muli ang mga ito pagkatapos ng restart. Maaaring tinatapos pa ng mga naunang sinimulang agent ang kanilang trabaho.",
+      "restart": "I-restart",
+      "restartFailed": "Hindi ma-restart ang background na serbisyo. Subukan muli o i-restart ang app."
     },
     "invalidTab": "Invalid na team tab",
     "kanbanSafeData": "Nabigong ganap na i-load ang kanban. Ipinapakita ang safe na data.",
@@ -737,7 +757,8 @@
         "medium": "Katamtamang kumpiyansa",
         "low": "Mababang kumpiyansa",
         "bestEffort": "Best effort"
-      }
+      },
+      "changesMayBeIncomplete": "Maaaring hindi kumpleto ang mga pagbabago"
     },
     "shortcuts": {
       "title": "Mga Keyboard Shortcut",
@@ -903,6 +924,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Hindi inaalis ng pagtingin sa {{provider}} ang pagpopondo ng Agent Teams AI. Kumpirmahin ang pagpapalit ng provider.",
+    "getTokOrdinaryActivate": "Gamitin ang {{provider}}",
     "codexCatalogFallbackMessage": "Ipinapakita ang fallback na listahan ng mga modelo. Maaaring wala rito ang mga modelong partikular sa iyong account at mga bagong release na modelo.",
     "codexCatalogFallbackTitle": "Hindi available ang mga live na modelo ng Codex",
     "badges": {
@@ -1004,6 +1027,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode config",
       "builtinFree": "Libreng built-in",
@@ -1031,7 +1055,11 @@
     "multimodelOff": "Naka-off ang Multimodel",
     "unavailableInRuntime": "Hindi available sa kasalukuyang runtime",
     "defaultWithResolved": "Nakatakda - {{model}}",
-    "explicitChoice": "Tahasang pinili - {{model}}"
+    "explicitChoice": "Tahasang pinili - {{model}}",
+    "getTokFundingCheckRequired": "Kailangang suriin ang pondo ng kalahok bago pumili ng model. I-refresh at subukan muli.",
+    "getTokFundingChangeBlocked": "Kailangang suriin ang pondo ng subscription ng Agent Teams AI bago baguhin ang kalahok na ito. I-refresh at subukan muli.",
+    "getTokNameRequired": "Pangalanan ang team at kalahok bago pumili ng model.",
+    "getTokRecoveryNeeded": "Kailangang mabawi ang setup ng model ng subscription ng Agent Teams AI. I-refresh muna ang pondo ng kalahok."
   },
   "taskDetail": {
     "actions": {
@@ -1455,7 +1483,9 @@
       "relaunching": "Inilulunsad muli...",
       "saveChanges": "I-save ang mga Pagbabago",
       "saving": "Sine-save...",
-      "skipPreflightAndLaunch": "Laktawan ang paunang pagsusuri at ilunsad"
+      "skipPreflightAndLaunch": "Laktawan ang paunang pagsusuri at ilunsad",
+      "queuedLaunch": "Sinusuri ang setup, saka ilulunsad...",
+      "queuedRelaunch": "Sinusuri ang setup, saka ilulunsad ulit..."
     },
     "workspaceTrust": {
       "description": "Maaaring tumakbo ang mga command ng proyekto at MCP server kapag nagsimula ang team."
@@ -1515,6 +1545,7 @@
       "labelPlaceholder": "hal., Araw-araw na code review, Gabing test...",
       "maxBudgetUsd": "Max na badyet (USD)",
       "maxTurns": "Max na turn",
+      "executionLimitsNote": "Ang mga limitasyong ito ay para lamang sa hiwalay na isang beses na pagpapatakbo. Hindi ito nalalapat sa mga gawaing itinalaga sa tumatakbong team.",
       "noLimit": "Walang limitasyon",
       "noMatches": "Walang team na tumutugma sa iyong paghahanap.",
       "noTeams": "Walang available na team. Lumikha muna ng team.",
@@ -1548,7 +1579,10 @@
       "loadProjectsFailed": "Nabigong i-load ang mga proyekto",
       "saveScheduleFailed": "Nabigong i-save ang schedule",
       "relaunchFailed": "Nabigong ilunsad muli ang team",
-      "launchFailed": "Nabigong ilunsad ang team"
+      "launchFailed": "Nabigong ilunsad ang team",
+      "launchUnconfirmed": "Na-save ang team, pero hindi nakumpirma ang pagsisimula nito. Buksan ang team at tingnan ang status nito bago ilunsad ulit.",
+      "savedSettingsUnavailable": "Hindi ma-load ang mga naka-save na setting ng team na ito. Isara ang window na ito at buksan ulit ang Ilunsad.",
+      "stoppedTeamUnavailable": "Hindi ma-load ang team na ito. Subukang piliin ulit."
     },
     "validation": {
       "openCodeLeadModelRequired": "Nangangailangan ang OpenCode lead ng napiling model.",
@@ -1562,6 +1596,14 @@
       "title": "Mga opsyonal na launch setting",
       "relaunchDescription": "Suriin ang roster at lead runtime bago i-restart ang team.",
       "description": "Panatilihing nakatuon ang launch flow sa project path at i-expand lang ito kapag gusto mo ng karagdagang kontrol."
+    },
+    "hostResume": {
+      "waiting": "Humihinto pa ang isang kasapi ng team. Maaari kang maglunsad sa loob ng ilang segundo.",
+      "stuck": "Masyadong matagal huminto ang isang kasapi ng team. Magsisimula ulit ang team, nang wala ang dating usapan nito.",
+      "unavailable": "Walang dating usapan ang team. Magsisimula ulit ang team.",
+      "edited": "Binago mo ang mga setting, kaya magsisimula ulit ang team, nang wala ang dating usapan nito.",
+      "membersFailed": "May ilang kasapi ng team na hindi nakapagsimula. Suriin ang diagnostics ng paglulunsad ng team.",
+      "stillStarting": "Nagsisimula pa ang team. Ilunsad muli para tingnan ang status nito."
     }
   },
   "teamImport": {
@@ -1695,6 +1737,21 @@
       "title": "Nabigong tanggalin ang team",
       "fallbackMessage": "May naganap na hindi inaasahang error",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Hindi lahat na-load",
+      "teamsDescription": "Hindi na-load ang ilang team, kaya maaaring kulang ang listahan at mga bilang. I-click ang I-refresh para subukan ulit.",
+      "tasksDescription": "Hindi na-load ang ilang task, kaya maaaring kulang ang listahan at mga bilang. I-click ang I-refresh para subukan ulit.",
+      "staleDescription": "Hindi ma-refresh. Ang nakikita mo ay ang huling na-load na data, na maaaring luma na. I-click ang I-refresh para subukan ulit.",
+      "unavailableTeams": "Hindi na-load ang mga team na ito:",
+      "loadedCount": "{{count}} na-load",
+      "loadedTasks": "Mga na-load na task",
+      "unknown": "Hindi alam",
+      "unknownTasks": "Hindi na-load ang mga task",
+      "emptyTeams": "Walang na-load na team na tugma sa view na ito.",
+      "emptyTasks": "Walang na-load na task na tugma sa view na ito.",
+      "openTeam": "Buksan ang {{name}}",
+      "refresh": "I-refresh"
     }
   },
   "messageComposer": {
@@ -1981,7 +2038,11 @@
       "footer_one": "{{count}} session · kinalkula {{computedAgo}}",
       "footer_few": "{{count}} session · kinalkula {{computedAgo}}",
       "footer_many": "{{count}} session · kinalkula {{computedAgo}}",
-      "footer_other": "{{count}} session · kinalkula {{computedAgo}}"
+      "footer_other": "{{count}} session · kinalkula {{computedAgo}}",
+      "tokensIn": "Mga token na pumasok",
+      "tokensOut": "Mga token na lumabas",
+      "cost": "Gastos",
+      "messages": "Mga Mensahe"
     },
     "logs": {
       "searching": "Naghahanap ng mga log...",
@@ -2150,7 +2211,9 @@
     "status": {
       "active": "Aktibo",
       "paused": "Naka-pause",
-      "disabled": "Naka-disable"
+      "disabled": "Naka-disable",
+      "hostUnsupported": "Hindi magagamit ang pag-iskedyul sa Host",
+      "saved": "Naka-save"
     },
     "runStatus": {
       "pending": "Nakabinbin",
@@ -2186,7 +2249,9 @@
     "removeFilter": "Tanggalin ang filter",
     "filterBySession": "I-filter ayon sa session na ito",
     "openSession": "Buksan ang session",
-    "title": "Mga Session"
+    "title": "Mga Session",
+    "previous": "Nakaraan",
+    "next": "Susunod"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2597,7 +2662,8 @@
     "openInBrowser": "Buksan sa browser",
     "open": "Buksan",
     "pid": "PID{{pid}}",
-    "title": "Mga CLI Process"
+    "title": "Mga CLI Process",
+    "checkingStop": "Sinusuri ang pagtigil..."
   },
   "taskActivity": {
     "loadingDetails": "Niloload ang mga detalye ng aktibidad...",
@@ -3315,10 +3381,100 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Hindi pa nailulunsad ang team na ito sa anumang project. Pumili ng project para ilunsad ito roon.",
+    "chooseProject": "Pumili ng project",
     "incomplete": "Hindi natapos ang paglulunsad ng team sa project na “{{project}}”. Subukang ilunsad muli.",
     "unknown": "Hindi pa nakumpirmang huminto ang nakaraang proseso sa project na “{{project}}”. Suriin ang status bago ilunsad muli.",
     "retryLaunch": "Subukang ilunsad muli",
     "recoveryProject": "Suriin ang hindi natapos na paglulunsad sa project na “{{project}}” bago i-edit ang team.",
-    "openProject": "Buksan ang project"
+    "openProject": "Buksan ang project",
+    "runningElsewhere": "Tumatakbo ang team na ito sa proyektong “{{project}}”."
+  },
+  "queuedSubmit": {
+    "draftChanged": "Binago mo ang form, kaya itinigil namin ang paghihintay. Mag-click ulit kapag handa ka na.",
+    "timeout": "Masyadong natagalan ang pagsusuri ng setup, kaya itinigil namin ang paghihintay. Mag-click ulit para subukan muli."
+  },
+  "hostActivity": {
+    "partial": "Hindi available ang bahagi ng history",
+    "changed": "Nagbago ang history. I-refresh para makita ang pinakabago.",
+    "unavailable": "Hindi na available ang activity na ito."
+  },
+  "autonomousGoal": {
+    "title": "Ituloy hanggang matapos",
+    "toggle": "Layunin",
+    "toggleOn": "Layunin · Naka-on",
+    "description": "Patuloy na gawin ang request na ito hanggang matapos, kailanganin ang iyong sagot, o maabot ang limit.",
+    "limitsInvalid": "Pumili ng 1–{{maxHours}} oras at 1–{{maxAttempts}} awtomatikong pagsubok.",
+    "sharedNote": "Ang mga limit ay para sa buong team. Panatilihing bukas ang app. Patuloy na nalalapat ang mga pahintulot ng tool at provider.",
+    "fields": {
+      "hours": "Oras",
+      "attempts": "Awtomatikong pagsubok",
+      "hoursFromNow": "Oras mula ngayon",
+      "totalAttempts": "Kabuuang awtomatikong pagsubok"
+    },
+    "state": {
+      "active": "Nagpapatuloy ang trabaho",
+      "finalizing": "Sinusuri ang resulta",
+      "publishing": "Inilalathala ang resulta",
+      "stopped": "Itinigil ang pagpapatuloy",
+      "completed": "Tapos na",
+      "timeUp": "Naabot ang limit ng oras",
+      "attemptsUsedUp": "Naubos ang awtomatikong pagsubok"
+    },
+    "attempts": "Awtomatikong pagsubok: {{used}}/{{limit}}",
+    "until": "Hanggang {{time}}",
+    "reason": {
+      "deadlineReached": "Naabot ang limit ng oras. Palawigin ito para magpatuloy, o isara ang layuning ito.",
+      "attemptLimitReached": "Nagamit na ang lahat ng awtomatikong pagsubok. Taasan ang limit para magpatuloy, o isara ang layuning ito.",
+      "stoppedByUser": "Itinigil mo ang awtomatikong trabaho. Ituloy ito, o isara ang layunin para magsimula ng bago.",
+      "runtimeStopped": "Itinigil ang team. Simulan muli ang team para magpatuloy, o isara ang layuning ito.",
+      "verificationChanged": "Nagbago ang trabaho habang nasa huling pagsusuri. Sinusuri ito muli ng team.",
+      "verificationWaiting": "Naghihintay ng kinakailangang pagsusuri bago tanggapin ang resulta.",
+      "waitingForInputSettlement": "Naghihintay na matapos ang kasalukuyang trabaho bago tanggapin ang resulta.",
+      "other": "Kailangan ng team ng atensyon bago makapagpatuloy. Tingnan ang mga mensahe ng team para sa detalye."
+    },
+    "updating": "Ina-update…",
+    "actions": {
+      "stop": "Itigil ang pagpapatuloy",
+      "resume": "Ituloy muli",
+      "close": "Isara",
+      "extend": "Taasan ang mga limit",
+      "applyExtension": "Ilapat",
+      "checkOriginal": "Suriin ang orihinal na request",
+      "refreshStatus": "I-refresh ang status"
+    },
+    "extendHint": "Magtakda ng mas huling deadline at mas mataas na kabuuang limit ng pagsubok. Nananatili ang mga nagamit na pagsubok.",
+    "extendNoChange": "Pumili ng mas maraming oras o pagsubok kaysa sa kasalukuyang limit para ilapat.",
+    "errors": {
+      "refreshFailed": "Hindi ma-refresh ang status ng team. Subukang muli.",
+      "appliedRefreshFailed": "Nailapat ang pagbabago, pero hindi ma-refresh ang status ng team.",
+      "refused": "Hindi mailapat ang pagbabago. I-refresh ang status bago subukang muli.",
+      "unconfirmed": "Hindi pa kumpirmado ang pagbabago. Suriin ang orihinal na request bago gumawa ng ibang pagbabago.",
+      "closeWaiting": "Hinihintay ng pagsasara na matapos ang orihinal na request. Kung nakahinto ang team at hindi pa ito naaabot ng request, simulan ang team para maipadala ito, saka suriin muli."
+    },
+    "restriction": {
+      "restoreOriginal": "Ibalik ang hindi binagong orihinal na layunin para suriin ang pagpapadala nito.",
+      "chooseMode": "Piliin ang Do o Delegate para ituloy hanggang matapos.",
+      "objectiveExists": "May layunin na ang team na ito. Isara muna ito, o i-off ang opsyong ito.",
+      "needsLead": "Kailangan ng tumatakbong team at direktang mensahe sa lead nito."
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "Naantala ang paglipat ng team sa Host",
+    "retryMessage": "Huminto ang paglipat ng team na ito sa Host bago ito natapos. Subukan ulit? Hindi nagbabago ang mga file ng team.",
+    "retryConfirm": "Subukan ulit",
+    "retryCancel": "Isara",
+    "outcomeUnknown": "Hindi makumpirma kung nailipat na ang team sa Host. Walang inilunsad. Buksan muli ang Ilunsad para tingnan.",
+    "liveProcess": "Hindi pa maililipat sa Host ang team na ito: maaaring aktibo pa ang dati nitong pagtakbo, maaaring may iba pang bukas na window ng Agent Teams, o hindi masuri ang mga tumatakbong proseso. Hintaying matapos ang team, isara ang ibang window ng app, at saka ito ilunsad muli.",
+    "held": {
+      "unsupported": "Hindi maililipat sa Host ang team na ito dahil may bahagi ng data nito na hindi pa suportado. Hindi nagbabago ang mga file ng team.",
+      "invalid": "Hindi maililipat sa Host ang team na ito dahil may mga file nito na sira o kulang. Hindi nagbabago ang mga file ng team.",
+      "sourceChanged": "Nagbago ang mga file ng team habang inililipat ito sa Host. Buksan muli ang Ilunsad para subukan ulit.",
+      "ownerActive": "Tinatapos pa ng Host ang ibang operasyon para sa team na ito. Maghintay sandali, at saka buksan muli ang Ilunsad.",
+      "commandUnknown": "Hindi mahanap ng Host ang naunang paglipat ng team na ito. Buksan muli ang Ilunsad para tingnan ang estado nito.",
+      "sourceUnreadable": "Hindi mabasa ang mga file ng team. Tiyaking naa-access ang mga ito, at saka buksan muli ang Ilunsad.",
+      "paused": "Naka-pause ang paglipat ng team na ito sa Host. Buksan muli ang Ilunsad para tingnan ang estado nito.",
+      "unknown": "Nagkaproblema habang inililipat ang team na ito sa Host. Hindi nagbabago ang mga file ng team. Buksan muli ang Ilunsad para subukan ulit."
+    }
   }
 }

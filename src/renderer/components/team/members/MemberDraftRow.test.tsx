@@ -330,6 +330,7 @@ describe('MemberDraftRow', () => {
         gatewayUsageRef: 'alice-ref',
         boundAt: '2026-12-06T00:00:00Z',
         credentialStatus: 'ready',
+        managedModelRoute: `gateway-alpha-alice-0123456789ab/${nativeMemberModel.id}`,
         managed: {
           kind: 'gettok',
           accountId: '1',
@@ -366,6 +367,7 @@ describe('MemberDraftRow', () => {
               getSnapshot: async (): Promise<GetTokSnapshot> => ({
                 sequence: 1,
                 phase: 'connected',
+                accountId: '1',
                 status: null,
                 models: [nativeMemberModel],
                 refreshing: false,
@@ -498,8 +500,8 @@ describe('MemberDraftRow', () => {
         refresh: async () => undefined,
       },
     });
-    const trigger = host.querySelector('button[aria-label^="GetTok · "]');
-    expect(trigger?.textContent).toContain('GetTok · fixture-model');
+    const trigger = host.querySelector('button[aria-label^="Agent Teams AI · "]');
+    expect(trigger?.textContent).toContain('Agent Teams AI · fixture-model');
     expect(trigger?.getAttribute('aria-label')).toContain('fixture-model');
     expect(host.querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe('lead');
     expect(host.textContent).not.toContain('team-lead');
@@ -553,7 +555,7 @@ describe('MemberDraftRow', () => {
           refresh: async () => undefined,
         },
       });
-      expect(Boolean(host.querySelector('button[aria-label^="GetTok · "]'))).toBe(expected);
+      expect(Boolean(host.querySelector('button[aria-label^="Agent Teams AI · "]'))).toBe(expected);
       act(() => root.unmount());
     }
   );

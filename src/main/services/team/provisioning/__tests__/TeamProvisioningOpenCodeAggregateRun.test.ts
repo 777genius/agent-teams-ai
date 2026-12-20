@@ -1115,6 +1115,85 @@ describe('TeamProvisioningOpenCodeAggregateRun', () => {
     await expect(launching).rejects.toThrow('primary launch failed after process spawn');
   });
 
+  it.each(['none', 'during stop', 'during storage clear'] as const)(
+    'retires only the rollback-created primary owner when its replacement arrives %s',
+    async (replacementTiming) => {
+      const alice = member('alice');
+      const calls: string[] = [];
+      const entered = deferred();
+      const release = deferred();
+      let runtimeOwner: ReturnType<
+        OpenCodeWorktreeRootAggregateLaunchPorts['getRuntimeAdapterRun']
+      >;
+      let replacement: typeof runtimeOwner;
+      let retirementAccepted: boolean | undefined;
+      const clearPersistedLaunchState = vi.fn<
+        OpenCodeWorktreeRootAggregateLaunchPorts['clearPersistedLaunchState']
+      >(async (_teamName, options) => {
+        retirementAccepted = options?.retiredRun?.isCurrent();
+      });
+      const stop = vi.fn(async (stopInput: TeamRuntimeStopInput) => {
+        if (replacementTiming === 'during stop') {
+          entered.resolve();
+          await release.promise;
+        }
+        return {
+          runId: stopInput.runId,
+          teamName: stopInput.teamName,
+          stopped: true,
+          members: {},
+          warnings: [],
+          diagnostics: [],
+        };
+      });
+      const launching = runOpenCodeWorktreeRootAggregateLaunch(
+        {
+          adapter: { stop } as unknown as TeamLaunchRuntimeAdapter,
+          request: request([alice]),
+          members: [alice],
+          lanePlan: lanePlan({ primaryMembers: [alice] }),
+          prompt: 'launch',
+          onProgress: vi.fn(),
+        },
+        {
+          ...baseAggregatePorts(calls),
+          getRuntimeAdapterRun: () => runtimeOwner,
+          setRuntimeAdapterRun: (_teamName, owner) => {
+            runtimeOwner = owner;
+          },
+          deleteRuntimeAdapterRun: () => {
+            runtimeOwner = undefined;
+          },
+          launchOpenCodeAggregatePrimaryLane: async ({ run }) => {
+            run.cancelRequested = true;
+            throw new Error('launch cancelled after untracked process spawn');
+          },
+          clearOpenCodeRuntimeLaneStorage: async () => {
+            if (replacementTiming === 'during storage clear') {
+              entered.resolve();
+              await release.promise;
+            }
+            return true;
+          },
+          clearPersistedLaunchState,
+        }
+      );
+      if (replacementTiming !== 'none') {
+        await entered.promise;
+        expect(runtimeOwner).toMatchObject({ runId: 'run-open-code' });
+        replacement = { runId: 'run-open-code', providerId: 'opencode', cwd: PROJECT_CWD };
+        runtimeOwner = replacement;
+        release.resolve();
+      }
+      await expect(launching).resolves.toEqual({ runId: 'run-open-code' });
+
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(clearPersistedLaunchState).toHaveBeenCalledTimes(1);
+      expect(retirementAccepted).toBe(replacementTiming === 'none');
+      expect(runtimeOwner).toBe(replacement);
+    }
+  );
+
   it('fences delivery while retaining a secondary owner through a slow rollback stop', async () => {
     const alice = member('alice');
     const bob = member('bob');
@@ -2023,8 +2102,10 @@ describe('TeamProvisioningOpenCodeAggregateRun', () => {
 
     expect(clearPersistedLaunchState).toHaveBeenNthCalledWith(1, 'open-code-team', {
       expectedRunId: 'run-open-code',
+      retiredRun: { runId: 'run-open-code', isCurrent: expect.any(Function) },
     });
     expect(clearPersistedLaunchState).toHaveBeenCalledTimes(1);
+    expect(clearPersistedLaunchState.mock.calls[0]?.[1]?.retiredRun?.isCurrent()).toBe(false);
     expect(persistedSnapshot).toBe('successor-snapshot');
     expect(stopExactPrimary).toHaveBeenCalledWith(
       expect.objectContaining({

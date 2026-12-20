@@ -19,6 +19,7 @@ import {
   type OpenCodeSecondaryEvidenceOverlayParams,
 } from './TeamProvisioningLaunchStateReconciliation';
 import {
+  type LaunchStateClearOptions,
   type LaunchStateWriteOptions,
   type LaunchStateWriteResult,
 } from './TeamProvisioningLaunchStateStoreBoundary';
@@ -87,12 +88,9 @@ export interface TeamProvisioningLaunchStateCompatibilityBoundary<
   getLiveTeamAgentRuntimeMetadata(
     teamName: string
   ): Promise<Map<string, LiveTeamAgentRuntimeMetadata>>;
-  clearPersistedLaunchState(teamName: string, options?: { expectedRunId?: string }): Promise<void>;
+  clearPersistedLaunchState(teamName: string, options?: LaunchStateClearOptions): Promise<void>;
   canClearPersistedLaunchStateForRun(teamName: string, expectedRunId: string | undefined): boolean;
-  clearPersistedLaunchStateNow(
-    teamName: string,
-    options?: { expectedRunId?: string }
-  ): Promise<void>;
+  clearPersistedLaunchStateNow(teamName: string, options?: LaunchStateClearOptions): Promise<void>;
   applyOpenCodeSecondaryEvidenceOverlay(
     params: OpenCodeSecondaryEvidenceOverlayParams & {
       metaMembers?: readonly TeamMember[];
@@ -484,7 +482,7 @@ export abstract class TeamProvisioningLaunchStateCompatibilityFacade<
 
   protected clearPersistedLaunchState(
     teamName: string,
-    options?: { expectedRunId?: string }
+    options?: LaunchStateClearOptions
   ): Promise<void> {
     return this.launchStateCompatibilityBoundary.clearPersistedLaunchState(teamName, options);
   }
@@ -501,7 +499,7 @@ export abstract class TeamProvisioningLaunchStateCompatibilityFacade<
 
   protected clearPersistedLaunchStateNow(
     teamName: string,
-    options?: { expectedRunId?: string }
+    options?: LaunchStateClearOptions
   ): Promise<void> {
     return this.launchStateCompatibilityBoundary.clearPersistedLaunchStateNow(teamName, options);
   }

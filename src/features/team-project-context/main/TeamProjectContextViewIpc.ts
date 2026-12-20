@@ -98,20 +98,31 @@ async function resolveContextView(
       };
     }
     if (typeof projectPath !== 'string' || !projectPath.trim()) {
-      const recovery = (await registry.list(checked.value!)).find(
-        (row) => row.state === 'reserved'
-      );
+      const contexts = await registry.list(checked.value!);
+      const recovery = contexts.find((row) => row.state === 'reserved');
+      // Rows carry no timestamps; the index appends new contexts, so the last
+      // ready row is the project where the team most recently got a history.
+      const last = contexts.findLast((row) => row.state === 'ready');
       return {
         success: true,
         data: {
           mode,
           state: 'needs_project',
           ...(recovery ? { recoveryProjectPath: recovery.projectPath } : {}),
+          ...(last ? { lastProjectPath: last.projectPath } : {}),
         },
       };
     }
     const entry = await registry.inspect(checked.value!, projectPath);
-    if (!entry) return { success: true, data: { mode, state: 'empty' } };
+    if (!entry) {
+      // The team may run in another project: point at it, ready copies first.
+      const contexts = await registry.list(checked.value!);
+      const other = contexts.findLast((row) => row.state === 'ready') ?? contexts.at(-1);
+      return {
+        success: true,
+        data: { mode, state: 'empty', ...(other ? { otherProjectPath: other.projectPath } : {}) },
+      };
+    }
     if (entry.state === 'reserved') {
       return {
         success: true,

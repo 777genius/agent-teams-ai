@@ -1,13 +1,21 @@
-// Genuine pinned runtime + controlled synthetic auth only. No live providers or inference.
+// real-runtime.mjs prepares disposable native metadata profiles and validates
+// their Desktop connection displays. Only controlled synthetic credentials are
+// used; retained counts come from the original native CLI and ordinary Desktop IPC.
 import assert from 'node:assert/strict';
 import { statSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 
 
 const SYNTHETIC_KEY = 'TEST-nonsecret-local-catalog-only';
 const PROVIDER = 'deepinfra';
 
+/**
+ * prepareRealRuntimeFixture writes a disposable profile for the genuine native CLI.
+ * Its manifest uses the qualified V1 install version so ordinary Host discovery
+ * observes the version installed by the pinned metadata workflow.
+ */
 export async function prepareRealRuntimeFixture(data, repositoryRoot) {
   assert(data.root && path.basename(data.root).startsWith('opencode-diagnostics-e2e-'));
   const lock = JSON.parse(await readFile(path.join(repositoryRoot, 'runtime.lock.json'), 'utf8'));
@@ -58,7 +66,7 @@ export async function prepareRealRuntimeFixture(data, repositoryRoot) {
   await mkdir(path.dirname(data.openCodeManifest), { recursive: true });
   await writeFile(data.openCodeManifest, JSON.stringify({
     schemaVersion: 1,
-    version: '1.18.31',
+    version: DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION,
     platformPackage: 'native-v1-test',
     binaryPath: opencode,
     integrity: 'disposable-fixture',
@@ -99,8 +107,121 @@ export function verifyRealProviderCountResponse(directory) {
     return entry.providerId.toLowerCase().trim();
   });
   assert.equal(new Set(identities).size, identities.length, 'Duplicate provider identity');
-  assert.deepEqual(identities, [PROVIDER], 'Synthetic test connection not reflected through IPC');
-  return identities.length;
+  // The native catalog may include its built-in OpenCode route. Like the
+  // Dashboard and Settings, count external connections, not the runtime itself.
+  const externalIdentities = identities.filter(id => id !== 'opencode');
+  assert.deepEqual(externalIdentities, [PROVIDER], 'Synthetic test connection not reflected through IPC');
+  return externalIdentities.length;
+}
+
+/** Failure evidence only: retain existing finite Main outcomes, never the raw log. */
+export async function readColdDashboardManagementOutcomes(root) {
+  const records = [];
+  let observed = false, incomplete = false;
+  const codes = ['invalid', 'conflict', 'busy', 'held', 'unavailable'];
+  const reasons = ['unqualified-version', 'generation-change-unqualified',
+    'native-version-mismatch', 'native-outcome-unknown', 'cleanup-unconfirmed',
+    'source-changed', 'configuration-invalid', 'configuration-changed', 'unavailable'];
+  for (const name of ['app-errors.1.ndjson', 'app-errors.ndjson']) {
+    let file;
+    try {
+      file = await open(path.join(root, 'user-data/logs', name), 'r');
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.size > 2 * 1024 * 1024) {
+        incomplete = true;
+        continue;
+      }
+      const bytes = Buffer.alloc(stat.size);
+      const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+      if (bytesRead !== stat.size || (await file.stat()).size !== stat.size) incomplete = true;
+      observed = true;
+      for (const line of bytes.toString('utf8', 0, bytesRead).split('\n')) {
+        if (!line) continue;
+        if (line.length > 16 * 1024) { incomplete = true; continue; }
+        try {
+          const row = JSON.parse(line);
+          if (row?.v !== 1 || row.process !== 'main' || row.level !== 'diagnostic' ||
+              row.namespace !== 'RuntimeProvider:Management' ||
+              typeof row.message !== 'string' || !row.message.startsWith('Management outcome '))
+            continue;
+          const value = JSON.parse(row.message.slice('Management outcome '.length));
+          if (!value || Object.keys(value).length !== 4 ||
+              !['catalog', 'management'].includes(value.operation) || value.stage !== 'outcome' ||
+              !codes.includes(value.code) || !reasons.includes(value.reason)) {
+            incomplete = true;
+            continue;
+          }
+          records.push({ operation: value.operation, stage: 'outcome',
+            code: value.code, reason: value.reason });
+          if (records.length > 16) { records.shift(); incomplete = true; }
+        } catch { incomplete = true; }
+      }
+    } catch (error) {
+      if (error?.code !== 'ENOENT') incomplete = true;
+    } finally {
+      if (file) await file.close().catch(() => { incomplete = true; });
+    }
+  }
+  return { status: incomplete ? 'incomplete' : observed ? 'observed' : 'unavailable', records };
+}
+
+/** Closed failed-child observations only; never forward arbitrary verifier output. */
+export function projectCountsFailure(scenario, stderr) {
+  const prefix = scenario === 'real-connected' ? 'TEST_COLD_DASHBOARD_FAILURE ' :
+    scenario === 'connected-summary' ? 'TEST_CONNECTED_COUNT_FAILURE ' : undefined;
+  if (!prefix || typeof stderr !== 'string' || Buffer.byteLength(stderr, 'utf8') > 65536) return null;
+  const lines = stderr.split(/\r?\n/).filter(line => line.startsWith(prefix));
+  if (lines.length !== 1 || Buffer.byteLength(lines[0] + '\n', 'utf8') > 4096) return null;
+  try {
+    const value = JSON.parse(lines[0].slice(prefix.length));
+    let projection;
+    if (scenario === 'real-connected') {
+      const history = value?.managementOutcomes;
+      if (!['count_unavailable', 'settings_opened_before_dashboard_proof'].includes(value?.result) ||
+          !['observed', 'incomplete', 'unavailable'].includes(history?.status) ||
+          !Array.isArray(history.records) || history.records.length > 16 ||
+          !history.records.every(row => row && ['catalog', 'management'].includes(row.operation) &&
+            row.stage === 'outcome' && ['invalid', 'conflict', 'busy', 'held', 'unavailable'].includes(row.code) &&
+            ['unqualified-version', 'generation-change-unqualified', 'native-version-mismatch',
+              'native-outcome-unknown', 'cleanup-unconfirmed', 'source-changed',
+              'configuration-invalid', 'configuration-changed', 'unavailable'].includes(row.reason))) return null;
+      projection = { result: value.result, managementObservationScope: 'retained-profile-history',
+        managementOutcomes: { status: history.status, records: history.records.map(row => ({
+          operation: row.operation, stage: 'outcome', code: row.code, reason: row.reason,
+        })) } };
+    } else {
+      const count = number => Number.isSafeInteger(number) && number >= 0;
+      const finite = number => Number.isFinite(number) && number >= 0 && number <= Number.MAX_SAFE_INTEGER;
+      const time = number => number === null || finite(number);
+      const completion = row => row && finite(row.startedAt) && finite(row.completedAt) &&
+        row.completedAt >= row.startedAt && count(row.returnedCount);
+      if (value?.diagnosticOnly !== true ||
+          !['catalogComplete', 'beforeFilteredCountObserved', 'transitionObserved']
+            .every(key => typeof value[key] === 'boolean') ||
+          !time(value.beforeAt) || !time(value.transitionAfterAt) ||
+          !Array.isArray(value.pageCompletions) || value.pageCompletions.length > 2 ||
+          !value.pageCompletions.every(completion) ||
+          !count(value.connectedCompletionCount) ||
+          !Array.isArray(value.connectedCompletions) || value.connectedCompletions.length > 8 ||
+          value.connectedCompletionCount < value.connectedCompletions.length ||
+          !value.connectedCompletions.every(row => completion(row) && count(row.totalCount))) return null;
+      const page = row => ({ startedAt: row.startedAt, completedAt: row.completedAt,
+        returnedCount: row.returnedCount });
+      projection = { catalogComplete: value.catalogComplete,
+        beforeFilteredCountObserved: value.beforeFilteredCountObserved,
+        transitionObserved: value.transitionObserved, beforeAt: value.beforeAt,
+        transitionAfterAt: value.transitionAfterAt,
+        pageCompletions: value.pageCompletions.map(page),
+        connectedCompletionCount: value.connectedCompletionCount,
+        connectedCompletions: value.connectedCompletions.map(row => ({
+          startedAt: row.startedAt, completedAt: row.completedAt,
+          totalCount: row.totalCount, returnedCount: row.returnedCount,
+        })) };
+    }
+    const marker = prefix + JSON.stringify({ diagnosticOnly: true,
+      atomicWithFailure: false, establishesCauseOrEffects: false, ...projection });
+    return Buffer.byteLength(marker + '\n', 'utf8') <= 4096 ? marker : null;
+  } catch { return null; }
 }
 
 /** The exact OpenCode count element has one numeric count in every locale. */
@@ -144,7 +265,7 @@ export async function verifyColdDashboardConnectedCount({ root, evaluate, send }
     if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(500, remaining)));
   }
   const elapsedMs = Math.round(performance.now() - started);
-  await writeFile(path.join(root, 'cold-dashboard.json'), JSON.stringify({
+  const coldDashboard = {
     schemaVersion: 1,
     platform: process.platform,
     result: outcome,
@@ -153,7 +274,19 @@ export async function verifyColdDashboardConnectedCount({ root, evaluate, send }
     settingsVisited: false,
     liveAccounts: false,
     modelInferenceTested: false,
-  }, null, 2));
+    ...(outcome === 'passed' ? {} : {
+      managementOutcomes: await readColdDashboardManagementOutcomes(root),
+    }),
+  };
+  await writeFile(path.join(root, 'cold-dashboard.json'), JSON.stringify(coldDashboard, null, 2));
+  if (outcome !== 'passed') {
+    try {
+      const marker = 'TEST_COLD_DASHBOARD_FAILURE ' + JSON.stringify({
+        result: coldDashboard.result, managementOutcomes: coldDashboard.managementOutcomes,
+      });
+      if (Buffer.byteLength(marker + '\n', 'utf8') <= 4096) console.error(marker);
+    } catch { /* Preserve the original cold Dashboard assertion. */ }
+  }
   assert.equal(outcome, 'passed', 'Cold Dashboard did not show verified OpenCode connection count');
   const screenshot = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile(path.join(root, 'cold-dashboard.png'), Buffer.from(screenshot.data, 'base64'));
@@ -305,6 +438,24 @@ export async function verifyProviderManageDialogs(evaluate, send, reportStage = 
   return verified;
 }
 
+/**
+ * Electron preload → IPC → main → genuine published runtime; a seeded React fixture cannot
+ * fulfil it. Run it while the passive Dashboard is the only reader: once Settings mounts, its own
+ * provider reads queue ahead of this one inside the same native runtime.
+ */
+export async function readRealDirectoryOverIpc(evaluate) {
+  const ipcStarted = performance.now();
+  const observed = await evaluate('(async () => {' +
+    'const bridge = window.electronAPI?.runtimeProviderManagement;' +
+    'if (!bridge?.loadProviderDirectory) return { missingBridge: true };' +
+    'const result = await bridge.loadProviderDirectory({' +
+      'runtimeId: "opencode", summary: true, projectPath: null, query: null,' +
+      'filter: "connected", limit: 100, cursor: null, refresh: false });' +
+    'return { error: result?.error?.code || null, directory: result?.directory || null };' +
+  '})()');
+  return { observed, ipcElapsedMs: Math.round(performance.now() - ipcStarted) };
+}
+
 export async function verifyRealRuntimeElectron({ root, data, evaluate, send, coldDashboard }) {
   assert(data.realRuntime === true, 'Real runtime E2E must not use the fixture shim');
   // Settings has no collapsing shell; the Dashboard keeps its independent preference.
@@ -358,18 +509,7 @@ export async function verifyRealRuntimeElectron({ root, data, evaluate, send, co
     'Real runtime connected count was not shown in the Settings header');
   const headerReadyMs = Math.round(performance.now() - headerStarted);
 
-  // This invokes Electron preload → IPC → main CLI client → genuine published
-  // runtime. It cannot be fulfilled by a seeded React fixture.
-  const ipcStarted = performance.now();
-  const observed = await evaluate('(async () => {' +
-    'const bridge = window.electronAPI?.runtimeProviderManagement;' +
-    'if (!bridge?.loadProviderDirectory) return { missingBridge: true };' +
-    'const result = await bridge.loadProviderDirectory({' +
-      'runtimeId: "opencode", summary: true, projectPath: null, query: null,' +
-      'filter: "connected", limit: 100, cursor: null, refresh: false });' +
-    'return { error: result?.error?.code || null, directory: result?.directory || null };' +
-  '})()');
-  const ipcElapsedMs = Math.round(performance.now() - ipcStarted);
+  const { observed, ipcElapsedMs } = coldDashboard?.ipc ?? await readRealDirectoryOverIpc(evaluate);
   assert(!observed?.missingBridge, 'Runtime provider preload bridge unavailable');
   assert.equal(observed.error, null, 'Genuine runtime IPC directory request failed');
   const count = verifyRealProviderCountResponse(observed.directory);

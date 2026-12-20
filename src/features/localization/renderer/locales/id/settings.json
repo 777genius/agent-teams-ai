@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "Gunakan langganan Agent Teams AI Anda",
+    "connected": "Terhubung ke Agent Teams AI",
+    "remainingAllowance": "Tersisa {{remaining}} {{unit}}",
+    "signIn": "Masuk",
+    "unlimitedAllowance": "{{unit}} tanpa batas"
+  },
   "tabs": {
     "advanced": {
       "description": "Opsi Power- user: ekspor / impor konfigurasi, reset baku, dan pengubahan konfigurasi mentah.",

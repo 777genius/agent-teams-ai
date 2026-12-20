@@ -4,6 +4,7 @@ import {
   isOpenCodeProviderOAuthBridgeOutdated,
   isOpenCodeRuntimeUsable,
   isOpenCodeSupportInstallProgress,
+  isOpenCodeV1CliMissing,
 } from '@features/runtime-provider-management/renderer';
 import {
   formatRuntimeVersionTransition,
@@ -34,7 +35,8 @@ export function shouldShowOpenCodeInstallAction(
   return (
     !showSkeleton &&
     canManagedInstallChangeOpenCodeRuntime(status) &&
-    (status.updateAvailable === true ||
+    (isOpenCodeV1CliMissing(status) ||
+      status.updateAvailable === true ||
       isOpenCodeFreeTierVersionOutdated(status.version) ||
       (!providerReady && !isOpenCodeRuntimeUsable(status)) ||
       isOpenCodeProviderOAuthBridgeOutdated(status))
@@ -73,7 +75,10 @@ export function getRuntimeInstallLabel(
     return supportPrefix + t('cliStatus.runtimeInstall.installing');
   if (status?.state === 'checking') return supportPrefix + t('cliStatus.runtimeInstall.checking');
   if (status?.state === 'failed') return t('cliStatus.runtimeInstall.retryInstall');
-  if (status && !status.installed && 'compatibleV2Version' in status)
+  if (
+    status &&
+    ((!status.installed && 'compatibleV2Version' in status) || isOpenCodeV1CliMissing(status))
+  )
     return `${t('cliStatus.runtimeInstall.install')} OpenCode V1`;
   if (status?.updateAvailable && status.latestVersion) {
     return status.version

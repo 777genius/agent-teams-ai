@@ -197,15 +197,15 @@ function normalizeDraftEffortForProvider(
 function normalizeDraftModelForProvider(
   value: string | undefined,
   providerId: TeamProviderId | undefined,
-  managedModel?: string
+  managedModelId?: string,
+  managedModelRoute?: string
 ): string | undefined {
   const normalized = normalizeExplicitTeamModelForUi(providerId, value?.trim() ?? '');
   if (!normalized) {
     return undefined;
   }
-  if (normalized === managedModel) {
-    return normalized;
-  }
+  if (normalized === managedModelRoute) return normalized;
+  if (normalized === managedModelId) return managedModelRoute;
 
   const inferredProviderId =
     inferTeamProviderIdFromModel(normalized) ?? inferTeamProviderIdFromModel(value);
@@ -322,7 +322,7 @@ export function buildMembersFromDrafts(
         const scope = options?.gatewayBindings;
         // Native catalog IDs do not identify the execution runtime. Preserve
         // only this participant's current receipt; main still validates custody.
-        const managedModel =
+        const managedBinding =
           providerId === 'opencode' && scope && !scope.pending && !scope.error
             ? scope.bindings?.find(
                 (binding) =>
@@ -330,12 +330,13 @@ export function buildMembersFromDrafts(
                   binding.memberName === name &&
                   binding.managed?.kind === 'gettok' &&
                   binding.managed.runtimeId === providerId
-              )?.managed?.modelId
+              )
             : undefined;
         const normalizedModel = normalizeDraftModelForProvider(
           model,
           providerId ?? options?.inheritedProviderId,
-          managedModel
+          managedBinding?.managed?.modelId,
+          managedBinding?.managedModelRoute
         );
         if (normalizedModel) {
           result.model = normalizedModel;

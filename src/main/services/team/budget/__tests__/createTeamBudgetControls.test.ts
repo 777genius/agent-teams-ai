@@ -387,4 +387,49 @@ describe('team budget composition - no live provider required', () => {
     expect(stop).toHaveBeenCalledExactlyOnceWith('ptc-copy-1');
     expect(warn).not.toHaveBeenCalled();
   });
+
+  it('stops the captured Host runtime when the legacy alive projection is empty', async () => {
+    const status = budgetStatus({ action: 'stop_team', used: 150 });
+    let alive = true;
+    const hostStop = vi.fn(async () => {
+      alive = false;
+    });
+    const legacyStop = vi.fn(async () => undefined);
+    const captured = {
+      runtimeNames: ['host-owned-alpha'],
+      aliveTeams: () => (alive ? ['host-owned-alpha'] : []),
+      ownsTeam: async (name: string) => name === 'host-owned-alpha',
+      stopTeam: hostStop,
+      isTeamAlive: async () => alive,
+    };
+    const captureRuntime = vi.fn(async () => captured);
+    const warn = vi.fn();
+    const controls = createTeamBudgetControls(
+      () => ({
+        getBudgetSettings: async () => ({}),
+        getBudgetStatus: async () => status,
+        refreshSnapshot: async () => undefined,
+      }),
+      {
+        getAliveTeams: () => [],
+        isTeamManagedByThisProfile: async () => false,
+        stopTeam: legacyStop,
+        isTeamAlive: async () => false,
+      },
+      () => ({
+        notifyOnUsageBudgetAlerts: false,
+        notifyOnUsageBudgetWarning: false,
+        notifyOnUsageBudgetCritical: false,
+        notifyOnUsageBudgetNativeToast: false,
+      }),
+      warn,
+      captureRuntime
+    );
+    controls.observer.observe(status);
+    for (let n = 0; n < 40; n++) await Promise.resolve();
+    expect(hostStop).toHaveBeenCalledExactlyOnceWith('host-owned-alpha');
+    expect(captureRuntime).toHaveBeenCalledExactlyOnceWith('alpha');
+    expect(legacyStop).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
 });

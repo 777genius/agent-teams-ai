@@ -11,7 +11,7 @@ const GATEWAY_MESSAGE = GETTOK_PAID_PERIOD_EXHAUSTED.error.message;
 const GATEWAY_FAILURE = `Latest assistant message msg_1 failed with APIError - Payment Required: ${JSON.stringify(
   GETTOK_PAID_PERIOD_EXHAUSTED
 )}`;
-const SUMMARY = `GetTok Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue: ${UPGRADE_URL}`;
+const SUMMARY = `Agent Teams AI Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan to continue: ${UPGRADE_URL}`;
 
 describe('GetTok plan-limit runtime advisories', () => {
   it('classifies the gateway refusal as action-required quota without the provider payload', () => {

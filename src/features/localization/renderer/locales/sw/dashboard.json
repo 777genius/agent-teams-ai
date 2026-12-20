@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "Usanidi wa OpenCode V2 haupo au umeharibika, kwa hiyo timu haziwezi kuanza. Katika sehemu ya OpenCode, bofya \"Finish OpenCode V2 setup\" au \"Reinstall V2 support\", kisha anzisha upya programu. Timu zako hazijaathirika.",
+      "accountSettingsChanged": "Akaunti zako za watoa huduma zilibadilika baada ya timu hizi kusanidiwa, kwa hiyo haziwezi kuanza. Ingia tena kwa akaunti ulizotumia awali, kisha anzisha upya programu. Timu zako hazijaathirika.",
+      "missingComponents": "Baadhi ya faili za programu hazipo, kwa hiyo timu haziwezi kuanza. Pakua na usakinishe toleo jipya zaidi la programu. Timu zako hazijaathirika.",
+      "preparationFailed": "Timu hazikuweza kuanza. Anzisha upya programu ili kujaribu tena. Timu zako hazijaathirika.",
+      "downloadApp": "Pakua toleo jipya zaidi",
+      "restartApp": "Anzisha upya programu",
+      "restarting": "Inaanzisha upya…",
+      "restartFailed": "Imeshindwa kuanzisha upya programu. Ifunge kisha uifungue tena."
+    },
     "actions": {
       "alreadyLoggedIn": "Tayari umeingia?",
       "becomeSponsor": "Kuwa mfadhili",
@@ -294,7 +304,7 @@
       "label": "Chanzo cha matumizi",
       "all": "Vyote",
       "other": "Vingine",
-      "getTokHistory": "Historia ya GetTok inaweza kubadilika baada ya malipo kuhesabiwa kwa kuchelewa. Kiwango kinachopatikana cha usajili kinaonyeshwa kwenye kadi ya GetTok."
+      "getTokHistory": "Historia ya Agent Teams AI inaweza kubadilika baada ya malipo kuhesabiwa kwa kuchelewa. Kiwango kinachopatikana cha usajili kinaonyeshwa kwenye kadi ya Agent Teams AI."
     },
     "title": "Matumizi",
     "gateway": {

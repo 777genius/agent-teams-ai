@@ -589,6 +589,51 @@ function gatewayState(
 }
 
 describe('TokenUsageAnalyticsService gateway health', () => {
+  it.each([undefined, '2026-06-29T05:00:00.000Z'])(
+    'requires an import covering a same-clock rebind after receipt %s',
+    async (coveredReceipt) => {
+      const timestamp = '2026-06-29T05:00:00.000Z';
+      const source = gatewaySource({ lastBoundAt: timestamp, lastIssuedBoundAt: timestamp });
+      const ledger = new MemoryLedgerRepository();
+      await ledger.commitImportBatch({
+        events: [],
+        sourceStates: [
+          gatewayState({
+            lastSuccessfulAt: timestamp,
+            lastSuccessfulBindingReceipt: coveredReceipt,
+          }),
+        ],
+      });
+      const service = new TokenUsageAnalyticsService({
+        ledger,
+        discovery: { discoverAppRuns: async () => [] },
+        importers: [],
+        clock: { now: () => new Date(NOW) },
+        gatewayUsage: { listSources: async () => [source], readUsageDay: async () => [] },
+      });
+      expect((await service.getSnapshot()).degraded).toBe(coveredReceipt === undefined);
+
+      source.lastIssuedBoundAt = '2026-06-29T05:00:00.001Z';
+      const pending = await service.getSnapshot();
+      expect(pending.degraded).toBe(true);
+      expect(pending.gatewayLastSuccessfulAt).toBeUndefined();
+      expect((await service.getBudgetStatus()).degraded).toBe(true);
+
+      await ledger.commitImportBatch({
+        events: [],
+        sourceStates: [
+          gatewayState({
+            lastSuccessfulAt: timestamp,
+            lastSuccessfulBindingReceipt: source.lastIssuedBoundAt,
+          }),
+        ],
+      });
+      const complete = await service.getSnapshot();
+      expect(complete.degraded).toBe(false);
+      expect(complete.gatewayLastSuccessfulAt).toBe(timestamp);
+    }
+  );
+
   it('degrades the snapshot and gateway budgets when a gateway source state is degraded', async () => {
     const ledger = new MemoryLedgerRepository();
     await ledger.commitImportBatch({

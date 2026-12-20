@@ -6,11 +6,13 @@ on:
     paths:
       - '.github/workflows/windows-product-teammate-console-e2e.yml'
       - 'scripts/e2e/windows-product-teammate-restart.mjs'
+      - 'scripts/e2e/opencode-diagnostics/windows-build-environment*.mjs'
   push:
     branches: [main]
     paths:
       - '.github/workflows/windows-product-teammate-console-e2e.yml'
       - 'scripts/e2e/windows-product-teammate-restart.mjs'
+      - 'scripts/e2e/opencode-diagnostics/windows-build-environment*.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,11 +23,18 @@ concurrency:
 
 jobs:
   real-product-synthetic-boundary:
-    runs-on: windows-latest
+    # Keep the native product fixture on the supported VS2022 build image.
+    # The rolling VS18 CL compiler-ID task failed before Host publication.
+    runs-on: windows-2022
     timeout-minutes: 55
     env:
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
+      CMAKE_GENERATOR: Visual Studio 17 2022
     steps:
+      - name: Enable Windows long paths
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.longpaths true
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -39,6 +48,8 @@ jobs:
         run: |
           node scripts/ci/install-dependencies-with-retry.mjs
           node scripts/ensure-electron-install.cjs --strict
+      - name: Build captured Host and ledger prerequisites
+        run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Stage checksum-pinned released orchestrator
         env:
           GH_TOKEN: ${{ secrets.RUNTIME_BUILD_DISPATCH_TOKEN }}
@@ -50,7 +61,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ensure-terminal-platform-runtime.mjs
       - name: Validate native teammate restart script syntax
-        run: node --check scripts/e2e/windows-product-teammate-restart.mjs
+        run: |
+          node --check scripts/e2e/windows-product-teammate-restart.mjs
+          node --test scripts/e2e/opencode-diagnostics/windows-build-environment.test.mjs
+      # Preserve the normal toolchain in the existing isolated environment allowlist.
+      - name: Initialize Windows native build environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
       - name: Native product IPC teammate restart and shell tools against loopback model
         env:
           WINDOWS_PRODUCT_CONSOLE_EVIDENCE: ${{ runner.temp }}/windows-product-console-e2e

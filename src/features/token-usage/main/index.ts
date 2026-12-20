@@ -2,6 +2,7 @@
 export {
   assertTeamBudgetLaunchAllowed,
   evaluateTeamBudgetEnforcement,
+  TeamBudgetLaunchRefusal,
 } from '../core/domain/teamBudgetEnforcement';
 export { registerTokenUsageHttp } from './adapters/input/http/registerTokenUsageHttp';
 export {

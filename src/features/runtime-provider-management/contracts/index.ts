@@ -1,3 +1,4 @@
+export type * from './accountSelection';
 export type * from './api';
 export * from './channels';
 export type { RuntimeErrorDetails } from './errorDiagnostics';

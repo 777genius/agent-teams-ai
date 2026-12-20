@@ -14,7 +14,7 @@ import {
   packagedTarget,
   prepareExistingProject,
   preparePackagedProfile,
-  runtimeProvenance,
+  packagedHostProvenance,
 } from '../opencode-diagnostics/packaged.mjs';
 import {
   assertPortAvailable,
@@ -23,7 +23,14 @@ import {
   processes,
   sameIdentity,
 } from '../opencode-diagnostics/platform.mjs';
+import { readCreateCheckDiagnostics } from '../opencode-diagnostics/real-runtime-diagnostics.mjs';
 import { clickNativeControl } from './native-click.ts';
+import {
+  projectPackagedStatusFailure,
+  readProviderUiDiagnostics,
+  startProviderUiDiagnostics,
+  verifiedCompatibleProviderSummary,
+} from './provider-ui-diagnostics.mjs';
 
 const { executable } = packagedArguments(process.argv.slice(2));
 const root = await mkdtemp(path.join(os.tmpdir(), 'anthropic-compatible-status-state-'));
@@ -36,7 +43,7 @@ const data = {
   project: path.join(root, 'test-project'),
   artifact: await packagedArtifact(executable),
 };
-const evidence = { passed: false, issue: 684, artifact: data.artifact, steps: [], requests: [] };
+const evidence = { passed: false, issue: 684, artifact: data.artifact, steps: [], requests: [], rendererErrors: [] };
 const token = `issue684-${randomBytes(18).toString('hex')}`;
 const model = 'issue684-compatible-model';
 let app;
@@ -59,6 +66,13 @@ class Cdp {
     this.pending = new Map();
     socket.on('message', (raw) => {
       const message = JSON.parse(String(raw));
+      if (message.method === 'Runtime.exceptionThrown' && evidence.rendererErrors.length < 20) {
+        const detail = message.params?.exceptionDetails;
+        evidence.rendererErrors.push({
+          at: new Date().toISOString(),
+          message: redact(detail?.exception?.description ?? detail?.text ?? 'Renderer exception').slice(0, 4000),
+        });
+      }
       const request = this.pending.get(message.id);
       if (!request) return;
       this.pending.delete(message.id);
@@ -215,21 +229,54 @@ try {
     };
     evidence.requests.push(request);
     if (req.method === 'POST' && url.pathname === '/v1/messages') {
-      // Existing direct-credential preflight runs a one-shot diagnostic. The
-      // catalog-only test endpoint intentionally does not answer model prompts.
-      let body = '';
+      const chunks = [];
+      let bytes = 0;
+      req.on('error', () => res.destroy());
       req.on('data', (chunk) => {
-        if (body.length < 65536) body += chunk.toString();
+        bytes += chunk.length;
+        if (bytes <= 65536) chunks.push(chunk);
       });
       req.on('end', () => {
+        const refuse = (status, message) => {
+          res.writeHead(status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message } }));
+        };
+        if (!authorized) return refuse(401, 'Unauthorized');
+        if (bytes > 65536) return refuse(413, 'TEST model probe body exceeds bound');
+        let parsed;
         try {
-          const parsed = JSON.parse(body);
-          request.model = typeof parsed.model === 'string' ? parsed.model : null;
+          parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         } catch {
-          request.model = null;
+          return refuse(400, 'Invalid TEST model probe');
         }
-        res.writeHead(authorized ? 404 : 401, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: authorized ? 'Not found' : 'Unauthorized' } }));
+        request.model = typeof parsed?.model === 'string' ? parsed.model : null;
+        const messages = Array.isArray(parsed?.messages) ? parsed.messages : [];
+        const content = messages.findLast((message) => message?.role === 'user')?.content;
+        const text = typeof content === 'string' ? content
+          : Array.isArray(content) && content.every((part) => part?.type === 'text' && typeof part.text === 'string')
+          ? content.map((part) => part.text).join('\n') : '';
+        const prompt = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+        const noTools = parsed?.tools === undefined || (Array.isArray(parsed.tools) && parsed.tools.length === 0);
+        if (request.model !== model || parsed?.stream !== true || !noTools ||
+          prompt !== 'Reply only OK. Do not use tools, access files or run commands.')
+          return refuse(404, 'Not found');
+        const sequence = evidence.requests.filter((row) => row.probeAccepted === true).length + 1;
+        if (sequence > 8) return refuse(429, 'Finite TEST model probe budget exhausted');
+        request.probeAccepted = true;
+        // The actual native SDK consumes this finite API stream and produces its
+        // own text/result evidence. No Host result or Team execution is simulated.
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        const emit = (type, value) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
+        emit('message_start', { message: { id: `msg_TEST_status_${sequence}`, type: 'message',
+          role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null,
+          usage: { input_tokens: 20, output_tokens: 0 } } });
+        emit('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+        emit('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'OK' } });
+        emit('content_block_stop', { index: 0 });
+        emit('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null },
+          usage: { output_tokens: 2 } });
+        emit('message_stop', {});
+        res.end();
       });
       return;
     }
@@ -305,12 +352,18 @@ try {
     `App startup failed: ${redact(startup.error ?? startup.phase)}`
   );
   record('startup-ready');
+  const discoveryDeadline = Date.now() + 120000;
   const discovery = await cdp.probe(
     'discovery',
     'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
   );
-  evidence.runtime = await runtimeProvenance(discovery, data, 'orchestrator');
   assert(discovery.installed && !discovery.launchError, 'Pinned packaged runtime did not resolve');
+  evidence.runtime = await packagedHostProvenance({ ...data, platform: process.platform }, () => {
+    const remaining = discoveryDeadline - Date.now();
+    assert(remaining > 0, 'Original packaged discovery budget exhausted');
+    return cdp.probe('hostHealth',
+      'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})', remaining);
+  }, { main: appIdentity });
   record('packaged-runtime-resolved');
   // Stage only the new disposable project through the app's public test API.
   await cdp.probe(
@@ -345,6 +398,7 @@ try {
   await cdp.fill('#anthropic-compatible-base-url', baseUrl);
   await cdp.fill('#anthropic-compatible-auth-token', token);
   record('settings-fields-entered');
+  await cdp.evaluate(startProviderUiDiagnostics);
   await cdp.clickText('Save endpoint', 'document.querySelector("[role=dialog]")');
   await cdp.wait(
     `window.electronAPI.config.get().then(config => {
@@ -376,7 +430,7 @@ try {
     'saved token input cleared'
   );
   evidence.settingsSummary = await cdp.wait(
-    '(() => { const root=document.querySelector("[data-testid=provider-runtime-summary]"); const label=[...(root?.querySelectorAll("span") ?? [])].find(e => /compatible/i.test(e.textContent)); return label && getComputedStyle(label).color === "rgb(74, 222, 128)" ? label.textContent.trim() : null; })()',
+    verifiedCompatibleProviderSummary,
     'Settings verified status'
   );
   await cdp.shot('settings-saved');
@@ -513,6 +567,15 @@ try {
 } finally {
   if (cdp) {
     try {
+      evidence.providerUiDiagnostics = await cdp.evaluate(readProviderUiDiagnostics);
+      evidence.endpointAtCompletion = await cdp.evaluate(`window.electronAPI.config.get().then(config => ({
+        enabled: config.providerConnections.anthropic.compatibleEndpoint.enabled,
+        baseUrl: config.providerConnections.anthropic.compatibleEndpoint.baseUrl,
+      }))`);
+    } catch {
+      /* diagnostics are best-effort; preserve the independent screenshot attempt */
+    }
+    try {
       await cdp.shot('final-state');
     } catch {
       /* renderer may have exited */
@@ -562,6 +625,12 @@ try {
     await new Promise((resolve) => mock.close(resolve));
   }
   if (app) await writeFile(path.join(evidenceRoot, 'desktop.log'), redact(log.join('')));
+  if (!evidence.passed) {
+    try {
+      if (projectPackagedStatusFailure(evidence)?.lastPhase === 'create-team-model-selected')
+        evidence.createCheckDiagnostics = await readCreateCheckDiagnostics(data.userData);
+    } catch { /* Keep the original failure and owned cleanup; never export raw logs. */ }
+  }
   try {
     await rm(root, { recursive: true, force: true });
     record('test-profile-removed');
@@ -571,5 +640,10 @@ try {
     process.exitCode = 1;
   }
   await persist();
+  if (!evidence.passed) {
+    try {
+      console.log('TEST_ANTHROPIC_PACKAGED_FAILURE ' + JSON.stringify(projectPackagedStatusFailure(evidence)));
+    } catch { /* Preserve the original failure and completed cleanup if observation fails. */ }
+  }
   console.log(`Evidence: ${evidenceRoot}`);
 }

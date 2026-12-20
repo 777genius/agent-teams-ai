@@ -18,6 +18,7 @@ export interface ConnectionInfoV1 {
     transport: 'httpStream';
     url: string | null;
     generation: number;
+    authentication?: 'bearer';
   };
   control: { status: ConnectionStatus };
   cdp: {
@@ -50,11 +51,18 @@ export interface ExternalAgentConfirmation {
 export interface ExternalAgentConnectionApi {
   getConnectionInfo(): Promise<ConnectionInfoV1>;
   retryConnection(): Promise<ConnectionInfoV1>;
+  /** Private renderer Copy action, never included in discovery or ordinary HTTP responses. */
+  getMcpRegistration?(expected: AppConnectionContext): Promise<McpRegistrationCredential>;
   getPendingConfirmation?(): Promise<ExternalAgentConfirmation | null>;
   dismissConfirmation?(id: string): Promise<void>;
   onConfirmation?(listener: (confirmation: ExternalAgentConfirmation | null) => void): () => void;
   /** Native desktop execution; deliberately unavailable in browser/server mode. */
   directRun?: ExternalAgentRunApi;
+}
+
+export interface McpRegistrationCredential {
+  context: AppConnectionContext;
+  token: string;
 }
 
 export type ExternalAgentRunProvider = 'anthropic' | 'codex';
@@ -94,6 +102,7 @@ export const EXTERNAL_AGENT_RUN_CHANNELS = {
 export const EXTERNAL_AGENT_CONNECTION_CHANNELS = {
   getInfo: 'external-agent-connection:getInfo',
   retry: 'external-agent-connection:retry',
+  registration: 'external-agent-connection:registration',
   confirmation: 'external-agent-connection:confirmation',
   getConfirmation: 'external-agent-connection:getConfirmation',
   dismissConfirmation: 'external-agent-connection:dismissConfirmation',
@@ -103,3 +112,7 @@ export const EXTERNAL_AGENT_RENDERER_MARKER = '__AGENT_TEAMS_CONNECTION_CONTEXT_
 export const BOUND_CONTROL_CONTEXT_HEADER = 'x-agent-teams-app-context';
 export const BOUND_CONTROL_URL_ENV = 'AGENT_TEAMS_BOUND_CONTROL_URL';
 export const BOUND_CONTROL_CONTEXT_ENV = 'AGENT_TEAMS_BOUND_CONTEXT_JSON';
+export const MCP_BRIDGE_TOKEN_HEADER = 'x-agent-teams-mcp-bridge';
+export const MCP_BRIDGE_TOKEN_ENV = 'AGENT_TEAMS_MCP_BRIDGE_TOKEN';
+export const MCP_REGISTRATION_TOKEN_ENV = 'AGENT_TEAMS_MCP_REGISTRATION_TOKEN';
+export const MCP_BACKEND_OWNER_ENV = 'AGENT_TEAMS_MCP_BACKEND_OWNER';

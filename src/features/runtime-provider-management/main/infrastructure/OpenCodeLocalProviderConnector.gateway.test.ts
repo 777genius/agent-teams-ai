@@ -76,6 +76,136 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
   const readConfig = async (): Promise<TestConfig> => parse(await fs.readFile(configPath, 'utf8'));
   const credentialPath = (reference: string): string => reference.slice('{file:'.length, -1);
 
+  it('serializes private config read-modify-write across independent Desktop owners', async () => {
+    const peer = new OpenCodeLocalProviderConnector({
+      homePath: home,
+      environment: {},
+      fetchImpl,
+      privateNetworkApprovalStore: approvalStore,
+    });
+    const [first, second] = await Promise.all([
+      connector.configureGatewayProvider(input(), target),
+      peer.configureGatewayProvider(input('source-2'), {
+        ...target,
+        gatewayUsageRef: 'source-2',
+      }),
+    ]);
+    const config = await readConfig();
+    expect(config.provider[first.providerId]).toBeDefined();
+    expect(config.provider[second.providerId]).toBeDefined();
+    expect(config.provider[first.providerId].options.apiKey).not.toBe(
+      config.provider[second.providerId].options.apiKey
+    );
+    expect(
+      await fs.readFile(credentialPath(config.provider[first.providerId].options.apiKey), 'utf8')
+    ).toBe('test-gateway-secret');
+    expect(
+      await fs.readFile(credentialPath(config.provider[second.providerId].options.apiKey), 'utf8')
+    ).toBe('test-gateway-secret');
+  });
+
+  const createLegacyArtifact = async () => {
+    await connector.configureGatewayProvider(input(), target);
+    const reference = (await readConfig()).provider[providerId()].options.apiKey;
+    const directory = path.dirname(credentialPath(reference));
+    const markerPath = path.join(
+      directory,
+      (await fs.readdir(directory)).find((name) => name.endsWith('.owner.json'))!
+    );
+    const marker = JSON.parse(await fs.readFile(markerPath, 'utf8'));
+    const legacyDigest = createHash('sha256')
+      .update(JSON.stringify([input().baseUrl, input().apiKey]))
+      .digest('hex');
+    expect(marker.inputFingerprintKdf).toMatchObject({ version: 1 });
+    expect(marker.inputDigest).not.toBe(legacyDigest);
+    marker.inputDigest = legacyDigest;
+    delete marker.inputFingerprintKdf;
+    await fs.writeFile(markerPath, `${JSON.stringify(marker)}\n`);
+    return { markerPath, reference, marker };
+  };
+
+  it('reuses an unchanged legacy artifact after restart without migrating its original proof', async () => {
+    const { markerPath, reference, marker } = await createLegacyArtifact();
+    const retainedConfig = await fs.readFile(configPath, 'utf8');
+    const retainedMarker = await fs.readFile(markerPath, 'utf8');
+    const retainedCredential = await fs.readFile(credentialPath(reference), 'utf8');
+    const restarted = new OpenCodeLocalProviderConnector({
+      homePath: home,
+      environment: {},
+      fetchImpl,
+    });
+    await expect(restarted.configureGatewayProvider(input(), target)).resolves.toEqual({
+      providerId: providerId(),
+      modelRoute: `${providerId()}/test-model`,
+    });
+    expect(await fs.readFile(configPath, 'utf8')).toBe(retainedConfig);
+    expect(await fs.readFile(markerPath, 'utf8')).toBe(retainedMarker);
+    expect(await fs.readFile(credentialPath(reference), 'utf8')).toBe(retainedCredential);
+
+    fetchImpl.mockImplementation(
+      async () => new Response(JSON.stringify({ data: [{ id: 'next-model' }] }))
+    );
+    await restarted.configureGatewayProvider(
+      { ...input(), defaultModelId: 'next-model', modelIds: ['next-model'] },
+      target
+    );
+    const updated = JSON.parse(await fs.readFile(markerPath, 'utf8'));
+    expect(updated.inputDigest).toBe(marker.inputDigest);
+    expect(updated.inputFingerprintKdf).toBeUndefined();
+    expect((await readConfig()).provider[providerId()].models).toEqual({
+      'test-model': {},
+      'next-model': {},
+    });
+    expect(await fs.readFile(credentialPath(reference), 'utf8')).toBe(retainedCredential);
+  });
+
+  it.each(['key', 'endpoint', 'proof', 'owner', 'config'] as const)(
+    'refuses legacy artifact reuse after its %s changes without rewriting files',
+    async (changed) => {
+      const { markerPath, reference, marker } = await createLegacyArtifact();
+      const request = input();
+      if (changed === 'key') request.apiKey = 'TEST-synthetic-changed-key';
+      if (changed === 'endpoint') request.baseUrl = 'https://changed.example/v1';
+      if (changed === 'proof' || changed === 'owner') {
+        if (changed === 'proof') marker.inputDigest = '0'.repeat(64);
+        else marker.gatewayUsageRef = 'TEST-different-owner';
+        await fs.writeFile(markerPath, `${JSON.stringify(marker)}\n`);
+      }
+      if (changed === 'config') {
+        const config = await readConfig();
+        config.provider[providerId()].options.baseURL = 'https://changed.example/v1';
+        await fs.writeFile(configPath, `${JSON.stringify(config)}\n`);
+      }
+      const retainedConfig = await fs.readFile(configPath, 'utf8');
+      const retainedMarker = await fs.readFile(markerPath, 'utf8');
+      const retainedCredential = await fs.readFile(credentialPath(reference), 'utf8');
+      await expect(connector.configureGatewayProvider(request, target)).rejects.toMatchObject({
+        code: 'config-conflict',
+      });
+      expect(await fs.readFile(configPath, 'utf8')).toBe(retainedConfig);
+      expect(await fs.readFile(markerPath, 'utf8')).toBe(retainedMarker);
+      expect(await fs.readFile(credentialPath(reference), 'utf8')).toBe(retainedCredential);
+    }
+  );
+
+  it.each([null, false, { version: 2, salt: '0'.repeat(32) }])(
+    'refuses a present invalid KDF descriptor %j instead of downgrading to legacy',
+    async (descriptor) => {
+      const { markerPath, reference, marker } = await createLegacyArtifact();
+      marker.inputFingerprintKdf = descriptor;
+      await fs.writeFile(markerPath, `${JSON.stringify(marker)}\n`);
+      const retainedConfig = await fs.readFile(configPath, 'utf8');
+      const retainedMarker = await fs.readFile(markerPath, 'utf8');
+      const retainedCredential = await fs.readFile(credentialPath(reference), 'utf8');
+      await expect(connector.configureGatewayProvider(input(), target)).rejects.toMatchObject({
+        code: 'write-failed',
+      });
+      expect(await fs.readFile(configPath, 'utf8')).toBe(retainedConfig);
+      expect(await fs.readFile(markerPath, 'utf8')).toBe(retainedMarker);
+      expect(await fs.readFile(credentialPath(reference), 'utf8')).toBe(retainedCredential);
+    }
+  );
+
   it('keeps immutable source artifacts, private credentials and user defaults across concurrent writes', async () => {
     const [first, second] = await Promise.all([
       connector.configureGatewayProvider(input(), target),
@@ -101,6 +231,33 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
     ).rejects.toMatchObject({ code: 'config-conflict' });
   });
 
+  const replayStates =
+    process.platform === 'win32'
+      ? (['changed', 'missing'] as const)
+      : (['changed', 'missing', 'symlink'] as const);
+  it.each(replayStates)(
+    'refuses immutable source replay when its owned credential is %s',
+    async (state) => {
+      await connector.configureGatewayProvider(input(), target);
+      const original = await fs.readFile(configPath, 'utf8');
+      const stored = credentialPath((await readConfig()).provider[providerId()].options.apiKey);
+      if (state === 'changed') {
+        await fs.writeFile(stored, 'xest-gateway-secret');
+      } else {
+        await fs.unlink(stored);
+        if (state === 'symlink') {
+          const foreign = path.join(home, 'TEST-foreign-key');
+          await fs.writeFile(foreign, 'test-gateway-secret');
+          await fs.symlink(foreign, stored);
+        }
+      }
+      await expect(connector.configureGatewayProvider(input(), target)).rejects.toMatchObject({
+        code: 'config-conflict',
+      });
+      expect(await fs.readFile(configPath, 'utf8')).toBe(original);
+    }
+  );
+
   it('adds a new model route without changing the credential or deleting a live old route', async () => {
     await connector.configureGatewayProvider(input(), target);
     const reference = (await readConfig()).provider[providerId()].options.apiKey;
@@ -118,6 +275,24 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
     expect(await connector.retireGatewayProvider({ ...target, providerId: providerId() })).toEqual({
       retired: true,
     });
+  });
+
+  it('leaves the pinned config untouched when existing routes are prepared again', async () => {
+    const source = (ref: string) => ({ ...target, gatewayUsageRef: ref });
+    await connector.configureGatewayProvider(input(), target);
+    await connector.configureGatewayProvider(input('source-2'), source('source-2'));
+    // A Launch model check pins this physical identity and these exact bytes.
+    const observe = async () => {
+      const stat = await fs.lstat(configPath, { bigint: true });
+      const identity = [stat.dev, stat.ino, stat.mode, stat.uid, stat.size, stat.mtimeNs];
+      return [...identity, stat.ctimeNs, stat.nlink, await fs.readFile(configPath, 'utf8')];
+    };
+    const pinned = await observe();
+    await connector.configureGatewayProvider(input(), target);
+    await connector.configureGatewayProvider(input('source-2'), source('source-2'));
+    expect(await observe()).toEqual(pinned);
+    await connector.configureGatewayProvider(input('source-3'), source('source-3'));
+    expect(await observe()).not.toEqual(pinned);
   });
 
   it('retire deletes only owned entry and credential and remains idempotent after restart', async () => {

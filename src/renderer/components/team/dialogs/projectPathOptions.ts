@@ -100,6 +100,28 @@ export function isLaunchPreflightProjectSelectionReady({
   );
 }
 
+/**
+ * A launch without any project is final once the project list has loaded and no navigation default is
+ * still waiting to be applied: nothing would ever resolve it, so a click must not queue and time out.
+ */
+export function isLaunchProjectMissing({
+  effectiveCwd,
+  cwdMode,
+  projectsLoading,
+  defaultProjectPath,
+  appliedDefaultProjectPath,
+}: {
+  effectiveCwd: string;
+  cwdMode: 'project' | 'custom';
+  projectsLoading: boolean;
+  defaultProjectPath?: string | null;
+  appliedDefaultProjectPath: string | null;
+}): boolean {
+  if (effectiveCwd) return false;
+  if (cwdMode === 'custom') return true;
+  return !projectsLoading && (!defaultProjectPath || appliedDefaultProjectPath !== null);
+}
+
 export function findProjectPathProjectByPath(
   projects: readonly ProjectPathProject[],
   projectPath: string

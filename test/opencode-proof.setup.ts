@@ -5,9 +5,9 @@ import { assertOwnedSmokeEnvironment } from './main/services/team/openCodeMixedT
 // Preserve validated HOME/USERPROFILE and leave cleanup to the owning wrapper.
 // Guard in setup also runs before live test modules import application services.
 const kind = process.env.OPENCODE_E2E_FULL_TEAM === '1' ? 'FULL' : 'MIXED';
-await assertOwnedSmokeEnvironment(process.env, kind);
+await assertOwnedSmokeEnvironment(process.env, kind, 'setup');
 beforeEach(async () => {
-  await assertOwnedSmokeEnvironment(process.env, kind);
+  await assertOwnedSmokeEnvironment(process.env, kind, 'before-each');
 });
 
 // Sentry's Electron imports require a real Electron process. Keep only the essential stubs.
