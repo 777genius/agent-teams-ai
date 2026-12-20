@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 
 import {
@@ -217,13 +217,15 @@ describe('issue #443 Desktop real child-process wire contract', () => {
 
     const traces = await fake.traces();
     expect(traces.map((trace) => trace.kind)).toEqual(['provider-status', 'provider-models']);
-    expect(traces.every((trace) => trace.cwd === fake.project)).toBe(true);
+    expect(traces[0].cwd).toBe(process.platform === 'darwin' ? await realpath(homedir()) : fake.project);
+    expect(traces[1].cwd).toBe(fake.project);
     expect(traces[0].argv).toEqual([
       'runtime',
       'status',
       '--json',
       '--provider',
       'opencode',
+      ...(process.platform === 'darwin' ? ['--project-path', fake.project] : []),
     ]);
     expect(traces[1].argv).toContain('deepinfra');
     assertProcessesExited(traces);
