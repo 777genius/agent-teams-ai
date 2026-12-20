@@ -113,3 +113,32 @@ test('a throw in the bracketed work or in its closing check leaves no bracket op
   closing.check();
   assert.equal(closing.calls(), 2, 'no bracket survives a refused closing check');
 });
+
+test('a refusal under a file lock is not kept: the check after the lock runs again and refuses', () => {
+  const g = counted();
+  assert.throws(() => withCheckBracket(() => {
+    g.check();
+    g.lose();
+    try {
+      verificationLockFence(() => g.check());
+    } catch {
+      // The caller ignores the refusal under the lock; the next check must not be skipped.
+    }
+    g.check();
+  }), /TEST-lost/);
+  assert.equal(g.calls(), 3, 'opening, refused under the lock, refused again after it');
+});
+
+test('a reset inside a nested lock fence also resets every outer bracket level', () => {
+  const g = counted();
+  withCheckBracket(() => {
+    g.check();
+    verificationLockFence(() => {
+      g.check();
+      verificationLockFence(() => verificationBarrier());
+      g.check();
+    });
+    g.check();
+  });
+  assert.equal(g.calls(), 5, 'opening, under the outer lock, after the inner reset, after the locks, closing');
+});

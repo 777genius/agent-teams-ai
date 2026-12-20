@@ -270,6 +270,8 @@ export function verificationFence<T>(run: () => T): T {
  * nothing it observed before the lock: every check under the lock runs in full (its repeats under
  * the same lock may still be skipped), and the bracket's closing check repeats it after release.
  * Without an effect or failure under the lock the outer bracket then resumes as before it.
+ * A Team write under the lock (TeamOwnerStore noteOriginalWrite) does not reset the bracket itself;
+ * the bracket's closing check covers it.
  */
 export function verificationLockFence<T>(run: () => T): T {
   const open = bracket;
