@@ -1380,8 +1380,6 @@ test('report lookup waits for the queued log line and fails closed when it never
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-const v2Disclaimer =
-  'capabilities_pending: V2 catalog reads do not qualify authentication, team launch or one-shot execution.';
 const nativePath = 'C:\\TEST-packaged\\user-data\\runtimes\\opencode\\bin\\opencode.exe';
 const knownModels = ['opencode/known-one', 'opencode/known-two'];
 
@@ -1390,14 +1388,12 @@ function v2ReadEvidence() {
     providerId: 'opencode', supported: true, statusCheckOutcome: 'model_only',
     verificationState: 'unknown', authenticated: false,
     capabilities: { teamLaunch: false, oneShot: false },
-    statusMessage: 'OpenCode V2 catalog available; capabilities_pending',
+    statusMessage: 'Native model catalog loaded. Test a model to verify access.',
     models: [...knownModels],
-    externalRuntimeDiagnostics: [{ id: 'cli-bin', detected: true, detailMessage: nativePath }],
     modelCatalog: {
       schemaVersion: 1, providerId: 'opencode', source: 'app-server', status: 'stale',
       models: knownModels.map((id) => ({ id })),
-      diagnostics: { configReadState: 'ready', appServerState: 'healthy',
-        code: 'capabilities_pending', message: 'capabilities_pending' },
+      diagnostics: { configReadState: 'ready', appServerState: 'healthy' },
     },
   };
   return [
@@ -1413,7 +1409,7 @@ function v2Directory(summary = true) {
   return {
     schemaVersion: 1, runtimeId: 'opencode',
     directory: {
-      runtimeId: 'opencode', diagnostics: [summary ? 'capabilities_pending' : v2Disclaimer],
+      runtimeId: 'opencode', diagnostics: [],
       entries: [{ providerId: 'opencode', state: 'available',
         modelCount: summary ? null : 2, sources: ['seed', 'inventory'],
         metadata: { hasKnownModels: !summary } }],
@@ -1452,7 +1448,8 @@ test('V2 catalog disclaimers require managed identity and both successful native
     (e) => { e[3][1].modelCatalog.diagnostics.configReadState = 'failed'; },
     (e) => { e[3][1].statusCheckOutcome = 'transient_error'; },
     (e) => { e[3][1].capabilities.teamLaunch = true; },
-    (e) => { e[3][1].externalRuntimeDiagnostics[0].detailMessage = 'C:\\foreign\\opencode.exe'; },
+    (e) => { e[3][1].statusMessage = 'OpenCode V2 catalog available; capabilities_pending'; },
+    (e) => { e[3][0].modelCatalog.diagnostics.code = 'capabilities_pending'; },
     (e) => { e[3][1].models = []; e[3][1].modelCatalog.models = []; },
     (e) => { e[3][1].modelCatalog.models.pop(); },
   ]) {
@@ -1469,7 +1466,6 @@ test('V2 catalog disclaimers require managed identity and both successful native
     (e) => { delete e[0].sourceRevision; },
     (e) => { e[0].binaryPath = 'C:\\foreign\\opencode.exe'; },
     (e) => { e[1].source = 'captured-host'; },
-    (e) => { e[3][0].externalRuntimeDiagnostics[0].detailMessage = 'C:\\foreign\\opencode.exe'; },
   ]) {
     const invalid = structuredClone(captured);
     invalidate(invalid);
@@ -1489,9 +1485,8 @@ test('verified V2 summary settles immediately but V1, missing proof and addition
   assert.equal(await waitForSettledDirectory(async () => { calls++; return summary; }, 1000,
     expectation), summary);
   assert.equal(calls, 1);
-  assert.throws(() => assertSettledDirectoryPage(summary.directory), /Pending\/degraded/);
-  for (const diagnostics of [[], ['capabilities_pending', 'capabilities_pending'],
-    ['capabilities_pending', 'OpenCode inventory probe timed out after 60000ms'], [v2Disclaimer]]) {
+  for (const diagnostics of [['capabilities_pending'],
+    ['OpenCode inventory probe timed out after 60000ms']]) {
     const response = structuredClone(summary);
     response.directory.diagnostics = diagnostics;
     await assert.rejects(waitForSettledDirectory(async () => response, 1000, expectation),
@@ -1517,7 +1512,6 @@ test('V2 measured UI still requires its own fresh complete model pages and exact
   ];
   const completed = { state: 'ready', models: [...knownModels] };
   assert.deepEqual((await qualifyUIRefresh(records, completed, expectation)).modelIds, knownModels);
-  await assert.rejects(qualifyUIRefresh(records, completed), /Pending\/degraded/);
   for (const invalidate of [
     (r) => { r[1].response.models.catalogState = 'stale'; },
     (r) => { delete r[1].response.models.catalogState; },
@@ -1542,7 +1536,6 @@ test('V2 full directory disclaimer never qualifies seed-only or failed inventory
   const observation = { overflow: false, records: [catalogRecord('loadProviderDirectory', full,
     { summary: false })] };
   assert.doesNotThrow(() => assertSettledDirectoryPage(full.directory, expectation, false));
-  assert.throws(() => assertSettledDirectoryPage(full.directory), /Pending\/degraded/);
   assert.equal(settingsRefreshSettled(observation, 1000, 500, expectation), true);
   assert.equal(settingsRefreshFailure(observation, expectation), null);
   for (const invalidate of [
@@ -1605,28 +1598,22 @@ test('V2 full settings accepts native provider provenance but rejects seed/confi
   failed.records[0].response.error = { message: 'actual native failure' };
   assert.equal(settingsRefreshSettled(failed, 1000, 500, expectation), false);
   assert.equal(settingsRefreshFailure(failed, expectation)?.category, 'runtime-error');
-  // An unverified/V1 caller cannot use this V2-only disclaimer allowance.
-  assert.equal(settingsRefreshSettled(observation, 1000), false);
-  assert.equal(settingsRefreshFailure(observation)?.category, 'native-diagnostics');
 });
 
 test('V2 settings requires the same native identity and an actually observed fallback model', () => {
   const expectation = qualifyCatalogReadExpectation(...v2ReadEvidence());
   const response = {
     schemaVersion: 1, runtimeId: 'opencode', view: {
-      runtimeId: 'opencode', runtime: { state: 'needs-auth', version: '2.1.4', cliPath: nativePath },
+      runtimeId: 'opencode', runtime: { state: 'needs-auth', version: null, cliPath: null },
       providers: [{ providerId: 'opencode' }],
       configuredModels: [],
       fallbackModel: knownModels[0],
-      diagnostics: [v2Disclaimer],
+      diagnostics: [],
     },
   };
   assert.deepEqual(qualifySettings(response, expectation), { state: 'needs-auth', providers: 1, models: 0 });
-  assert.throws(() => qualifySettings(response), /Settings diagnostics/);
   for (const invalidate of [
     (r) => { r.view.runtime.state = 'degraded'; },
-    (r) => { r.view.runtime.version = '2.1.3'; },
-    (r) => { r.view.runtime.cliPath = 'C:\\foreign\\opencode.exe'; },
     (r) => { delete r.view.fallbackModel; },
     (r) => { r.view.fallbackModel = null; },
     (r) => { r.view.fallbackModel = 'opencode/unobserved'; },

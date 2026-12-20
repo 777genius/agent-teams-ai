@@ -237,8 +237,8 @@ export function qualifyProjectStatus(provider) {
   };
 }
 
-const V2_CATALOG_DISCLAIMER =
-  'capabilities_pending: V2 catalog reads do not qualify authentication, team launch or one-shot execution.';
+// The captured Host projects a V2 catalog read as a model-only status with this fixed message.
+const V2_CATALOG_STATUS_MESSAGE = 'Native model catalog loaded. Test a model to verify access.';
 const sameWindowsPath = (left, right) =>
   typeof left === 'string' &&
   typeof right === 'string' &&
@@ -253,7 +253,7 @@ const selectsManagedBinary = (version, provenance) =>
     : version.source === 'captured-host' && /^[a-f0-9]{64}$/.test(version.sourceRevision ?? '') &&
       (version.binaryPath === undefined || sameWindowsPath(version.binaryPath, provenance.path));
 
-// This expectation concerns read-only catalog disclaimers, never authentication,
+// This expectation concerns read-only catalog reads, never authentication,
 // launch authority or model freshness. Provenance has already hashed the managed file.
 export function qualifyCatalogReadExpectation(version, provenance, managed, projectStatuses) {
   if (!/^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version?.version ?? '')) return undefined;
@@ -279,16 +279,13 @@ export function qualifyCatalogReadExpectation(version, provenance, managed, proj
       outcome: provider.statusCheckOutcome === 'model_only' && provider.verificationState === 'unknown',
       capabilities: provider.authenticated === false && provider.capabilities?.teamLaunch === false &&
         provider.capabilities?.oneShot === false,
-      message: provider.statusMessage === 'OpenCode V2 catalog available; capabilities_pending',
+      message: provider.statusMessage === V2_CATALOG_STATUS_MESSAGE,
       catalog: catalog?.schemaVersion === 1 && catalog.providerId === 'opencode' &&
         catalog.source === 'app-server' && ['ready', 'stale'].includes(catalog.status),
-      diagnostics: catalog?.diagnostics?.configReadState === 'ready' &&
-        catalog.diagnostics.appServerState === 'healthy' &&
-        catalog.diagnostics.code === 'capabilities_pending' &&
-        catalog.diagnostics.message === 'capabilities_pending',
-      binary: provider.externalRuntimeDiagnostics?.some((entry) =>
-        entry.id === 'cli-bin' && entry.detected === true &&
-        sameWindowsPath(entry.detailMessage, provenance.path)) === true,
+      // The Host status names no binary path: the exact managed binary is proven above by the
+      // selected version, hashed provenance and managed manifest.
+      diagnostics: isDeepStrictEqual(catalog?.diagnostics,
+        { configReadState: 'ready', appServerState: 'healthy' }),
     }).filter(([, met]) => !met).map(([name]) => name);
     assert(unmet.length === 0,
       `V2 catalog expectation requires successful read-only native project status; unmet: ${unmet.join(',')}`);
@@ -308,15 +305,14 @@ export function qualifyCatalogReadExpectation(version, provenance, managed, proj
   });
 }
 
-function expectedCatalogDiagnostics(diagnostics, expectation, summary) {
-  return Array.isArray(diagnostics) && (expectation?.kind === 'v2-catalog-only'
-    ? isDeepStrictEqual(diagnostics, [summary ? 'capabilities_pending' : V2_CATALOG_DISCLAIMER])
-    : diagnostics.length === 0);
+// A healthy captured Host read, V1 or V2, reports no diagnostics.
+function expectedCatalogDiagnostics(diagnostics) {
+  return Array.isArray(diagnostics) && diagnostics.length === 0;
 }
 
 function settledDirectoryPage(payload, expectation, summary) {
-  if (!expectedCatalogDiagnostics(payload?.diagnostics, expectation, summary)) return false;
-  // A failed V2 full read retains the disclaimer but drops its models. Seed-only
+  if (!expectedCatalogDiagnostics(payload?.diagnostics)) return false;
+  // A failed V2 full read drops its models. Seed-only
   // rows cannot qualify that read using an earlier successful status response.
   return summary || expectation?.kind !== 'v2-catalog-only' ||
     Array.isArray(payload.entries) && payload.entries.some((entry) =>
@@ -631,15 +627,11 @@ export function qualifySettings(response, expectation) {
   assert.equal(view?.runtimeId, 'opencode');
   assert(['ready', 'needs-auth'].includes(view.runtime?.state), 'Provider settings is incomplete');
   assert(Array.isArray(view.providers) && Array.isArray(view.configuredModels));
-  assert(
-    expectedCatalogDiagnostics(view.diagnostics, expectation, false),
-    'Settings diagnostics present'
-  );
+  assert(expectedCatalogDiagnostics(view.diagnostics), 'Settings diagnostics present');
   if (expectation?.kind === 'v2-catalog-only') {
-    assert(view.runtime.version === expectation.nativeVersion &&
-      sameWindowsPath(view.runtime.cliPath, expectation.nativePath) &&
-      typeof view.fallbackModel === 'string' && expectation.modelIds.includes(view.fallbackModel),
-    'V2 settings requires the selected native runtime and a known catalog fallback model');
+    // The captured settings view carries no runtime version or path; identity is the status above.
+    assert(typeof view.fallbackModel === 'string' && expectation.modelIds.includes(view.fallbackModel),
+      'V2 settings requires a known catalog fallback model');
   }
   return {
     state: view.runtime.state,
