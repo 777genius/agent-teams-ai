@@ -134,6 +134,9 @@ changed() { grep -E "$1" "$LOG/changed.txt"; }
 
 step typecheck pnpm typecheck
 step guard-file-size pnpm guard:source-file-size
+# CI runs prettier --check over src; mirror it on the changed files only.
+FMT=$(changed '^src/.*\.(ts|tsx|js|jsx|json|css)$' || true)
+[ -z "$FMT" ] || step format-check pnpm exec prettier --check $FMT
 step guard-provisioning pnpm guard:team-provisioning-architecture
 # Host scripts and root tests import the built MCP and Host packages.
 s=$SECONDS
