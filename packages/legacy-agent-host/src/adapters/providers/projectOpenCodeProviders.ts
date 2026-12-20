@@ -180,7 +180,16 @@ export function readProjectOpenCodeProviders(input: {
   defined: ReadonlySet<string>;
 }): Record<string, ProjectOpenCodeProviderDefinition> {
   const { cwd } = input;
-  if (!isAbsolute(cwd) || realpathSync(cwd) !== cwd || !lstatSync(cwd).isDirectory()) invalid();
+  if (!isAbsolute(cwd)) invalid();
+  let resolved;
+  try {
+    resolved = realpathSync(cwd);
+  } catch (error) {
+    // A workspace that does not exist has no project file; the native start reports it on its own.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw error;
+  }
+  if (resolved !== cwd || !lstatSync(cwd).isDirectory()) invalid();
   const found = PROJECT_CONFIG_NAMES.map((name) => readContained(cwd, name)).filter(
     (value): value is string => value !== null
   );
