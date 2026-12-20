@@ -287,7 +287,8 @@ export class OpenCodeManagementHost {
             config = await client.getConfig();
           } catch (error) {
             pollFailure = projectOpenCodeNativeFailure(phase, error);
-            this.assertCurrent();
+            // The next attempt's opening check follows this pause; a lost authority still ends the
+            // poll before any further request, and the deadline exit only closes the child.
             await delay(25, undefined, { signal: this.abort.signal });
             continue;
           }
