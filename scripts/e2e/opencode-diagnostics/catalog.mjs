@@ -425,14 +425,16 @@ export async function waitForReadyCatalog({ root, started, evaluate, send, obser
   assert.fail('Ready native catalog requests did not settle before the next fixture scenario');
 }
 
-export async function clickControl(evaluate, send, expression, preparePoint) {
+export async function clickControl(evaluate, send, expression, preparePoint, allowMissing = false) {
   const readPoint = () => evaluate(`(() => { const b = ${expression}; if (!b || b.disabled) return null;
       b.scrollIntoView({block:'center'}); const r=b.getBoundingClientRect();
       return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
   const point = await (preparePoint ? preparePoint(readPoint) : readPoint());
+  if (!point && allowMissing) return false;
   assert(point, 'Required desktop control unavailable');
   for (const type of ['mousePressed', 'mouseReleased'])
     await send('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...point });
+  return true;
 }
 
 /**
@@ -563,7 +565,10 @@ export async function verifyCatalog({ root, scenario, evaluate, send, observe, r
         }
       }
       if (expectedFailures && visible) {
-        await click(`${alert}.querySelector('button')`);
+        // A newer catalog response can retire this alert between the visibility read and the
+        // click. Retry within the existing budget and only inspect a clipboard after a real click.
+        if (!(await clickControl(evaluate, send, `${alert}?.querySelector('button')`, undefined, true)))
+          continue;
         await pause(150);
         copied = await evaluate('navigator.clipboard.readText()');
         const ids = [...copied.matchAll(/origin=main reportId=(oc-[a-f0-9]{32})/gu)].map((m) => m[1]);

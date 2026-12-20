@@ -1632,6 +1632,15 @@ test('V2 settings requires the same native identity and an actually observed fal
   }
 });
 
+test('a retired optional control does not send a mouse event', async () => {
+  const sent = [];
+  const evaluate = async () => null;
+  const send = async (_method, event) => sent.push(event);
+  assert.equal(await clickControl(evaluate, send, 'control', undefined, true), false);
+  assert.deepEqual(sent, []);
+  await assert.rejects(clickControl(evaluate, send, 'control'), /Required desktop control unavailable/);
+});
+
 test('Settings refresh waits for a remounted control before exactly one mouse sequence', async () => {
   const points = [null, null, { x: 31, y: 42 }];
   const sent = []; let clock = 0;
