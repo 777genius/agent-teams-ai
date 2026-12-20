@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { getPreflightDomAttrs } from './preflightDomAttrs';
-import { updateProviderCheck } from './provisioningProviderChecks';
+import { type ProvisioningProviderCheck, updateProviderCheck } from './provisioningProviderChecks';
 
 describe('getPreflightDomAttrs', () => {
   it('exposes state, reason code and check duration for a failed provider', () => {
-    let checks = [{ providerId: 'opencode' as const, status: 'pending' as const, details: [] }];
+    let checks: ProvisioningProviderCheck[] = [{ providerId: 'opencode', status: 'pending', details: [] }];
     checks = updateProviderCheck(checks, 'opencode', { status: 'checking' });
     checks = updateProviderCheck(checks, 'opencode', {
       status: 'failed',
