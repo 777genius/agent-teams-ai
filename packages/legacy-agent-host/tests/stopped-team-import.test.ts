@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import {
   existsSync,
   mkdirSync,
@@ -14,6 +15,7 @@ import {
   truncateSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -1101,6 +1103,53 @@ test('changed partial product and missing published owner remain held without ov
     if (phase === 'partial') assert.equal(readFileSync(path, 'utf8'), 'TEST-foreign-bytes');
     else assert.throws(() => readFileSync(path), { code: 'ENOENT' });
   }
+});
+
+test('a published verdict observes each shared parent once and refuses a loss inside it by its closing check', async (t) => {
+  const f = fixture(t), snapshot = await exportStoppedTeam(f.source);
+  assert.equal(f.importer.import('TEST-cost', requestFor(snapshot), snapshot).phase, 'published');
+  const team = join(f.destination, 'teams/TEST-imported'), owner = join(team, '.host-owner');
+  const imported = join(owner, 'import'), moved = join(owner, 'TEST-moved-import');
+  const state = join(owner, 'state.json');
+  const cold = new FileStoppedTeamImport(f.options);
+  assert.equal(cold.catalog().teams.length, 1);
+  const lstats = new Map<string, number>();
+  let swap = false;
+  const lstat = fs.lstatSync, open = fs.openSync;
+  const mocks = [
+    t.mock.method(fs, 'lstatSync', (...args: Parameters<typeof fs.lstatSync>) => {
+      if (typeof args[0] === 'string') lstats.set(args[0], (lstats.get(args[0]) ?? 0) + 1);
+      return lstat(...args);
+    }),
+    t.mock.method(fs, 'openSync', (...args: Parameters<typeof fs.openSync>) => {
+      if (swap && args[0] === state) {
+        // After the opening check of every parent: the origin file stays readable through the alias.
+        swap = false;
+        renameSync(imported, moved);
+        symlinkSync(moved, imported, process.platform === 'win32' ? 'junction' : 'dir');
+      }
+      return open(...args);
+    }),
+  ];
+  syncBuiltinESMExports();
+  try {
+    assert.equal(cold.catalog().teams.length, 1);
+    for (const parent of [team, owner, imported])
+      assert.equal(lstats.get(parent), 2, 'each shared parent: one opening and one closing check');
+    swap = true;
+    const catalog = cold.catalog();
+    assert.equal(swap, false, 'the parent was replaced inside the verdict');
+    assert.deepEqual(catalog.teams, [], 'the closing check refuses the replaced parent');
+    assert.equal(catalog.held.length, 1);
+  } finally {
+    for (const mock of mocks) mock.mock.restore();
+    syncBuiltinESMExports();
+    if (existsSync(moved)) {
+      rmSync(imported, { force: true, recursive: false });
+      renameSync(moved, imported);
+    }
+  }
+  assert.equal(cold.catalog().teams.length, 1, 'a refusal is never kept');
 });
 
 test('a broken import record is held alone, an unreadable one moves aside, and a rewritten record is verified again', async (t) => {

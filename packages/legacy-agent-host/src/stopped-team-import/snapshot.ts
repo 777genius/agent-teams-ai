@@ -9,6 +9,7 @@ import {
   readdirSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
+import { bracketedCheck } from '../adapters/fs/verificationPass.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest } from '../team/identity.js';
 import { importCategories, snapshotHeaderSchema } from './contracts.js';
@@ -46,13 +47,36 @@ export function safeImportPath(value: string): string {
 export function relativeImportPath(root: string, path: string): string {
   return relative(root, path).split(sep).join('/');
 }
-export function plainImportAncestors(path: string): void {
+function plainDirectory(path: string): void {
+  const stat = lstatSync(path);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) hold();
+}
+/** Bracket owner of one ancestor directory; a token only, no observation is kept here. */
+const ancestorOwners = new Map<string, object>();
+function ancestorOwner(path: string): object {
+  let owner = ancestorOwners.get(path);
+  if (owner) return owner;
+  // A cleared token only makes a later check run again; an open bracket still closes the old one.
+  if (ancestorOwners.size >= 4096) ancestorOwners.clear();
+  ancestorOwners.set(path, (owner = {}));
+  return owner;
+}
+/**
+ * Every component of `path` is a plain directory. `bracketed`: each component is one
+ * bracketedCheck, so inside a synchronous read-only check bracket (withCheckBracket) a parent
+ * shared by several files is observed once and checked again in full when the bracket closes.
+ * Never bracket a check that precedes an effect: it would rely on an observation from before.
+ */
+export function plainImportAncestors(path: string, bracketed = false): void {
   if (!isAbsolute(path) || resolve(path) !== path) hold();
   let part = parse(path).root;
   for (const name of path.slice(part.length).split(sep).filter(Boolean)) {
     part = join(part, name);
-    const stat = lstatSync(part);
-    if (!stat.isDirectory() || stat.isSymbolicLink()) hold();
+    if (!bracketed) plainDirectory(part);
+    else {
+      const directory = part;
+      bracketedCheck(ancestorOwner(directory), () => plainDirectory(directory));
+    }
   }
 }
 function boundedFd(fd: number, size: number): Buffer {
@@ -66,8 +90,8 @@ function boundedFd(fd: number, size: number): Buffer {
   if (length !== size) return hold();
   return buffer.subarray(0, length);
 }
-export function readImportBytes(path: string, limit: number): Buffer {
-  plainImportAncestors(dirname(path));
+export function readImportBytes(path: string, limit: number, bracketed = false): Buffer {
+  plainImportAncestors(dirname(path), bracketed);
   const before = lstatSync(path);
   if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1 || before.size > limit)
     return hold();

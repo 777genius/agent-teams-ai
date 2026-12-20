@@ -21,6 +21,7 @@ import type { ImportIntent, ProductFile } from './prepareStoppedImport.js';
 import { prepareImportedProjectFamily, importedProducts, sameImportedProducts } from '../team-project-context/importedProjectFamily.js';
 import { createFilesystemTeamOwner } from '../adapters/team/createFilesystemTeamOwner.js';
 import { withTeamFileFence, writeTeamJson } from '../adapters/team/ControllerAdapter.js';
+import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 import { admitRegistryTeamNamespace } from '../adapters/team-registry/admitRegistryTeamNamespace.js';
 import { importedReferenceTeam, qualifyImportReferences } from './references.js';
 import { importRequestSchema, snapshotHeaderSchema } from './contracts.js';
@@ -326,35 +327,40 @@ export class FileStoppedTeamImport {
       })
     );
   }
-  /** Post-publication state may evolve, but loss/replacement never authorizes recreation. */
-  private verifyPublished(intent: ImportSummary & { files?: ProductFile[] }): void {
+  /**
+   * Post-publication state may evolve, but loss/replacement never authorizes recreation.
+   * `bracketed`: read-only verdicts only (isPublished), never before an effect (reconnect).
+   */
+  private verifyPublished(intent: ImportSummary & { files?: ProductFile[] }, bracketed = false): void {
     const team = join(this.options.root, 'teams', intent.record.teamName);
-    plainImportAncestors(join(team, '.host-owner', 'import'));
+    plainImportAncestors(join(team, '.host-owner', 'import'), bracketed);
     const state = JSON.parse(
-      readImportBytes(join(team, '.host-owner/state.json'), 1024 * 1024).toString('utf8')
+      readImportBytes(join(team, '.host-owner/state.json'), 1024 * 1024, bracketed).toString('utf8')
     ) as { binding?: unknown; ready?: unknown };
     if (state.ready !== true || digest(state.binding) !== digest(intent.definition.binding)) hold();
     const origin = originOf(intent) ?? hold();
-    if (
-      sha(readImportBytes(join(this.options.root, origin.path), 20 * 1024 * 1024)) !== origin.sha256
-    )
+    if (sha(readImportBytes(join(this.options.root, origin.path), 20 * 1024 * 1024, bracketed)) !== origin.sha256)
       hold();
   }
+  /** One synchronous read-only bracket: shared parents once, all of them again before the verdict. */
   private isPublished(intent: ImportSummary): boolean {
     try {
-      if (!intent.children && !intent.familyCommandId) {
-        if (intent.phase !== 'published') return false;
-        this.verifyPublished(intent);
-        return true;
-      }
-      const original = intent.familyCommandId ? this.summary(intent.familyCommandId) : intent;
-      if (!original || summaryProducts(original).some(product => product.phase !== 'published')) return false;
-      for (const product of summaryProducts(original))
-        if (!this.options.isRetired?.(product.definition)) this.verifyPublished(product);
-      return true;
+      return withCheckBracket(() => this.publishedProducts(intent));
     } catch {
       return false;
     }
+  }
+  private publishedProducts(intent: ImportSummary): boolean {
+    if (!intent.children && !intent.familyCommandId) {
+      if (intent.phase !== 'published') return false;
+      this.verifyPublished(intent, true);
+      return true;
+    }
+    const original = intent.familyCommandId ? this.summary(intent.familyCommandId) : intent;
+    if (!original || summaryProducts(original).some(product => product.phase !== 'published')) return false;
+    for (const product of summaryProducts(original))
+      if (!this.options.isRetired?.(product.definition)) this.verifyPublished(product, true);
+    return true;
   }
   private install(intent: ImportIntent): void {
     if (intent.familyCommandId) hold();
