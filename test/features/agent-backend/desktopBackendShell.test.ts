@@ -18,6 +18,7 @@ import {
   removeDesktopAgentBackendHandlers,
   shutdownDesktopAgentBackend,
 } from '../../../src/main/ipc/agentBackend';
+import { createBackendSenderContextCapture } from '../../../src/main/composition/captureBackendSenderContext';
 import { createPrepareProvisioningHandler } from '../../../src/main/ipc/teams/createPrepareProvisioningHandler';
 import { ServiceContextRegistry } from '../../../src/main/services/infrastructure/ServiceContextRegistry';
 import { withLegacyLaunchAdmission } from '../../../src/main/services/runtime/LegacyLaunchAdmission';
@@ -109,6 +110,47 @@ describe('Desktop backend shell authority', () => {
       main.navigate(invalid);
       expect(captureBackendSenderContext(main.event, main.window, url, () => 'local')).toBeNull();
     }
+  });
+
+  // Electron 44 commits every reload into a new main RenderFrameHost (new routing ID and token,
+  // same process and URL): the new document is admitted, the old in-flight one and frames are not.
+  it('admits the reloaded main frame while refusing the previous document and subframes', () => {
+    const frame = (routingId: number, frameToken: string) => ({
+      processId: 101,
+      routingId,
+      frameToken,
+      isDestroyed: () => false,
+      url,
+    });
+    const contents = {
+      mainFrame: frame(1, 'TEST-before'),
+      isDestroyed: () => false,
+      getURL: () => url,
+    };
+    const window = { webContents: contents, isDestroyed: () => false } as unknown as BrowserWindow;
+    const event = (senderFrame: unknown) =>
+      ({ sender: contents, senderFrame }) as unknown as IpcMainInvokeEvent;
+    const capture = createBackendSenderContextCapture({
+      getMainWindow: () => window,
+      expectedRendererUrl: url,
+      getActiveContextId: () => 'local',
+    });
+    const before = event(contents.mainFrame);
+    expect(capture(before)).toBe('local');
+    contents.mainFrame = frame(8, 'TEST-after');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(capture(before)).toBeNull();
+    expect(capture(event(contents.mainFrame))).toBe('local');
+    expect(capture(event(frame(9, 'TEST-subframe')))).toBeNull();
+    expect(capture(event({ ...contents.mainFrame }))).toBeNull();
+    expect(capture(event(null))).toBeNull();
+    // The expected in-flight refusal cannot hide a later refusal of a new sender.
+    expect(warn.mock.calls.map(([, , fields]) => fields)).toEqual([
+      expect.objectContaining({ inFlight: true, mainFrame: false, frameIds: false }),
+      expect.objectContaining({ inFlight: false, mainFrame: false, frameIds: false }),
+      expect.objectContaining({ inFlight: false, mainFrame: false, frameIds: true }),
+      expect.objectContaining({ inFlight: false, frameAvailable: false }),
+    ]);
   });
 
   it.each(['return-to-same-id', 'replace-same-id'] as const)(
@@ -319,12 +361,15 @@ describe('Desktop backend shell authority', () => {
     contextId = 'ssh:test';
     expect(await pending).toEqual({ state: 'hold', bindings: [] });
     expect(
-      await handlers.get(AGENT_BACKEND_INVOKE_CHANNEL)!({ ...main.event }, {
-        handle: { handleId: 'forged' },
-        commandId: 'test-command',
-        operation: 'tasks.list',
-        payload: {},
-      })
+      await handlers.get(AGENT_BACKEND_INVOKE_CHANNEL)!(
+        { ...main.event },
+        {
+          handle: { handleId: 'forged' },
+          commandId: 'test-command',
+          operation: 'tasks.list',
+          payload: {},
+        }
+      )
     ).toEqual({ ok: false, code: 'forbidden', outcome: 'not-dispatched' });
     const drain = shutdownDesktopAgentBackend();
     expect(await connections({ ...main.event })).toEqual({ state: 'shutting-down', bindings: [] });

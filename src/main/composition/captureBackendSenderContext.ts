@@ -58,30 +58,54 @@ function matchesCapturedFrame(
   }
 }
 
-/** Boolean equality witnesses only: no private URLs, project IDs or paths. */
-export function reportBackendSenderRefusal(
+function sameFrameIds(frame: WebFrameMain, mainFrame: WebFrameMain): boolean {
+  try {
+    return (
+      frame.processId === mainFrame.processId &&
+      frame.routingId === mainFrame.routingId &&
+      frame.frameToken === mainFrame.frameToken
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Boolean equality witnesses only: no private URLs, project IDs or paths. `inFlight` separates a
+ * request admitted before a reload/navigation (expected refusal of the old document) from a new
+ * request; `frameIds` shows whether a refused new sender has the current main frame's identity.
+ */
+function describeBackendSenderRefusal(
   event: IpcMainInvokeEvent,
   window: BrowserWindow | null,
   expectedRendererUrl: string
-): void {
+): Record<string, boolean> | null {
   try {
     const contents = window && !window.isDestroyed() ? window.webContents : null;
     const captured = capturedBackendSenderContexts.get(event);
     const frame = captured ? contents?.mainFrame : event.senderFrame;
-    createLogger('IPC:AgentBackend').warn('Captured backend sender refused', {
+    return {
       windowAvailable: !!contents && !contents.isDestroyed(),
       mainSender: event.sender === contents,
+      inFlight: !!captured,
       frameAvailable: !!frame && !frame.isDestroyed(),
       mainFrame:
         !!contents &&
         !!frame &&
         (captured ? matchesCapturedFrame(frame, captured) : frame === contents.mainFrame),
+      frameIds:
+        !!contents &&
+        !!frame &&
+        (captured
+          ? matchesCapturedFrame(frame, captured)
+          : sameFrameIds(frame, contents.mainFrame)),
       frameUrl: withoutHash(frame?.url ?? '') === withoutHash(expectedRendererUrl),
       contentsUrl:
         !!contents && withoutHash(contents.getURL()) === withoutHash(expectedRendererUrl),
-    });
+    };
   } catch {
     /* An already destroyed frame remains refused. */
+    return null;
   }
 }
 
@@ -140,13 +164,15 @@ export function captureBackendSenderContext(
   }
 }
 
-/** Capture the selected sender and report a refusal once without private URL or path fields. */
+/** Capture the selected sender and report refusals without private URL or path fields. */
 export function createBackendSenderContextCapture(options: {
   getMainWindow(): BrowserWindow | null;
   expectedRendererUrl: string;
   getActiveContextId(): string;
 }): (event: IpcMainInvokeEvent) => string | null {
-  let reportedSenderRefusal = false;
+  // Once per distinct boolean shape (finite): an expected in-flight refusal after a reload must
+  // not hide a later refusal of a new sender.
+  const reportedShapes = new Set<string>();
   return (event) => {
     const window = options.getMainWindow();
     const context = captureBackendSenderContext(
@@ -155,9 +181,17 @@ export function createBackendSenderContextCapture(options: {
       options.expectedRendererUrl,
       options.getActiveContextId
     );
-    if (context === null && !reportedSenderRefusal) {
-      reportedSenderRefusal = true;
-      reportBackendSenderRefusal(event, window, options.expectedRendererUrl);
+    if (context === null) {
+      const refusal = describeBackendSenderRefusal(event, window, options.expectedRendererUrl);
+      const shape = JSON.stringify(refusal);
+      if (refusal && !reportedShapes.has(shape)) {
+        reportedShapes.add(shape);
+        try {
+          createLogger('IPC:AgentBackend').warn('Captured backend sender refused', refusal);
+        } catch {
+          /* Diagnostics cannot change a fail-closed refusal. */
+        }
+      }
     }
     return context;
   };

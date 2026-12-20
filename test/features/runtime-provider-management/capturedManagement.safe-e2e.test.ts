@@ -105,8 +105,13 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   const elapsed = () => Math.max(0, Math.round(performance.now() - startedAt));
   const reportPhase = (name: string) => {
     try {
-      console.log('TEST management E2E phase:', JSON.stringify({ phase: name, elapsedMs: elapsed() }));
-    } catch { /* Preserve the original operation. */ }
+      console.log(
+        'TEST management E2E phase:',
+        JSON.stringify({ phase: name, elapsedMs: elapsed() })
+      );
+    } catch {
+      /* Preserve the original operation. */
+    }
   };
   const stages = new Map<string, string>([
     [CLI_INSTALLER_GET_STATUS, 'status'],
@@ -127,36 +132,92 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     [RUNTIME_PROVIDER_MANAGEMENT_TEST_MODEL, 'test-model'],
     [RUNTIME_PROVIDER_MANAGEMENT_VIEW, 'view'],
   ]);
-  type Phase = 'source-snapshot' | 'fixture' | 'modules' | 'connection' | 'scenario' | 'shutdown' | 'receipt' | 'complete';
-  let phase: Phase = 'source-snapshot', failurePhase: Phase | undefined;
-  let dispatched = 0, settled = 0, rejected = 0, pendingLimited = false;
+  type Phase =
+    | 'source-snapshot'
+    | 'fixture'
+    | 'modules'
+    | 'connection'
+    | 'scenario'
+    | 'shutdown'
+    | 'receipt'
+    | 'complete';
+  let phase: Phase = 'source-snapshot',
+    failurePhase: Phase | undefined;
+  let dispatched = 0,
+    settled = 0,
+    rejected = 0,
+    pendingLimited = false;
   type Pending = { ordinal: number; stage: string; startedMs: number };
   const pending = new Map<number, Pending>();
-  const recent: (Pending & { elapsedMs: number; outcome: 'fulfilled' | 'rejected' | 'threw' })[] = [];
+  const recent: (Pending & { elapsedMs: number; outcome: 'fulfilled' | 'rejected' | 'threw' })[] =
+    [];
   type LimitsBoundary = 'target-capture' | 'model-probe' | 'preferences-write';
   type LimitsOutcome = 'entered' | 'fulfilled' | 'rejected' | 'threw';
-  const limitsEvents: { boundary: LimitsBoundary; call: number; outcome: LimitsOutcome; elapsedMs: number }[] = [];
-  let limitsIpcOrdinal: number | undefined, limitsOverflow = false;
-  const timingPhases = ['preparation', 'predecessor', 'publication-preparation',
-    'candidate-identity', 'qualification', 'final-publication',
-    'candidate-verification', 'publication-recheck'] as const;
-  type TimingPhase = typeof timingPhases[number];
+  const limitsEvents: {
+    boundary: LimitsBoundary;
+    call: number;
+    outcome: LimitsOutcome;
+    elapsedMs: number;
+  }[] = [];
+  let limitsIpcOrdinal: number | undefined,
+    limitsOverflow = false;
+  const timingPhases = [
+    'preparation',
+    'predecessor',
+    'publication-preparation',
+    'candidate-identity',
+    'qualification',
+    'final-publication',
+    'candidate-verification',
+    'publication-recheck',
+  ] as const;
+  type TimingPhase = (typeof timingPhases)[number];
   type TimingEdge = 'entered' | 'completed' | 'failed';
-  type TimingRecord = [stream: number, ipc: number, span: number, phase: TimingPhase, edge: TimingEdge, elapsedMs: number];
+  type TimingRecord = [
+    stream: number,
+    ipc: number,
+    span: number,
+    phase: TimingPhase,
+    edge: TimingEdge,
+    elapsedMs: number,
+  ];
   const timingRecords: TimingRecord[] = [];
-  const timingTotals = new Map<TimingPhase, [number, number, number]>(timingPhases.map(value => [value, [0, 0, 0]]));
+  const timingTotals = new Map<TimingPhase, [number, number, number]>(
+    timingPhases.map((value) => [value, [0, 0, 0]])
+  );
   const timingPartials = new Map<number, number>();
-  let timingStreams = 0, timingObserved = 0, timingPending = 0, timingTruncated = false, timingOverflow = false;
-  const timingObservation = () => ({ inclusive: true, ipcCorrelation: 'stderr-receipt-time', streams: timingStreams, observed: timingObserved,
-    unmatchedStages: timingPending, partialStreams: [...timingPartials.values()].filter(value => value > 0).length,
-    truncated: timingTruncated, overflow: timingOverflow,
-    fields: ['stream', 'ipc', 'span', 'phase', 'edge', 'elapsedMs'], records: timingRecords.map(row => [...row]),
-    totalFields: ['phase', 'count', 'totalMs', 'maxMs'], totals: [...timingTotals].map(([name, row]) => [name, ...row]) });
+  let timingStreams = 0,
+    timingObserved = 0,
+    timingPending = 0,
+    timingTruncated = false,
+    timingOverflow = false;
+  const timingObservation = () => ({
+    inclusive: true,
+    ipcCorrelation: 'stderr-receipt-time',
+    streams: timingStreams,
+    observed: timingObserved,
+    unmatchedStages: timingPending,
+    partialStreams: [...timingPartials.values()].filter((value) => value > 0).length,
+    truncated: timingTruncated,
+    overflow: timingOverflow,
+    fields: ['stream', 'ipc', 'span', 'phase', 'edge', 'elapsedMs'],
+    records: timingRecords.map((row) => [...row]),
+    totalFields: ['phase', 'count', 'totalMs', 'maxMs'],
+    totals: [...timingTotals].map(([name, row]) => [name, ...row]),
+  });
   // Keep the same bounded original stderr observation for the fixed initial catalog IPCs too.
   const timingIpcStages = new Map<number, string>([
-    [1, 'status'], [2, 'status'], [3, 'directory'], [4, 'models'], [5, 'setup-form'],
-    [17, 'view'], [18, 'clear-project-default'], [19, 'set-default-model'],
-    [20, 'set-default-model'], [21, 'models'], [22, 'configure-model-limits'],
+    [1, 'status'],
+    [2, 'status'],
+    [3, 'directory'],
+    [4, 'models'],
+    [5, 'setup-form'],
+    [17, 'view'],
+    [18, 'clear-project-default'],
+    [19, 'set-default-model'],
+    [20, 'set-default-model'],
+    [21, 'models'],
+    [22, 'configure-model-limits'],
     [26, 'directory'],
   ]);
   let timeoutTiming: ReturnType<typeof timingObservation> | undefined;
@@ -165,21 +226,39 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   type PreferenceFailure = { ipc: number; method: PreferenceMethod; code: string; outcome: string };
   let lastPreferenceFailure: PreferenceFailure | null = null;
   let timeoutPreferenceFailure: PreferenceFailure | null | undefined;
-  type SourceRequest = [ipc: number, method: PreferenceMethod, enteredMs: number,
-    outcome: 'pending' | Exclude<LimitsOutcome, 'entered'>, durationMs: number | null];
+  type SourceRequest = [
+    ipc: number,
+    method: PreferenceMethod,
+    enteredMs: number,
+    outcome: 'pending' | Exclude<LimitsOutcome, 'entered'>,
+    durationMs: number | null,
+  ];
   const sourceRequests: SourceRequest[] = [];
   let sourceRequestsOverflow = false;
-  const observation = () => ({ phase: failurePhase ?? phase, elapsedMs: elapsed(),
-    dispatched, settled, rejected, pendingCount: dispatched - settled, pendingLimited,
-    pending: [...pending.values()].map(row => ({ ...row, elapsedMs: elapsed() - row.startedMs })),
-    recent: [...recent], sourceRequests: {
+  const observation = () => ({
+    phase: failurePhase ?? phase,
+    elapsedMs: elapsed(),
+    dispatched,
+    settled,
+    rejected,
+    pendingCount: dispatched - settled,
+    pendingLimited,
+    pending: [...pending.values()].map((row) => ({ ...row, elapsedMs: elapsed() - row.startedMs })),
+    recent: [...recent],
+    sourceRequests: {
       fields: ['ipc', 'method', 'enteredMs', 'outcome', 'durationMs'],
-      overflow: sourceRequestsOverflow, records: sourceRequests.map(row => [...row]),
-    } });
+      overflow: sourceRequestsOverflow,
+      records: sourceRequests.map((row) => [...row]),
+    },
+  });
   let timeoutObservation: ReturnType<typeof observation> | undefined;
   const observe = <T>(channel: string, call: () => T): T => {
     context.signal.throwIfAborted();
-    const row = { ordinal: ++dispatched, stage: stages.get(channel) ?? 'unknown-ipc', startedMs: elapsed() };
+    const row = {
+      ordinal: ++dispatched,
+      stage: stages.get(channel) ?? 'unknown-ipc',
+      startedMs: elapsed(),
+    };
     if (pending.size < 4) pending.set(row.ordinal, row);
     else pendingLimited = true;
     const finish = (outcome: 'fulfilled' | 'rejected' | 'threw') => {
@@ -189,38 +268,67 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         pending.delete(row.ordinal);
         recent.push({ ...row, elapsedMs: elapsed() - row.startedMs, outcome });
         if (recent.length > 8) recent.shift();
-      } catch { /* A diagnostic cannot replace the original settlement. */ }
+      } catch {
+        /* A diagnostic cannot replace the original settlement. */
+      }
     };
     try {
       const original = call();
-      void Promise.resolve(original).then(() => finish('fulfilled'), () => finish('rejected'));
+      void Promise.resolve(original).then(
+        () => finish('fulfilled'),
+        () => finish('rejected')
+      );
       return original;
-    } catch (error) { finish('threw'); throw error; }
+    } catch (error) {
+      finish('threw');
+      throw error;
+    }
   };
   onTestFailed(() => {
     try {
-      const line = JSON.stringify({ kind: 'TEST_MANAGEMENT_IPC_FAILURE', diagnosticOnly: true, ...(timeoutObservation ?? observation()),
-        ...(limitsIpcOrdinal === undefined ? {} : { limitsObservation: {
-          ipcOrdinal: limitsIpcOrdinal, overflow: limitsOverflow, events: [...limitsEvents],
-        } }),
+      const line = JSON.stringify({
+        kind: 'TEST_MANAGEMENT_IPC_FAILURE',
+        diagnosticOnly: true,
+        ...(timeoutObservation ?? observation()),
+        ...(limitsIpcOrdinal === undefined
+          ? {}
+          : {
+              limitsObservation: {
+                ipcOrdinal: limitsIpcOrdinal,
+                overflow: limitsOverflow,
+                events: [...limitsEvents],
+              },
+            }),
       });
       if (Buffer.byteLength(line) <= 4096) console.log(line);
+    } catch {
+      /* Preserve the original timeout/assertion even if observation fails. */
     }
-    catch { /* Preserve the original timeout/assertion even if observation fails. */ }
   });
   onTestFailed(() => {
     try {
-      const line = JSON.stringify({ kind: 'TEST_RUNTIME_SOURCE_TIMING', diagnosticOnly: true,
-        ...(timeoutTiming ?? timingObservation()) });
+      const line = JSON.stringify({
+        kind: 'TEST_RUNTIME_SOURCE_TIMING',
+        diagnosticOnly: true,
+        ...(timeoutTiming ?? timingObservation()),
+      });
       if (Buffer.byteLength(line) <= 4096) console.log(line);
-    } catch { /* Timing cannot replace the original refusal or its existing diagnostic. */ }
+    } catch {
+      /* Timing cannot replace the original refusal or its existing diagnostic. */
+    }
   });
   onTestFailed(() => {
     try {
-      const line = JSON.stringify({ kind: 'TEST_PREFERENCE_RPC_FAILURE', diagnosticOnly: true,
-        failure: timeoutPreferenceFailure === undefined ? lastPreferenceFailure : timeoutPreferenceFailure });
+      const line = JSON.stringify({
+        kind: 'TEST_PREFERENCE_RPC_FAILURE',
+        diagnosticOnly: true,
+        failure:
+          timeoutPreferenceFailure === undefined ? lastPreferenceFailure : timeoutPreferenceFailure,
+      });
       if (Buffer.byteLength(line) <= 1024) console.log(line);
-    } catch { /* Preserve the original refusal and its existing diagnostics. */ }
+    } catch {
+      /* Preserve the original refusal and its existing diagnostics. */
+    }
   });
   const repo = resolve(import.meta.dirname, '../../..');
   reportPhase('source-capture');
@@ -449,23 +557,31 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   let shutdowns = 0;
   let collectHostCpu: (() => Promise<void>) | undefined;
   let restoreHostCpu: (() => void) | undefined;
-  const close = () => (closing ??= (async () => {
-    phase = 'shutdown';
-    await shutdownDesktopAgentBackend();
-    shutdowns++;
-    removeRuntimeProviderManagementIpc(ipc);
-    removeCliInstallerHandlers(ipc);
-    removeDesktopAgentBackendHandlers();
-    phase = 'scenario';
-  })());
+  const close = () =>
+    (closing ??= (async () => {
+      phase = 'shutdown';
+      await shutdownDesktopAgentBackend();
+      shutdowns++;
+      removeRuntimeProviderManagementIpc(ipc);
+      removeCliInstallerHandlers(ipc);
+      removeDesktopAgentBackendHandlers();
+      phase = 'scenario';
+    })());
   let cleanupPromise: Promise<void> | undefined;
   const cleanup = () => (cleanupPromise ??= cleanupOnce());
   context.onTestFinished(() => {
     if (context.signal.aborted) {
       failurePhase ??= phase;
-      try { timeoutObservation ??= observation(); }
-      catch { /* Diagnostic failure cannot prevent original cleanup. */ }
-      try { timeoutTiming ??= timingObservation(); } catch { /* Keep the original cutoff. */ }
+      try {
+        timeoutObservation ??= observation();
+      } catch {
+        /* Diagnostic failure cannot prevent original cleanup. */
+      }
+      try {
+        timeoutTiming ??= timingObservation();
+      } catch {
+        /* Keep the original cutoff. */
+      }
       timeoutPreferenceFailure = lastPreferenceFailure;
     }
     return cleanup();
@@ -474,51 +590,104 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   const diagnosticsSpy = vi.spyOn(capturedHostDiagnostics, 'createCapturedHostDiagnostics');
   const installedDiagnostics = capturedHostDiagnostics.createCapturedHostDiagnostics;
   onTestFinished(() => {
-    if (capturedHostDiagnostics.createCapturedHostDiagnostics === installedDiagnostics) diagnosticsSpy.mockRestore();
+    if (capturedHostDiagnostics.createCapturedHostDiagnostics === installedDiagnostics)
+      diagnosticsSpy.mockRestore();
   });
-  diagnosticsSpy.mockImplementation(function (this: unknown, ...args: Parameters<typeof originalDiagnostics>) {
-    const original = originalDiagnostics.apply(this, args), stream = ++timingStreams;
-    if (stream > 8) { timingTruncated = true; return original; }
+  diagnosticsSpy.mockImplementation(function (
+    this: unknown,
+    ...args: Parameters<typeof originalDiagnostics>
+  ) {
+    const original = originalDiagnostics.apply(this, args),
+      stream = ++timingStreams;
+    if (stream > 8) {
+      timingTruncated = true;
+      return original;
+    }
     const prefix = 'legacy-agent-host: runtime-source-timing/v1 ';
     const active = new Map<string, { ipc: number; entered: number }>();
-    let partial = Buffer.alloc(0), discard = false, observed = 0;
+    let partial = Buffer.alloc(0),
+      discard = false,
+      observed = 0;
     timingPartials.set(stream, 0);
     const retain = (line: Buffer) => {
       const text = line.toString('utf8');
       if (!text.startsWith(prefix)) return;
-      if (++observed > 256) { timingTruncated = true; return; }
-      const value: unknown = JSON.parse(text.slice(prefix.length));
-      if (Array.isArray(value) && value.length === 2 && value[0] === 0 && value[1] === 'truncated') {
-        timingTruncated = true; return;
+      if (++observed > 256) {
+        timingTruncated = true;
+        return;
       }
-      if (!Array.isArray(value) || value.length !== 4) { timingTruncated = true; return; }
+      const value: unknown = JSON.parse(text.slice(prefix.length));
+      if (
+        Array.isArray(value) &&
+        value.length === 2 &&
+        value[0] === 0 &&
+        value[1] === 'truncated'
+      ) {
+        timingTruncated = true;
+        return;
+      }
+      if (!Array.isArray(value) || value.length !== 4) {
+        timingTruncated = true;
+        return;
+      }
       const [span, phase, edge, at] = value;
-      if (typeof span !== 'number' || !Number.isSafeInteger(span) || span < 1 || span > 32 ||
-        typeof phase !== 'string' || !timingPhases.includes(phase as TimingPhase) ||
+      if (
+        typeof span !== 'number' ||
+        !Number.isSafeInteger(span) ||
+        span < 1 ||
+        span > 32 ||
+        typeof phase !== 'string' ||
+        !timingPhases.includes(phase as TimingPhase) ||
         (edge !== 'entered' && edge !== 'completed' && edge !== 'failed') ||
-        typeof at !== 'number' || !Number.isSafeInteger(at) || at < 0) { timingTruncated = true; return; }
+        typeof at !== 'number' ||
+        !Number.isSafeInteger(at) ||
+        at < 0
+      ) {
+        timingTruncated = true;
+        return;
+      }
       timingObserved++;
       const key = String(span) + ':' + phase;
       let sample = active.get(key);
       if (edge === 'entered') {
-        if (sample) { timingTruncated = true; return; }
-        const row = pending.size === 1 && dispatched - settled === 1 ? pending.values().next().value : undefined;
-        sample = { ipc: row && timingIpcStages.get(row.ordinal) === row.stage ? row.ordinal : 0, entered: at };
+        if (sample) {
+          timingTruncated = true;
+          return;
+        }
+        const row =
+          pending.size === 1 && dispatched - settled === 1
+            ? pending.values().next().value
+            : undefined;
+        sample = {
+          ipc: row && timingIpcStages.get(row.ordinal) === row.stage ? row.ordinal : 0,
+          entered: at,
+        };
         active.set(key, sample);
         if (sample.ipc) timingPending++;
       } else {
-        if (!sample || at < sample.entered) { timingTruncated = true; return; }
+        if (!sample || at < sample.entered) {
+          timingTruncated = true;
+          return;
+        }
         active.delete(key);
         if (sample.ipc) {
           timingPending--;
-          const totals = timingTotals.get(phase as TimingPhase)!, duration = at - sample.entered;
+          const totals = timingTotals.get(phase as TimingPhase)!,
+            duration = at - sample.entered;
           if (!Number.isSafeInteger(totals[1] + duration)) timingTruncated = true;
-          else { totals[0]++; totals[1] += duration; totals[2] = Math.max(totals[2], duration); }
+          else {
+            totals[0]++;
+            totals[1] += duration;
+            totals[2] = Math.max(totals[2], duration);
+          }
         }
       }
       if (sample.ipc) {
         timingRecords.push([stream, sample.ipc, span, phase as TimingPhase, edge, at]);
-        if (timingRecords.length > 24) { timingRecords.shift(); timingOverflow = true; }
+        if (timingRecords.length > 24) {
+          timingRecords.shift();
+          timingOverflow = true;
+        }
       }
     };
     return function (this: unknown, chunk: Buffer) {
@@ -526,21 +695,36 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       try {
         let offset = 0;
         while (offset < chunk.length) {
-          const newline = chunk.indexOf(10, offset), end = newline < 0 ? chunk.length : newline;
+          const newline = chunk.indexOf(10, offset),
+            end = newline < 0 ? chunk.length : newline;
           if (!discard) {
             if (partial.length + end - offset > 512) {
-              const head = Buffer.concat([partial, chunk.subarray(offset, Math.min(end, offset + prefix.length))]);
-              if (head.subarray(0, prefix.length).toString('utf8') === prefix) timingTruncated = true;
-              partial = Buffer.alloc(0); discard = true;
-            }
-            else partial = Buffer.concat([partial, chunk.subarray(offset, end)]);
+              const head = Buffer.concat([
+                partial,
+                chunk.subarray(offset, Math.min(end, offset + prefix.length)),
+              ]);
+              if (head.subarray(0, prefix.length).toString('utf8') === prefix)
+                timingTruncated = true;
+              partial = Buffer.alloc(0);
+              discard = true;
+            } else partial = Buffer.concat([partial, chunk.subarray(offset, end)]);
           }
           if (newline < 0) break;
-          if (!discard) { try { retain(partial); } catch { timingTruncated = true; } }
-          partial = Buffer.alloc(0); discard = false; offset = newline + 1;
+          if (!discard) {
+            try {
+              retain(partial);
+            } catch {
+              timingTruncated = true;
+            }
+          }
+          partial = Buffer.alloc(0);
+          discard = false;
+          offset = newline + 1;
         }
         timingPartials.set(stream, partial.length);
-      } catch { timingTruncated = true; }
+      } catch {
+        timingTruncated = true;
+      }
       return result;
     };
   });
@@ -549,10 +733,17 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const emitCpu = (value: unknown) => {
       if (passed && !context.signal.aborted && failures.length === 0) return;
       try {
-        const line = JSON.stringify({ kind: 'TEST_MANAGEMENT_HOST_CPU', diagnosticOnly: true,
-          scope: 'first-original-host-startup-through-cleanup', includesPostCutoffCleanup: true, observation: value });
+        const line = JSON.stringify({
+          kind: 'TEST_MANAGEMENT_HOST_CPU',
+          diagnosticOnly: true,
+          scope: 'first-original-host-startup-through-cleanup',
+          includesPostCutoffCleanup: true,
+          observation: value,
+        });
         if (Buffer.byteLength(line) <= 4096) console.log(line);
-      } catch { /* CPU diagnostics cannot replace the original outcome. */ }
+      } catch {
+        /* CPU diagnostics cannot replace the original outcome. */
+      }
     };
     collectHostCpu = async () => emitCpu({ status: 'unavailable', reason: 'setup-unavailable' });
     try {
@@ -560,50 +751,95 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         import('../../../src/main/utils/linuxChildLaunch'),
         import('../../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/passive-diagnostics'),
       ]);
-      const filename = 'TEST-original-host.cpuprofile', intervalUs = 10000 as const;
-      const profilePath = join(root, filename), fresh = !(await readdir(root)).includes(filename);
-      let profiled = false, originalExited = false;
+      const filename = 'TEST-original-host.cpuprofile',
+        intervalUs = 10000 as const;
+      const profilePath = join(root, filename),
+        fresh = !(await readdir(root)).includes(filename);
+      let profiled = false,
+        originalExited = false;
       let originalProfilePath: string | undefined;
       collectHostCpu = async () => {
-        const profile = await cpu.readOriginalHostCpuProfile(originalProfilePath, originalExited, intervalUs);
-        emitCpu({ status: profile.status, ...(profile.status === 'unavailable' ? { reason: profile.reason } : {}),
-          rawDiscarded: profile.rawDiscarded, originalChildClosed: originalExited,
-          projection: cpu.projectOriginalHostCpuFailure(profile) });
+        const profile = await cpu.readOriginalHostCpuProfile(
+          originalProfilePath,
+          originalExited,
+          intervalUs
+        );
+        emitCpu({
+          status: profile.status,
+          ...(profile.status === 'unavailable' ? { reason: profile.reason } : {}),
+          rawDiscarded: profile.rawDiscarded,
+          originalChildClosed: originalExited,
+          projection: cpu.projectOriginalHostCpuFailure(profile),
+        });
       };
       if (fresh && !context.signal.aborted) {
         const original = launch.spawnWithLinuxChildLaunch;
-        const profileSha = hash(nativeBytes), descriptorSha = hash(descriptorBytes), cwd = join(root, 'workspace');
+        const profileSha = hash(nativeBytes),
+          descriptorSha = hash(descriptorBytes),
+          cwd = join(root, 'workspace');
         onTestFinished(() => restoreHostCpu?.());
         const observer = vi.spyOn(launch, 'spawnWithLinuxChildLaunch');
         const installed = launch.spawnWithLinuxChildLaunch;
         restoreHostCpu = () => {
-          try { if (launch.spawnWithLinuxChildLaunch === installed) observer.mockRestore(); }
-          catch { /* Restore cannot replace original cleanup. */ }
+          try {
+            if (launch.spawnWithLinuxChildLaunch === installed) observer.mockRestore();
+          } catch {
+            /* Restore cannot replace original cleanup. */
+          }
         };
-        observer.mockImplementation(function (this: unknown, ...args: Parameters<typeof original>): ReturnType<typeof original> {
+        observer.mockImplementation(function (
+          this: unknown,
+          ...args: Parameters<typeof original>
+        ): ReturnType<typeof original> {
           const [command, argv, options] = args;
-          if (profiled || command !== node || argv.length !== 1 || argv[0] !== hostEntry ||
-              options?.cwd !== cwd || options.env?.LEGACY_AGENT_HOST_PROFILE_PATH !== nativeProfilePath ||
-              options.env?.LEGACY_AGENT_HOST_PROFILE_SHA256 !== profileSha ||
-              options.env?.LEGACY_AGENT_HOST_SOURCE_AUTHORITY_KIND !== 'desktop' ||
-              options.env?.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_PATH !== descriptorPath ||
-              options.env?.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_SHA256 !== descriptorSha)
+          if (
+            profiled ||
+            command !== node ||
+            argv.length !== 1 ||
+            argv[0] !== hostEntry ||
+            options?.cwd !== cwd ||
+            options.env?.LEGACY_AGENT_HOST_PROFILE_PATH !== nativeProfilePath ||
+            options.env?.LEGACY_AGENT_HOST_PROFILE_SHA256 !== profileSha ||
+            options.env?.LEGACY_AGENT_HOST_SOURCE_AUTHORITY_KIND !== 'desktop' ||
+            options.env?.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_PATH !== descriptorPath ||
+            options.env?.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_SHA256 !== descriptorSha
+          )
             return original.apply(this, args);
           profiled = true;
-          const child = original.call(this, command, ['--cpu-prof', `--cpu-prof-dir=${root}`,
-            `--cpu-prof-name=${filename}`, `--cpu-prof-interval=${intervalUs}`, ...argv], options);
+          const child = original.call(
+            this,
+            command,
+            [
+              '--cpu-prof',
+              `--cpu-prof-dir=${root}`,
+              `--cpu-prof-name=${filename}`,
+              `--cpu-prof-interval=${intervalUs}`,
+              ...argv,
+            ],
+            options
+          );
           originalProfilePath = profilePath;
-          try { child.once('close', () => { originalExited = true; }); }
-          catch { /* An unobserved original close leaves the profile unavailable. */ }
+          try {
+            child.once('close', () => {
+              originalExited = true;
+            });
+          } catch {
+            /* An unobserved original close leaves the profile unavailable. */
+          }
           return child;
         });
       }
-    } catch { restoreHostCpu?.(); }
+    } catch {
+      restoreHostCpu?.();
+    }
   }
   try {
     connect();
     const invokeStatus = <T>(channel: string, ...payload: unknown[]) =>
-      observe(channel, () => handlers.get(channel)!({ ...sender }, ...payload) as Promise<IpcResult<T>>);
+      observe(
+        channel,
+        () => handlers.get(channel)!({ ...sender }, ...payload) as Promise<IpcResult<T>>
+      );
     reportPhase('native-status');
     const status = await invokeStatus<CliInstallationStatus>(CLI_INSTALLER_GET_STATUS);
     expect(status.success).toBe(true);
@@ -621,11 +857,17 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     });
     const providerStatus = status.data.providers.find((p) => p.providerId === 'opencode');
     const effort = getTeamEffortSelectorPresentation({
-      providerId: 'opencode', model: 'TEST-api/TEST-model', providerStatus,
+      providerId: 'opencode',
+      model: 'TEST-api/TEST-model',
+      providerStatus,
     });
     expect(effort).toMatchObject({
       disabled: false,
-      options: [{ value: '', label: 'Default' }, { value: 'low', label: 'Low' }, { value: 'high', label: 'High' }],
+      options: [
+        { value: '', label: 'Default' },
+        { value: 'low', label: 'Low' },
+        { value: 'high', label: 'High' },
+      ],
     });
     for (const option of effort.options.filter((option) => option.value))
       expect(isTeamEffortLevelForProvider(option.value, 'opencode')).toBe(true);
@@ -636,7 +878,8 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       )
     ).toBe(false);
     const deniedSender = await observe(CLI_INSTALLER_GET_STATUS, () =>
-      handlers.get(CLI_INSTALLER_GET_STATUS)!({}, {}));
+      handlers.get(CLI_INSTALLER_GET_STATUS)!({}, {})
+    );
     expect(deniedSender).toMatchObject({ success: false });
     expect(console.warn).toHaveBeenCalledExactlyOnceWith(
       '[IPC:AgentBackend]',
@@ -644,8 +887,10 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       {
         windowAvailable: true,
         mainSender: false,
+        inFlight: false,
         frameAvailable: false,
         mainFrame: false,
+        frameIds: false,
         frameUrl: false,
         contentsUrl: true,
       }
@@ -724,9 +969,9 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     );
     await vi.waitFor(
       () => {
-        const progress = oauthProgress.filter(
-          (event) => event.operationId === codeInput.oauthOperationId
-        ).at(-1);
+        const progress = oauthProgress
+          .filter((event) => event.operationId === codeInput.oauthOperationId)
+          .at(-1);
         expect(progress?.phase).toBe('waiting-for-code');
         expect(progress?.instructions).toContain(
           'Finish sign-in in your browser and paste the returned code.'
@@ -754,22 +999,39 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     ).toBe('not-connected');
     const originalCommands = new FileManagementCommandStore(owner.storageRoot, true);
     const sourceIndex = new FileRuntimeSourceIndex(owner.storageRoot, () => {}, true).read();
-    const selectedSources = sourceIndex.records.filter((record) =>
-      record.grant.runtimeId === 'opencode' && record.grant.projectPath === null &&
-      sourceIndex.current.some((pointer) => pointer.sourceId === record.grant.targetId &&
-        pointer.revision === record.revision));
+    const selectedSources = sourceIndex.records.filter(
+      (record) =>
+        record.grant.runtimeId === 'opencode' &&
+        record.grant.projectPath === null &&
+        sourceIndex.current.some(
+          (pointer) =>
+            pointer.sourceId === record.grant.targetId && pointer.revision === record.revision
+        )
+    );
     expect(selectedSources).toHaveLength(1);
     const selectedSource = selectedSources[0]!;
     expect(selectedSource.grant).toMatchObject({
-      ownerId: owner.ownerId, ownerRevision: owner.revision, contextId: 'local',
-      projectPath: null, runtimeId: 'opencode',
-      profileId: 'TEST-management', configRevision: 'TEST-config',
+      ownerId: owner.ownerId,
+      ownerRevision: owner.revision,
+      contextId: 'local',
+      projectPath: null,
+      runtimeId: 'opencode',
+      profileId: 'TEST-management',
+      configRevision: 'TEST-config',
     });
     const selectedIdentity = `runtime-source:${selectedSource.revision}`;
-    const nativeEffects = async () => (await readFile(join(root, 'native-effects.ndjson'), 'utf8'))
-      .trim().split('\n').map((line) => JSON.parse(line) as {
-        event: string; providerId?: string; pid: number;
-      });
+    const nativeEffects = async () =>
+      (await readFile(join(root, 'native-effects.ndjson'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map(
+          (line) =>
+            JSON.parse(line) as {
+              event: string;
+              providerId?: string;
+              pid: number;
+            }
+        );
     const autoInput = {
       ...codeInput,
       providerId: 'TEST-oauth-auto',
@@ -787,16 +1049,22 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         );
         expect(callback).toHaveLength(1);
         expect(originalCommands.read(autoInput.oauthOperationId)).toMatchObject({
-          kind: 'oauth', commandId: autoInput.oauthOperationId,
-          profileId: selectedIdentity, configRevision: selectedIdentity,
-          providerId: autoInput.providerId, phase: 'completing', completionMethod: 'auto',
-          completionCommandId: autoInput.oauthOperationId + ':auto', resourceHeld: true,
+          kind: 'oauth',
+          commandId: autoInput.oauthOperationId,
+          profileId: selectedIdentity,
+          configRevision: selectedIdentity,
+          providerId: autoInput.providerId,
+          phase: 'completing',
+          completionMethod: 'auto',
+          completionCommandId: autoInput.oauthOperationId + ':auto',
+          resourceHeld: true,
         });
-        const progress = oauthProgress.filter(
-          (event) => event.operationId === autoInput.oauthOperationId
-        ).at(-1);
+        const progress = oauthProgress
+          .filter((event) => event.operationId === autoInput.oauthOperationId)
+          .at(-1);
         expect(progress).toMatchObject({
-          phase: 'waiting-for-browser', completionMethod: 'auto',
+          phase: 'waiting-for-browser',
+          completionMethod: 'auto',
           providerId: autoInput.providerId,
         });
         expect(progress?.instructions).toContain('Enter A7F0-835A in your browser.');
@@ -822,10 +1090,13 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     ).toEqual({ ok: true });
     expect((await autoPending).error).toBeDefined();
     expect(originalCommands.read(autoInput.oauthOperationId)).toMatchObject({
-      commandId: originalAuto.commandId, profileId: originalAuto.profileId,
-      configRevision: originalAuto.configRevision, fingerprint: originalAuto.fingerprint,
+      commandId: originalAuto.commandId,
+      profileId: originalAuto.profileId,
+      configRevision: originalAuto.configRevision,
+      fingerprint: originalAuto.fingerprint,
       completionCommandId: originalAuto.completionCommandId,
-      phase: 'cancelled', resourceHeld: false,
+      phase: 'cancelled',
+      resourceHeld: false,
     });
     expect(() => process.kill(autoPid, 0)).toThrowError(expect.objectContaining({ code: 'ESRCH' }));
     const cancelledEffects = await readFile(join(root, 'native-effects.ndjson'), 'utf8');
@@ -833,17 +1104,30 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     expect(await readFile(join(root, 'native-effects.ndjson'), 'utf8')).toBe(cancelledEffects);
     expect(JSON.parse(await readFile(authPath, 'utf8'))).toEqual({});
     expect(openedUrls).toHaveLength(2);
-    expect(oauthProgress.filter((event) => event.operationId === autoInput.oauthOperationId).at(-1))
-      .toMatchObject({ phase: 'cancelled', instructions: null });
+    expect(
+      oauthProgress.filter((event) => event.operationId === autoInput.oauthOperationId).at(-1)
+    ).toMatchObject({ phase: 'cancelled', instructions: null });
     const journalDirectory = join(root, 'userData/agent-backend/oauth-intents');
     for (const name of await readdir(journalDirectory)) {
       const journal = await readFile(join(journalDirectory, name), 'utf8');
-      for (const forbidden of ['TEST-private', 'TEST-correct-code', 'A7F0-835A', 'authorizationUrl', root])
+      for (const forbidden of [
+        'TEST-private',
+        'TEST-correct-code',
+        'A7F0-835A',
+        'authorizationUrl',
+        root,
+      ])
         expect(journal).not.toContain(forbidden);
     }
     for (const operationId of [codeInput.oauthOperationId, autoInput.oauthOperationId]) {
       const journal = JSON.stringify(originalCommands.read(operationId));
-      for (const forbidden of ['TEST-private', 'TEST-correct-code', 'A7F0-835A', 'authorizationUrl', root])
+      for (const forbidden of [
+        'TEST-private',
+        'TEST-correct-code',
+        'A7F0-835A',
+        'authorizationUrl',
+        root,
+      ])
         expect(journal).not.toContain(forbidden);
     }
     const safeProgress = JSON.stringify(oauthProgress);
@@ -902,68 +1186,131 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     };
     // Correlate only one original preference IPC; omit payloads and preserve the original Promise.
     const sourceMethods = new Map<string, SourceMethod>([
-      ['runtime.source.recover', 'recover'], ['runtime.source.current', 'current'],
-      ['runtime.source.refreshConfiguration', 'refreshConfiguration'], ['runtime.source.lookup', 'lookup'],
+      ['runtime.source.recover', 'recover'],
+      ['runtime.source.current', 'current'],
+      ['runtime.source.refreshConfiguration', 'refreshConfiguration'],
+      ['runtime.source.lookup', 'lookup'],
     ]);
-    const preferenceMethods = new Map<string, PreferenceMethod>([...sourceMethods,
-      ['management.catalog', 'catalog'], ['management.probe.start', 'probe.start'],
-      ['management.probe.read', 'probe.read'], ['management.probe.cancel', 'probe.cancel'],
+    const preferenceMethods = new Map<string, PreferenceMethod>([
+      ...sourceMethods,
+      ['management.catalog', 'catalog'],
+      ['management.probe.start', 'probe.start'],
+      ['management.probe.read', 'probe.read'],
+      ['management.probe.cancel', 'probe.cancel'],
     ]);
-    const clientCodes = ['invalid-profile', 'profile-mismatch', 'protocol-error', 'transport-closed',
-      'request-timeout', 'capacity-exceeded', 'shutting-down', 'remote-error', 'remote-rejected'] as const;
+    const clientCodes = [
+      'invalid-profile',
+      'profile-mismatch',
+      'protocol-error',
+      'transport-closed',
+      'request-timeout',
+      'capacity-exceeded',
+      'shutting-down',
+      'remote-error',
+      'remote-rejected',
+    ] as const;
     const clientOutcomes = ['not-dispatched', 'unknown', 'rejected'] as const;
-    const responseCodes = ['invalid', 'conflict', 'busy', 'held', 'invalid-profile', 'unavailable', 'profile-changed'] as const;
+    const responseCodes = [
+      'invalid',
+      'conflict',
+      'busy',
+      'held',
+      'invalid-profile',
+      'unavailable',
+      'profile-changed',
+    ] as const;
     const preferenceStages = new Map([
-      [17, 'view'], [18, 'clear-project-default'], [19, 'set-default-model'],
-      [20, 'set-default-model'], [21, 'models'], [22, 'configure-model-limits'],
+      [17, 'view'],
+      [18, 'clear-project-default'],
+      [19, 'set-default-model'],
+      [20, 'set-default-model'],
+      [21, 'models'],
+      [22, 'configure-model-limits'],
       [26, 'directory'],
     ]);
-    const requestOwner = CapturedHostClient.prototype, originalRequest = requestOwner.request;
-    function requestObserver(this: CapturedHostClient, ...args: Parameters<typeof originalRequest>): ReturnType<typeof originalRequest> {
+    const requestOwner = CapturedHostClient.prototype,
+      originalRequest = requestOwner.request;
+    function requestObserver(
+      this: CapturedHostClient,
+      ...args: Parameters<typeof originalRequest>
+    ): ReturnType<typeof originalRequest> {
       let record: SourceRequest | undefined;
       let correlation: Pick<PreferenceFailure, 'ipc' | 'method'> | undefined;
       try {
-        const method = preferenceMethods.get(args[0]), row = pending.values().next().value;
-        if (pending.size === 1 && dispatched - settled === 1 && row &&
-          preferenceStages.get(row.ordinal) === row.stage) {
+        const method = preferenceMethods.get(args[0]),
+          row = pending.values().next().value;
+        if (
+          pending.size === 1 &&
+          dispatched - settled === 1 &&
+          row &&
+          preferenceStages.get(row.ordinal) === row.stage
+        ) {
           const failureMethod = preferenceMethods.get(args[0]);
           if (failureMethod) correlation = { ipc: row.ordinal, method: failureMethod };
           if (method) {
             record = [row.ordinal, method, elapsed(), 'pending', null];
             sourceRequests.push(record);
-            if (sourceRequests.length > 8) { sourceRequests.shift(); sourceRequestsOverflow = true; }
+            if (sourceRequests.length > 8) {
+              sourceRequests.shift();
+              sourceRequestsOverflow = true;
+            }
           }
         }
-      } catch { /* Diagnostic correlation cannot change the original request. */ }
+      } catch {
+        /* Diagnostic correlation cannot change the original request. */
+      }
       const finish = (outcome: Exclude<LimitsOutcome, 'entered'>, value?: unknown) => {
         try {
-          if (record) { record[3] = outcome; record[4] = Math.max(0, elapsed() - record[2]); }
+          if (record) {
+            record[3] = outcome;
+            record[4] = Math.max(0, elapsed() - record[2]);
+          }
           if (!correlation || !value || typeof value !== 'object' || Array.isArray(value)) return;
           const rawCode: unknown = Object.getOwnPropertyDescriptor(value, 'code')?.value;
           if (outcome !== 'fulfilled' && value instanceof HostClientError) {
             const rawOutcome: unknown = Object.getOwnPropertyDescriptor(value, 'outcome')?.value;
-            const code = clientCodes.find(allowed => allowed === rawCode);
-            const requestOutcome = clientOutcomes.find(allowed => allowed === rawOutcome);
-            if (code && requestOutcome) lastPreferenceFailure = { ...correlation, code, outcome: requestOutcome };
-          } else if (outcome === 'fulfilled' && Object.getOwnPropertyDescriptor(value, 'ok')?.value === false) {
-            const code = responseCodes.find(allowed => allowed === rawCode);
+            const code = clientCodes.find((allowed) => allowed === rawCode);
+            const requestOutcome = clientOutcomes.find((allowed) => allowed === rawOutcome);
+            if (code && requestOutcome)
+              lastPreferenceFailure = { ...correlation, code, outcome: requestOutcome };
+          } else if (
+            outcome === 'fulfilled' &&
+            Object.getOwnPropertyDescriptor(value, 'ok')?.value === false
+          ) {
+            const code = responseCodes.find((allowed) => allowed === rawCode);
             if (code) lastPreferenceFailure = { ...correlation, code, outcome: 'unsuccessful' };
           }
-        } catch { /* Settlement observation cannot replace the original result. */ }
+        } catch {
+          /* Settlement observation cannot replace the original result. */
+        }
       };
       let original: ReturnType<typeof originalRequest>;
-      try { original = originalRequest.apply(this, args); }
-      catch (error) { finish('threw', error); throw error; }
+      try {
+        original = originalRequest.apply(this, args);
+      } catch (error) {
+        finish('threw', error);
+        throw error;
+      }
       if (record || correlation) {
         try {
-          void original.then(value => finish('fulfilled', value), error => finish('rejected', error)).catch(() => undefined);
-        } catch { /* Return the same original Promise if observation itself fails. */ }
+          void original
+            .then(
+              (value) => finish('fulfilled', value),
+              (error) => finish('rejected', error)
+            )
+            .catch(() => undefined);
+        } catch {
+          /* Return the same original Promise if observation itself fails. */
+        }
       }
       return original;
     }
     const restoreSourceRequests = () => {
-      try { if (requestOwner.request === requestObserver) requestOwner.request = originalRequest; }
-      catch { /* Never replace another observer or the original cleanup result. */ }
+      try {
+        if (requestOwner.request === requestObserver) requestOwner.request = originalRequest;
+      } catch {
+        /* Never replace another observer or the original cleanup result. */
+      }
     };
     onTestFinished(restoreSourceRequests);
     requestOwner.request = requestObserver;
@@ -1059,47 +1406,85 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const restoreLimitsObservers: (() => void)[] = [];
     const restoreLimits = () => {
       for (const restore of restoreLimitsObservers.splice(0)) {
-        try { restore(); } catch { /* Observation cleanup cannot replace the original result. */ }
+        try {
+          restore();
+        } catch {
+          /* Observation cleanup cannot replace the original result. */
+        }
       }
     };
     onTestFinished(restoreLimits);
-    const limitsOrdinal = dispatched + 1, limitsWorkspace = join(root, 'workspace');
+    const limitsOrdinal = dispatched + 1,
+      limitsWorkspace = join(root, 'workspace');
     limitsIpcOrdinal = limitsOrdinal;
     let limitsCall = 0;
     const recordLimits = (boundary: LimitsBoundary, call: number, outcome: LimitsOutcome) => {
       try {
-        if (limitsEvents.length < 12) limitsEvents.push({ boundary, call, outcome, elapsedMs: elapsed() });
+        if (limitsEvents.length < 12)
+          limitsEvents.push({ boundary, call, outcome, elapsedMs: elapsed() });
         else limitsOverflow = true;
-      } catch { /* Observation cannot change the original call or settlement. */ }
+      } catch {
+        /* Observation cannot change the original call or settlement. */
+      }
     };
-    const observeLimits = <T extends Promise<unknown>>(boundary: LimitsBoundary, call: () => T): T => {
+    const observeLimits = <T extends Promise<unknown>>(
+      boundary: LimitsBoundary,
+      call: () => T
+    ): T => {
       const ordinal = ++limitsCall;
       recordLimits(boundary, ordinal, 'entered');
       let original: T;
-      try { original = call(); }
-      catch (error) { recordLimits(boundary, ordinal, 'threw'); throw error; }
       try {
-        void original.then(() => recordLimits(boundary, ordinal, 'fulfilled'),
-          () => recordLimits(boundary, ordinal, 'rejected')).catch(() => undefined);
-      } catch { /* Return the exact original Promise even if observation fails. */ }
+        original = call();
+      } catch (error) {
+        recordLimits(boundary, ordinal, 'threw');
+        throw error;
+      }
+      try {
+        void original
+          .then(
+            () => recordLimits(boundary, ordinal, 'fulfilled'),
+            () => recordLimits(boundary, ordinal, 'rejected')
+          )
+          .catch(() => undefined);
+      } catch {
+        /* Return the exact original Promise even if observation fails. */
+      }
       return original;
     };
     const inLimitsWindow = () => pending.get(limitsOrdinal)?.stage === 'configure-model-limits';
     const matchesLimits = (read: () => boolean) => {
-      try { return inLimitsWindow() && read(); } catch { return false; }
+      try {
+        return inLimitsWindow() && read();
+      } catch {
+        return false;
+      }
     };
-    const originalCapture = DesktopBackendManagementTargets.prototype.captureCurrentManagementTarget;
+    const originalCapture =
+      DesktopBackendManagementTargets.prototype.captureCurrentManagementTarget;
     let captureRecord:
       | { owner: DesktopBackendManagementTargets; row: Parameters<typeof originalCapture>[0] }
       | undefined;
-    const captureObserver = vi.spyOn(DesktopBackendManagementTargets.prototype, 'captureCurrentManagementTarget')
-      .mockImplementation(function (this: DesktopBackendManagementTargets, ...args: Parameters<typeof originalCapture>) {
+    const captureObserver = vi
+      .spyOn(DesktopBackendManagementTargets.prototype, 'captureCurrentManagementTarget')
+      .mockImplementation(function (
+        this: DesktopBackendManagementTargets,
+        ...args: Parameters<typeof originalCapture>
+      ) {
         const selected = args[0];
-        if (matchesLimits(() => selected?.runtimeId === 'opencode' &&
-          selected.contextId === 'local' && selected.projectPath === limitsWorkspace &&
-          selected.profileId === 'TEST-management' && selected.configRevision === 'TEST-config' &&
-          selected.owner.ownerId === ref.ownerId && selected.owner.revision === ref.revision &&
-          (!captureRecord || (captureRecord.owner === this && captureRecord.row === selected)))) {
+        if (
+          matchesLimits(
+            () =>
+              selected?.runtimeId === 'opencode' &&
+              selected.contextId === 'local' &&
+              selected.projectPath === limitsWorkspace &&
+              selected.profileId === 'TEST-management' &&
+              selected.configRevision === 'TEST-config' &&
+              selected.owner.ownerId === ref.ownerId &&
+              selected.owner.revision === ref.revision &&
+              (!captureRecord || (captureRecord.owner === this && captureRecord.row === selected))
+          )
+        ) {
           captureRecord = { owner: this, row: selected };
           return observeLimits('target-capture', () => originalCapture.apply(this, args));
         }
@@ -1107,22 +1492,40 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       });
     restoreLimitsObservers.push(() => captureObserver.mockRestore());
     const originalProbe = CapturedModelProbe.prototype.test;
-    const probeObserver = vi.spyOn(CapturedModelProbe.prototype, 'test')
-      .mockImplementation(function (this: CapturedModelProbe, ...args: Parameters<typeof originalProbe>) {
+    const probeObserver = vi
+      .spyOn(CapturedModelProbe.prototype, 'test')
+      .mockImplementation(function (
+        this: CapturedModelProbe,
+        ...args: Parameters<typeof originalProbe>
+      ) {
         const [input, limits] = args;
         const call = () => originalProbe.apply(this, args);
-        return matchesLimits(() => input.runtimeId === 'opencode' && input.providerId === 'TEST-api' &&
-          input.modelId === 'TEST-api/TEST-model' && input.projectPath === limitsWorkspace &&
-          limits?.contextTokens === 3072 && limits.outputTokens === 192)
-          ? observeLimits('model-probe', call) : call();
+        return matchesLimits(
+          () =>
+            input.runtimeId === 'opencode' &&
+            input.providerId === 'TEST-api' &&
+            input.modelId === 'TEST-api/TEST-model' &&
+            input.projectPath === limitsWorkspace &&
+            limits?.contextTokens === 3072 &&
+            limits.outputTokens === 192
+        )
+          ? observeLimits('model-probe', call)
+          : call();
       });
     restoreLimitsObservers.push(() => probeObserver.mockRestore());
     const originalSetLimits = FileManagedProviderPreferences.prototype.setLimits;
-    const preferencesObserver = vi.spyOn(FileManagedProviderPreferences.prototype, 'setLimits')
-      .mockImplementation(function (this: FileManagedProviderPreferences, ...args: Parameters<typeof originalSetLimits>) {
+    const preferencesObserver = vi
+      .spyOn(FileManagedProviderPreferences.prototype, 'setLimits')
+      .mockImplementation(function (
+        this: FileManagedProviderPreferences,
+        ...args: Parameters<typeof originalSetLimits>
+      ) {
         const call = () => originalSetLimits.apply(this, args);
-        return matchesLimits(() => args[0] === 'TEST-api/TEST-model' && args[1] === 3072 && args[2] === 192)
-          ? observeLimits('preferences-write', call) : call();
+        return matchesLimits(
+          () => args[0] === 'TEST-api/TEST-model' && args[1] === 3072 && args[2] === 192
+        )
+          ? observeLimits('preferences-write', call)
+          : call();
       });
     restoreLimitsObservers.push(() => preferencesObserver.mockRestore());
     reportPhase('model-limits-configure');
@@ -1194,14 +1597,19 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     );
     restoreSourceRequests();
     expect(restored.error).toBeUndefined();
-    const restoredProvider = restored.directory?.entries.find((row) => row.providerId === 'TEST-api');
-    expect(restoredProvider?.state, JSON.stringify({
-      directoryPresent: restored.directory !== undefined,
-      entryCount: restored.directory?.entries.length ?? 0,
-      originalProviderPresent: restoredProvider !== undefined,
-      originalProviderState: restoredProvider?.state ?? null,
-      errorCode: restored.error?.code ?? null,
-    })).toBe('not-connected');
+    const restoredProvider = restored.directory?.entries.find(
+      (row) => row.providerId === 'TEST-api'
+    );
+    expect(
+      restoredProvider?.state,
+      JSON.stringify({
+        directoryPresent: restored.directory !== undefined,
+        entryCount: restored.directory?.entries.length ?? 0,
+        originalProviderPresent: restoredProvider !== undefined,
+        originalProviderState: restoredProvider?.state ?? null,
+        errorCode: restored.error?.code ?? null,
+      })
+    ).toBe('not-connected');
     expect(JSON.parse(await readFile(authPath, 'utf8'))).toEqual({});
     expect(
       (
@@ -1280,11 +1688,14 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       let nativePidsAbsent = false;
       try {
         for (const pid of nativePids)
-          expect(() => process.kill(pid, 0)).toThrowError(expect.objectContaining({ code: 'ESRCH' }));
+          expect(() => process.kill(pid, 0)).toThrowError(
+            expect.objectContaining({ code: 'ESRCH' })
+          );
         nativePidsAbsent = true;
         expect(events.filter((event) => event.event === 'credential-written')).toHaveLength(2);
         expect(events.filter((event) => event.event === 'credential-forgotten')).toHaveLength(2);
-        for (const path of sourcePaths) expect(await digest(join(repo, path))).toBe(sourceHashes[path]);
+        for (const path of sourcePaths)
+          expect(await digest(join(repo, path))).toBe(sourceHashes[path]);
       } catch (error) {
         failures.push(error);
       }
@@ -1293,7 +1704,8 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         join(root, 'desktop-management-receipt.json'),
         JSON.stringify(
           {
-            status: passed && !context.signal.aborted && failures.length === 0 ? 'PASS' : 'INCOMPLETE',
+            status:
+              passed && !context.signal.aborted && failures.length === 0 ? 'PASS' : 'INCOMPLETE',
             scope:
               'Main IPC facade / actual Host / TEST HTTP process only; no Electron controls, vendor OAuth, real account or model proof',
             nodeSha256: owner.nodeSha256,
@@ -1317,7 +1729,11 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       failures.push(error);
     } finally {
       if (collectHostCpu) {
-        try { await collectHostCpu(); } catch { /* Preserve the original cleanup outcome. */ }
+        try {
+          await collectHostCpu();
+        } catch {
+          /* Preserve the original cleanup outcome. */
+        }
       }
       restoreHostCpu?.();
     }

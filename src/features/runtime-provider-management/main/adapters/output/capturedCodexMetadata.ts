@@ -60,7 +60,12 @@ function model(value: unknown): void {
 }
 function decode(raw: unknown): CapturedCodexMetadata {
   const reply = object(raw, ['ok', 'value', 'code']);
-  if (reply.ok !== true) return invalid();
+  if (reply.ok !== true) {
+    // Only a finite, token-shaped Host refusal code is surfaced; any other reply stays opaque.
+    if (typeof reply.code === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(reply.code))
+      throw new Error(`Captured Codex metadata is unavailable. Host code: ${reply.code}`);
+    return invalid();
+  }
   const value = object(reply.value, [
     'profileId',
     'configRevision',
