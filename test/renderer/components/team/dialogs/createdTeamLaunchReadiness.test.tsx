@@ -622,9 +622,18 @@ describe('original Create launch flow scoped evidence', () => {
       (await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: prepare }))
         .createdTeamReadiness
     ).toBeUndefined();
+    // A final Host proof ends the row: no second deep call can revoke or replace it.
+    prepare.mockClear();
+    prepare.mockResolvedValueOnce({ ready: true, message: 'OK', createdTeamReadiness: proof });
+    expect(
+      (await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: prepare }))
+        .createdTeamReadiness
+    ).toEqual(proof);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    // Without a final proof the deep call still runs, and its refusal drops any earlier proof.
     prepare
-      .mockResolvedValueOnce({ ready: true, message: 'OK', createdTeamReadiness: proof })
-      .mockResolvedValueOnce({ ready: false, message: 'revoked' });
+      .mockResolvedValueOnce({ ready: true, message: 'ready text only' })
+      .mockResolvedValueOnce({ ready: false, message: 'revoked', createdTeamReadiness: proof });
     expect(
       (await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: prepare }))
         .createdTeamReadiness

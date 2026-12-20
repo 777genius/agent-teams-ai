@@ -9172,14 +9172,16 @@ describe('LaunchTeamDialog', () => {
       });
       for (let attempt = 0; attempt < 20 && compatibility.length === 0; attempt++) await act(turn);
       expect(compatibility.length).toBeGreaterThan(0);
+      // A final Host proof ends the row with its one check: that reply settles in the layout window.
       prepareHelperFixture.onLayout = () => {
-        if (deep.length) {
-          layoutCompletions += deep.length;
-          for (const finish of deep.splice(0)) finish();
-        }
+        const pending = [...compatibility.splice(0), ...deep.splice(0)];
+        layoutCompletions += pending.length;
+        for (const finish of pending) finish();
       };
-      // The native deep reply settles after ready progress renders but before its passive effects.
+      // The native reply settles after a render commits but before its passive effects.
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+      render();
+      await turn();
       for (const finish of compatibility.splice(0)) finish();
       for (let attempt = 0; attempt < 40 && layoutCompletions === 0; attempt++) await turn();
       for (let attempt = 0; attempt < 4; attempt++) await turn();
@@ -9192,7 +9194,7 @@ describe('LaunchTeamDialog', () => {
         await flush();
       });
       expect(onLaunch).toHaveBeenCalledTimes(1);
-      expect(api.teams.prepareProvisioning).toHaveBeenCalledTimes(2);
+      expect(api.teams.prepareProvisioning).toHaveBeenCalledTimes(1);
     } finally {
       prepareHelperFixture.onLayout = null;
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -9277,11 +9279,11 @@ describe('LaunchTeamDialog', () => {
       });
       for (let attempt = 0; attempt < 20 && compatibility.length === 0; attempt++) await act(turn);
       expect(compatibility.length).toBeGreaterThan(0);
+      // A final Host proof ends the row with its one check: that reply settles in the layout window.
       prepareHelperFixture.onLayout = () => {
-        if (deep.length) {
-          layoutCompletions += deep.length;
-          for (const finish of deep.splice(0)) finish();
-        }
+        const pending = [...compatibility.splice(0), ...deep.splice(0)];
+        layoutCompletions += pending.length;
+        for (const finish of pending) finish();
       };
       // Native replies arrive outside React act. A layout commit resolves the IPC promise
       // before this ready-progress render's passive effects, matching the desktop race.
@@ -9302,6 +9304,7 @@ describe('LaunchTeamDialog', () => {
       for (let attempt = 0; attempt < 40 && layoutCompletions === 0; attempt++) await turn();
       for (let attempt = 0; attempt < 4; attempt++) await turn();
       expect(layoutCompletions).toBeGreaterThan(0);
+      expect(deep).toHaveLength(0);
       expect(submit().disabled, host.textContent ?? '').toBe(false);
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       await act(async () => {

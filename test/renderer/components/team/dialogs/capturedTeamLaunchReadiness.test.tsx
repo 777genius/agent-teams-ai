@@ -116,9 +116,13 @@ describe('diagnostics scope survives only actual current Host evidence', () => {
     const result = await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: prepare, cachedModelResultsById: { opus: { status: 'ready', line: 'verified' } } });
     expect(result.status).toBe('ready'); expect(result.capturedTeamReadiness).toBeUndefined();
   });
-  it('does not retain compatibility proof when a later deep read fails', async () => {
-    const prepare = vi.fn().mockResolvedValueOnce({ ready: true, message: 'OK', capturedTeamReadiness: proof }).mockResolvedValueOnce({ ready: false, message: 'revoked' });
+  it('ends with a final compatibility proof and drops a proof that a later deep read revokes', async () => {
+    const final = vi.fn().mockResolvedValue({ ready: true, message: 'OK', capturedTeamReadiness: proof });
+    expect((await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: final })).capturedTeamReadiness).toEqual(proof);
+    expect(final).toHaveBeenCalledTimes(1);
+    const prepare = vi.fn().mockResolvedValueOnce({ ready: true, message: 'ready text only' }).mockResolvedValueOnce({ ready: false, message: 'revoked', capturedTeamReadiness: proof });
     expect((await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: prepare })).capturedTeamReadiness).toBeUndefined();
+    expect(prepare).toHaveBeenCalledTimes(2);
   });
 });
 
