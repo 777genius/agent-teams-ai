@@ -50,6 +50,7 @@ jobs:
         run: |
           xvfb-run -a node tools/agent-debug/smoke.mts
           xvfb-run -a node tools/agent-debug/smoke.mts --no-react
+          xvfb-run -a node tools/agent-debug/smoke.mts --interrupt-launcher
       - name: Preserve disposable evidence
         if: always()
         uses: actions/upload-artifact@v4

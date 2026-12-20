@@ -56,16 +56,16 @@ for the task to avoid unnecessary tool context.
 
 ## Workflow
 
-* Playwright: use `browser_snapshot`, then click/type using snapshot refs;
+- Playwright: use `browser_snapshot`, then click/type using snapshot refs;
   use `browser_evaluate` to read a small set of Zustand fields. Check outcomes
   through the UI and take screenshots when relevant. A fresh snapshot is needed
   after a reload or major view change.
-* Chrome: select the Electron renderer with `list_pages`. Use console, network,
+- Chrome: select the Electron renderer with `list_pages`. Use console, network,
   DOM and performance tools. With the React flag, call
   `list_3p_developer_tools` and `execute_3p_developer_tool` to inspect the
   React tree, props, hooks and profiling. The React bridge is experimental and
   is not loaded for production builds or normal dev launches.
-* Stagewright: call `electron_attach` with the **same verified port**, then
+- Stagewright: call `electron_attach` with the **same verified port**, then
   `electron_snapshot`; detach when done. Its CDP attach is renderer-only: main
   eval and the IPC plugin need a different supported transport and explicit
   permissions. Do not use injection against unrelated processes.
@@ -87,10 +87,12 @@ checks all three MCP transports and the optional React bridge. It does not
 start agent teams or use a native file picker. It requires the app and debug
 tool dependencies already installed. Run `node tools/agent-debug/smoke.mts --no-react`
 separately to check the ordinary dev launcher without the bridge.
+Run `node tools/agent-debug/smoke.mts --interrupt-launcher` to verify that a
+signal sent only to the React launcher closes its owned desktop and CDP port.
 See the script output for platform restrictions and retained test evidence.
 After `pnpm build`, run `node tools/agent-debug/check-production.mts` to check
 that the development React bridge is absent from production renderer assets.
 Run `pnpm debug:tools:typecheck` and `node --test tools/agent-debug/config.test.mts`
 to check the tooling itself.
-The targeted `Agent debug desktop E2E` workflow runs both modes on Linux with
+The targeted `Agent debug desktop E2E` workflow runs all three modes on Linux with
 Xvfb after a pull request is ready for review; it can also be dispatched manually.

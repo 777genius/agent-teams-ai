@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Owns a disposable desktop and its MCP clients. It never starts an agent team.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,9 +12,13 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 if (process.platform === 'win32')
   throw new Error('This owned-process smoke currently requires macOS or Linux.');
-if (process.argv.length > 3 || (process.argv[2] && process.argv[2] !== '--no-react'))
-  throw new Error('Only --no-react is supported.');
+if (
+  process.argv.length > 3 ||
+  (process.argv[2] && !['--no-react', '--interrupt-launcher'].includes(process.argv[2]))
+)
+  throw new Error('Only --no-react or --interrupt-launcher is supported.');
 const reactEnabled = process.argv[2] !== '--no-react';
+const interruptLauncher = process.argv[2] === '--interrupt-launcher';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const sandbox = await mkdtemp(path.join(os.tmpdir(), 'agent-debug-TEST-'));
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -180,6 +184,78 @@ function firstText(result: ToolResult): string {
   assert(typeof text === 'string', 'Expected an MCP text result');
   return text;
 }
+async function verifyLauncherInterrupt(port: string): Promise<void> {
+  const ps = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid=,command='], { encoding: 'utf8' });
+  assert.equal(ps.status, 0, 'Could not inspect the owned launcher');
+  const processes = ps.stdout.split('\n').flatMap((line) => {
+    const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
+    return match
+      ? [
+          {
+            pid: Number(match[1]),
+            parent: Number(match[2]),
+            group: Number(match[3]),
+            command: match[4],
+          },
+        ]
+      : [];
+  });
+  const launchers = processes.filter(
+    (item) =>
+      item.group === app.pid &&
+      /\bnode\s+\.?\/?tools\/agent-debug\/dev\.mts(?:\s|$)/.test(item.command)
+  );
+  assert.equal(launchers.length, 1, 'Could not uniquely identify the owned React launcher');
+  const launcher = launchers[0];
+  const wrapper = processes.find(
+    (item) =>
+      item.parent === launcher.pid &&
+      item.group === item.pid &&
+      item.command.includes('scripts/dev-with-runtime.mjs')
+  );
+  assert(wrapper, 'Could not identify the launcher-owned desktop process group');
+  const groupExists = (): boolean => {
+    const listing = spawnSync('ps', ['-axo', 'pgid=,stat='], { encoding: 'utf8' });
+    assert.equal(listing.status, 0, 'Could not inspect the owned desktop process group');
+    return listing.stdout.split('\n').some((line) => {
+      const match = line.match(/^\s*(\d+)\s+(\S+)/);
+      return match && Number(match[1]) === wrapper.pid && !match[2].startsWith('Z');
+    });
+  };
+  try {
+    process.kill(launcher.pid, 'SIGTERM');
+    for (let i = 0; i < 100 && groupExists(); i++) await delay(100);
+    assert(!groupExists(), 'The desktop survived a signal sent only to the launcher');
+    const launcherAlive = (): boolean => {
+      const status = spawnSync('ps', ['-p', String(launcher.pid), '-o', 'stat='], {
+        encoding: 'utf8',
+      });
+      return status.status === 0 && !!status.stdout.trim() && !status.stdout.trim().startsWith('Z');
+    };
+    for (let i = 0; i < 100 && launcherAlive(); i++) await delay(100);
+    assert(!launcherAlive(), 'The React launcher did not finish stopping');
+    await delay(100); // Drain the launcher's final stderr before checking for errors.
+    let endpointOpen = true;
+    try {
+      await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) });
+    } catch {
+      endpointOpen = false;
+    }
+    assert(!endpointOpen, 'The owned CDP endpoint stayed open after launcher shutdown');
+    assert(
+      !output.includes('Could not stop desktop process tree'),
+      'Launcher reported a cleanup error'
+    );
+  } finally {
+    if (groupExists()) {
+      try {
+        process.kill(-wrapper.pid, 'SIGKILL');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+      }
+    }
+  }
+}
 try {
   const port = await waitForPort();
   const playwright = await connect('playwright', port);
@@ -300,8 +376,9 @@ try {
   }
   assert.notEqual(afterSidebar, beforeSidebar, 'Stagewright click did not change sidebar state');
   await call(stage, 'electron_detach');
+  if (interruptLauncher) await verifyLauncherInterrupt(port);
   console.log(
-    `PASS: Playwright click and Zustand, React bridge ${reactEnabled ? 'tree and hooks' : 'disabled'}, Stagewright click (port ${port}).`
+    `PASS: Playwright click and Zustand, React bridge ${reactEnabled ? 'tree and hooks' : 'disabled'}, Stagewright click${interruptLauncher ? ', launcher shutdown' : ''} (port ${port}).`
   );
 } finally {
   await cleanup();
