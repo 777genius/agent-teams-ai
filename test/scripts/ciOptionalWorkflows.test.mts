@@ -117,6 +117,15 @@ test('policy tests run before main CI planning, without dependency installation'
     source.indexOf('ciOptionalWorkflows.test.mts') < source.indexOf('ci-feedback.mts plan')
   );
   assert.doesNotMatch(source, /Install dependencies/);
+  // MCP tests import the separately installed tools and cannot run in this job.
+  assert.doesNotMatch(source, /node --test tools\/agent-debug\/\*\.test\.mts/);
+  assert.doesNotMatch(source, /mcp-stderr\.test\.mts/);
+  const desktop = workflow('agent-debug-desktop-e2e');
+  assert.ok(desktop.indexOf('npm ci --prefix tools/agent-debug') >= 0);
+  assert.ok(
+    desktop.indexOf('npm ci --prefix tools/agent-debug') <
+      desktop.indexOf('node --test tools/agent-debug/*.test.mts')
+  );
 });
 
 test('GitHub Pages: production deployment requires the main branch', () => {
