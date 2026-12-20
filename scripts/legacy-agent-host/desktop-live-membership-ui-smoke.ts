@@ -341,7 +341,10 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       literal(create + ' [data-role="member-row"] input[aria-label^="Member "]') +
       ')];return rows.length===1&&rows[0].value==="bob"})()', 'one original Codex teammate');
     const initialLaunchDeadline = v2 ? Date.now() + 90_000 : undefined;
-    if (v2) await poll(sourceProfiles, sources => {
+    // Host publishes the global and the project source as two atomic index replacements while this
+    // poll reads; a descriptor retired by the second publication is discarded, never used as proof.
+    if (v2) await poll(() => readDesktopMembershipPublication(sourceProfiles), sources => {
+      if (sources === undefined) return false;
       const selected = sources.records.filter(row => row.grant.runtimeId === 'opencode');
       return selected.length === 2 && selected.some(row => row.grant.projectPath === null) &&
         selected.some(row => row.grant.projectPath === workspace);
