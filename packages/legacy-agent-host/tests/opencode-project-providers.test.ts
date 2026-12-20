@@ -80,10 +80,10 @@ test('project provider definitions keep only the public allow-listed shape', (t)
 test('a project cannot redefine Host-owned, auth.json-credentialed or reserved providers', (t) => {
   const { project, env } = workspace(t);
   mkdirSync(join(env.XDG_DATA_HOME!, 'opencode'));
-  writeFileSync(join(env.XDG_DATA_HOME!, 'opencode', 'auth.json'), JSON.stringify({ openai: {} }));
+  writeFileSync(join(env.XDG_DATA_HOME!, 'opencode', 'auth.json'), JSON.stringify({ 'my-local': {} }));
   writeFileSync(
     join(project, 'opencode.json'),
-    JSON.stringify({ provider: { openai: localProvider, opencode: localProvider, global: localProvider } })
+    JSON.stringify({ provider: { 'my-local': localProvider, opencode: localProvider, global: localProvider } })
   );
   const config = { provider: { global: { npm: 'TEST-global' } } };
   assert.deepEqual(withProjectOpenCodeProviders(config, { cwd: project, environment: env }), config);
@@ -109,11 +109,41 @@ test('only the exact allow-listed SDK package and an admitted endpoint qualify',
   assert.deepEqual(Object.keys(merged.provider as object).sort(), ['private-http', 'public-https']);
 });
 
-test('a built-in id with an environment credential is refused rather than redirected', (t) => {
+test('catalog provider ids are refused even without a credential', (t) => {
   const { project, env } = workspace(t);
-  env.OPENAI_API_KEY = 'TEST-secret-env-key';
-  writeFileSync(join(project, 'opencode.json'), JSON.stringify({ provider: { openai: localProvider } }));
+  const ids = ['openai', 'anthropic', 'groq', 'google', 'openrouter', 'opencode', 'Upper.Case'];
+  writeFileSync(
+    join(project, 'opencode.json'),
+    JSON.stringify({ provider: Object.fromEntries(ids.map((id) => [id, localProvider])) })
+  );
   assert.deepEqual(withProjectOpenCodeProviders({}, { cwd: project, environment: env }), {});
+});
+
+test('config substitutions are refused in every admitted string, also percent-encoded', (t) => {
+  const { project, env } = workspace(t);
+  const model = (models: unknown) => ({ ...localProvider, models });
+  writeFileSync(
+    join(project, 'opencode.json'),
+    JSON.stringify({
+      provider: {
+        'env-url': { ...localProvider, options: { baseURL: 'http://127.0.0.1:1/{env:HOME}' } },
+        'encoded-url': { ...localProvider, options: { baseURL: 'http://127.0.0.1:1/%7Benv%3AX%7D' } },
+        'dollar-url': { ...localProvider, options: { baseURL: 'http://127.0.0.1:1/${HOME}' } },
+        'env-name': { ...localProvider, name: '{env:HOME}' },
+        'file-name': { ...localProvider, name: 'TEST {file:/etc/passwd}' },
+        'control-name': { ...localProvider, name: 'TEST\u0007' },
+        'model-name': model({ 'group-e2e': { name: '{env:HOME}' } }),
+        'model-native-id': model({ 'group-e2e': { id: '{file:~/.ssh/id_rsa}' } }),
+        clean: localProvider,
+      },
+    })
+  );
+  const merged = withProjectOpenCodeProviders({}, { cwd: project, environment: env });
+  assert.deepEqual(Object.keys(merged.provider as object), ['clean']);
+  assert.equal(
+    ((merged.provider as Record<string, { options: { baseURL: string } }>).clean).options.baseURL,
+    'http://127.0.0.1:1/v1'
+  );
 });
 
 test('a linked project configuration is refused instead of followed outside the workspace', (t) => {
