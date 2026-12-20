@@ -146,6 +146,19 @@ test('a layer whose providers cannot be enumerated admits no project provider', 
     'OPENCODE_CONFIG_DIR': (env) => {
       env.OPENCODE_CONFIG_DIR = join(env.HOME!, 'TEST-config-dir');
     },
+    OPENCODE_TEST_HOME: (env) => {
+      env.OPENCODE_TEST_HOME = join(env.HOME!, 'TEST-home');
+    },
+    'opencode_test_managed_config_dir': (env) => {
+      env.opencode_test_managed_config_dir = join(env.HOME!, 'TEST-managed');
+    },
+    'unreadable auth': (env) => {
+      mkdirSync(join(env.XDG_DATA_HOME!, 'opencode'));
+      writeFileSync(join(env.XDG_DATA_HOME!, 'opencode', 'auth.json'), '{ TEST');
+    },
+    'no data home': (env) => {
+      delete env.XDG_DATA_HOME;
+    },
     'home .opencode': (env) => {
       mkdirSync(join(env.HOME!, '.opencode'));
       writeFileSync(join(env.HOME!, '.opencode', 'opencode.jsonc'), '{}');

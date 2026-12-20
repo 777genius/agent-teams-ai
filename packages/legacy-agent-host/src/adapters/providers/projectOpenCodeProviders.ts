@@ -155,22 +155,17 @@ function definition(raw: unknown): ProjectOpenCodeProviderDefinition | undefined
 
 /** Provider ids with a stored credential keep their global definition; a project cannot redirect them. */
 function credentialProviderIds(environment: Readonly<Record<string, string>>): Set<string> {
+  // Credentials that cannot be enumerated admit no project provider; they never fail the workspace.
   const dataHome = environment.XDG_DATA_HOME;
-  if (!dataHome || !isAbsolute(dataHome)) invalid();
-  let raw: string;
-  try {
-    raw = readFileSync(join(dataHome, 'opencode', 'auth.json'), 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Set();
-    throw error;
-  }
+  if (!dataHome || !isAbsolute(dataHome)) throw new UnisolatedLayer();
   let value: unknown;
   try {
-    value = JSON.parse(raw);
-  } catch {
-    invalid();
+    value = JSON.parse(readFileSync(join(dataHome, 'opencode', 'auth.json'), 'utf8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Set();
+    throw new UnisolatedLayer();
   }
-  if (!isRecord(value)) invalid();
+  if (!isRecord(value)) throw new UnisolatedLayer();
   // A well-known entry makes OpenCode fetch a remote config layer this module cannot see.
   if (Object.values(value).some((entry) => isRecord(entry) && entry.type === 'wellknown'))
     throw new UnisolatedLayer();

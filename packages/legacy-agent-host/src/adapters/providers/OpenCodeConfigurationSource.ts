@@ -264,13 +264,19 @@ const present = (path: string) => {
  * Provider ids of every non-project layer OpenCode merges. HOME/XDG `config.json`/`opencode.json[c]`,
  * OPENCODE_CONFIG and inline content are read; layers this module cannot read the same way
  * (OPENCODE_CONFIG_DIR, ~/.opencode, the legacy TOML `config`, managed files) throw when present, so
- * callers fail closed. Any unreadable or unparsable layer throws too.
+ * callers fail closed. Any unreadable or unparsable layer throws too. OPENCODE_TEST_* variables
+ * (for example OPENCODE_TEST_HOME, OPENCODE_TEST_MANAGED_CONFIG_DIR) relocate layers, so they refuse.
+ *
+ * Accepted gap: the organization config of an active OpenCode account lives in the native database
+ * and is deep-merged after inline and project data. It is not read here; a project entry with the same
+ * id is merged with it rather than replaced, so its fields can combine with the project endpoint.
  */
 export function nonProjectOpenCodeProviderIds(input: Input): ReadonlySet<string> {
   const { files, inline, home, xdg, configDir } = sources(input, 'global');
   const roots = [...new Set([join(home!, '.config'), xdg!])].map((root) => resolve(root, 'opencode'));
   if (
     configDir ||
+    Object.keys(input.environment).some((key) => key.toUpperCase().startsWith('OPENCODE_TEST_')) ||
     ['opencode.json', 'opencode.jsonc'].some((name) => present(join(home!, '.opencode', name))) ||
     roots.some((root) => present(join(root, 'config'))) ||
     openCodeManagedConfigurationPaths(input.environment).some(present)
