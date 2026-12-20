@@ -154,3 +154,19 @@ test('a refusal caught inside a bracket makes every other owner run again', () =
   });
   assert.equal(kept.calls(), 3, 'opening, after the caught refusal, closing');
 });
+
+test('an interval around Host-owned reads keeps the bracket, and its closing check still refuses a loss', () => {
+  const g = counted();
+  withCheckBracket(() => {
+    g.check();
+    verificationInterval('host-read');
+    g.check();
+  });
+  assert.equal(g.calls(), 2, 'opening and closing only');
+  assert.throws(() => withCheckBracket(() => {
+    g.check();
+    verificationInterval('host-read');
+    g.lose();
+    g.check();
+  }), /TEST-lost/);
+});

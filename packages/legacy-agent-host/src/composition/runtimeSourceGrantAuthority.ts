@@ -14,6 +14,7 @@ import { basename, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { runtimeDigest } from '../runtime/identity.js';
 import {
+  bracketedCheck,
   passGuard,
   verificationBarrier,
   verificationFence,
@@ -400,10 +401,12 @@ export function captureRuntimeSourceRecipeOriginalInput(
   // A completed effect-free metadata guard is shared by the next one in the same pass until any
   // write or boundary; an opaque qualification or Header store run is never recorded.
   const metadataGuard = {};
-  const metadataCurrent = () => withVerificationPass(() => passGuard(metadataGuard, checkMetadata));
+  // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket).
+  const metadataCurrent = () => bracketedCheck(metadataGuard,
+    () => withVerificationPass(() => passGuard(metadataGuard, checkMetadata)));
   const checkMetadata = () => {
     // Both sides of every qualification bracket below observe the originals themselves.
-    if (record) verificationInterval();
+    if (record) verificationInterval('host-read');
     stable();
     if (!record) return;
     if (!seed || !receipt || receipt.phase !== 'published' || receipt.resourceHeld)
@@ -417,7 +420,7 @@ export function captureRuntimeSourceRecipeOriginalInput(
     if (ports.assertQualification === assertRuntimeSourceQualification) {
       // The Host's own qualification is a pure in-memory comparison.
       ports.assertQualification(seed, record.candidate);
-      verificationInterval();
+      verificationInterval('host-read');
     } else {
       // Any other injected qualification is never shared by a pass. It must stay effect-free: an
       // open check bracket is not reset by an opaque check (verificationBarrier).

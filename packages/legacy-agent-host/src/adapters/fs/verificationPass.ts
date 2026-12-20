@@ -243,10 +243,14 @@ export function verificationFrame(depth: number): object | undefined {
   return frames.at(depth);
 }
 
-/** The two sides of a guard's bracket around other work: every later check observes again. */
-export function verificationInterval(): void {
+/**
+ * The two sides of a guard's bracket around other work: every later check observes again. Around
+ * Host-owned, effect-free work only (`'host-read'`: an in-memory comparison or a Host proof read),
+ * an open check bracket is not reset: its closing check observes every skipped repeat again.
+ */
+export function verificationInterval(around: 'other' | 'host-read' = 'other'): void {
   boundaries++;
-  resetBracket();
+  if (around === 'other') resetBracket();
   if (memo !== undefined) memo = new Map();
 }
 

@@ -596,7 +596,7 @@ export class PreparedRuntimeSourceCandidate {
     } finally {
       read.close();
       // The closing side of this read bracket observes every parent itself, never a shared run.
-      verificationInterval();
+      verificationInterval('host-read');
       verify(true);
     }
     // A post guard may reenter a public read and observe a loss before restoring its aliases.
@@ -707,7 +707,7 @@ export function captureOriginalRuntimeSourceMaterial(options: {
       const read = new OriginalProofRead(new Set([parent, stable]));
       try { assertCurrent(read); }
       // As above: the closing parent check is physical even when the opening one is shared.
-      finally { read.close(); verificationInterval(); checkVoid(parent); }
+      finally { read.close(); verificationInterval('host-read'); checkVoid(parent); }
       // The closing owner may reenter a public read. It receives no scoped token;
       // retain its observed loss and recheck every raw alias after it returns.
       const finalRead = new OriginalProofRead(new Set([parent, stable]));
