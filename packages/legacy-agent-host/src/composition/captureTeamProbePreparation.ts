@@ -163,7 +163,9 @@ export async function prepareSavedTeamModelSource(
   let header: CapturedHostFingerprintIdentity | undefined = undefined;
   let templates: PreparedRuntimeRecipeTemplates | undefined;
   let lost = false;
-  // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket).
+  // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket). The
+  // closing phase may refuse in a nested owner before these run, so every bracketed owner checked
+  // inside them must latch its own loss (sticky), as the Header and command originals do.
   const material = () => bracketedCheck(material, checkMaterial), stable = () => bracketedCheck(stable, checkStable);
   const checkMaterial = () => {
     if (lost) held();
@@ -375,7 +377,8 @@ export async function prepareSavedTeamModelSource(
       fresh = capture(bracketedSources);
     } finally {
       // Also after a refused member: a changed material is still recorded as a sticky loss, so
-      // this closing check is always in full, even inside a check bracket.
+      // this check itself always runs, even inside a check bracket. Its nested bracketed owners
+      // (Header, command original) may be closed by the bracket instead; each latches its own loss.
       checkMaterial();
     }
     if (
