@@ -124,7 +124,7 @@ export async function prepareCreatedHostTeam(options: {
       const phases = phaseSummary(snapshot.probes);
       if (phases !== lastPhases) {
         lastPhases = phases;
-        preflightLog.info(`[Preflight] phase=${phases} ready=${snapshot.ready} ms=${ms()}`);
+        preflightLog.diagnostic(`[Preflight] phase=${phases} ready=${snapshot.ready} ms=${ms()}`);
       }
       if (snapshot.preparationId !== input.preparationId)
         throw new BackendRoutingError('hold', 'unknown');
@@ -155,7 +155,7 @@ export async function prepareCreatedHostTeam(options: {
             (probe.phase === 'completed' && (!probe.ok || probe.expiresAt <= Date.now()))
         )
       ) {
-        preflightLog.info(
+        preflightLog.diagnostic(
           `[Preflight] code=host-verification-incomplete phase=${phases} ms=${ms()}`
         );
         return {
@@ -168,7 +168,7 @@ export async function prepareCreatedHostTeam(options: {
         performance.now() >= groupDeadline ||
         performance.now() - startedAt >= OVERALL_BUDGET_MS
       ) {
-        preflightLog.info(
+        preflightLog.diagnostic(
           `[Preflight] code=host-verification-timed-out phase=${phases} ms=${ms()}`
         );
         return {
