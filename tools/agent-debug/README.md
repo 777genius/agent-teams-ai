@@ -84,12 +84,17 @@ an attached client should disconnect, not stop an app it did not launch.
 
 `node tools/agent-debug/smoke.mts` launches a disposable dev profile and
 checks all three MCP transports and the optional React bridge. It does not
-start agent teams or use a native file picker. It requires the app and debug
+start agent teams or use a native file picker. The app's separate internal MCP
+HTTP server is disabled in this disposable smoke and is not tested here. It requires the app and debug
 tool dependencies already installed. Run `node tools/agent-debug/smoke.mts --no-react`
 separately to check the ordinary dev launcher without the bridge.
 Run `node tools/agent-debug/smoke.mts --interrupt-launcher` to verify that a
 signal sent only to the React launcher closes its owned desktop and CDP port.
 Use `node tools/agent-debug/smoke.mts --hangup-launcher` to check terminal hangup.
+After confirmed shutdown, the smoke removes its disposable Electron profile and
+cache while retaining logs, snapshots and other test evidence.
+If graceful shutdown stalls, the supervisor may force-stop its own process group
+and verifies that the group is empty before the profile is removed.
 See the script output for platform restrictions and retained test evidence.
 After `pnpm build`, run `node tools/agent-debug/check-production.mts` to check
 that the development React bridge is absent from production renderer assets.

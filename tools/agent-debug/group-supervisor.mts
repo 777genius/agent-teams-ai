@@ -48,7 +48,13 @@ function stop(signal: StopSignal, exitCode: number): void {
   process.kill(-process.pid, signal);
   void (async () => {
     // The outer smoke group must give the nested desktop supervisor time to stop.
-    const deadline = Date.now() + (role === 'smoke' || role === 'smoke-direct' ? 30000 : 15000);
+    const timeout =
+      role === 'fixture' && process.env.AGENT_TEAMS_SUPERVISOR_FORCE_TEST === '1'
+        ? 500
+        : role === 'smoke' || role === 'smoke-direct'
+          ? 30000
+          : 15000;
+    const deadline = Date.now() + timeout;
     let lastError: unknown;
     while (Date.now() < deadline) {
       try {
@@ -66,8 +72,16 @@ function stop(signal: StopSignal, exitCode: number): void {
         ? `Could not inspect desktop process group: ${String(lastError)}`
         : 'Desktop process group did not stop; forcing shutdown'
     );
-    // Escalation is also performed by the still-live group leader itself.
-    process.kill(-process.pid, 'SIGKILL');
+    // The parent must distinguish our escalation from an unrelated SIGKILL.
+    // Flush this message before the live group leader signals its own group.
+    const forceStop = () => process.kill(-process.pid, 'SIGKILL');
+    if (process.connected && process.send) {
+      try {
+        process.send({ action: 'escalating-shutdown' }, forceStop);
+      } catch {
+        forceStop();
+      }
+    } else forceStop();
   })();
 }
 for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const)

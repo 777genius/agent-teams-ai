@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Owns a disposable desktop and its MCP clients. It never starts an agent team.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
@@ -68,6 +68,8 @@ const env: Record<string, string> = {
   pnpm_config_verify_deps_before_run: 'false',
   CLAUDE_DEV_RUNTIME_DISABLE_GH: '1',
   CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: runtime,
+  AGENT_TEAMS_MCP_HTTP: '0',
+  CLAUDE_TEAM_OPENCODE_MCP_HTTP: '0',
 };
 // Match the existing desktop E2E launcher on Linux CI, where Chromium's sandbox
 // is unavailable. Regular developer launches keep their normal sandbox settings.
@@ -103,8 +105,11 @@ const clients: { client: Client; transport: StdioClientTransport }[] = [];
 let cleanupPromise: Promise<void> | undefined;
 function cleanup(): Promise<void> {
   return (cleanupPromise ??= (async () => {
+    let canRemoveProfile = false;
     try {
       await stopOwnedSupervisor(app, 'SIGTERM', 45000);
+      assertNoProductMcpServer();
+      canRemoveProfile = true;
     } catch (error) {
       // Closing the private channel also asks a still-live supervisor to stop.
       if (app.connected) app.disconnect();
@@ -118,6 +123,13 @@ function cleanup(): Promise<void> {
       appStdout.destroy();
       appStderr.destroy();
       await writeFile(path.join(sandbox, 'desktop.log'), output);
+      if (canRemoveProfile) {
+        await Promise.all(
+          ['user-data', 'xdg-cache'].map((dir) =>
+            rm(path.join(sandbox, dir), { recursive: true, force: true })
+          )
+        );
+      }
       console.log(`Disposable smoke artifacts: ${sandbox}`);
     }
   })());
@@ -184,6 +196,14 @@ function firstText(result: ToolResult): string {
   const text = result.content.find((item) => item.type === 'text')?.text;
   assert(typeof text === 'string', 'Expected an MCP text result');
   return text;
+}
+function assertNoProductMcpServer(): void {
+  const ps = spawnSync('ps', ['-axo', 'command='], { encoding: 'utf8', timeout: 5000 });
+  assert.equal(ps.status, 0, 'Could not inspect processes for the disposable profile');
+  assert(
+    !ps.stdout.includes(path.join(sandbox, 'user-data', 'mcp-server')),
+    'The disposable profile unexpectedly started an internal MCP HTTP server'
+  );
 }
 async function verifyLauncherInterrupt(port: string, signal: 'SIGTERM' | 'SIGHUP'): Promise<void> {
   await signalOwnedSupervisorChild(app, signal);
@@ -328,6 +348,7 @@ try {
   }
   assert.notEqual(afterSidebar, beforeSidebar, 'Stagewright click did not change sidebar state');
   await call(stage, 'electron_detach');
+  assertNoProductMcpServer();
   if (launcherSignal) await verifyLauncherInterrupt(port, launcherSignal);
   console.log(
     `PASS: Playwright click and Zustand, React bridge ${reactEnabled ? 'tree and hooks' : 'disabled'}, Stagewright click${launcherSignal ? `, launcher shutdown (${launcherSignal})` : ''} (port ${port}).`
@@ -335,3 +356,4 @@ try {
 } finally {
   await cleanup();
 }
+assertNoProductMcpServer();

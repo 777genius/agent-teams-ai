@@ -46,3 +46,43 @@ test(
     }
   }
 );
+
+test(
+  'supervisor reports and verifies its own forced group shutdown',
+  { skip: process.platform === 'win32', timeout: 10000 },
+  async () => {
+    const supervisor = spawn(
+      process.execPath,
+      [fileURLToPath(new URL('./group-supervisor.mts', import.meta.url)), 'fixture'],
+      {
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+        env: {
+          ...process.env,
+          AGENT_TEAMS_SUPERVISOR_TEST: '1',
+          AGENT_TEAMS_SUPERVISOR_FORCE_TEST: '1',
+        },
+      }
+    );
+    assert(supervisor.stdout);
+    await new Promise<void>((resolve, reject) => {
+      supervisor.once('error', reject);
+      supervisor.stdout!.once('data', () => resolve());
+    });
+    await stopOwnedSupervisor(supervisor, 'SIGTERM', 7000);
+    assert.equal(supervisor.signalCode, 'SIGKILL');
+  }
+);
+
+test(
+  'an unannounced SIGKILL remains a shutdown failure',
+  { skip: process.platform === 'win32', timeout: 10000 },
+  async () => {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    });
+    const result = stopOwnedSupervisor(child, 'SIGTERM', 5000);
+    child.kill('SIGKILL');
+    await assert.rejects(result, /terminated by SIGKILL/);
+  }
+);
