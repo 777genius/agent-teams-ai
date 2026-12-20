@@ -7,7 +7,12 @@ import {
   managementValuesEqual,
   managementValuesEqualToProven,
 } from '../management/identity.js';
-import { passGuard, verificationBarrier, verificationFence } from '../adapters/fs/verificationPass.js';
+import {
+  bracketedCheck,
+  passGuard,
+  verificationBarrier,
+  verificationFence,
+} from '../adapters/fs/verificationPass.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
@@ -87,7 +92,10 @@ export class ManagementFingerprintIdentity {
     if (!managementValuesEqual(existing.value.fingerprintKdf, expected))
       throw new ManagementCommandError('held');
     let lost = false;
-    const assertCurrent = () => {
+    // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket).
+    const owner = {};
+    const assertCurrent = () => bracketedCheck(owner, check);
+    const check = () => {
       if (lost) throw new ManagementCommandError('held');
       try {
         verificationFence(() => {
@@ -111,7 +119,9 @@ export class ManagementFingerprintIdentity {
     // The private original never changes; its canonical form is prepared once.
     const originalForm = canonicalManagementValue(original);
     const guard = {};
-    const assertOriginal = () => {
+    // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket).
+    const assertOriginal = () => bracketedCheck(guard, checkOriginal);
+    const checkOriginal = () => {
       if (lost) throw new ManagementCommandError('held');
       try {
         // Nested guards of one synchronous pass ask for this same original many times. The first

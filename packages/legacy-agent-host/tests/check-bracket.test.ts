@@ -142,3 +142,15 @@ test('a reset inside a nested lock fence also resets every outer bracket level',
   });
   assert.equal(g.calls(), 5, 'opening, under the outer lock, after the inner reset, after the locks, closing');
 });
+
+test('a refusal caught inside a bracket makes every other owner run again', () => {
+  const kept = counted();
+  const lost = counted();
+  lost.lose();
+  withCheckBracket(() => {
+    kept.check();
+    assert.throws(() => lost.check(), /TEST-lost/);
+    kept.check();
+  });
+  assert.equal(kept.calls(), 3, 'opening, after the caught refusal, closing');
+});

@@ -339,7 +339,13 @@ export function bracketedCheck(owner: object, check: () => void): void {
   const open = bracket;
   if (open === undefined) return check();
   if (open.fresh.has(owner)) return;
-  check();
+  try {
+    check();
+  } catch (error) {
+    // Nothing verified before a refusal is skipped after it, even if a caller catches it.
+    resetBracket();
+    throw error;
+  }
   open.fresh.add(owner);
   open.all.set(owner, check);
 }
