@@ -169,6 +169,12 @@ if [ "$TIER" != T0 ]; then
     (cd $p && node --test --test-concurrency=4 --test-timeout=600000 "${tests[@]}")
   }
   changed '^packages/legacy-agent-host/' >/dev/null && step host-node-test host_tests
+  # Same Desktop script unit tests the host-emulated lanes run first; a break here reddens every lane at once.
+  desktop_script_tests() {
+    mapfile -t t < <(grep -o 'scripts/legacy-agent-host/[a-z0-9-]*\.test\.ts' .github/workflows/host-emulated-acceptance.yml | sort -u)
+    [ "${#t[@]}" -gt 0 ] && node --test "${t[@]}"
+  }
+  changed '^scripts/legacy-agent-host/' >/dev/null && step desktop-script-tests desktop_script_tests
   changed '^packages/task-change-ledger/' >/dev/null &&
     step ledger-node-test bash -c 'cd packages/task-change-ledger && pnpm typecheck:test && node --test tests/*.test.ts'
 fi
