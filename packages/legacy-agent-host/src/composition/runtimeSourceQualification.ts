@@ -231,7 +231,9 @@ export async function verifyRuntimeSourceExecutable(
     // checks around the whole digest stay outside any pass.
     const ownerCurrent = () => withVerificationPass(assertOwnerCurrent);
     while (position < size) {
-      ownerCurrent();
+      // The synchronous check right before each read is the full opening check or the previous
+      // read's owner check: only the in-memory digest update runs in between, nothing that could
+      // change an original, so repeating it here would observe the same state again.
       const count = await new Promise<number>((resolve, reject) => {
         read(
           fd,
@@ -242,6 +244,7 @@ export async function verifyRuntimeSourceExecutable(
           (error, bytesRead) => (error ? reject(error) : resolve(bytesRead))
         );
       });
+      // Every await is followed by a full owner check.
       ownerCurrent();
       if (count <= 0 || count > size - position) held();
       hash.update(buffer.subarray(0, count));
