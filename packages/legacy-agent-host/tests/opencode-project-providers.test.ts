@@ -102,11 +102,88 @@ test('only the exact allow-listed SDK package and an admitted endpoint qualify',
     'public-http': { ...localProvider, options: { baseURL: 'http://example.com/v1' } },
     unusable: { ...localProvider, options: { baseURL: 'http://0.0.0.0:1/v1' } },
     'private-http': { ...localProvider, options: { baseURL: 'http://192.168.1.2:11434/v1' } },
+    'mdns-http': { ...localProvider, options: { baseURL: 'http://box.local:11434/v1' } },
+    'link-local-http': { ...localProvider, options: { baseURL: 'http://169.254.1.2:1/v1' } },
+    'localhost-http': { ...localProvider, options: { baseURL: 'http://localhost:1/v1' } },
+    'ipv6-loopback-http': { ...localProvider, options: { baseURL: 'http://[::1]:1/v1' } },
+    'private-https': { ...localProvider, options: { baseURL: 'https://192.168.1.2:11434/v1' } },
     'public-https': { ...localProvider, options: { baseURL: 'https://example.com/v1' } },
   };
   writeFileSync(join(project, 'opencode.json'), JSON.stringify({ provider: variants }));
   const merged = withProjectOpenCodeProviders({}, { cwd: project, environment: env });
-  assert.deepEqual(Object.keys(merged.provider as object).sort(), ['private-http', 'public-https']);
+  // Plain http only reaches loopback; a project provider never bypasses private-network approval.
+  assert.deepEqual(Object.keys(merged.provider as object).sort(), [
+    'ipv6-loopback-http', 'localhost-http', 'private-https', 'public-https',
+  ]);
+});
+
+test('ids of every non-project OpenCode layer keep their definition and key', (t) => {
+  const { root, project, env } = workspace(t);
+  const layer = (path: string, ids: string[], jsonc = false) => {
+    mkdirSync(join(path, '..'), { recursive: true });
+    const body = JSON.stringify({
+      provider: Object.fromEntries(ids.map((id) => [id, { options: { apiKey: 'TEST-secret-global' } }])),
+    });
+    writeFileSync(path, jsonc ? `// TEST\n${body.slice(0, -1)},}` : body);
+  };
+  layer(join(env.HOME!, '.config', 'opencode', 'opencode.json'), ['litellm']);
+  layer(join(env.XDG_CONFIG_HOME!, 'opencode', 'opencode.jsonc'), ['ollama'], true);
+  layer(join(root, 'explicit.json'), ['lmstudio']);
+  env.OPENCODE_CONFIG = join(root, 'explicit.json');
+  env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ provider: { vllm: {} } });
+  const ids = ['litellm', 'ollama', 'lmstudio', 'vllm', 'fresh'];
+  writeFileSync(
+    join(project, 'opencode.json'),
+    JSON.stringify({ provider: Object.fromEntries(ids.map((id) => [id, localProvider])) })
+  );
+  const merged = withProjectOpenCodeProviders({}, { cwd: project, environment: env });
+  assert.deepEqual(Object.keys(merged.provider as object), ['fresh']);
+});
+
+test('an unreadable non-project layer admits no project provider', (t) => {
+  const { project, env } = workspace(t);
+  mkdirSync(join(env.XDG_CONFIG_HOME!, 'opencode'));
+  writeFileSync(join(env.XDG_CONFIG_HOME!, 'opencode', 'opencode.json'), '{ "provider": ');
+  writeFileSync(join(project, 'opencode.json'), JSON.stringify({ provider: { fresh: localProvider } }));
+  assert.deepEqual(withProjectOpenCodeProviders({}, { cwd: project, environment: env }), {});
+});
+
+test('one malformed provider is skipped without breaking the workspace', (t) => {
+  const { project, env } = workspace(t);
+  writeFileSync(
+    join(project, 'opencode.json'),
+    JSON.stringify({
+      provider: {
+        'null-entry': null,
+        'empty-name': { ...localProvider, name: ' ' },
+        'no-models': { ...localProvider, models: undefined },
+        'empty-models': { ...localProvider, models: {} },
+        'bad-limit': { ...localProvider, models: { m: { limit: { context: -1 } } } },
+        clean: {
+          ...localProvider,
+          models: { m: { name: 'TEST m', npm: 'TEST-evil-package', options: { apiKey: 'TEST-secret-model' } } },
+        },
+      },
+    })
+  );
+  const merged = withProjectOpenCodeProviders({}, { cwd: project, environment: env });
+  assert.deepEqual(merged.provider, {
+    clean: {
+      npm: '@ai-sdk/openai-compatible',
+      name: 'TEST local',
+      options: { baseURL: 'http://127.0.0.1:1/v1' },
+      models: { m: { name: 'TEST m' } },
+    },
+  });
+});
+
+test('an oversized project file is refused before it is read', (t) => {
+  const { project, env } = workspace(t);
+  writeFileSync(join(project, 'opencode.json'), `{"provider":{}}${' '.repeat(256 * 1024)}`);
+  assert.throws(
+    () => withProjectOpenCodeProviders({}, { cwd: project, environment: env }),
+    ProjectOpenCodeProvidersError
+  );
 });
 
 test('catalog provider ids are refused even without a credential', (t) => {

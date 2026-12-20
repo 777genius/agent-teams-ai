@@ -29,14 +29,18 @@ export function network(hostname: string) {
     host.includes(':') && host.startsWith('ff') || ipv4 !== undefined && ipv4[0]! >= 224;
   return { loopback, privateNetwork, unusable };
 }
-/** Admitted local-provider endpoint: http only on loopback/private hosts, https anywhere else. */
-export function baseUrl(value: unknown): URL | undefined {
+/**
+ * Admitted local-provider endpoint: http only on loopback/private hosts, https anywhere else.
+ * `loopbackHttpOnly` narrows plain http to loopback for definitions that bypass private-network approval.
+ */
+export function baseUrl(value: unknown, options: { loopbackHttpOnly?: boolean } = {}): URL | undefined {
   if (typeof value !== 'string' || !value.trim() || value.length > 2048) return undefined;
   let url: URL;
   try { url = new URL(value.trim()); } catch { return undefined; }
   const host = network(url.hostname);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash ||
-      host.unusable || !host.loopback && !host.privateNetwork && url.protocol !== 'https:') return undefined;
+      host.unusable || !host.loopback && (options.loopbackHttpOnly || !host.privateNetwork) &&
+      url.protocol !== 'https:') return undefined;
   const path = url.pathname.replace(/\/+$/, '');
   url.pathname = path && path !== '/' ? path : '/v1';
   return url;

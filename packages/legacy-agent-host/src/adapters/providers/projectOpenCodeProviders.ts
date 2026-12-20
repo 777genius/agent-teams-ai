@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'node:path';
 import { parse as parseJsonc } from 'jsonc-parser';
 
 import { baseUrl as admittedBaseUrl, OPENCODE_LOCAL_PROVIDER_SDK } from './localProviderEndpoint.js';
+import { nonProjectOpenCodeProviderIds } from './OpenCodeConfigurationSource.js';
 
 import type { ParseError } from 'jsonc-parser';
 
@@ -61,14 +62,28 @@ function invalid(): never {
 }
 const isRecord = (value: unknown): value is Json =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
+/**
+ * OpenCode expands `{env:...}` and `{file:...}` in every config string, OPENCODE_CONFIG_CONTENT included,
+ * so such text (plain or percent-encoded), `$` and control characters would turn a public field into a
+ * secret read. Any of them anywhere refuses the provider as a whole.
+ */
+const substitution = /[{}$]|%7[bd]|%24/iu;
+const literal = (value: string): boolean =>
+  !substitution.test(value) &&
+  ![...value].some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f);
+/** A provider entry this module cannot admit; it is skipped, never fatal for the workspace. */
+class Skip extends Error {}
+function skip(): never {
+  throw new Skip();
+}
 const text = (value: unknown, max: number): string | undefined => {
   if (value === undefined) return undefined;
-  if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) invalid();
+  if (typeof value !== 'string' || !value.trim() || value.length > max || !literal(value)) skip();
   return value;
 };
 const count = (value: unknown): number | undefined => {
   if (value === undefined) return undefined;
-  if (!Number.isSafeInteger(value) || (value as number) < 0) invalid();
+  if (!Number.isSafeInteger(value) || (value as number) < 0) skip();
   return value as number;
 };
 
@@ -97,40 +112,27 @@ function readContained(workspace: string, name: string): string | null {
   }
 }
 
-/**
- * OpenCode expands `{env:...}` and `{file:...}` in every config string, OPENCODE_CONFIG_CONTENT included,
- * so such text (plain or percent-encoded), `$` and control characters would turn a public field into a
- * secret read. Any of them anywhere refuses the provider as a whole.
- */
-const substitution = /[{}$]|%7[bd]|%24/iu;
-const literal = (value: string): boolean =>
-  !substitution.test(value) &&
-  ![...value].some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f);
 
-function definition(raw: unknown): ProjectOpenCodeProviderDefinition | undefined {
-  if (!isRecord(raw)) invalid();
+function admittedDefinition(raw: unknown): ProjectOpenCodeProviderDefinition {
   // Only an exact allow-listed SDK with its own admitted endpoint qualifies; the provider is skipped
   // as a whole otherwise, so nothing of it reaches the native package loader.
-  if (raw.npm !== OPENCODE_LOCAL_PROVIDER_SDK || !isRecord(raw.options)) return undefined;
-  const npm = OPENCODE_LOCAL_PROVIDER_SDK;
+  if (!isRecord(raw) || raw.npm !== OPENCODE_LOCAL_PROVIDER_SDK || !isRecord(raw.options)) skip();
   const rawBaseURL = raw.options.baseURL;
-  if (typeof rawBaseURL !== 'string' || !literal(rawBaseURL)) return undefined;
-  // The canonical form of the same local-provider policy is written, never the raw text.
-  const baseURL = admittedBaseUrl(rawBaseURL)?.toString();
-  if (!baseURL || !literal(baseURL)) return undefined;
+  if (typeof rawBaseURL !== 'string' || !literal(rawBaseURL)) skip();
+  // The canonical form is written, never the raw text. Plain http only to loopback: a project
+  // definition never bypasses private-network approval.
+  const baseURL = admittedBaseUrl(rawBaseURL, { loopbackHttpOnly: true })?.toString();
+  if (!baseURL || !literal(baseURL)) skip();
   const name = text(raw.name, 256);
-  if (name !== undefined && !literal(name)) return undefined;
-  if (!isRecord(raw.models)) invalid();
+  if (!isRecord(raw.models)) skip();
   const entries = Object.entries(raw.models);
-  if (!entries.length || entries.length > MAX_MODELS) invalid();
+  if (!entries.length || entries.length > MAX_MODELS) skip();
   const models: ProjectOpenCodeProviderDefinition['models'] = {};
   for (const [id, model] of entries) {
-    if (!MODEL_ID.test(id) || !isRecord(model)) invalid();
-    const limit = model.limit === undefined ? undefined : isRecord(model.limit) ? model.limit : invalid();
+    if (!MODEL_ID.test(id) || !literal(id) || !isRecord(model)) skip();
+    const limit = model.limit === undefined ? undefined : isRecord(model.limit) ? model.limit : skip();
     const context = count(limit?.context), output = count(limit?.output);
     const modelName = text(model.name, 256), nativeId = text(model.id, 256);
-    if (!literal(id) || [modelName, nativeId].some((value) => value !== undefined && !literal(value)))
-      return undefined;
     models[id] = {
       ...(modelName === undefined ? {} : { name: modelName }),
       ...(nativeId === undefined ? {} : { id: nativeId }),
@@ -138,7 +140,15 @@ function definition(raw: unknown): ProjectOpenCodeProviderDefinition | undefined
         ...(output === undefined ? {} : { output }) } } : {}),
     };
   }
-  return { npm, ...(name === undefined ? {} : { name }), options: { baseURL }, models };
+  return { npm: OPENCODE_LOCAL_PROVIDER_SDK, ...(name === undefined ? {} : { name }), options: { baseURL }, models };
+}
+function definition(raw: unknown): ProjectOpenCodeProviderDefinition | undefined {
+  try {
+    return admittedDefinition(raw);
+  } catch (error) {
+    if (error instanceof Skip) return undefined;
+    throw error;
+  }
 }
 
 /** Provider ids with a stored credential keep their global definition; a project cannot redirect them. */
@@ -203,6 +213,15 @@ export function readProjectOpenCodeProviders(input: {
   if (!isRecord(config.provider)) invalid();
   const entries = Object.entries(config.provider);
   if (entries.length > MAX_PROVIDERS) invalid();
+  // Every non-project layer OpenCode deep-merges (HOME/XDG files, OPENCODE_CONFIG, inline) keeps its
+  // ids: a project override would redirect that layer's endpoint and carry its apiKey. A layer that
+  // cannot be read or parsed admits no project provider at all.
+  let layered: ReadonlySet<string>;
+  try {
+    layered = nonProjectOpenCodeProviderIds({ cwd, environment: input.environment });
+  } catch {
+    return {};
+  }
   const credentials = credentialProviderIds(input.environment);
   const providers: Record<string, ProjectOpenCodeProviderDefinition> = {};
   for (const [id, raw] of entries) {
@@ -211,6 +230,7 @@ export function readProjectOpenCodeProviders(input: {
     if (
       RESERVED_PROVIDER_IDS.has(id) ||
       input.defined.has(id) ||
+      layered.has(id) ||
       credentials.has(id) ||
       hasEnvironmentCredential(input.environment, id)
     )

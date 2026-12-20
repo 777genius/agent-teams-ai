@@ -235,6 +235,26 @@ function merge(base: Config, override: Config): Config {
   );
 }
 
+/**
+ * Provider ids of every non-project layer OpenCode merges (HOME/XDG files, OPENCODE_CONFIG, inline).
+ * A layer that exists but cannot be read or parsed throws, so callers fail closed.
+ */
+export function nonProjectOpenCodeProviderIds(input: Input): ReadonlySet<string> {
+  const { files, inline } = sources(input, 'global');
+  const ids = new Set<string>();
+  const add = (config: Config) => {
+    if (config.provider === undefined) return;
+    if (!record(config.provider)) invalid();
+    for (const id of Object.keys(config.provider)) ids.add(id);
+  };
+  for (const path of files) {
+    const { bytes } = readSource(path);
+    if (bytes !== undefined) add(parse(bytes));
+  }
+  if (inline) add(parse(inline));
+  return ids;
+}
+
 /** The historical witness is private transient comparison material unless an actual old original owns it. */
 function captureOriginalConfiguration(
   raw: Input,
