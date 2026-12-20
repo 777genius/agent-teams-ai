@@ -34,6 +34,7 @@ const child = spawn(
   }
 );
 let connection: Promise<(() => Promise<void>) | undefined> | undefined;
+let lastEndpoint: string | undefined;
 for (const [stream, destination] of [
   [child.stdout, process.stdout],
   [child.stderr, process.stderr],
@@ -42,16 +43,25 @@ for (const [stream, destination] of [
   stream.pipe(destination, { end: false });
   let tail = '';
   stream.on('data', (chunk: Buffer) => {
-    if (connection) return;
     tail = (tail + chunk.toString()).slice(-4096);
-    const endpoint = tail.match(
-      /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[\da-f-]{36})/i
-    )?.[1];
-    if (!endpoint) return;
-    connection = publishConnection(root, endpoint).catch((error: unknown) => {
-      console.error(`Could not register the dev:mcp endpoint: ${String(error)}`);
-      return undefined;
-    });
+    for (const match of tail.matchAll(
+      /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[\da-f-]{36})/gi
+    )) {
+      const endpoint = match[1];
+      if (endpoint === lastEndpoint) continue;
+      lastEndpoint = endpoint;
+      connection = (connection ?? Promise.resolve(undefined))
+        .then(async (cleanup) => {
+          await cleanup?.();
+          return publishConnection(root, endpoint);
+        })
+        .catch((error: unknown) => {
+          console.error(`Could not register the dev:mcp endpoint: ${String(error)}`);
+          return undefined;
+        });
+    }
+    const newline = tail.lastIndexOf('\n');
+    if (newline !== -1) tail = tail.slice(newline + 1);
   });
 }
 let stopping = false;
