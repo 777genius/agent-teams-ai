@@ -296,6 +296,11 @@ let bracket: { all: Map<object, () => void>; fresh: Set<object> } | undefined;
 /** Effects, failures and intervals that ended the skip of repeated bracketed checks. */
 let bracketResets = 0;
 
+/** Monotonic count of check bracket resets (tests pin which boundaries keep a bracket). */
+export function checkBracketResets(): number {
+  return bracketResets;
+}
+
 function resetBracket(): void {
   bracketResets++;
   bracket?.fresh.clear();

@@ -13,7 +13,7 @@ import { FileManagementCommandStore } from '../dist/adapters/providers/FileManag
 import { captureOpenCodeReadinessOrigin } from '../dist/adapters/providers/OpenCodeReadinessOrigin.js';
 import { PreparedOpenCodeReadinessOrigin, bindPreparedReadinessOrigin, protectRetainedReadinessOrigin } from '../dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
-import { withCheckBracket } from '../dist/adapters/fs/verificationPass.js';
+import { checkBracketResets, withCheckBracket } from '../dist/adapters/fs/verificationPass.js';
 import { captureLegacyCreateTeamProbeIdentity } from '../dist/composition/savedTeamModelProbe.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { CreateTeamLaunchCoordinator } from '../dist/composition/CreateTeamLaunchCoordinator.js';
@@ -996,9 +996,15 @@ test('repeated draft guards inside one Host check bracket run once per side and 
   composite();
   const unbracketed = calls;
   calls = 0;
+  const resets = checkBracketResets();
   withCheckBracket(composite);
   const bracketed = calls;
   assert.ok(bracketed * 3 <= unbracketed, `${bracketed} guard checks in a bracket, ${unbracketed} without`);
+  // The runtime source metadata and recipe read intervals surround Host-owned reads only
+  // (verificationInterval('host-read')): they keep the bracket, so its repeats stay skipped.
+  // Resetting at the recipe or metadata interval gives 4-6 resets here (the seed read interval is
+  // pinned in runtime-source-fingerprints); on Windows it cost 8 metadata / 19 original checks.
+  assert.ok(checkBracketResets() - resets <= 2, `${checkBracketResets() - resets} bracket resets`);
   assert.throws(() => withCheckBracket(() => {
     captured.assertCurrent();
     current = false;

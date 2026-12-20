@@ -595,7 +595,8 @@ export class PreparedRuntimeSourceCandidate {
       result = { selectionDigest: readActualSeedSelection.call(seed, grant, read), sourceIdentity };
     } finally {
       read.close();
-      // The closing side of this read bracket observes every parent itself, never a shared run.
+      // The closing side observes every parent itself, never a shared pass run; inside a check
+      // bracket a fresh parent's repeat moves to the bracket's closing check instead.
       verificationInterval('host-read');
       verify(true);
     }
@@ -691,6 +692,8 @@ export function captureOriginalRuntimeSourceMaterial(options: {
     if (selected !== receipt.selectionDigest) held();
     stable(read);
   };
+  // A loss first seen by a check bracket's closing check does not call these losers or loseSeed:
+  // the history and Header originals latch their own loss, so later checks still refuse.
   let recipeLost = false;
   const assertRecipeCurrent = () => withVerificationPass(checkRecipeCurrent);
   const checkRecipeCurrent = () => {
@@ -706,7 +709,7 @@ export function captureOriginalRuntimeSourceMaterial(options: {
       checkVoid(parent);
       const read = new OriginalProofRead(new Set([parent, stable]));
       try { assertCurrent(read); }
-      // As above: the closing parent check is physical even when the opening one is shared.
+      // As above: physical outside a check bracket, else closed by that bracket's closing check.
       finally { read.close(); verificationInterval('host-read'); checkVoid(parent); }
       // The closing owner may reenter a public read. It receives no scoped token;
       // retain its observed loss and recheck every raw alias after it returns.

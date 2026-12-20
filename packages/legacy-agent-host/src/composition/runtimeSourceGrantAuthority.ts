@@ -399,7 +399,8 @@ export function captureRuntimeSourceRecipeOriginalInput(
     }
   };
   // A completed effect-free metadata guard is shared by the next one in the same pass until any
-  // write or boundary; an opaque qualification or Header store run is never recorded.
+  // write or boundary; an opaque qualification or Header store run is never shared by a pass, but
+  // a check bracket records it by the opaque-check contract (verificationBarrier).
   const metadataGuard = {};
   // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket).
   const metadataCurrent = () => bracketedCheck(metadataGuard,

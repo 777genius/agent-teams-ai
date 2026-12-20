@@ -29,7 +29,7 @@ import {
   createStoredRuntimeSourcePublicationValidator,
 } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
-import { passGuard, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
+import { checkBracketResets, passGuard, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { createStoredRuntimeSourcePublicationChecks } from '../dist/adapters/profile/runtimeSourcePublicationReads.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import {
@@ -3357,8 +3357,12 @@ async function fencedMaterialFixture(t: TestContext) {
 test('fenced material read checks one exact original before and after without nested history fanout', async t => {
   const f = await fencedMaterialFixture(t), a = f.make();
   await a.material.prepare(() => {}); a.reset();
+  const resets = checkBracketResets();
   a.material.assertCurrent();
   assert.equal(a.count(), 4, '20 repeated parent callbacks collapse to the same-owner pre/post fence');
+  // The seed read's closing interval surrounds a Host proof read only ('host-read'): resetting the
+  // bracket there adds one reset to the 4 this read takes.
+  assert.ok(checkBracketResets() - resets <= 4, `${checkBracketResets() - resets} bracket resets`);
   a.reset(); await Promise.resolve(); a.material.assertCurrent();
   assert.equal(a.count(), 4, 'no successful observation is cached across reads or await');
   assert.equal(f.nativeChecks(), 0);
