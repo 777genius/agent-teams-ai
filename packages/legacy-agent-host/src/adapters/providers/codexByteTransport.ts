@@ -15,6 +15,8 @@ export function codexByteTransport(
   const end = (): void => {
     if (ended) return;
     ended = true;
+    // Close our end so the native reader sees the end of the stream instead of waiting on a held pipe.
+    child.stdout.destroy();
     onEnded?.();
   };
   // A killed process may leave stdout open (an inherited pipe held by another process),
