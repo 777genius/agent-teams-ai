@@ -73,12 +73,14 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 async function fixture(t: TestContext) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-worktree-composition-')));
+  // Git reports long canonical paths; the Windows tmpdir may be an 8.3 alias such as RUNNER~1.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'TEST-worktree-composition-')));
   const repo = join(root, 'project'),
     storageRoot = join(root, 'storage');
   mkdirSync(repo);
   mkdirSync(storageRoot);
   git(repo, 'init', '-b', 'main');
+  git(repo, 'config', 'core.autocrlf', 'false');
   git(repo, 'config', 'user.name', 'iliya');
   git(repo, 'config', 'user.email', 'iliyazelenkog@gmail.com');
   writeFileSync(join(repo, 'progress.txt'), 'original\n');
