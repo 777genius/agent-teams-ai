@@ -28,6 +28,15 @@ const { agentBlocks, protocols } = require('agent-teams-controller') as {
 
 type MessagePayload = Extract<TeamCommand, { operation: 'message.send' }>['payload'];
 
+/** Sender attribution and the one visible reply path for an agent-authored message. */
+function teammateMessageNotice(sender: string): string {
+  return [
+    `You received a message from your teammate "${sender}" (a team member, not the human user).`,
+    `If it needs an answer or action from you, reply with the team MCP message_send tool to="${sender}" with a new unique commandId. Normal assistant text is not delivered to teammates.`,
+    'Do not send acknowledgement-only replies.',
+  ].join('\n');
+}
+
 /** Immutable rich-message content, shared by initial publication and recovery authorization. */
 export function formatTeamMessage(
   payload: MessagePayload,
@@ -73,8 +82,12 @@ export function formatTeamMessage(
     payload.messageId === undefined &&
     payload.summary === undefined &&
     payload.actionMode === undefined && payload.autonomousGoal === undefined
-  )
+  ) {
+    // A teammate's plain message must name its sender and say how to answer: bare text reads as
+    // anonymous input and a plain assistant reply never reaches the sender.
+    if (actor !== 'user') return `${agentBlocks.wrapAgentBlock(teammateMessageNotice(actor))}\n\n${payload.text}`;
     return roster ? `${agentBlocks.wrapAgentBlock(roster)}\n\n${payload.text}` : payload.text;
+  }
   const metadata = {
     from: actor,
     to: payload.to,
