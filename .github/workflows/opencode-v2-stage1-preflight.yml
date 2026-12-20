@@ -104,7 +104,7 @@ jobs:
         # Windows x64 native TypeScript resolves hard links into the store without its lib.d.ts.
         env:
           PNPM_CONFIG_PACKAGE_IMPORT_METHOD: ${{ runner.os == 'Windows' && 'copy' || 'auto' }}
-        run: node ./scripts/ci/install-dependencies-with-retry.mjs
+        run: node ./scripts/ci/install-dependencies-with-retry.mjs --child-concurrency=1
       - name: Restore the exact Host runtime for the original proof
         uses: actions/setup-node@v6
         with:
@@ -167,7 +167,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - name: Install pinned Host workspace dependencies
-        run: node ./scripts/ci/install-dependencies-with-retry.mjs
+        run: node ./scripts/ci/install-dependencies-with-retry.mjs --child-concurrency=1
       - name: Restore the exact Host runtime for the original proof
         uses: actions/setup-node@v6
         with:
@@ -249,7 +249,7 @@ jobs:
       - name: Install exact private Stage1 Session SPI dependencies
         env:
           AGENT_TEAMS_INSTALL_PROFILE: node-ci
-        run: node ./scripts/ci/install-dependencies-with-retry.mjs
+        run: node ./scripts/ci/install-dependencies-with-retry.mjs --child-concurrency=1
       - name: Restore the exact Host runtime for the original proof
         uses: actions/setup-node@v6
         with:
@@ -406,7 +406,7 @@ jobs:
         # Windows x64 native TypeScript resolves hard links into the store without its lib.d.ts.
         env:
           PNPM_CONFIG_PACKAGE_IMPORT_METHOD: ${{ matrix.platform == 'win32-x64' && 'copy' || 'auto' }}
-        run: node ./scripts/ci/install-dependencies-with-retry.mjs
+        run: node ./scripts/ci/install-dependencies-with-retry.mjs --child-concurrency=1
       - name: Restore the exact Host runtime for the original proof
         uses: actions/setup-node@v6
         with:
