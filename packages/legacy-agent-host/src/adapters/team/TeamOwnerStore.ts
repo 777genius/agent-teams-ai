@@ -27,7 +27,7 @@ import {
   noteOriginalWrite,
   noteVerificationFailure,
   passObservation,
-  verificationFence,
+  verificationLockFence,
   verificationInterval,
   withVerificationFrame,
 } from '../fs/verificationPass.js';
@@ -232,7 +232,7 @@ export class TeamOwnerStore implements TeamStore {
         throw error;
       }
       hold.snapshot = snapshot;
-      return verificationFence(() => this.body(snapshot, action, hold));
+      return verificationLockFence(() => this.body(snapshot, action, hold));
     }
     // Full preflight remains before lock publication. Lock-owned changes rescan
     // only the owner directory; other Team/Tasks changes trigger a full census.

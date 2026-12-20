@@ -12,7 +12,7 @@ import type {
 } from '../../runtime/contracts.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../../runtime/identity.js';
 import { FileCheckpointStorage } from './FileCheckpointStorage.js';
-import { verificationBarrier, verificationFence } from '../fs/verificationPass.js';
+import { verificationBarrier, verificationLockFence } from '../fs/verificationPass.js';
 import { FileRuntimeEventStorage } from './FileRuntimeEventStorage.js';
 import { validateConversationMarker } from '../../runtime/runtimeConversation.js';
 import type {
@@ -275,7 +275,7 @@ export class FileRuntimeStore implements RuntimeStore, CheckpointStorage, Runtim
     };
     // The lock fence is a verification boundary (no outer pass observation is reused inside).
     return locks.withFileLockSync(join(directory, 'member'), () =>
-      verificationFence(() => action({
+      verificationLockFence(() => action({
         get: () => read(path),
         metadata: () => {
           try {

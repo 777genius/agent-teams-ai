@@ -11,7 +11,7 @@ import { RuntimeOwnerError } from '../../runtime/contracts.js';
 
 import type { JsonValue } from '../../contracts.js';
 import type { TaskBoardPolicy, TeamBoardReadPolicy, TeamPolicyPort } from '../../team/ports.js';
-import { verificationFence } from '../fs/verificationPass.js';
+import { verificationLockFence } from '../fs/verificationPass.js';
 
 const require = createRequire(import.meta.url);
 
@@ -98,7 +98,7 @@ export const withTeamFileFence = <T>(
   scope: string,
   action: () => T,
   options?: { createParent?: boolean }
-): T => lock.withFileLockSync(scope, () => verificationFence(action), options);
+): T => lock.withFileLockSync(scope, () => verificationLockFence(action), options);
 /** The same lock without a verification boundary: the caller bounds what runs under it. */
 export const withTeamFileLock = <T>(
   scope: string,

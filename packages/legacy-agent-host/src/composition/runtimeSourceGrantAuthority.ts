@@ -419,7 +419,8 @@ export function captureRuntimeSourceRecipeOriginalInput(
       ports.assertQualification(seed, record.candidate);
       verificationInterval();
     } else {
-      // Any other injected qualification may have effects and is never shared by a pass.
+      // Any other injected qualification is never shared by a pass. It must stay effect-free: an
+      // open check bracket is not reset by an opaque check (verificationBarrier).
       verificationFence(() => ports.assertQualification(seed, record.candidate));
       verificationBarrier('opaque-check');
     }
