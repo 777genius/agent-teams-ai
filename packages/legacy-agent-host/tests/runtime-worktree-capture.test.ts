@@ -1155,9 +1155,14 @@ test('close drains its actual in-flight Git capture and sealed authority prevent
   const release = join(f.root, 'TEST-checkout-release');
   const hook = join(f.repo, '.git', 'hooks', 'post-checkout');
   git(f.repo, 'config', 'core.hooksPath', join(f.repo, '.git', 'hooks'));
+  const script = join(f.root, 'TEST-checkout-hold.cjs');
+  // Git for Windows runs hooks through sh; a `#!C:\...\node.exe` shebang never executes there.
+  writeFileSync(hook, `#!/bin/sh\nexec '${process.execPath.replaceAll("'", "'\\''")}' '${script.replaceAll("'", "'\\''")}'\n`, {
+    mode: 0o700,
+  });
   writeFileSync(
-    hook,
-    `#!${process.execPath}\nconst fs = require('node:fs');
+    script,
+    `const fs = require('node:fs');
 fs.writeFileSync(${JSON.stringify(marker)}, 'TEST-entered');
 const deadline = Date.now() + 10000;
 while (!fs.existsSync(${JSON.stringify(release)}) && Date.now() < deadline)
