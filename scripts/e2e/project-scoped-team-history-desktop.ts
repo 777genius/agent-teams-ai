@@ -847,7 +847,27 @@ async function assertSourceArchive(f: Fixture): Promise<void> {
   f.archive = before;
 }
 
+/** The fixture isolates HOME, so on macOS the app finds no keychain at all. Chromium's first
+ * OS-encryption use then asks for one through an authorization dialog and parks the Main thread
+ * on a headless runner forever (no renderer navigation, no DevTools answers). Give the isolated
+ * HOME its own unlocked default keychain. Hosted CI only: never touch a developer's keychain list. */
+async function prepareIsolatedKeychain(home: string): Promise<void> {
+  if (process.platform !== 'darwin' || process.env.CI !== 'true') return;
+  const keychains = path.join(home, 'Library', 'Keychains');
+  await mkdir(keychains, { recursive: true });
+  const keychain = path.join(keychains, 'login.keychain-db');
+  const env = { ...process.env, HOME: home };
+  // create-keychain leaves the new keychain unlocked; no auto-lock keeps it so for the whole run.
+  for (const args of [
+    ['create-keychain', '-p', 'e2e-keychain', keychain],
+    ['set-keychain-settings', keychain],
+    ['list-keychains', '-d', 'user', '-s', keychain],
+    ['default-keychain', '-d', 'user', '-s', keychain],
+  ]) execFileSync('security', args, { env, stdio: 'ignore' });
+}
+
 async function start(f: Fixture): Promise<void> {
+  await prepareIsolatedKeychain(f.env.HOME!);
   // CI Chromium's SUID helper is not configured setuid/root. Disable the
   // sandbox ONLY for this disposable Electron smoke, never in production.
   assert(model, 'The owned model boundary must be ready before ordinary app startup');
