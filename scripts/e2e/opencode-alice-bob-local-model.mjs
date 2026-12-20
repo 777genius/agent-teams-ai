@@ -20,6 +20,7 @@ import { hasCommittedHostPeerRead } from './opencode-peer-read-proof.ts';
 import { openOriginalCreateForm } from '../legacy-agent-host/desktop-create-config-ui-smoke.ts';
 import { createDesktopUiControls, desktopJsLiteral as literal } from '../legacy-agent-host/desktop-ui-controls.ts';
 import { isOpenCodeModelProbe } from '../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/model-probe.ts';
+import { COORDINATION_PROMPT, COORDINATION_TOOLS } from '../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/model.ts';
 
 assert.equal(process.platform, 'linux', 'This synthetic OpenCode peer E2E requires Linux');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -43,7 +44,26 @@ const syntheticPeer = createPeerModelFixture({ protocol: 'host', teamName, candi
 async function syntheticModelTurn(body) {
   assert.equal(body.model, 'group-e2e', 'Every actual probe and peer request must use the selected model');
   if (isOpenCodeModelProbe(body)) return { id: 'TEST-host-native-model-probe', text: 'OK' };
+  const coordination = syntheticCoordinationTurn(body);
+  if (coordination) return coordination;
   return syntheticPeer(body);
+}
+/** The Host's local-readiness coordination check: the actual two inert tools, then OK. */
+function syntheticCoordinationTurn(body) {
+  const offered = (Array.isArray(body.tools) ? body.tools : []).map(tool => tool?.function?.name).sort();
+  if (offered.join(',') !== [...COORDINATION_TOOLS].sort().join(',')) return undefined;
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const text = content => typeof content === 'string' ? content
+    : Array.isArray(content) && content.length === 1 && content[0]?.type === 'text' ? content[0].text : '';
+  const users = messages.filter(message => message.role === 'user');
+  assert.ok(users.length === 1 && text(users[0].content).includes(COORDINATION_PROMPT), 'original coordination prompt');
+  const results = messages.filter(message => message.role === 'tool').map(message => JSON.parse(text(message.content)));
+  if (results.length === 0) return { id: 'TEST_COORDINATION_0', name: COORDINATION_TOOLS[0], input: {} };
+  const { nonce, destination } = results[0];
+  assert.ok(destination === 'native-local-coordination-v1' && /^[a-f0-9]{64}$/.test(nonce), 'actual coordination briefing');
+  if (results.length === 1) return { id: 'TEST_COORDINATION_1', name: COORDINATION_TOOLS[1], input: { nonce, destination } };
+  assert.ok(results.length === 2 && results[1].accepted === true && results[1].nonce === nonce, 'original nonce accepted');
+  return { id: 'TEST-host-native-coordination', text: 'OK' };
 }
 function owned() {
   assert.ok(app?.pid && app.exitCode === null && app.signalCode === null, 'Original Electron launcher remains owned');
