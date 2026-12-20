@@ -43,7 +43,7 @@ jobs:
       - name: Typecheck and test tool configuration
         run: |
           pnpm debug:tools:typecheck
-          node --test tools/agent-debug/config.test.mts
+          node --test tools/agent-debug/*.test.mts
       - name: Exercise Electron and MCP clients
         env:
           TMPDIR: ${{ runner.temp }}

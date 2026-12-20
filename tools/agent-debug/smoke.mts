@@ -9,6 +9,7 @@ import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { findOwnedDesktopProcess } from './process-list.mts';
 
 if (process.platform === 'win32')
   throw new Error('This owned-process smoke currently requires macOS or Linux.');
@@ -187,47 +188,22 @@ function firstText(result: ToolResult): string {
 async function verifyLauncherInterrupt(port: string): Promise<void> {
   const ps = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid=,command='], { encoding: 'utf8' });
   assert.equal(ps.status, 0, 'Could not inspect the owned launcher');
-  const processes = ps.stdout.split('\n').flatMap((line) => {
-    const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
-    return match
-      ? [
-          {
-            pid: Number(match[1]),
-            parent: Number(match[2]),
-            group: Number(match[3]),
-            command: match[4],
-          },
-        ]
-      : [];
-  });
-  const launchers = processes.filter(
-    (item) =>
-      item.group === app.pid &&
-      /\bnode\s+\.?\/?tools\/agent-debug\/dev\.mts(?:\s|$)/.test(item.command)
-  );
-  assert.equal(launchers.length, 1, 'Could not uniquely identify the owned React launcher');
-  const launcher = launchers[0];
-  const wrapper = processes.find(
-    (item) =>
-      item.parent === launcher.pid &&
-      item.group === item.pid &&
-      item.command.includes('scripts/dev-with-runtime.mjs')
-  );
-  assert(wrapper, 'Could not identify the launcher-owned desktop process group');
+  assert(app.pid, 'The owned smoke process group is unavailable');
+  const { launcherPid, wrapperPid } = findOwnedDesktopProcess(ps.stdout, app.pid);
   const groupExists = (): boolean => {
     const listing = spawnSync('ps', ['-axo', 'pgid=,stat='], { encoding: 'utf8' });
     assert.equal(listing.status, 0, 'Could not inspect the owned desktop process group');
     return listing.stdout.split('\n').some((line) => {
       const match = line.match(/^\s*(\d+)\s+(\S+)/);
-      return match && Number(match[1]) === wrapper.pid && !match[2].startsWith('Z');
+      return match && Number(match[1]) === wrapperPid && !match[2].startsWith('Z');
     });
   };
   try {
-    process.kill(launcher.pid, 'SIGTERM');
+    process.kill(launcherPid, 'SIGTERM');
     for (let i = 0; i < 100 && groupExists(); i++) await delay(100);
     assert(!groupExists(), 'The desktop survived a signal sent only to the launcher');
     const launcherAlive = (): boolean => {
-      const status = spawnSync('ps', ['-p', String(launcher.pid), '-o', 'stat='], {
+      const status = spawnSync('ps', ['-p', String(launcherPid), '-o', 'stat='], {
         encoding: 'utf8',
       });
       return status.status === 0 && !!status.stdout.trim() && !status.stdout.trim().startsWith('Z');
@@ -249,7 +225,7 @@ async function verifyLauncherInterrupt(port: string): Promise<void> {
   } finally {
     if (groupExists()) {
       try {
-        process.kill(-wrapper.pid, 'SIGKILL');
+        process.kill(-wrapperPid, 'SIGKILL');
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
       }
