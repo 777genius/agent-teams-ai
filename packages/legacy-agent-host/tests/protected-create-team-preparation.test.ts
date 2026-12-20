@@ -946,3 +946,31 @@ test('one Create draft check observes its material on both bracket sides, not on
   failAt = 0;
   assert.throws(() => captured.assertCurrent(), 'a refused draft stays retired');
 });
+
+test('a draft change made inside one bracketed check and left in place refuses that same check', options, async t => {
+  const f = await fixture(t, 'claude', true);
+  await f.sources!.publish('TEST-bracket-change');
+  let calls = 0, changeAt = 0, raw = structuredClone(f.input);
+  const guard = () => {
+    calls++;
+    if (calls === changeAt) raw.draft.teamName = 'TEST-changed-inside-check';
+  };
+  const capture = async () => {
+    raw = structuredClone(f.input);
+    return captureCreateTeamDraft(f.profile, raw, f.header, guard, true,
+      f.sources!.index, undefined, f.captureTemplates());
+  };
+  const probe = await capture();
+  calls = 0;
+  probe.assertCurrent();
+  const check = calls;
+  // Early, middle and last nested positions: the material was read before the change.
+  for (const position of [2, Math.floor(check / 2), check - 1]) {
+    const captured = await capture();
+    calls = 0;
+    changeAt = position;
+    assert.throws(() => captured.assertCurrent(), (error: unknown) => error instanceof TeamLaunchError,
+      `a change at guard check ${position} of ${check}`);
+    changeAt = 0;
+  }
+});

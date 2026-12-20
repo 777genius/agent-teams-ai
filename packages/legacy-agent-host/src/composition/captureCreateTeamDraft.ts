@@ -567,6 +567,9 @@ export function captureCreateTeamDraftOriginal(
       } finally {
         bracketDepth--;
       }
+      // The bracket covers synchronous work only: after an await its nested checks would be skipped.
+      if (typeof (value as { then?: unknown } | null | undefined)?.then === 'function')
+        throw new Error('A Create draft bracket must run synchronously');
       materialCurrent();
       return value;
     };
