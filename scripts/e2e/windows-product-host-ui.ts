@@ -216,6 +216,23 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     })()`);
     assert.ok(model === 'claude-sonnet-4-6' || model === 'sonnet', 'Original Sonnet 4.6 choice is required');
     const choice = selector + '[data-model-id=' + desktopJsLiteral(model) + ']';
+    // Host hydration appends and relayouts model cards; click only once the visible list and
+    // card geometry are unchanged across two reads at least 300 ms apart and nothing is busy.
+    await ui.waitRead(`(() => {
+      const root = document.querySelector(${desktopJsLiteral(scope)});
+      if (!root) return false;
+      const cards = [...root.querySelectorAll(${desktopJsLiteral(selector)})];
+      const busy = root.querySelector('[aria-busy="true"],[data-loading],[role="progressbar"],.animate-spin');
+      const signature = cards.map((card) => {
+        const r = card.getBoundingClientRect();
+        return [card.getAttribute('data-model-id'), Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(':');
+      }).join('|');
+      const previous = window.__sonnetListStable;
+      const now = Date.now();
+      if (busy || !signature) { window.__sonnetListStable = undefined; return false; }
+      if (!previous || previous.signature !== signature) { window.__sonnetListStable = { signature, since: now }; return false; }
+      return now - previous.since >= 300;
+    })()`, 'original Claude model list stable');
     await ui.scrollTo(choice, 'original Sonnet 4.6 model');
     await ui.click(choice, 'select original Sonnet 4.6 model');
     await ui.waitRead(`document.querySelector(${desktopJsLiteral(choice)})?.getAttribute('aria-pressed')==='true'`,
