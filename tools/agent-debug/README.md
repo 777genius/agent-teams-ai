@@ -92,3 +92,5 @@ After `pnpm build`, run `node tools/agent-debug/check-production.mts` to check
 that the development React bridge is absent from production renderer assets.
 Run `pnpm debug:tools:typecheck` and `node --test tools/agent-debug/config.test.mts`
 to check the tooling itself.
+The targeted `Agent debug desktop E2E` workflow runs both modes on Linux with
+Xvfb after a pull request is ready for review; it can also be dispatched manually.

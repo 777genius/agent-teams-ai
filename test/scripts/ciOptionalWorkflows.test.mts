@@ -10,6 +10,7 @@ import {
 } from '../workflows/runSupersession.mts';
 
 const deferredJobs = {
+  'agent-debug-desktop-e2e': 'desktop',
   codeql: 'analyze',
   'codex-runtime-smoke': 'install',
   'runtime-bootstrap-smoke': 'bootstrap',
