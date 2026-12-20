@@ -38,6 +38,20 @@ function identity(path: string): WorktreePathIdentity {
 function same(a: WorktreePathIdentity, b: WorktreePathIdentity): boolean {
   return a.path === b.path && a.device === b.device && a.inode === b.inode;
 }
+/**
+ * Git reports canonical long paths (`C:/Users/runneradmin/...`) while Node's realpath keeps
+ * Windows 8.3 aliases (`C:\Users\RUNNER~1\...`), so a registration also matches by exact file id.
+ */
+function registeredAt(registered: string, path: string): boolean {
+  if (registered === path) return true;
+  try {
+    const left = lstatSync(registered, { bigint: true }),
+      right = lstatSync(path, { bigint: true });
+    return left.ino !== 0n && left.dev === right.dev && left.ino === right.ino;
+  } catch {
+    return false;
+  }
+}
 function git(cwd: string, args: string[]): Promise<Buffer> {
   return new Promise((resolveResult, reject) => {
     const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
@@ -259,7 +273,8 @@ export class HostWorktreeGit implements LaunchWorktreePort {
     const entries = await this.worktrees(plan.repository.path);
     if (
       !entries.some(
-        (entry) => entry.path === binding.target.path && entry.branch === `refs/heads/${branch}`
+        (entry) =>
+          entry.branch === `refs/heads/${branch}` && registeredAt(entry.path, binding.target.path)
       )
     ) {
       throw new LaunchWorktreeError('worktree-registration-changed');
@@ -358,7 +373,7 @@ export class HostWorktreeGit implements LaunchWorktreePort {
     if (
       (!reserved && existsSync(plan.targetPath)) ||
       refs ||
-      entries.some((entry) => entry.path === plan.targetPath)
+      entries.some((entry) => registeredAt(entry.path, plan.targetPath))
     ) {
       throw new LaunchWorktreeError('unrecorded-worktree-or-branch-exists');
     }
@@ -371,7 +386,7 @@ export class HostWorktreeGit implements LaunchWorktreePort {
     let entry: { path: string; branch?: string } | undefined;
     for (const field of fields) {
       if (field.startsWith('worktree ')) {
-        // Git reports `D:/x` on Windows; compare against native resolved paths or nothing ever matches.
+        // Git reports `D:/x` on Windows; normalize to native separators before comparing.
         entry = { path: resolve(field.slice(9)) };
         entries.push(entry);
       } else if (field.startsWith('branch ') && entry) entry.branch = field.slice(7);
