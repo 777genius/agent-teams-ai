@@ -31,6 +31,7 @@ import {
   realpathSync,
 } from 'node:fs';
 import { recentRealpathSync } from '../fs/recentRealpath.js';
+import { isAcquiredProfileWriterCheck } from './ProfileWriterLease.js';
 import { fileIdentity, readUnchangedFileBytes } from '../fs/unchangedFileBytes.js';
 import { passObservation, verificationBarrier, verificationInterval } from '../fs/verificationPass.js';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -291,12 +292,15 @@ export class FileRuntimeSourceIndex {
   // One bounded decode only, of the last completed read. Every use still opens and reads the
   // original file and compares its bytes.
   private decoded: DecodedIndex | undefined;
+  /** Decided before any writer runs: only an acquired lease's own check runs no caller code. */
+  readonly hostOwnedWriter: boolean;
 
   constructor(
     root: string,
     private readonly assertWriter: () => void,
     private readonly readOnly = false
   ) {
+    this.hostOwnedWriter = isAcquiredProfileWriterCheck(assertWriter);
     assertWriter();
     if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root) held();
     this.directory = join(root, 'runtime-sources');

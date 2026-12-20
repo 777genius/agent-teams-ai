@@ -31,7 +31,7 @@ import {
   createRuntimeSourceHistoryValidator,
 } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
-import { passObservation, withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { passObservation, verificationBarrier, withVerificationPass } from '../adapters/fs/verificationPass.js';
 import {
   closeRuntimeSourceCheck,
   assertRuntimeSourceOriginal,
@@ -788,10 +788,11 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
 
   private read(cleanup = false): ReturnType<FileRuntimeSourceIndex['read']> {
     if (!cleanup) this.assertAdmission();
-    // One validated index observation per verification pass; each consumer gets its own copy.
+    // One validated index observation per pass, a copy per consumer; an injected writer is opaque.
     return passObservation(this.store, 'validated-read', () => {
       const index = this.store.read();
       this.publication.validateHistory(index, this.commands);
+      if (!this.store.hostOwnedWriter) verificationBarrier('opaque-check');
       return index;
     }, (shared) => structuredClone(shared));
   }
