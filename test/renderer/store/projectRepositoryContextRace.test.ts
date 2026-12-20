@@ -755,6 +755,20 @@ describe('saved custom Team project navigation', () => {
     );
   });
 
+  it('registers a registry-verified project absent from the team summary history', async () => {
+    const store = savedNavigationStore();
+    apiMock.getRepositoryGroups.mockResolvedValue([
+      repositoryGroup('other', '/TEST/registry-project'),
+    ]);
+    store
+      .getState()
+      .openTeamTab('builders', '/TEST/registry-project', { registryVerified: true });
+    await vi.waitFor(() => expect(store.getState().selectedProjectId).toBe('other-worktree'));
+    expect(apiMock.config.addCustomProjectPath).toHaveBeenCalledExactlyOnceWith(
+      '/TEST/registry-project'
+    );
+  });
+
   it('does not register a project the team has no history in', () => {
     const store = savedNavigationStore();
     store.getState().openTeamTab('builders', '/TEST/unrelated');

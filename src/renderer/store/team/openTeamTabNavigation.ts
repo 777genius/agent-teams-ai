@@ -151,7 +151,7 @@ export function createOpenTeamTabAction(
     if (!isCurrent || isCurrent()) void get().fetchSessionsInitial(match.projectId);
   };
 
-  return (teamName, projectPath) => {
+  return (teamName, projectPath, options) => {
     cancelPending?.();
     if (!teamName.trim()) return;
     const state = get();
@@ -172,7 +172,13 @@ export function createOpenTeamTabAction(
       openOrdinaryTeamTab(state, teamName);
       return;
     }
-    const savedPath = teamKnownProjectPath(target, path);
+    // A path from the team's context registry (Main) is verified; any other path must
+    // come from the team's own saved history.
+    const knownPath = (team: TeamSummary): string | undefined =>
+      options?.registryVerified && projectPath
+        ? projectPath
+        : teamKnownProjectPath(team, path);
+    const savedPath = knownPath(target);
     const canRegister =
       state.activeContextId === 'local' &&
       target.deletedAt === undefined &&
@@ -215,7 +221,7 @@ export function createOpenTeamTabAction(
         currentTarget.deletedAt === deletedAt &&
         (!canRegister ||
           (savedPath !== undefined &&
-            teamKnownProjectPath(currentTarget, path) === savedPath &&
+            knownPath(currentTarget) === savedPath &&
             !current.teamsError &&
             !isTeamReadUnavailable(current.teamsUnavailable, currentTarget))) &&
         sameValues(focus, focusedNavigation(current)) &&

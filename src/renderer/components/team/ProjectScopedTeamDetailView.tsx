@@ -261,7 +261,7 @@ export const ProjectScopedTeamDetailView = ({
     if (!isActive || !isPaneFocused || !lastProjectPath || selectedProjectPath) return;
     if (autoOpenedTeamRef.current === teamName) return;
     autoOpenedTeamRef.current = teamName;
-    useStore.getState().openTeamTab(teamName, lastProjectPath);
+    useStore.getState().openTeamTab(teamName, lastProjectPath, { registryVerified: true });
   }, [isActive, isPaneFocused, lastProjectPath, selectedProjectPath, teamName]);
 
   const otherProjectPath = context?.state === 'empty' ? (context.otherProjectPath ?? null) : null;
@@ -466,7 +466,11 @@ export const ProjectScopedTeamDetailView = ({
             </span>
             <Button
               size="sm"
-              onClick={() => useStore.getState().openTeamTab(teamName, otherProjectPath)}
+              onClick={() =>
+                useStore
+                  .getState()
+                  .openTeamTab(teamName, otherProjectPath, { registryVerified: true })
+              }
             >
               {t('projectContextView.openProject')}
             </Button>

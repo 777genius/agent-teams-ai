@@ -1494,7 +1494,12 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
   }) => Promise<void>;
   fetchAllTasks: (options?: { afterChange?: boolean }) => Promise<void>;
   openTeamsTab: (projectPath?: string) => void;
-  openTeamTab: (teamName: string, projectPath?: string) => void;
+  openTeamTab: (
+    teamName: string,
+    projectPath?: string,
+    /** registryVerified: projectPath comes from the team's context registry, so it may be registered. */
+    options?: { registryVerified?: boolean }
+  ) => void;
   clearKanbanFilter: () => void;
   ensureTeamGraphSlotAssignments: (
     teamName: string,
