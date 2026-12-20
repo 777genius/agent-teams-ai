@@ -152,6 +152,10 @@ export const runtimeSourceFamilyAuthoritySchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 export type RuntimeSourceFamilyAuthority = z.infer<typeof runtimeSourceFamilyAuthoritySchema>;
+// Built once: guards derive this address per record, and a fresh schema recompiles its parser.
+const runtimeSourceFamilyPlacementSchema = z
+  .object({ contextId: id, projectPath: path.nullable() })
+  .strict();
 
 /** Nonsecret coordinates only; the caller must independently retain its actual installed issuer. */
 export function runtimeSourceFamilyAddress(
@@ -161,10 +165,7 @@ export function runtimeSourceFamilyAddress(
   const authority = runtimeSourceFamilyAuthoritySchema.parse(raw);
   const familyId = managementDigest({ domain: 'agent-teams/runtime-source-family/v1', authority });
   if (authority.kind === 'desktop') return { familyId, sourceId: familyId };
-  const selected = z
-    .object({ contextId: id, projectPath: path.nullable() })
-    .strict()
-    .parse(placement);
+  const selected = runtimeSourceFamilyPlacementSchema.parse(placement);
   return {
     familyId,
     sourceId: managementDigest({
