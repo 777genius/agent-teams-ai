@@ -582,7 +582,7 @@ describe('ProjectScopedTeamDetailView project switching', () => {
       (b) => b.textContent === 'projectContextView.openProject'
     );
     await act(async () => open?.click());
-    expect(openTeamTab).toHaveBeenCalledWith('builders', '/TEST/b');
+    expect(openTeamTab).toHaveBeenCalledWith('builders', '/TEST/b', { registryVerified: true });
   });
 
   it('shows no running-elsewhere row for an empty project without other history', async () => {
@@ -671,7 +671,7 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     await act(async () => render(true));
     await settle();
     expect(openTeamTab).toHaveBeenCalledTimes(1);
-    expect(openTeamTab).toHaveBeenCalledWith('builders', '/TEST/b');
+    expect(openTeamTab).toHaveBeenCalledWith('builders', '/TEST/b', { registryVerified: true });
     expect(host.textContent).toContain('projectContextView.selectProject');
 
     // Switching tabs away and back does not re-trigger it (no navigation loop).

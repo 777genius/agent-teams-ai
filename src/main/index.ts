@@ -204,6 +204,7 @@ import { extractNotificationContent } from '@main/utils/inboxNotificationContent
 import { createBudgetNotificationSink } from '@features/token-usage/main';
 import * as teamBudget from '@main/services/team/budget/createTeamBudgetControls';
 import { RendererRecoveryController } from '@main/utils/RendererRecoveryController';
+import { getDevRendererLocation } from '@main/utils/rendererLocation';
 import { resolveRendererEntry } from '@main/utils/rendererEntry';
 import { getWindowsElevationStatus } from '@main/utils/windowsElevation';
 import { disposeInternalStorageAfterWriterDrains, runShutdownStep } from '@main/utils/shutdownStep';
@@ -1174,7 +1175,8 @@ async function requestAllWindowsCloseReadiness(
     BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed()),
     reason,
     unsafeActionLabel,
-    dialog
+    dialog,
+    { skipUnresponsiveWarning: getDevRendererLocation(process.env).configured }
   );
 }
 

@@ -8,7 +8,9 @@ export async function requestCloseReadiness(
   windows: readonly BrowserWindow[],
   reason: AppCloseReason,
   unsafeActionLabel: string,
-  dialog: Pick<Dialog, 'showMessageBox'>
+  dialog: Pick<Dialog, 'showMessageBox'>,
+  /** Dev server renderers reload and stall constantly; an unresponsive one is not worth a prompt. */
+  options: { skipUnresponsiveWarning?: boolean } = {}
 ): Promise<boolean> {
   if (windows.length === 0) return true;
   const latest = new Map<string, AppCloseReadinessResult>();
@@ -36,6 +38,9 @@ export async function requestCloseReadiness(
     parent.focus();
     const failures = [...latest.values()].filter((result) => !result.ok);
     const unresponsive = failures.some((result) => result.failure === 'unresponsive');
+    if (options.skipUnresponsiveWarning && failures.every((result) => result.failure === 'unresponsive')) {
+      return true;
+    }
     const choice = await dialog.showMessageBox(parent, {
       type: 'warning',
       title: 'Confirm app close',
