@@ -996,7 +996,9 @@ test('incomplete native drain replies before the original queued Host deadline a
   }
 });
 
-async function resumeGuardFixture() {
+async function resumeGuardFixture(
+  preparation: { failAt?: number; holdCommit?: () => void } = {}
+) {
   const launcher = launcherFixture();
   let guard = 0,
     failAt = 0,
@@ -1004,7 +1006,9 @@ async function resumeGuardFixture() {
     refusalReply = false,
     ownerInstalls = 0,
     nativeResumes = 0,
-    launchChecks = 0;
+    launchChecks = 0,
+    commitHeld = false;
+  const sent: string[] = [];
   const failure = new Error('TEST original currentness error'),
     order: string[] = [],
     wire: string[] = [];
@@ -1083,9 +1087,20 @@ async function resumeGuardFixture() {
     hostIncarnation: binding.hostIncarnation,
     timeoutMs: 1000,
     limits: DEFAULT_HOST_LIMITS,
+    // Optionally hold the launch-commit request in the admission queue after the last chunk.
+    canSend: () => !commitHeld,
     send(frame) {
       const request = hostCustodyRequestSchema.parse(frame),
         call = request.params.call;
+      sent.push(call.operation);
+      if (call.operation === 'launch-chunk' && preparation.holdCommit) {
+        commitHeld = true;
+        setTimeout(() => {
+          preparation.holdCommit!();
+          commitHeld = false;
+          transport.resumeAdmission();
+        }, 20);
+      }
       if (call.operation === 'allocate') capability = call.capability;
       if (call.operation === 'resume') {
         wire.push(call.capability);
@@ -1135,6 +1150,7 @@ async function resumeGuardFixture() {
     profile,
     () => {
       launchChecks++;
+      if (launchChecks === preparation.failAt) return false;
       if (!failAt) return true;
       guard++;
       order.push('current-' + guard);
@@ -1148,28 +1164,38 @@ async function resumeGuardFixture() {
     undefined,
     preparedLauncher
   );
+  // Only frames of this launch preparation, after the launcher qualification above.
+  sent.length = 0;
+  if (preparation.holdCommit) {
+    const hold = preparation.holdCommit;
+    preparation.holdCommit = () => {
+      hold();
+      preparation.failAt = launchChecks + 1;
+    };
+  }
   const pending = port.allocate({
     teamIncarnation: 'TEST-team',
     runId: 'TEST-run',
     laneId: 'TEST-member',
     processGeneration: '00112233-4455-6677-8899-aabbccddeeff',
   });
-  assert.equal(
-    (
-      await port.prepare(pending, {
-        executable: profile.executable.path,
-        commandLine: 'finite.exe',
-        cwd: profile.cwd,
-        environment: [],
-      })
-    ).kind,
-    'prepared'
-  );
-  assert.ok(capability);
-  assert.equal(wire.length, 0);
-  assert.equal(nativeResumes, 0);
+  const prepared = await port.prepare(pending, {
+    executable: profile.executable.path,
+    commandLine: 'finite.exe',
+    cwd: profile.cwd,
+    environment: [],
+  });
+  const refusing = preparation.failAt !== undefined || preparation.holdCommit !== undefined;
+  if (!refusing) {
+    assert.equal(prepared.kind, 'prepared');
+    assert.ok(capability);
+    assert.equal(wire.length, 0);
+    assert.equal(nativeResumes, 0);
+  }
   const preparationChecks = launchChecks;
   return {
+    refused: prepared.kind,
+    sent,
     preparationChecks,
     failure,
     order,
@@ -1219,6 +1245,30 @@ test('one Windows launch preparation runs one full currentness check per launch 
   } finally {
     await f.close();
   }
+});
+
+// Sequence of full checks in one launch preparation (see the count above): capture, allocate,
+// launch-chunk, launch-commit, post-commit, prepare, post-prepare.
+for (const [failAt, lastSent] of [
+  [2, undefined],
+  [3, 'allocate'],
+  [4, 'launch-chunk'],
+  [6, 'launch-commit'],
+] as const)
+  test(`lost currentness at launch check ${failAt} sends no later launch frame`, async () => {
+    const f = await resumeGuardFixture({ failAt });
+    assert.equal(f.refused, 'failed');
+    assert.equal(f.sent.at(-1), lastSent);
+    if (failAt <= 4) assert.ok(!f.sent.includes('launch-commit'), 'no commit after a refused check');
+    assert.ok(!f.sent.includes('prepare'));
+  });
+
+test('a launch-commit waiting for capacity checks currentness again before its send', async () => {
+  let held = 0;
+  const f = await resumeGuardFixture({ holdCommit: () => held++ });
+  assert.equal(held, 1);
+  assert.equal(f.refused, 'failed');
+  assert.deepEqual(f.sent, ['allocate', 'launch-chunk'], 'currentness lost in the queue sends no commit');
 });
 
 for (const [index, site] of [

@@ -20,6 +20,9 @@ import type { ManagementCommandStore, StoredManagementCommand } from '../managem
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 
 /** A salt descriptor for existing identities, never a new account or allocation authority. */
+/** The full, never bracket-skipped check of each header observed here (captureOriginal). */
+const fullHeaderChecks = new WeakMap<CapturedHostFingerprintIdentity, () => void>();
+
 export class ManagementFingerprintIdentity {
   private file: FileHostFingerprintIdentity | undefined;
   private lost = false;
@@ -107,7 +110,9 @@ export class ManagementFingerprintIdentity {
       } catch (error) { lost = true; throw error; }
     };
     assertCurrent();
-    return Object.freeze({ value: existing.value, assertCurrent });
+    const observed = Object.freeze({ value: existing.value, assertCurrent });
+    fullHeaderChecks.set(observed, check);
+    return observed;
   }
 
   /** Retain the actual original receipt; never census, derive or initialize while reading it. */
@@ -115,6 +120,7 @@ export class ManagementFingerprintIdentity {
     const original = structuredClone(saved);
     if (original.selectionFingerprintKdf === undefined) throw new ManagementCommandError('held');
     const header = this.observeExistingHeader(original.selectionFingerprintKdf);
+    const fullHeader = fullHeaderChecks.get(header)!;
     let lost = false;
     // The private original never changes; its canonical form is prepared once.
     const originalForm = canonicalManagementValue(original);
@@ -146,12 +152,15 @@ export class ManagementFingerprintIdentity {
             throw new ManagementCommandError('held');
           // Opaque store/caller work cannot be reused by an enclosing composite guard.
           if (!hostOwned) verificationBarrier('opaque-check');
-          header.assertCurrent();
+          // Always in full, even inside a check bracket: this check closes the store read above
+          // for every caller (PreparedManagementTargets assertOriginal and the legacy management
+          // read), whatever ran between the bracket's opening and this read.
+          fullHeader();
         }));
       } catch (error) {
         lost = true;
         // A receipt failure may be local, but observed physical namespace loss is not.
-        header.assertCurrent();
+        fullHeader();
         throw error;
       }
     };
