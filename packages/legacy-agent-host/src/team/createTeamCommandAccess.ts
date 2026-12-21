@@ -392,11 +392,11 @@ export function createTeamProductAccess(options: {
       key: options.messagesPageKey,
       changes: options.productChanges,
       fenced: (action) => options.store.fenced(action),
-      authority: () => ({
-        grant: options.authorize(principalId, 'read'),
-        members: options.state().members,
-        removedMembers: options.state().removedMembers ?? [],
-      }),
+      authority: () => {
+        const grant = options.authorize(principalId, 'read');
+        const state = options.state();
+        return { grant, members: state.members, removedMembers: state.removedMembers ?? [] };
+      },
       productMessages: (grant, members) => productMessages(grant, members),
       productRevision: () => digest(collectProductState(principalId)),
       ...(conversation ? { conversation } : {}),
