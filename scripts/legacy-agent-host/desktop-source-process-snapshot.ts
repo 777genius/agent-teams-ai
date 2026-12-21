@@ -18,3 +18,13 @@ export function assertStableDesktopSourceChildren(
   assert.deepEqual(first.map(row => [row.pid, row.ppid, row.group]),
     before.map(row => [row.pid, row.parentPid, row.groupId]), 'kernel and ps direct children agree');
 }
+
+/** Every direct child with the selected executable must appear in the owned native census. */
+export function assertDesktopSourceChildClassified(
+  identity: KernelChild, executable: string, selectedExecutable: string, direct: readonly KernelChild[]
+): void {
+  if (executable !== selectedExecutable) return;
+  assert.ok(direct.some(row => row.pid === identity.pid && row.ppid === identity.ppid &&
+    row.group === identity.group && row.birth === identity.birth),
+  'selected executable child must appear in native census with the same kernel identity');
+}

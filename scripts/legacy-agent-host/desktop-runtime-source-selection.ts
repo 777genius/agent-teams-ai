@@ -20,7 +20,7 @@ import { waitFor } from '../e2e/release-updater/cdp.mts';
 import { fileDigest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts'; import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
 import { readDesktopNativeHostProcesses, readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
-import { assertStableDesktopSourceChildren } from './desktop-source-process-snapshot.ts';
+import { assertDesktopSourceChildClassified, assertStableDesktopSourceChildren } from './desktop-source-process-snapshot.ts';
 import { linuxProcessIdentity, originalLinuxProcessPresent, snapshotLinuxProcesses, startRetainedOpenCodeApp,
   testNamespaceLinuxProcesses } from './desktop-retained-opencode-app.ts';
 import { SOURCE_SELECTION_MARKERS, startRetainedOpenCodeModel } from './desktop-retained-opencode-model.ts';
@@ -370,6 +370,19 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const direct = natives.filter(row => row.ppid === captured.host.pid);
         const observed = processFacts();
         assertStableDesktopSourceChildren(captured.host.pid, captured.children, observed, kernelBefore, kernelAfter);
+        for (const child of captured.children) {
+          const identity = kernelBefore.find(row => row.pid === child.pid); assert.ok(identity);
+          const verifyIdentity = () => {
+            const now = linuxProcessIdentity(child.pid);
+            assert.equal(now.pid, identity.pid); assert.equal(now.ppid, identity.ppid);
+            assert.equal(now.group, identity.group); assert.equal(now.birth, identity.birth);
+            assert.notEqual(now.state, 'Z');
+          };
+          verifyIdentity();
+          const executable = await readlink(`/proc/${child.pid}/exe`);
+          verifyIdentity();
+          assertDesktopSourceChildClassified(identity, executable, text(bun.path), direct);
+        }
         for (const native of direct) {
           assert.ok(kernelBefore.some(row => row.pid === native.pid && row.ppid === native.ppid &&
             row.group === native.group && row.birth === native.birth), 'native identity matches independent kernel census');
