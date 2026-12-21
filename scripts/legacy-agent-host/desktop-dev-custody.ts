@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawnSync, type ChildProcess, type SpawnSyncReturns } from 'node:child_process';
 import { readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { command, processTable, type ProcessIdentity } from './desktop-backend-observations.ts';
@@ -37,25 +37,36 @@ function birth(pid: number): string {
   const value = probe('/bin/ps', ['-p', String(pid), '-o', 'lstart=']).trim();
   assert.ok(value); return value;
 }
+/** Parse only two complete system codesign executable records; no output grants signal authority. */
+export function matchesDarwinExecutablePaths(result: SpawnSyncReturns<string>, node: string): boolean {
+  if (result.error || result.signal || result.status !== 0 || result.stdout !== '') return false;
+  const match = /^Executable=(\/[^\r\n]+)\nExecutable=(\/[^\r\n]+)\n$/u.exec(result.stderr);
+  if (!match) return false;
+  try {
+    const expected = realpathSync(node);
+    return realpathSync(match[1]!) === expected && realpathSync(match[2]!) === expected;
+  } catch { return false; }
+}
 function nodeExecutables(dev: number, supervisor: number, node: string): boolean {
   const expected = realpathSync(node);
   if (process.platform === 'linux')
     return [dev, supervisor].every(pid => realpathSync(readlinkSync(`/proc/${pid}/exe`)) === expected);
   assert.equal(process.platform, 'darwin');
-  // libproc returns the kernel-selected executable, unlike ps comm (which may be argv[0]).
-  const script = `import ctypes,json,sys
-p=ctypes.CDLL('/usr/lib/libproc.dylib',use_errno=True).proc_pidpath
-p.argtypes=(ctypes.c_int,ctypes.c_void_p,ctypes.c_uint32)
-p.restype=ctypes.c_int
-r=[]
-for arg in sys.argv[1:]:
- b=ctypes.create_string_buffer(4096); n=p(int(arg),b,len(b))
- if n<=0 or n>=len(b): raise RuntimeError('proc_pidpath refused')
- r.append(b.value.decode('utf-8'))
-print(json.dumps(r))`;
-  const paths: unknown = JSON.parse(probe('/usr/bin/python3', ['-I', '-S', '-c', script, String(dev), String(supervisor)]));
-  assert.ok(Array.isArray(paths) && paths.length === 2 && paths.every(path => typeof path === 'string' && path.startsWith('/')));
-  return paths.every(path => realpathSync(path) === expected);
+  assert.ok(Number.isSafeInteger(dev) && dev > 0 && Number.isSafeInteger(supervisor) && supervisor > 0 && dev !== supervisor);
+  // codesign resolves each PID through the system dynamic-code interface and proc_pidpath;
+  // ps comm/argv are not executable identity. The output is never retained or logged.
+  const result = spawnSync('/usr/bin/codesign', ['-d', String(dev), String(supervisor)], {
+    encoding: 'utf8', timeout: 3000, maxBuffer: 16384, cwd: '/private/tmp',
+    env: { PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C' },
+  });
+  if (result.error) {
+    const failure = new Error('system executable lookup failed') as NodeJS.ErrnoException;
+    if (['ETIMEDOUT', 'EACCES', 'EPERM', 'ENOENT', 'ESRCH'].includes(result.error.code ?? '')) failure.code = result.error.code;
+    throw failure;
+  }
+  if (result.signal) throw Object.assign(new Error('system executable lookup signalled'), { signal: result.signal });
+  if (result.status !== 0) throw Object.assign(new Error('system executable lookup refused'), { status: result.status });
+  return matchesDarwinExecutablePaths(result, expected);
 }
 function ipcPair(dev: number, supervisor: number): string | undefined {
   if (process.platform === 'darwin')
