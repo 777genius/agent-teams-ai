@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { retainTestSyncSpan } from './diagnostics/testSyncSpanRing.js';
+import { retainTestSyncSpan, noteTestSync } from './diagnostics/testSyncSpanRing.js';
 
 import {
   HOST_PROTOCOL_VERSION,
@@ -110,6 +110,7 @@ function testRpcTiming(method: string, start: bigint): void {
   if (process.platform !== 'win32') return;
   try {
     const end = process.hrtime.bigint(), duration = Number((end - start) / 1_000_000n);
+    noteTestSync(`rpc-${testRpcLabels[method] ?? 'other'}`, start, end);
     if (duration < 100) return;
     const phase = `probe-sync-rpc-${testRpcLabels[method] ?? 'other'}-${Math.min(duration, 60000)}`;
     retainTestSyncSpan(phase, Number(end / 1_000_000n));

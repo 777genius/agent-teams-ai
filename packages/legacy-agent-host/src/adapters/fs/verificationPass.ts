@@ -1,4 +1,4 @@
-import { retainTestSyncSpan } from '../../diagnostics/testSyncSpanRing.js';
+import { retainTestSyncSpan, noteTestSync } from '../../diagnostics/testSyncSpanRing.js';
 
 /**
  * One synchronous, read-only verification pass.
@@ -45,6 +45,7 @@ function testVerificationTiming(start: bigint, kind: keyof typeof testVerificati
   if (process.platform !== 'win32') return;
   try {
     const end = process.hrtime.bigint(), duration = Number((end - start) / 1_000_000n);
+    noteTestSync(kind, start, end);
     if (duration < 100) return;
     retainTestSyncSpan(`probe-sync-${kind}-${Math.min(duration, 60000)}`, Number(end / 1_000_000n));
   } catch {}

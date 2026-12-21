@@ -94,6 +94,9 @@ function allocateProbe(): ((event: string) => void) | undefined {
   let last = clock(), lagRows = 0;
   let cpuPrevious: NodeJS.CpuUsage | undefined;
   let eluPrevious: ReturnType<typeof performance.eventLoopUtilization> | undefined;
+  const threadUsage = (process as typeof process & { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage;
+  let threadPrevious: NodeJS.CpuUsage | undefined;
+  try { threadPrevious = threadUsage?.(); } catch { record('thread-error'); }
   let cpuOverflow = false;
   try { cpuPrevious = process.cpuUsage(); eluPrevious = performance.eventLoopUtilization(); }
   catch { cpuOverflow = true; record('cpu-error'); }
@@ -102,12 +105,16 @@ function allocateProbe(): ((event: string) => void) | undefined {
     try {
       if (!cpuPrevious || !eluPrevious) return;
       const cpu = process.cpuUsage(), elu = performance.eventLoopUtilization();
+      let threadValues: number[] | undefined;
+      try { if (threadUsage && threadPrevious) { const next = threadUsage(); threadValues = [next.user - threadPrevious.user, next.system - threadPrevious.system]; threadPrevious = next; } } catch { threadPrevious = undefined; record('thread-error'); }
       const user = cpu.user - cpuPrevious.user, system = cpu.system - cpuPrevious.system;
       const delta = performance.eventLoopUtilization(elu, eluPrevious);
       cpuPrevious = cpu; eluPrevious = elu;
       if (lag >= 250) {
         if (lagRows++ < 32) {
           record(`lag-${Math.min(60000, lag)}`);
+          if (threadValues?.every(v => Number.isSafeInteger(v) && v >= 0 && v <= 999999999999)) record(`thread-${threadValues.join('-')}`);
+          else if (!threadUsage) record('thread-unavailable');
           const values = [wall, user, system, Math.round(delta.active * 1000), Math.round(delta.idle * 1000)];
           if (values.every(v => Number.isSafeInteger(v) && v >= 0 && v <= 999999999999))
             record(`cpu-${values.join('-')}`);
@@ -119,7 +126,12 @@ function allocateProbe(): ((event: string) => void) | undefined {
   timer.unref();
   return event => { if (event === 'settled') {
     clearInterval(timer); flushTestSyncSpans();
-    const { passes, count, totalUs, maxUs } = finishRefresh();
+    const { passes, count, totalUs, maxUs, aggregates } = finishRefresh();
+    for (const [kind, row] of aggregates) {
+      const values = [row.count, row.totalUs, row.maxUs, row.crossing];
+      if (values.every(v => Number.isSafeInteger(v) && v >= 0 && v <= 999999999999)) record(`agg-${kind}-${values.join('-')}`);
+      else record('agg-error');
+    }
     const values = [passes, count, totalUs, maxUs];
     if (values.every(v => Number.isSafeInteger(v) && v >= 0 && v <= 999999999999)) record(`refresh-${values.join('-')}`);
     else record('refresh-error');

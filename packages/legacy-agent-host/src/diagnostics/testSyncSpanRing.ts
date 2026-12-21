@@ -17,10 +17,11 @@ export function flushTestSyncSpans(): void {
   } catch {}
 }
 
-type RefreshStats = { passes: number; count: number; totalUs: number; maxUs: number };
+type Aggregate = { count: number; totalUs: number; maxUs: number; crossing: number };
+type RefreshStats = { passes: number; count: number; totalUs: number; maxUs: number; startedNs: bigint; aggregates: Map<string, Aggregate> };
 const refreshWindows = new Set<RefreshStats>();
 export function openTestRefreshWindow(): () => RefreshStats {
-  const stats: RefreshStats = { passes: 0, count: 0, totalUs: 0, maxUs: 0 };
+  const stats: RefreshStats = { passes: 0, count: 0, totalUs: 0, maxUs: 0, startedNs: process.hrtime.bigint(), aggregates: new Map() };
   refreshWindows.add(stats);
   return () => { refreshWindows.delete(stats); return stats; };
 }
@@ -30,5 +31,15 @@ export function noteTestRefreshPass(): void {
 export function noteTestRefresh(durationUs: number): void {
   for (const stats of refreshWindows) {
     stats.count++; stats.totalUs += durationUs; stats.maxUs = Math.max(stats.maxUs, durationUs);
+  }
+}
+
+export function noteTestSync(kind: string, start: bigint, end: bigint): void {
+  for (const stats of refreshWindows) {
+    let row = stats.aggregates.get(kind);
+    if (!row) { row = { count: 0, totalUs: 0, maxUs: 0, crossing: 0 }; stats.aggregates.set(kind, row); }
+    if (start < stats.startedNs) { row.crossing++; continue; }
+    const us = Number((end - start) / 1000n);
+    row.count++; row.totalUs += us; row.maxUs = Math.max(row.maxUs, us);
   }
 }
