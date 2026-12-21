@@ -759,6 +759,42 @@ describe('CodexRuntimeInstallerService resolver', () => {
     }
   });
 
+  it('distinguishes TEST resolver guards and call without disclosing errors', async () => {
+    const key = 'LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC';
+    const previous = process.env[key];
+    process.env[key] = '1';
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const native = { installCaptured: vi.fn(), readLatestVersion: vi.fn(async () => null),
+        publishCapturedStatus: vi.fn() };
+      const source = { sourceId: 'TEST', revision: 'TEST', sourceKind: 'captured' };
+      const sources = { current: async () => source } as unknown as CapturedRuntimeSources;
+      for (const [site, expected] of [
+        ['before', 'resolve-guard-before'], ['call', 'resolve-call'], ['after', 'resolve-guard-after'],
+      ] as const) {
+        const secret = new Error('TEST private resolver error');
+        let guardCalls = 0;
+        const resolver: CapturedCodexResolver = {
+          fingerprint: 'TEST', assertAuthority: () => {}, acceptAcquired: () => {},
+          assertCurrent: () => { if (++guardCalls === (site === 'before' ? 5 : site === 'after' ? 6 : -1)) throw secret; },
+          resolve: async () => { if (site === 'call') throw secret; return null; },
+        };
+        diagnostic.mockClear();
+        await expect(new CapturedCodexRuntimeInstaller(native).getStatus({
+          sources: Promise.resolve(sources), resolver,
+        })).rejects.toBe(secret);
+        expect(diagnostic).toHaveBeenCalledOnce();
+        expect(JSON.parse(String(diagnostic.mock.calls[0]![0]))).toEqual({
+          kind: 'TEST_CODEX_STATUS_PHASE', phase: expected,
+        });
+        expect(JSON.stringify(diagnostic.mock.calls)).not.toContain(secret.message);
+      }
+    } finally {
+      if (previous === undefined) delete process.env[key]; else process.env[key] = previous;
+      diagnostic.mockRestore();
+    }
+  });
+
   it('does not borrow an unaccepted candidate version on subsequent warm or cold status reads', async () => {
     const selected: RuntimeSourceSummary = {
       sourceId: 'a'.repeat(64),

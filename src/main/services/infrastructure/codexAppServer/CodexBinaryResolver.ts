@@ -292,10 +292,16 @@ export class CodexBinaryResolver {
         if (resolution) return resolution;
         const deadline = performance.now() + BINARY_LAUNCH_VERIFY_TIMEOUT_MS;
         let resolving = true;
+        const diagnostic = process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC === '1';
+        let phase = 'prepare-candidates';
         const check = () => {
+          const prior = phase;
+          if (diagnostic) phase = 'authority-or-managed-guard';
           assertCurrent();
+          if (diagnostic) phase = 'deadline';
           if (resolving && performance.now() >= deadline)
             throw new Error('The original Codex resolution deadline expired.');
+          if (diagnostic) phase = prior;
         };
         const checked = async <T>(work: () => Promise<T>): Promise<T> => {
           check();
@@ -305,7 +311,7 @@ export class CodexBinaryResolver {
             check();
           }
         };
-        resolution = (async () => {
+        const attempt = (async () => {
           const candidates: {
             candidate: string;
             sourceKind: 'override' | 'app-managed' | 'path';
@@ -324,12 +330,14 @@ export class CodexBinaryResolver {
                   expanded.map((value) => resolvePathEntryCandidate(entry, value))
                 );
             for (const selected of paths) {
+              if (diagnostic) phase = 'access-candidate';
               try {
                 await checked(() => fsp.access(selected, fsConstants.X_OK));
               } catch (error) {
                 if (confirmedMissing(error)) continue;
                 throw error;
               }
+              if (diagnostic) phase = 'capture-native-selection';
               let invocation: Awaited<ReturnType<typeof captureCodexNativeSelection>>;
               try {
                 invocation = await checked(() =>
@@ -345,6 +353,7 @@ export class CodexBinaryResolver {
                   continue;
                 throw error;
               }
+              if (diagnostic) phase = 'exec-version';
               let stdout: string;
               try {
                 ({ stdout } = await checked(() =>
@@ -359,12 +368,15 @@ export class CodexBinaryResolver {
                 if (confirmedLaunchFailure(error, invocation)) continue;
                 throw error;
               }
+              if (diagnostic) phase = 'verify-native-selection';
               await checked(() => invocation.assertCurrent());
+              if (diagnostic) phase = 'parse-version';
               const version =
                 /^(?:codex-cli\s+)?((?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8}))$/.exec(
                   stdout.trim()
                 )?.[1];
               if (!version) throw new Error('The original Codex version could not be confirmed.');
+              if (diagnostic) phase = 'validate-selection';
               const selection = runtimeSourceNativeSelectionSchema.parse({
                 sourceKind,
                 nativeCli: { executable: invocation.executable, version },
@@ -380,6 +392,14 @@ export class CodexBinaryResolver {
         })().finally(() => {
           resolving = false;
         });
+        resolution = diagnostic
+          ? attempt.catch((error: unknown) => {
+              try {
+                console.error(JSON.stringify({ kind: 'TEST_CODEX_RESOLVER_PHASE', phase }));
+              } catch { /* Diagnostics cannot change the original failure. */ }
+              throw error;
+            })
+          : attempt;
         return resolution;
       },
     });

@@ -161,8 +161,18 @@ export class CapturedCodexRuntimeInstaller {
       }
       let version = original.cliVersion;
       if (version === undefined) {
-        phase = 'resolve-version';
-        const resolved = await this.checked(request, () => request.resolver.resolve());
+        phase = 'resolve-guard-before';
+        request.resolver.assertCurrent();
+        let resolved: Awaited<ReturnType<CapturedCodexResolver['resolve']>>;
+        try {
+          phase = 'resolve-call';
+          resolved = await request.resolver.resolve();
+        } finally {
+          phase = 'resolve-guard-after';
+          request.resolver.assertCurrent();
+          phase = 'resolve-call';
+        }
+        phase = 'resolve-selection-compare';
         if (resolved && sameSelection(original, resolved.selection))
           version = resolved.selection.nativeCli.version;
         phase = 'recheck-original';

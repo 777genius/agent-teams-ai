@@ -133,3 +133,25 @@ it.skipIf(process.platform === 'win32')('selects the finite installer source wit
   expect(next?.selection.nativeCli.version).toBe(installer.binaryVersionB);
   expect(selected.launches).toEqual([join(vendorBin, 'codex'), installer.executable.path, installed]);
 });
+
+it('reports the TEST resolver authority phase without the rejected error or paths', async () => {
+  const { CodexBinaryResolver } = await import('@main/services/infrastructure/codexAppServer/CodexBinaryResolver');
+  selected.root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-desktop-backend-')));
+  vi.stubEnv('PATH', join(selected.root, 'bin'));
+  vi.stubEnv('CODEX_CLI_PATH', undefined);
+  vi.stubEnv('LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC', '1');
+  const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    let current = true;
+    const resolver = CodexBinaryResolver.captureSelection(() => current);
+    current = false;
+    await expect(resolver.resolve()).rejects.toThrow();
+    expect(diagnostic).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(diagnostic.mock.calls[0]![0]))).toEqual({
+      kind: 'TEST_CODEX_RESOLVER_PHASE', phase: 'authority-or-managed-guard',
+    });
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toContain(selected.root);
+  } finally {
+    diagnostic.mockRestore();
+  }
+});
