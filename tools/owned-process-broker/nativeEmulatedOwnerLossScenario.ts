@@ -109,15 +109,43 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
   let nativeTurn: { requestId: string | number; threadId: string } | undefined;
   let nativeTurnReply: { requestId: string | number; turnId: string } | undefined;
   let completedCommand: Row | undefined, countsAtLoss: typeof counts | undefined;
+  type AwaitLabel = 'observe-prepare-witness' | 'observe-service-witness' | 'observe-open' |
+    'observe-barrier' | 'observe-turn-write' | 'observe-witness' | 'observe-host-exit' |
+    'rpc-open' | 'rpc-execute' | 'rpc-process-list' | 'rpc-read' | 'rpc-reconcile' | 'rpc-other' |
+    'custody-handle' | 'host-a-start' | 'host-b-start' | 'hold-finished';
+  const awaitStages: Row[] = [];
+  evidence.awaitStages = awaitStages;
+  const trace = async <T>(label: AwaitLabel, operation: () => Promise<T>, budgetMs?: number): Promise<T> => {
+    const observationCutoff = budgetMs === undefined ? undefined : performance.now() + budgetMs;
+    const remaining = () => observationCutoff !== undefined ? Math.max(0, Math.floor(observationCutoff - performance.now()))
+      : inputCutoff === undefined || lossStarted ? null : Math.max(0, Math.floor(inputCutoff - performance.now()));
+    let row: Row | undefined;
+    try {
+      if (awaitStages.length < 128) {
+        row = { label, phase: evidence.stage, state: 'pending', remainingBeforeMs: remaining() };
+        awaitStages.push(row);
+      }
+    } catch { /* Diagnostics never alter the original operation. */ }
+    try {
+      const result = await operation();
+      if (row) { try { row.state = 'returned'; } catch { /* Observation only. */ } }
+      return result;
+    } catch (error) {
+      if (row) { try { row.state = 'rejected'; } catch { /* Observation only. */ } }
+      throw error;
+    } finally {
+      if (row) try { row.remainingAfterMs = remaining(); } catch { /* Observation only. */ }
+    }
+  };
   const deadline = () => {
     if (inputCutoff !== undefined && !lossStarted)
       assert.ok(performance.now() < inputCutoff, 'TEST original owner-loss input deadline');
   };
-  const observe = async <T>(operation: () => Promise<T>): Promise<T> => {
+  const observe = async <T>(label: AwaitLabel, operation: () => Promise<T>): Promise<T> => {
     deadline();
     const remaining = inputCutoff === undefined || lossStarted ? 10000 : Math.min(10000, inputCutoff - performance.now());
     assert.ok(remaining > 0, 'TEST original owner-loss observation deadline');
-    const result = await timeout(events.wait(operation()), remaining); deadline(); return result;
+    const result = await trace(label, () => timeout(events.wait(operation()), remaining), remaining); deadline(); return result;
   };
   const holdOriginal = async (attachment: Attachment, facts: Row): Promise<never> => {
     assert.equal(attachments[0], attachment); assert.equal(held, false);
@@ -213,7 +241,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
             nativeTurn = { requestId, threadId: 'TEST-thread' }; completesTurn = true;
           }
           forwarded.push(call.operation);
-          const result = await original.handle(call);
+          const result = await trace('custody-handle', () => original.handle(call));
           if (result.operation === 'allocate') {
             assert.ok(call.operation === 'allocate'); assert.equal(capability, undefined);
             capability = call.capability; providerGeneration = call.owner.processGeneration;
@@ -223,7 +251,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
           if (result.operation === 'prepare') {
             assert.equal(call.operation, 'prepare'); assert.equal(call.capability, capability);
             assert.equal(root, undefined); root = { ...result.root }; counts.prepared++; evidence.root = root;
-            witnesses.push(await observe(() => capturedQueryableWitness(actor, result.root.pid, result.root.birth,
+            witnesses.push(await observe('observe-prepare-witness', () => capturedQueryableWitness(actor, result.root.pid, result.root.birth,
               child => observedChildren.push(child), events, 'query-wait-gated')));
             cleanup.witnessCaptured = true;
           }
@@ -238,7 +266,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
             assert.deepEqual(capture.registrar, binding);
             assert.equal(captures.some(value => value.target.pid === capture.target.pid), false);
             captures.push(structuredClone(capture)); counts.serviceCapture++;
-            witnesses.push(await observe(() => capturedQueryableWitness(actor, capture.target.pid, capture.target.birth,
+            witnesses.push(await observe('observe-service-witness', () => capturedQueryableWitness(actor, capture.target.pid, capture.target.birth,
               child => observedChildren.push(child), events, 'query-wait-gated')));
             counts.serviceCaptureACKs++;
           }
@@ -289,10 +317,13 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
         scope: team.scope }, payload });
     const rpc = async (client: CapturedHostClient, method: string, commandId: string, payload: JsonValue) => {
       deadline();
-      const response = object(await client.request(method, envelope(commandId, payload), {
+      const label: AwaitLabel = method === 'runtime.open' ? 'rpc-open' : method === 'team.execute' ? 'rpc-execute'
+        : method === 'team.process.list' ? 'rpc-process-list' : method === 'runtime.read' ? 'rpc-read'
+        : method === 'runtime.reconcile' ? 'rpc-reconcile' : 'rpc-other';
+      const response = object(await trace(label, () => client.request(method, envelope(commandId, payload), {
         control: method !== 'runtime.open' && method !== 'team.execute',
         ...(inputCutoff === undefined || lossStarted ? {} : { remainingMs: () => inputCutoff! - performance.now() }),
-      }));
+      })));
       deadline(); return response;
     };
     const value = (response: Row) => { assert.equal(response.ok, true); return object(response.value); };
@@ -351,7 +382,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
     };
     stage('Host-A-open');
     const a = new CapturedHostClient(selected.host, observed); clients.push(a);
-    const aHello = await a.start(), aAttachment = rememberHost(0, aHello);
+    const aHello = await trace('host-a-start', () => a.start()), aAttachment = rememberHost(0, aHello);
     let openingPending = true; intents.original++;
     pendingOpen = rpc(a, 'runtime.open', 'TEST-open', { memberId: binding.memberId }).then(
       response => { openingPending = false; return { state: 'fulfilled' as const, response }; },
@@ -359,7 +390,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
     const command: JsonValue = { operation: 'message.send', payload: {
       to: 'alice', text: 'TEST-register-services', messageId: 'TEST-input', actionMode: 'do' } };
     if (afterEffect) {
-      const opened = await observe(() => pendingOpen!); assert.equal(opened.state, 'fulfilled');
+      const opened = await observe('observe-open', () => pendingOpen!); assert.equal(opened.state, 'fulfilled');
       assert.equal(value(opened.response).nativeReady, true);
       stage('one-original-business-input');
       const entered = performance.now(); inputCutoff = entered + 15000;
@@ -370,8 +401,8 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
       const deliveryId = object(completedCommand.effects).deliveryId; assert.equal(typeof deliveryId, 'string');
       evidence.commandReceipt = completedCommand;
     }
-    await observe(() => reached);
-    if (afterEffect) { await observe(() => turnWriteFinished); barrier.nativeWriteAcknowledged = true; }
+    await observe('observe-barrier', () => reached);
+    if (afterEffect) { await observe('observe-turn-write', () => turnWriteFinished); barrier.nativeWriteAcknowledged = true; }
     stage(afterEffect ? 'completed-effects-before-runtime-completion' : 'completed-install-before-physical-resume');
     assert.ok(witnesses[0] && capability && root); assertCounts();
     // Runtime ownership and transport HELLO use separate incarnation domains.
@@ -402,7 +433,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
       assert.equal(originalRecord.nativeReady, false); assert.equal(openingPending, true);
     }
     states.beforeLoss = durable(originalRecord);
-    for (const witness of witnesses) assert.equal(await observe(() => witness.observe()), 'alive');
+    for (const witness of witnesses) assert.equal(await observe('observe-witness', () => witness.observe()), 'alive');
     cleanup.originalHandleAliveBeforeLoss = true; cleanup.handlesAliveBeforeLoss = witnesses.length;
     assert.equal(aAttachment.context.signal.aborted, false);
     barrier.pendingBeforeCrash = afterEffect ? held && barrier.callbackSettled === false : openingPending;
@@ -412,7 +443,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
       write: forwarded.filter(op => op === 'write').length };
     barrier.beforeLossObserved = performance.now(); deadline(); lossStarted = true;
     writeFileSync(crash, 'TEST-original-host-loss\n', { flag: 'wx' }); barrier.crashMarkers = 1;
-    await observe(() => aAttachment.context.hostExited);
+    await observe('observe-host-exit', () => aAttachment.context.hostExited);
     assert.equal(aAttachment.context.signal.aborted, true); aAttachment.proof.exited = true; barrier.originalHostExited = true;
     if (!afterEffect) {
       const outcome = await pendingOpen; assert.equal(outcome.state, 'rejected');
@@ -421,12 +452,12 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
       assert.equal(outcome.error.code, 'transport-closed'); assert.equal(outcome.error.outcome, 'unknown');
       evidence.openFailure = { code: outcome.error.code, outcome: outcome.error.outcome };
     }
-    releaseHold(); await timeout(holdFinished); unlinkSync(crash);
-    for (const witness of witnesses) assert.equal(await observe(() => witness.observe()), 'alive');
+    releaseHold(); await trace('hold-finished', () => timeout(holdFinished), 10000); unlinkSync(crash);
+    for (const witness of witnesses) assert.equal(await observe('observe-witness', () => witness.observe()), 'alive');
     cleanup.originalHandleAliveAfterLoss = true; cleanup.handlesAliveAfterLoss = witnesses.length; assertCounts();
     stage('Host-B-cold-read-and-reconcile');
     const b = new CapturedHostClient(selected.host, observed); clients.push(b);
-    const bHello = await b.start(), bAttachment = rememberHost(1, bHello);
+    const bHello = await trace('host-b-start', () => b.start()), bAttachment = rememberHost(1, bHello);
     assert.notEqual(bHello.hostIncarnation, aHello.hostIncarnation);
     assert.equal(bAttachment.context.binding.mainEpoch, aAttachment.context.binding.mainEpoch);
     const coldRead = value(await rpc(b, 'runtime.read', 'TEST-owner-loss-read', { memberId: binding.memberId }));
@@ -474,7 +505,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
     const pidRefusal = await rpc(b, 'runtime.open', 'TEST-owner-loss-pid', { memberId: binding.memberId, pid: root.pid });
     assert.deepEqual(pidRefusal, { ok: false, code: 'invalid', outcome: 'rejected' }); negatives.numericPid = pidRefusal;
     assertCounts(); assertProvenance(read());
-    for (const witness of witnesses) assert.equal(await observe(() => witness.observe()), 'alive');
+    for (const witness of witnesses) assert.equal(await observe('observe-witness', () => witness.observe()), 'alive');
     cleanup.originalHandleAliveAfterRefusals = true; cleanup.handlesAliveAfterRefusals = witnesses.length;
     complete = true;
   } catch (error) { errors.push(error); }
@@ -486,7 +517,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
         assert.equal(attachments[0].context.signal.aborted, true); barrier.originalHostExited = true; }
     } catch (error) { errors.push(error); }
     releaseHold();
-    if (held) try { await timeout(holdFinished); } catch (error) { errors.push(error); }
+    if (held) try { await trace('hold-finished', () => timeout(holdFinished), 10000); } catch (error) { errors.push(error); }
     for (const [index, client] of clients.entries()) try {
       const result = await client.shutdown();
       assert.equal(result.childExit, 'confirmed'); assert.equal(result.providerCustody, 'unresolved');
