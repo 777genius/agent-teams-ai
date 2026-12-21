@@ -129,6 +129,24 @@ describe('OpenCode installation without restarting the renderer', () => {
     expect(store.getState().openCodeRuntimeStatusLoading).toBe(false);
   });
 
+  it.each(['same', 'engine', 'version', 'source', 'support'] as const)(
+    'copies compatible V2 version only for the confirmed identity: %s', async (change) => {
+      const confirmed = { ...ready, compatibleV2Version: undefined, sourceRevision: 'TEST-source', engineVersion: '2.1.4' };
+      const refreshed = { ...confirmed, compatibleV2Version: '2.1.4',
+        sourceRevision: change === 'source' ? 'TEST-other' : confirmed.sourceRevision,
+        engineVersion: change === 'engine' ? '2.1.5' : confirmed.engineVersion,
+        version: change === 'version' ? '2.6.6' : confirmed.version,
+        v2Support: change === 'support' ? 'required' as const : confirmed.v2Support };
+      const getStatus = vi.fn(async () => refreshed);
+      const { store } = setup({ install: vi.fn(async () => confirmed), getStatus });
+      await store.getState().installOpenCodeRuntime({ generation: 'v2' });
+      await vi.waitFor(() => expect(getStatus).toHaveBeenCalledOnce());
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(store.getState().openCodeRuntimeStatus).toEqual({ ...confirmed,
+        compatibleV2Version: change === 'same' ? '2.1.4' : undefined });
+    }
+  );
+
   it.each(['different', 'missing', 'failed', 'error'] as const)(
     'retains the confirmed source when the optional read is %s', async (outcome) => {
       const confirmed = { ...ready, sourceRevision: 'TEST-source' };

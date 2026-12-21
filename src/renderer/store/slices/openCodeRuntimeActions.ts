@@ -207,10 +207,18 @@ export function createOpenCodeRuntimeActions(
                   const current = get().openCodeRuntimeStatus;
                   if (confirmedRevision !== revision || !isContextScopedRequestEpochCurrent(contextEpoch) ||
                       current?.state !== 'ready' || current.sourceRevision !== sourceRevision ||
-                      refreshed.state !== 'ready' || refreshed.sourceRevision !== sourceRevision ||
-                      !refreshed.latestVersion || typeof refreshed.updateAvailable !== 'boolean') return;
-                  set({ openCodeRuntimeStatus: { ...current, latestVersion: refreshed.latestVersion,
-                    updateAvailable: refreshed.updateAvailable } });
+                      refreshed.state !== 'ready' || refreshed.sourceRevision !== sourceRevision) return;
+                  const latest = refreshed.latestVersion && typeof refreshed.updateAvailable === 'boolean'
+                    ? { latestVersion: refreshed.latestVersion, updateAvailable: refreshed.updateAvailable }
+                    : {};
+                  const compatible = status.version && status.engineVersion && status.v2Support === 'ready' &&
+                    current.version === status.version && current.engineVersion === status.engineVersion &&
+                    current.v2Support === status.v2Support && refreshed.version === status.version &&
+                    refreshed.engineVersion === status.engineVersion && refreshed.v2Support === status.v2Support &&
+                    refreshed.compatibleV2Version
+                    ? { compatibleV2Version: refreshed.compatibleV2Version }
+                    : {};
+                  set({ openCodeRuntimeStatus: { ...current, ...latest, ...compatible } });
                 }).catch(() => {
                   // Optional registry metadata must not change the confirmed installation.
                 });
