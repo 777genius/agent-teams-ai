@@ -381,6 +381,8 @@ export async function runDesktopRuntimeSourceSelection(input: {
           verifyIdentity();
           const executable = await readlink(`/proc/${child.pid}/exe`);
           verifyIdentity();
+          assert.equal(await readlink(`/proc/${child.pid}/exe`), executable, 'same child executable');
+          verifyIdentity();
           assertDesktopSourceChildClassified(identity, executable, text(bun.path), direct);
         }
         for (const native of direct) {
