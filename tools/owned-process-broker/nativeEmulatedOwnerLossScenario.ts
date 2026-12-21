@@ -112,7 +112,8 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
   type AwaitLabel = 'observe-prepare-witness' | 'observe-service-witness' | 'observe-open' |
     'observe-barrier' | 'observe-turn-write' | 'observe-witness' | 'observe-host-exit' |
     'rpc-open' | 'rpc-execute' | 'rpc-process-list' | 'rpc-read' | 'rpc-reconcile' | 'rpc-other' |
-    'custody-handle' | 'host-a-start' | 'host-b-start' | 'hold-finished';
+    'custody-allocate' | 'custody-prepare' | 'custody-resume' | 'custody-write' | 'custody-read' |
+    'custody-service-capture' | 'custody-other' | 'host-a-start' | 'host-b-start' | 'hold-finished';
   const awaitStages: Row[] = [];
   evidence.awaitStages = awaitStages;
   const trace = async <T>(label: AwaitLabel, operation: () => Promise<T>, budgetMs?: number): Promise<T> => {
@@ -241,7 +242,11 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
             nativeTurn = { requestId, threadId: 'TEST-thread' }; completesTurn = true;
           }
           forwarded.push(call.operation);
-          const result = await trace('custody-handle', () => original.handle(call));
+          const label: AwaitLabel = call.operation === 'allocate' ? 'custody-allocate'
+            : call.operation === 'prepare' ? 'custody-prepare' : call.operation === 'resume' ? 'custody-resume'
+            : call.operation === 'write' ? 'custody-write' : call.operation === 'read' ? 'custody-read'
+            : call.operation === 'service-capture' ? 'custody-service-capture' : 'custody-other';
+          const result = await trace(label, () => original.handle(call));
           if (result.operation === 'allocate') {
             assert.ok(call.operation === 'allocate'); assert.equal(capability, undefined);
             capability = call.capability; providerGeneration = call.owner.processGeneration;
