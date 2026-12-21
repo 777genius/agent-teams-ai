@@ -116,7 +116,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
     'custody-service-capture' | 'custody-other' | 'host-a-start' | 'host-b-start' | 'hold-finished';
   const awaitStages: Row[] = [];
   evidence.awaitStages = awaitStages;
-  const trace = async <T>(label: AwaitLabel, operation: () => Promise<T>, budgetMs?: number): Promise<T> => {
+  const trace = async <T>(label: AwaitLabel, operation: () => T | Promise<T>, budgetMs?: number): Promise<T> => {
     const observationCutoff = budgetMs === undefined ? undefined : performance.now() + budgetMs;
     const remaining = () => observationCutoff !== undefined ? Math.max(0, Math.floor(observationCutoff - performance.now()))
       : inputCutoff === undefined || lossStarted ? null : Math.max(0, Math.floor(inputCutoff - performance.now()));
