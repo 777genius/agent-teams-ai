@@ -109,17 +109,40 @@ export class CapturedCodexRuntimeInstaller {
     request: CapturedCodexInstallRequest,
     sources: CapturedRuntimeSources,
     expected: RuntimeSourceSummary,
-    status: CodexRuntimeStatus,
-    onStep?: (step: 'latest-read' | 'latest-current') => void
+    status: CodexRuntimeStatus
   ): Promise<CodexRuntimeStatus> {
-    onStep?.('latest-read');
     const latest = await this.checked(request, () => this.native.readLatestVersion());
-    onStep?.('latest-current');
     await this.current(request, sources, expected);
     return codexRuntimeVersionStatus(status, latest);
   }
 
   async getStatus(request: CapturedCodexInstallRequest): Promise<CodexRuntimeStatus> {
+    if (process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC === '1')
+      return this.getStatusDiagnostic(request);
+    const sources = await this.checked(request, () => request.sources);
+    const original = await this.checked(request, () => sources.current());
+    const pending = this.pending.get(original.sourceId);
+    if (pending) {
+      if (
+        pending.original !== JSON.stringify(original) ||
+        pending.resolver !== request.resolver.fingerprint
+      )
+        held();
+      return pending.status;
+    }
+    let version = original.cliVersion;
+    if (version === undefined) {
+      const resolved = await this.checked(request, () => request.resolver.resolve());
+      if (resolved && sameSelection(original, resolved.selection))
+        version = resolved.selection.nativeCli.version;
+      await this.current(request, sources, original);
+      if (resolved) await this.checked(request, () => resolved.assertCurrent());
+    }
+    // A different installed candidate never supplies the current captured runtime's version.
+    return this.latest(request, sources, original, sourceStatus(original, version));
+  }
+
+  private async getStatusDiagnostic(request: CapturedCodexInstallRequest): Promise<CodexRuntimeStatus> {
     // Diagnostic-only labels contain no error text, paths or runtime values.
     let phase = 'capture-sources';
     try {
@@ -148,16 +171,15 @@ export class CapturedCodexRuntimeInstaller {
         if (resolved) await this.checked(request, () => resolved.assertCurrent());
       }
       // A different installed candidate never supplies the current captured runtime's version.
-      phase = 'latest-and-final-recheck';
-      return await this.latest(request, sources, original, sourceStatus(original, version), (step) => {
-        phase = step;
-      });
+      phase = 'latest-read';
+      const latest = await this.checked(request, () => this.native.readLatestVersion());
+      phase = 'latest-current';
+      await this.current(request, sources, original);
+      return codexRuntimeVersionStatus(sourceStatus(original, version), latest);
     } catch (error) {
-      if (process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC === '1') {
-        try {
-          console.error(JSON.stringify({ kind: 'TEST_CODEX_STATUS_PHASE', phase }));
-        } catch { /* Diagnostics cannot change the original failure. */ }
-      }
+      try {
+        console.error(JSON.stringify({ kind: 'TEST_CODEX_STATUS_PHASE', phase }));
+      } catch { /* Diagnostics cannot change the original failure. */ }
       throw error;
     }
   }

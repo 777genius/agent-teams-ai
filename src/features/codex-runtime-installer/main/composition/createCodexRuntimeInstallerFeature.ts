@@ -43,21 +43,27 @@ export function createCodexRuntimeInstallerFeature(
   return {
     getStatus: (captured) =>
       captured
-        ? capturedResult(async () => {
-            const branch = 'sources' in captured ? 'captured' : 'package-only';
-            try {
-              return await ('sources' in captured
-                ? capturedInstaller.getStatus(captured)
-                : packageOnlyInstaller.getStatus(captured));
-            } catch (error) {
-              if (process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC === '1') {
+        ? process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC === '1'
+          ? capturedResult(async () => {
+              let branch: 'captured' | 'package-only' = 'package-only';
+              try {
+                if ('sources' in captured) {
+                  branch = 'captured';
+                  return await capturedInstaller.getStatus(captured);
+                }
+                return await packageOnlyInstaller.getStatus(captured);
+              } catch (error) {
                 try {
                   console.error(JSON.stringify({ kind: 'TEST_CODEX_STATUS_BRANCH', branch }));
                 } catch { /* Diagnostics cannot change the original failure. */ }
+                throw error;
               }
-              throw error;
-            }
-          })
+            })
+          : capturedResult(() =>
+              'sources' in captured
+                ? capturedInstaller.getStatus(captured)
+                : packageOnlyInstaller.getStatus(captured)
+            )
         : getStatusUseCase.execute(),
     install: (captured) =>
       captured
