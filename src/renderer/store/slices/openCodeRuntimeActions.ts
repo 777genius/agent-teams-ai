@@ -108,6 +108,25 @@ export function createOpenCodeRuntimeActions(
       openCodeRuntimeStatusLoading: isInstalling(status) || installInFlight !== null,
     });
   };
+  const sameIdentity = (
+    status: OpenCodeRuntimeStatus,
+    value: OpenCodeRuntimeStatus | null | undefined
+  ): boolean =>
+    Boolean(
+      value &&
+      value.state === 'ready' &&
+      status.installed &&
+      status.sourceRevision &&
+      status.version &&
+      status.engineVersion &&
+      status.v2Support === 'ready' &&
+      value.installed === status.installed &&
+      value.sourceRevision === status.sourceRevision &&
+      value.source === status.source &&
+      value.version === status.version &&
+      value.engineVersion === status.engineVersion &&
+      value.v2Support === status.v2Support
+    );
   const startOptionalStatus = async (
     status: OpenCodeRuntimeStatus,
     confirmedRevision: number,
@@ -115,23 +134,7 @@ export function createOpenCodeRuntimeActions(
     strict = false
   ): Promise<void> => {
     if (confirmedRevision !== revision || !isContextScopedRequestEpochCurrent(contextEpoch)) return;
-    const sameIdentity = (value: OpenCodeRuntimeStatus | null | undefined): boolean =>
-      Boolean(
-        value &&
-        value.state === 'ready' &&
-        status.installed &&
-        status.sourceRevision &&
-        status.version &&
-        status.engineVersion &&
-        status.v2Support === 'ready' &&
-        value.installed === status.installed &&
-        value.sourceRevision === status.sourceRevision &&
-        value.source === status.source &&
-        value.version === status.version &&
-        value.engineVersion === status.engineVersion &&
-        value.v2Support === status.v2Support
-      );
-    if (strict && !sameIdentity(get().openCodeRuntimeStatus)) return;
+    if (strict && !sameIdentity(status, get().openCodeRuntimeStatus)) return;
     const sourceRevision = status.sourceRevision;
     if (
       status.state === 'ready' &&
@@ -145,7 +148,7 @@ export function createOpenCodeRuntimeActions(
           if (
             confirmedRevision !== revision ||
             !isContextScopedRequestEpochCurrent(contextEpoch) ||
-            (strict && !sameIdentity(current))
+            (strict && !sameIdentity(status, current))
           )
             return null;
           return api.openCodeRuntime.getStatus();
@@ -160,7 +163,7 @@ export function createOpenCodeRuntimeActions(
             !refreshed ||
             refreshed.state !== 'ready' ||
             refreshed.sourceRevision !== sourceRevision ||
-            (strict && (!sameIdentity(current) || !sameIdentity(refreshed)))
+            (strict && (!sameIdentity(status, current) || !sameIdentity(status, refreshed)))
           )
             return;
           const latest =
@@ -206,30 +209,27 @@ export function createOpenCodeRuntimeActions(
       ),
     fetchOpenCodeRuntimeStatus: async () => {
       if (!api.openCodeRuntime) return;
-      if (installInFlight) {
+      if (recovery) {
+        const selected = recovery;
         if (
-          recovery &&
-          recovery.install === installInFlight &&
-          recovery.revision === revision &&
-          isContextScopedRequestEpochCurrent(recovery.epoch)
+          selected.revision === revision &&
+          isContextScopedRequestEpochCurrent(selected.epoch) &&
+          sameIdentity(selected.status, get().openCodeRuntimeStatus)
         ) {
-          const selected = recovery;
-          if (!selected.continuation) {
-            const continuation = selected.install
+          if (!selected.continuation && selected.install === installInFlight) {
+            selected.continuation = selected.install
               .then(async () => {
                 if (installInFlight !== null) return;
                 await startOptionalStatus(selected.status, selected.revision, selected.epoch, true);
               })
               .finally(() => {
-                if (statusInFlight === continuation) statusInFlight = null;
+                if (recovery === selected) recovery = null;
               });
-            selected.continuation = continuation;
-            statusInFlight = continuation;
           }
-          return selected.continuation;
-        }
-        return installInFlight;
+          if (selected.continuation) return selected.continuation;
+        } else recovery = null;
       }
+      if (installInFlight) return installInFlight;
       if (statusInFlight) return statusInFlight;
       const current = ++revision;
       set({ openCodeRuntimeStatusLoading: true, openCodeRuntimeError: null });
@@ -340,7 +340,7 @@ export function createOpenCodeRuntimeActions(
         })
         .finally(() => {
           if (installInFlight === request) installInFlight = null;
-          if (recovery?.install === request) recovery = null;
+          if (recovery?.install === request && !recovery.continuation) recovery = null;
           if (installEvidence?.install === request) installEvidence = null;
           finishReplacement();
           // Notify once after the bounded follow-up settles, including failure,

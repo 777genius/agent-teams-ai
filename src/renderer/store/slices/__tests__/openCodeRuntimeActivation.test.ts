@@ -331,6 +331,56 @@ describe('OpenCode installation without restarting the renderer', () => {
     expect(store.getState().openCodeRuntimeStatus?.compatibleV2Version).toBe('2.1.4');
   });
 
+  it('does not join a pending recovery from another context', async () => {
+    const a = {
+      ...ready,
+      sourceRevision: 'TEST-a',
+      engineVersion: '2.1.4',
+      compatibleV2Version: undefined,
+    };
+    const b = {
+      ...ready,
+      sourceRevision: 'TEST-b',
+      version: '2.2.0',
+      compatibleV2Version: '2.2.0',
+    };
+    const old = deferred<OpenCodeRuntimeStatus>(),
+      freshA = deferred<OpenCodeRuntimeStatus>(),
+      catalog = deferred<void>();
+    const getStatus = vi
+      .fn()
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(freshA.promise)
+      .mockResolvedValueOnce(b);
+    const { store } = setup({ install: vi.fn(async () => a), getStatus });
+    const refresh = vi.fn(() => catalog.promise);
+    const actions = createOpenCodeRuntimeActions(
+      (patch) => store.setState(patch),
+      store.getState,
+      refresh,
+      () => {}
+    );
+    const installing = actions.installOpenCodeRuntime({ generation: 'v2' });
+    await vi.waitFor(() => {
+      expect(getStatus).toHaveBeenCalledOnce();
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+    await actions.invalidateOpenCodeRuntimeStatus('cache-only');
+    const joinedA = actions.fetchOpenCodeRuntimeStatus();
+    old.resolve({ ...a, compatibleV2Version: '2.1.4' });
+    catalog.resolve();
+    await installing;
+    await vi.waitFor(() => expect(getStatus).toHaveBeenCalledTimes(2));
+    invalidateContextScopedRequestEpoch();
+    store.setState({ openCodeRuntimeStatus: b });
+    await actions.fetchOpenCodeRuntimeStatus();
+    expect(getStatus).toHaveBeenCalledTimes(3);
+    expect(store.getState().openCodeRuntimeStatus).toEqual(b);
+    freshA.resolve({ ...a, compatibleV2Version: '2.1.4' });
+    await joinedA;
+    expect(store.getState().openCodeRuntimeStatus).toEqual(b);
+  });
+
   it('does not transfer an install proof across an A to B to A context change', async () => {
     const confirmed = {
       ...ready,
