@@ -192,6 +192,48 @@ describe('OpenCode installation without restarting the renderer', () => {
     }
   );
 
+  it.each(['progress', 'context', 'source'] as const)(
+    'discards a recovery response after %s changes during its read',
+    async (scenario) => {
+      const confirmed = {
+        ...ready,
+        sourceRevision: 'TEST-source',
+        engineVersion: '2.1.4',
+        compatibleV2Version: undefined,
+      };
+      const old = deferred<OpenCodeRuntimeStatus>(),
+        fresh = deferred<OpenCodeRuntimeStatus>();
+      const getStatus = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+      const { store } = setup({ install: vi.fn(async () => confirmed), getStatus });
+      const catalog = deferred<void>();
+      const refresh = vi.fn(() => catalog.promise);
+      const actions = createOpenCodeRuntimeActions(
+        (patch) => store.setState(patch),
+        store.getState,
+        refresh,
+        () => {}
+      );
+      const installing = actions.installOpenCodeRuntime({ generation: 'v2', supportOnly: true });
+      await vi.waitFor(() => {
+        expect(getStatus).toHaveBeenCalledOnce();
+        expect(refresh).toHaveBeenCalledOnce();
+      });
+      await actions.invalidateOpenCodeRuntimeStatus('cache-only');
+      const joined = actions.fetchOpenCodeRuntimeStatus();
+      old.resolve({ ...confirmed, compatibleV2Version: '2.1.4' });
+      catalog.resolve();
+      await Promise.all([installing, joined]);
+      await vi.waitFor(() => expect(getStatus).toHaveBeenCalledTimes(2));
+      if (scenario === 'progress') actions.applyOpenCodeRuntimeProgress(missing);
+      if (scenario === 'context') invalidateContextScopedRequestEpoch();
+      if (scenario === 'source')
+        store.setState({ openCodeRuntimeStatus: { ...confirmed, sourceRevision: 'TEST-other' } });
+      fresh.resolve({ ...confirmed, compatibleV2Version: '2.1.4' });
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(store.getState().openCodeRuntimeStatus?.compatibleV2Version).toBeUndefined();
+    }
+  );
+
   it('merges latest metadata only into the same confirmed source', async () => {
     const confirmed = { ...ready, sourceRevision: 'TEST-source', cliMaintenance: undefined };
     const latest = {
