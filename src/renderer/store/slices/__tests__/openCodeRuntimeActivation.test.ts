@@ -229,6 +229,40 @@ describe('OpenCode installation without restarting the renderer', () => {
     }
   );
 
+  it('does not transfer an install proof across an A to B to A context change', async () => {
+    const confirmed = {
+      ...ready,
+      sourceRevision: 'TEST-source',
+      engineVersion: '2.1.4',
+      compatibleV2Version: undefined,
+    };
+    const old = deferred<OpenCodeRuntimeStatus>(),
+      catalog = deferred<void>();
+    const getStatus = vi.fn(() => old.promise);
+    const { store } = setup({ install: vi.fn(async () => confirmed), getStatus });
+    const refresh = vi.fn(() => catalog.promise);
+    const actions = createOpenCodeRuntimeActions(
+      (patch) => store.setState(patch),
+      store.getState,
+      refresh,
+      () => {}
+    );
+    const installing = actions.installOpenCodeRuntime({ generation: 'v2' });
+    await vi.waitFor(() => {
+      expect(getStatus).toHaveBeenCalledOnce();
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+    invalidateContextScopedRequestEpoch();
+    invalidateContextScopedRequestEpoch();
+    await actions.invalidateOpenCodeRuntimeStatus('cache-only');
+    const joined = actions.fetchOpenCodeRuntimeStatus();
+    old.resolve({ ...confirmed, compatibleV2Version: '2.1.4' });
+    catalog.resolve();
+    await Promise.all([installing, joined]);
+    expect(getStatus).toHaveBeenCalledOnce();
+    expect(store.getState().openCodeRuntimeStatus?.compatibleV2Version).toBeUndefined();
+  });
+
   it.each(['progress', 'context', 'source'] as const)(
     'discards a recovery response after %s changes during its read',
     async (scenario) => {
@@ -257,16 +291,22 @@ describe('OpenCode installation without restarting the renderer', () => {
       });
       await actions.invalidateOpenCodeRuntimeStatus('cache-only');
       const joined = actions.fetchOpenCodeRuntimeStatus();
+      let joinedSettled = false;
+      void joined.then(() => {
+        joinedSettled = true;
+      });
       old.resolve({ ...confirmed, compatibleV2Version: '2.1.4' });
       catalog.resolve();
       await installing;
       await vi.waitFor(() => expect(getStatus).toHaveBeenCalledTimes(2));
+      expect(joinedSettled).toBe(false);
       if (scenario === 'progress') actions.applyOpenCodeRuntimeProgress(missing);
       if (scenario === 'context') invalidateContextScopedRequestEpoch();
       if (scenario === 'source')
         store.setState({ openCodeRuntimeStatus: { ...confirmed, sourceRevision: 'TEST-other' } });
       fresh.resolve({ ...confirmed, compatibleV2Version: '2.1.4' });
       await joined;
+      expect(joinedSettled).toBe(true);
       expect(store.getState().openCodeRuntimeStatus?.compatibleV2Version).toBeUndefined();
     }
   );
