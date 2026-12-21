@@ -76,7 +76,8 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     await copyFile(join(fixture.root, 'bin', name), join(bin, name));
     await chmod(join(bin, name), 0o700);
   }
-  const env: NodeJS.ProcessEnv = {
+  const runtimeCache = process.env.LEGACY_DESKTOP_CURRENT_RUNTIME_CACHE;
+  const env: Record<string, string> = {
     HOME: join(fixture.root, 'home'),
     CFFIXED_USER_HOME: join(fixture.root, 'home'),
     XDG_CONFIG_HOME: join(fixture.root, 'config'),
@@ -106,7 +107,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     CODEX_HOME: join(fixture.root, 'config/codex'),
     OPENCODE_CONFIG_DIR: join(fixture.root, 'config/opencode'),
     CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: inputs.runtime.path,
-    CLAUDE_DEV_RUNTIME_CACHE_ROOT: process.env.LEGACY_DESKTOP_CURRENT_RUNTIME_CACHE,
+    ...(runtimeCache === undefined ? {} : { CLAUDE_DEV_RUNTIME_CACHE_ROOT: runtimeCache }),
     CLAUDE_DEV_RUNTIME_DISABLE_GH: '1',
     NODE_BINARY: fixture.node,
     pnpm_config_verify_deps_before_run: 'warn',
