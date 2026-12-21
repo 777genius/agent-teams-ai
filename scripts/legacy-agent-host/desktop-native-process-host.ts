@@ -3,6 +3,7 @@ import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts'
 import assert from 'node:assert/strict';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startHost } from '../../packages/legacy-agent-host/tests/fixtures/native-host.ts';
 import { TEAM_HOST_DISPOSE_TIMEOUT_MS } from '../../packages/legacy-agent-host/src/contracts.ts';
@@ -539,13 +540,31 @@ export async function qualifyNativeRegistrationThenStop(
       'bounded text-only original completion acknowledgement');
     await probeProcessService(before.services.neighbor);
     proof.neighborHealthyBeforeOwnerStop = true;
+    // TEST-only observer: capture once while original SDK root and neighbor are live.
+    let neighborCapture: typeof before.canonicalPrimary.capturedNative | undefined;
+    try {
+      if (before.canonicalPrimary.capturedNative.version === 2 && profile.processCustody && !('kind' in profile.processCustody)) {
+        const result = execFileSync(fixture.node, [join(import.meta.dirname, 'process-neighbor-diagnostic.ts'),
+          JSON.stringify(profile.processCustody), JSON.stringify(before.canonicalPrimary.capturedNative),
+          String(before.services.neighbor.pid)], { encoding: 'utf8', timeout: 5000, maxBuffer: 8192 });
+        neighborCapture = JSON.parse(result);
+        proof.neighborDiagnostic = { capture: neighborCapture, beforeStop: custody.observe(neighborCapture!) };
+      }
+    } catch { proof.neighborDiagnostic = { capture: 'unavailable' }; }
     const stopped = await host.rpc('runtime.stop', envelope('TEST-native-normal-owner-stop',
       { memberId: 'alice-id' }));
     assert.equal(stopped.ok, true);
     const runtime = row(stopped.value);
     assert.equal(runtime.phase, 'closed'); assert.equal(runtime.custody, 'released');
     proof.runtime = runtime;
+    if (neighborCapture) {
+      try { proof.neighborAfterRuntimeStop = custody.observe(neighborCapture); } catch { proof.neighborAfterRuntimeStop = 'unknown'; }
+    }
     await close();
+    if (neighborCapture) {
+      try { proof.neighborAfterHostClose = custody.observe(neighborCapture); } catch { proof.neighborAfterHostClose = 'unknown'; }
+    }
+    proof.neighborTaskAcks = model.notificationAcks.filter(ack => ack.role === 'neighbor');
     await wait(async deadline => rootOracle.observe(deadline) === 'absent', 'original SDK root absent', 3000);
     let neighborLifecycleObservation: Record<string, unknown>[] | undefined;
     try {
@@ -556,6 +575,8 @@ export async function qualifyNativeRegistrationThenStop(
         return observed.some(event => event.event === 'closed');
       }, 'original neighbor lifecycle closed during owner cleanup');
     } catch (error) {
+      if (neighborCapture) { try { proof.neighborLastObservation = custody.observe(neighborCapture); } catch { proof.neighborLastObservation = 'unknown'; } }
+      proof.neighborTaskAcks = model.notificationAcks.filter(ack => ack.role === 'neighbor');
       reportNativeNeighborLifecycleFailure(error, neighborLifecycleObservation);
     }
     const neighborLifecycle = await lifecycle('neighbor');
