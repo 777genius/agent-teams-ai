@@ -1,5 +1,5 @@
 name: TEST-only Codex Installer Diagnostic
-run-name: 'TEST-only installer diagnosis d689 (not qualification)'
+run-name: 'TEST-only installer control e564 (not qualification)'
 
 on:
   workflow_dispatch:
@@ -33,13 +33,13 @@ jobs:
         shell: bash
     env:
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
-      HOST_EMULATED_SOURCE_HEAD: d689a9f1314517f401de192ccfc3769da984f61b
+      HOST_EMULATED_SOURCE_HEAD: e564625ad0ec717f77a3c79834da56117e3c101a
       HOST_EMULATED_LANE: ${{ matrix.lane }}
       HOST_EMULATED_PLATFORM: ${{ matrix.platform || 'linux-x64' }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: d689a9f1314517f401de192ccfc3769da984f61b
+          ref: e564625ad0ec717f77a3c79834da56117e3c101a
           persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
@@ -480,7 +480,6 @@ jobs:
         if: matrix.lane == 'installer'
         env:
           LEGACY_DESKTOP_PROOF_MODE: emulated-installer-ui
-          LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC: '1'
           AGENT_TEAMS_DISABLE_SOURCEMAPS: '1'
         run: |
           set -euo pipefail
