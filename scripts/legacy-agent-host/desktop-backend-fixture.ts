@@ -681,6 +681,14 @@ export async function prepareDesktopBackendFixture(
             PATH: `${dirname(node)}:/usr/bin:/bin`,
             LEGACY_AGENT_HOST_PROFILE_PATH: profilePath,
             LEGACY_AGENT_HOST_PROFILE_SHA256: digest(profileBytes),
+            ...(process.env.TEST_HOST_CPU_PROFILE_LOADER && process.env.LEGACY_DESKTOP_BACKEND_GO === '1' &&
+              process.env.LEGACY_DESKTOP_PROOF_MODE === 'native-review-ui' ? (() => {
+              const loader = process.env.TEST_HOST_CPU_PROFILE_LOADER!;
+              if (process.platform !== 'darwin' ||
+                !/^\/private\/tmp\/TEST-host-cpu-profile\.[A-Za-z0-9]+\/profiler\.mjs$/.test(loader))
+                throw new Error('Invalid TEST Host profiler path');
+              return { NODE_OPTIONS: `--import=${loader}` };
+            })() : {}),
           },
           // This TEST profile verifies workflows, not startup latency. Cold source
           // startup competes with Electron builds; timeout semantics have focused tests.
