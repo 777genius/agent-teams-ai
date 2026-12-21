@@ -1,3 +1,4 @@
+import { repairPassiveExpression } from './desktop-repair-passive-observation.ts';
 import assert from 'node:assert/strict';
 import { createDesktopReadWait, projectDesktopSidebarFacts, projectDesktopUnavailableTargetFacts, type DesktopActionTiming } from './desktop-ui-read-observation.ts';
 import { PROVIDER_LAUNCH_AUTHORITY_MARKER_ATTRIBUTE, PROVIDER_LAUNCH_AUTHORITY_MARKER_LIMIT,
@@ -31,7 +32,6 @@ interface ScrollBeforeClick {
   selector?: string;
   requireCenterHit?: true;
 }
-
 /** Observe two visible renderer frames without changing focus, DOM, or input. */
 export function desktopAnimationFramesExpression(remainingMs: number): string {
   assert.ok(Number.isFinite(remainingMs) && remainingMs > 0 && remainingMs <= 30_000);
@@ -618,7 +618,7 @@ export function createDesktopUiControls(
   };
   const scrollTo = async (
     selector: string, label: string, text?: DesktopTargetText, maxWheelEvents = 12,
-    scrollOptions: { requireCenterHit?: boolean; sidebarTaskKey?: string; visibleOnly?: boolean; observe?(value: unknown): void } = {},
+    scrollOptions: { requireCenterHit?: boolean; sidebarTaskKey?: string; visibleOnly?: boolean; observe?(value: unknown): void; repairRevision?: string } = {},
     preparation?: { deadline: number; remainingWheels: number }
   ): Promise<void> => {
     assert.ok(Number.isSafeInteger(maxWheelEvents) && maxWheelEvents >= 1 && maxWheelEvents <= 32);
@@ -639,6 +639,7 @@ export function createDesktopUiControls(
         let rows=[...document.querySelectorAll(${desktopJsLiteral(selector)})]${text === undefined ? '' : Array.isArray(text) ? `.filter(e=>${desktopJsLiteral(text)}.includes(e.textContent.trim()))` : `.filter(e=>e.textContent.trim()===${desktopJsLiteral(text)})`};
         ${scrollOptions.visibleOnly ? 'rows=rows.filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;});' : ''}
         const facts={matches:Math.min(rows.length,256)};
+        ${scrollOptions.repairRevision === undefined ? '' : repairPassiveExpression(scrollOptions.repairRevision)}
         if(rows.length!==1)return ${scrollOptions.observe ? '{unavailableTarget:true,facts}' : 'null'};
         const e=${scrollOptions.sidebarTaskKey === undefined ? 'rows[0]' : "rows[0].closest('.sidebar-task-item')"},keyMatches=${scrollOptions.sidebarTaskKey === undefined ? 'true' : `e?.getAttribute('data-task-key')===${desktopJsLiteral(scrollOptions.sidebarTaskKey)}`};
         if(!keyMatches)return {unavailableTarget:true,facts:{...facts,keyMatches}};

@@ -1,4 +1,4 @@
-import { observeRepairTimeout } from './desktop-repair-timeout-diagnostic.ts';
+import { projectRepairPassiveObservation } from './desktop-repair-passive-observation.ts';
 /** Original visible source Install/Update/Repair, four native inputs and same-profile cold history. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -302,14 +302,15 @@ export async function runDesktopRuntimeSourceSelection(input: {
         }
       };
       const card = '[data-testid="provider-settings-page"] div.grid:has(> div > div > button[data-testid="runtime-manage-opencode"])';
-      const maintenance = async (label: string) => {
+      const maintenance = async (label: string, repairRevision?: string) => {
+        let repairObservation: Record<string, unknown> | null = null;
         try {
-          await ui.scrollTo(card + ' button', 'original OpenCode maintenance control', label);
+          await ui.scrollTo(card + ' button', 'original OpenCode maintenance control', label, 12,
+            repairRevision ? { repairRevision, observe: facts => { repairObservation = projectRepairPassiveObservation(facts); } } : {});
         } catch (error) {
-          if (v2 && label === 'Reinstall V2 support' && error instanceof Error &&
-              error.message === 'UI read timed out: original OpenCode maintenance control; no mutation retry') {
-            phase.repairTimeoutObservation = await observeRepairTimeout(app!);
-          }
+          if (repairRevision && error instanceof Error &&
+              error.message === 'UI read timed out: original OpenCode maintenance control; no mutation retry')
+            phase.repairPassiveObservation = repairObservation;
           throw error;
         }
         await ui.click(card + ' button', 'one original OpenCode maintenance action', label);
@@ -692,7 +693,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         if (v2) {
           const beforeRepair = await support(selectedB.selected);
           assert.deepEqual(beforeRepair, await support(selectedA.selected), 'healthy update retains the same support instance');
-          await maintenance('Reinstall V2 support');
+          await maintenance('Reinstall V2 support', selectedB.selected.revision);
           await ui.waitRead("Boolean(document.querySelector('[data-testid=\"opencode-v2-reinstall-dialog\"]'))", 'original support Repair dialog');
           const beforeStatus = record(await status('repair-before-confirm')); assert.equal(beforeStatus.loading, false);
           assert.ok(Number.isSafeInteger(beforeStatus.scopeRevision));
