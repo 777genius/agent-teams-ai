@@ -763,6 +763,7 @@ function recognizedProfile(userData) {
       ? path.basename(path.dirname(userData))
       : '';
   const detailed =
+    /^TEST-oc-[A-Za-z0-9]{6}$/.test(profile) ||
     /^anthropic-compatible-status-state-[A-Za-z0-9]{6}$/.test(profile) ||
     /^project-team-desktop-[A-Za-z0-9]{6}$/.test(profile);
   return { detailed, original: detailed || /^TEST-oc-[A-Za-z0-9]{6}$/.test(profile) };
@@ -890,7 +891,7 @@ export async function readCreateCheckDiagnostics(userData) {
               typeof v === 'object' &&
               !Array.isArray(v) &&
               Object.keys(v).sort().join(',') === 'elapsedMs,phase' &&
-              [
+              ([
                 'admitted',
                 'broker-verified',
                 'target-verified',
@@ -908,13 +909,13 @@ export async function readCreateCheckDiagnostics(userData) {
                 'remote-post-commit',
                 'remote-prepare',
                 'remote-post-prepare',
-              ].includes(v.phase) &&
+              ].includes(v.phase) || /^probe-(?:[1-9]|[1-9][0-9]|100)-(?:admit|dequeue|build-start|build-end|guard-start|guard-end|send-start|send-end|receive|reply|timeout|settled|after-await|lag-[0-9]{1,5})$/.test(v.phase) || /^probe-main-(?:[1-9]|[1-9][0-9]|100)-(?:enter|exit)$/.test(v.phase) || /^probe-sync-(?:rpc-(?:registry|retired|messages|capture|configuration|snapshot|changes|roster|identity|runtime|other)|verify|observe|guard|fence)-[0-9]{1,5}$/.test(v.phase) || /^probe-lock-(?:controller|cross)-(?:acquired|timeout|error)-[0-9]{1,4}-[0-9]{1,5}$/.test(v.phase) || /^probe-ring-(?:[0-9]{1,3})-(?:[0-9]{1,6})$/.test(v.phase) || /^probe-lock-overflow-(?:controller|cross)$/.test(v.phase)) &&
               Number.isSafeInteger(v.elapsedMs) &&
               v.elapsedMs >= 0 &&
-              v.elapsedMs <= 86_400_000
+              (v.phase.startsWith('probe-') || v.elapsedMs <= 86_400_000)
             ) {
               receipt.windowsPreallocationTimings.push(v);
-              if (receipt.windowsPreallocationTimings.length > 64) {
+              if (receipt.windowsPreallocationTimings.length > 1024) {
                 receipt.windowsPreallocationTimings.shift();
                 receipt.windowsPreallocationTimingsTruncated = true;
               }

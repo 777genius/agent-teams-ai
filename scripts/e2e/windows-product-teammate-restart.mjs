@@ -360,7 +360,7 @@ result.controlledModelRouteObserved=true;result.apiKeyAuthenticationTested=false
 result.uiSteps=uiSteps;result.success=true;result.phase='product-local-model-qualified';
 }catch(e){result.error=String(e).slice(0,1500);result.toolNames=toolsAvailable;result.toolRequests=toolRequests;
  result.hostStartup=await readWindowsHostStartupFailure(repo,originalLauncherIdentity?.birth,logs);
- if(result.phase==='create-real-team') result.createChecks=await readCreateCheckDiagnostics(
+ result.createChecks=await readCreateCheckDiagnostics(
    env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR).catch(()=>undefined);
  // Closed counts of the app log (no message text), read before cleanup removes the profile.
  result.appLog=await readAppLogCensus(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR);

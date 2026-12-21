@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { sameOwner } from './contract.js';
 import {
   assertProspectiveHostAllocation,
+  observeAllocateAfterAwait,
   hostLauncherPairSchema,
   HOST_CUSTODY_CHUNK_BYTES,
   HOST_CUSTODY_LAUNCH_MS,
@@ -316,6 +317,7 @@ export class HostWindowsLaunch {
     dispatch?: HostCustodyDispatchObservation
   ): Promise<HostCustodyResult> {
     const reply = await this.connected().requestWhenReady(operation, build, deadline, dispatch);
+    observeAllocateAfterAwait(reply);
     if (reply.status !== 'completed' || reply.value.operation !== operation) {
       try {
         onRefusal?.(reply.status === 'completed' ? 'result-mismatch' : reply.status);

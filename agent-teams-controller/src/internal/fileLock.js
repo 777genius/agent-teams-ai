@@ -242,18 +242,44 @@ function resolveLockOptions(options) {
 }
 
 /** Retain the same owner/token protocol for a captured host's whole lifetime. */
+let testLockRows = 0;
+let testLockOverflow = false;
+function testLockTiming(start, attempts, outcome) {
+  if (process.platform !== 'win32') return;
+  if (testLockRows >= 128) {
+    if (!testLockOverflow) {
+      testLockOverflow = true;
+      try { process.stderr.write('legacy-agent-host: windows-preallocation ' + JSON.stringify({ phase: 'probe-lock-overflow-controller', elapsedMs: Number(process.hrtime.bigint() / 1000000n) }) + '\n', () => {}); } catch {}
+    }
+    return;
+  }
+  try {
+    const end = process.hrtime.bigint(), ms = Number((end - start) / 1000000n);
+    if (attempts <= 1 && ms < 100) return;
+    testLockRows++;
+    const phase = `probe-lock-controller-${outcome}-${Math.min(attempts, 9999)}-${Math.min(ms, 60000)}`;
+    process.stderr.write('legacy-agent-host: windows-preallocation ' + JSON.stringify({ phase, elapsedMs: Number(end / 1000000n) }) + '\n', () => {});
+  } catch {}
+}
+
 function acquireFileLockSync(filePath, options = {}) {
   const resolvedOptions = resolveLockOptions(options);
   const lockPath = `${filePath}.lock`;
   const deadline = Date.now() + resolvedOptions.acquireTimeoutMs;
   const token = randomUUID();
 
-  while (!tryAcquire(lockPath, token, resolvedOptions.createParent)) {
-    if (Date.now() >= deadline) {
-      throw new Error(`File lock timeout: ${filePath}`);
+  const testStart = process.hrtime.bigint();
+  let testAttempts = 0, testOutcome = 'error';
+  try {
+    while ((testAttempts++, !tryAcquire(lockPath, token, resolvedOptions.createParent))) {
+      if (Date.now() >= deadline) {
+        testOutcome = 'timeout';
+        throw new Error(`File lock timeout: ${filePath}`);
+      }
+      sleepSync(Math.min(resolvedOptions.retryIntervalMs, Math.max(0, deadline - Date.now())));
     }
-    sleepSync(Math.min(resolvedOptions.retryIntervalMs, Math.max(0, deadline - Date.now())));
-  }
+    testOutcome = 'acquired';
+  } finally { testLockTiming(testStart, testAttempts, testOutcome); }
 
   let released = false;
   return () => {
