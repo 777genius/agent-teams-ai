@@ -763,6 +763,7 @@ function recognizedProfile(userData) {
       ? path.basename(path.dirname(userData))
       : '';
   const detailed =
+    /^TEST-oc-[A-Za-z0-9]{6}$/.test(profile) ||
     /^anthropic-compatible-status-state-[A-Za-z0-9]{6}$/.test(profile) ||
     /^project-team-desktop-[A-Za-z0-9]{6}$/.test(profile);
   return { detailed, original: detailed || /^TEST-oc-[A-Za-z0-9]{6}$/.test(profile) };
