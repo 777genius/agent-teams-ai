@@ -1,5 +1,5 @@
 name: TEST-only Codex Installer Diagnostic
-run-name: 'TEST-only installer diagnosis d689 (not qualification)'
+run-name: 'TEST-only installer diagnosis 343 (not qualification)'
 
 on:
   workflow_dispatch:
@@ -33,13 +33,13 @@ jobs:
         shell: bash
     env:
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
-      HOST_EMULATED_SOURCE_HEAD: d689a9f1314517f401de192ccfc3769da984f61b
+      HOST_EMULATED_SOURCE_HEAD: 3430626fa73a630d80752228b3a1ebb047083d99
       HOST_EMULATED_LANE: ${{ matrix.lane }}
       HOST_EMULATED_PLATFORM: ${{ matrix.platform || 'linux-x64' }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: d689a9f1314517f401de192ccfc3769da984f61b
+          ref: 3430626fa73a630d80752228b3a1ebb047083d99
           persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
