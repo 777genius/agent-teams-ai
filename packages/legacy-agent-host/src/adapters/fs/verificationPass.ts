@@ -37,8 +37,23 @@ let boundaries = 0;
 /** Failures leaving a pass or a shared guard verdict. */
 let failures = 0;
 
+// TEST-only bounded outer synchronous verification spans; no path or guard identity.
+let testVerificationRows = 0;
+function testVerificationTiming(start: bigint): void {
+  if (process.platform !== 'win32' || testVerificationRows >= 256) return;
+  try {
+    const end = process.hrtime.bigint(), duration = Number((end - start) / 1_000_000n);
+    if (duration < 100) return;
+    testVerificationRows++;
+    process.stderr.write('legacy-agent-host: windows-preallocation ' + JSON.stringify({
+      phase: `probe-sync-verify-${Math.min(duration, 60000)}`, elapsedMs: Number(end / 1_000_000n)
+    }) + '\n', () => {});
+  } catch {}
+}
+
 /** Run a synchronous guard as (part of) one verification pass. */
 export function withVerificationPass<T>(run: () => T): T {
+  const testOuterStart = process.platform === 'win32' && depth === 0 ? process.hrtime.bigint() : undefined;
   try {
     return pass(run);
   } catch (error) {
@@ -46,7 +61,7 @@ export function withVerificationPass<T>(run: () => T): T {
     failures++;
     resetBracket();
     throw error;
-  }
+  } finally { if (testOuterStart !== undefined) testVerificationTiming(testOuterStart); }
 }
 
 function pass<T>(run: () => T): T {

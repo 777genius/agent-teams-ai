@@ -123,7 +123,7 @@ export function decodeWindowsPreallocationTiming(
         'remote-post-commit',
         'remote-prepare',
         'remote-post-prepare',
-      ].includes(v.phase as string) && !/^probe-(?:[1-9]|[1-9][0-9]|100)-(?:admit|dequeue|build-start|build-end|guard-start|guard-end|send-start|send-end|receive|reply|timeout|settled|after-await|lag-[0-9]{1,5})$/.test(v.phase as string) && !/^probe-main-(?:[1-9]|[1-9][0-9]|100)-(?:enter|exit)$/.test(v.phase as string) ||
+      ].includes(v.phase as string) && !/^probe-(?:[1-9]|[1-9][0-9]|100)-(?:admit|dequeue|build-start|build-end|guard-start|guard-end|send-start|send-end|receive|reply|timeout|settled|after-await|lag-[0-9]{1,5})$/.test(v.phase as string) && !/^probe-main-(?:[1-9]|[1-9][0-9]|100)-(?:enter|exit)$/.test(v.phase as string) && !/^probe-sync-(?:rpc-(?:registry|retired|messages|capture|configuration|snapshot|changes|roster|identity|runtime|other)|verify)-[0-9]{1,5}$/.test(v.phase as string) ||
       !Number.isSafeInteger(v.elapsedMs) ||
       (v.elapsedMs as number) < 0 ||
       (!(v.phase as string).startsWith('probe-') && (v.elapsedMs as number) > 86_400_000)

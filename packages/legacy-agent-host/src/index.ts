@@ -97,6 +97,26 @@ function isRequest(value: unknown): value is RpcRequest {
   );
 }
 
+// TEST-only bounded synchronous RPC prefix evidence, no request data or identifiers.
+let testRpcRows = 0;
+const testRpcLabels: Record<string, string> = {
+  'team.registry.list': 'registry', 'team.lifecycle.retired.read': 'retired',
+  'team.messages.page': 'messages', 'team.launch.capture': 'capture',
+  'team.launch.configuration.read': 'configuration', 'team.snapshot': 'snapshot',
+  'team.changes.read': 'changes', 'team.roster.read': 'roster',
+  'team.identity.read': 'identity', 'runtime.read': 'runtime',
+};
+function testRpcTiming(method: string, start: bigint): void {
+  if (process.platform !== 'win32' || testRpcRows >= 256) return;
+  try {
+    const end = process.hrtime.bigint(), duration = Number((end - start) / 1_000_000n);
+    if (duration < 100) return;
+    testRpcRows++;
+    const phase = `probe-sync-rpc-${testRpcLabels[method] ?? 'other'}-${Math.min(duration, 60000)}`;
+    process.stderr.write('legacy-agent-host: windows-preallocation ' + JSON.stringify({phase, elapsedMs: Number(end / 1_000_000n)}) + '\n', () => {});
+  } catch {}
+}
+
 export function createHostServer(options: HostServerOptions): HostServer {
   const limits = resolveHostProfileLimits(options.reviewTransport, options.limits);
   if (options.nativeCustody && limits.maxPriorityMessages <= limits.reservedControlRequests)
@@ -249,10 +269,13 @@ export function createHostServer(options: HostServerOptions): HostServer {
 
   async function execute(request: RpcRequest, method: HostMethod): Promise<void> {
     try {
-      const result = await method.handle(request.params, {
+      const syncStart = process.hrtime.bigint();
+      let pendingResult: ReturnType<HostMethod['handle']>;
+      try { pendingResult = method.handle(request.params, {
         requestId: request.id,
         signal: abort.signal,
-      });
+      }); } finally { testRpcTiming(request.method, syncStart); }
+      const result = await pendingResult;
       if (!closing)
         output.sendPriority(
           { jsonrpc: '2.0', id: request.id, result },
