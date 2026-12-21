@@ -28,7 +28,6 @@ import { createDesktopUiControls, desktopJsLiteral as literal } from './desktop-
 import { assertOpenCodeNpmLatestCurrent } from './opencode-v2-next-cli.ts';
 import { hash, record, rows, sourceSelectionReleases, text } from './desktop-source-selection-releases.ts';
 import type { Row } from './desktop-source-selection-releases.ts';
-import type { snapshotLinuxProcesses } from './desktop-retained-opencode-app.ts';
 import type { RuntimeBinding, RuntimeDelivery } from '../../packages/legacy-agent-host/dist/runtime/contracts.js';
 
 type Source = RuntimeSourceRecord;
