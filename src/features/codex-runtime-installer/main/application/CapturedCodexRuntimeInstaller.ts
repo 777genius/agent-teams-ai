@@ -171,11 +171,12 @@ export class CapturedCodexRuntimeInstaller {
         if (resolved) await this.checked(request, () => resolved.assertCurrent());
       }
       // A different installed candidate never supplies the current captured runtime's version.
+      const status = sourceStatus(original, version);
       phase = 'latest-read';
       const latest = await this.checked(request, () => this.native.readLatestVersion());
       phase = 'latest-current';
       await this.current(request, sources, original);
-      return codexRuntimeVersionStatus(sourceStatus(original, version), latest);
+      return codexRuntimeVersionStatus(status, latest);
     } catch (error) {
       try {
         console.error(JSON.stringify({ kind: 'TEST_CODEX_STATUS_PHASE', phase }));
