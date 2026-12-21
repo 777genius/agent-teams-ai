@@ -122,7 +122,7 @@ export async function connectCapturedDesktopApp(options: {
       assert.equal(app.exitCode, null, 'captured app exited during startup');
       if (custody) {
         let captured = false;
-        try { captured = custody.capture(); } catch { assert.fail('desktop custody capture refused'); }
+        try { captured = custody.capture(); } catch { evidence.custodyCaptureFailure = custody.captureFailure; assert.fail('desktop custody capture refused'); }
         if (!captured) { await tick(); continue; }
         desktopGroup = custody.desktopGroup; custody.assertLive();
       }
