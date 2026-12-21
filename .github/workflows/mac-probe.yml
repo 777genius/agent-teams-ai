@@ -44,7 +44,7 @@ jobs:
           set -euo pipefail
           profile_dir="$(mktemp -d /private/tmp/TEST-host-cpu-profile.XXXXXX)"
           cp scripts/ci/test-host-cpu-profiler.mjs "$profile_dir/profiler.mjs"
-          printf 'TEST_HOST_CPU_PROFILE_LOADER=%s/profiler.mjs\nTEST_HOST_CPU_PROFILE_DIR=%s\n' "$profile_dir" "$profile_dir" >> "$GITHUB_ENV"
+          printf 'TEST_HOST_CPU_PROFILE_DIR=%s\n' "$profile_dir" >> "$GITHUB_ENV"
       - name: Record actual macOS tuple before native qualification
         run: |
           set -euo pipefail
@@ -510,7 +510,7 @@ jobs:
             export LEGACY_DESKTOP_CLAUDE_CHECKPOINT_UPGRADE=1
             export LEGACY_DESKTOP_CLAUDE_CHECKPOINT_DONOR="$GITHUB_WORKSPACE/.stage1-checkpoint-donor"
           fi
-          "$selected_node" scripts/legacy-agent-host/desktop-backend-smoke.ts 2>&1 | tee "$RUNNER_TEMP/stage1-desktop-$STAGE1_VARIANT.log"
+          TEST_HOST_CPU_PROFILE_LOADER="$TEST_HOST_CPU_PROFILE_DIR/profiler.mjs" "$selected_node" scripts/legacy-agent-host/desktop-backend-smoke.ts 2>&1 | tee "$RUNNER_TEMP/stage1-desktop-$STAGE1_VARIANT.log"
       - name: Capture original successful lifecycle receipt for cold readback
         if: ${{ matrix.readback }}
         run: |
