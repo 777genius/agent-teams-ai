@@ -806,6 +806,10 @@ test('Create failure evidence keeps only closed stage/reason from both original 
     truncated: false,
     createCheckDetails: [],
     createCheckDetailsTruncated: false,
+    windowsLaunchRefusals: [],
+    windowsLaunchRefusalsTruncated: false,
+    runtimeOpenRefusals: [],
+    runtimeOpenRefusalsTruncated: false,
   });
   assert(!JSON.stringify(receipt).includes('TEST-private'));
   assert.equal(await readFile(path.join(logs, 'app-errors.1.ndjson'), 'utf8'), rotated);
@@ -1042,6 +1046,10 @@ test('Claude evidence keeps the original file and line budgets plus a bounded st
     truncated: false,
     createCheckDetails: [],
     createCheckDetailsTruncated: false,
+    windowsLaunchRefusals: [],
+    windowsLaunchRefusalsTruncated: false,
+    runtimeOpenRefusals: [],
+    runtimeOpenRefusalsTruncated: false,
   });
 });
 
@@ -1401,4 +1409,50 @@ test('real native workflow fixture advertises the currently installed qualified 
     if (before === undefined) delete process.env.REAL_OPENCODE_TEST_BINARY;
     else process.env.REAL_OPENCODE_TEST_BINARY = before;
   }
+});
+
+// TEST profile projection exports only closed refusal facts and bounds their history.
+test('synthetic TEST profile projects bounded launch and runtime open refusals', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const record = (namespace, prefix, value) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace, message: prefix + ' ' + JSON.stringify(value),
+  });
+  const launch = { phase: 'launch-chunk', reason: 'unknown', dispatched: true, staged: false,
+    rootCaptured: false, deadlineExpired: null, checkSite: null };
+  const open = { source: 'runtime', phase: 'driver-open', category: 'unknown', profileHash: 'a'.repeat(64),
+    configurationHash: 'b'.repeat(64), observedAtMs: 1, hostPid: 1 };
+  await writeFile(path.join(logs, 'app-errors.ndjson'), [
+    ...Array(65).fill(record('Host:WindowsLaunch', 'Windows launch refusal', launch)),
+    ...Array(65).fill(record('Host:RuntimeOpen', 'Runtime open refusal', open)),
+    record('Host:RuntimeOpen', 'Runtime open refusal', { ...open, phase: 'invalid-phase' }),
+    record('Host:RuntimeOpen', 'Runtime open refusal', { ...open, secret: 'TEST-private' }),
+  ].join('\n'));
+  const result = await readCreateCheckDiagnostics(userData);
+  assert.equal(result.windowsLaunchRefusals.length, 64);
+  assert.equal(result.windowsLaunchRefusalsTruncated, true);
+  assert.equal(result.runtimeOpenRefusals.length, 64);
+  assert.equal(result.runtimeOpenRefusalsTruncated, true);
+  assert.deepEqual(result.runtimeOpenRefusals[0], { source: 'runtime', phase: 'driver-open', category: 'unknown' });
+  assert(!JSON.stringify(result).includes('TEST-private'));
+});
+
+test('synthetic TEST profile rejects malformed runtime open metadata', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const value = { source: 'runtime', phase: 'driver-open', category: 'unknown',
+    profileHash: 'a'.repeat(64), configurationHash: 'b'.repeat(64), observedAtMs: 1, hostPid: 1 };
+  const invalid = [
+    { hostPid: 0 }, { hostPid: -1 }, { hostPid: 1.5 }, { hostPid: '1' },
+    { observedAtMs: -1 }, { observedAtMs: 1.5 }, { observedAtMs: '1' },
+    { profileHash: 'bad' }, { profileHash: 'A'.repeat(64) },
+    { configurationHash: 'bad' }, { configurationHash: 'B'.repeat(64) },
+    { source: 'runtime', phase: 'selection' }, { category: 'secret' }, { secret: 'private' },
+  ];
+  await writeFile(path.join(logs, 'app-errors.ndjson'), invalid.map((fields) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:RuntimeOpen',
+    message: 'Runtime open refusal ' + JSON.stringify({ ...value, ...fields }),
+  })).join('\n'));
+  const result = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(result.runtimeOpenRefusals, []);
+  assert.equal(result.runtimeOpenRefusalsTruncated, false);
+  assert(!JSON.stringify(result).includes('private'));
 });

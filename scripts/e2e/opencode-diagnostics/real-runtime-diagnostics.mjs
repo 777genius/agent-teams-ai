@@ -789,6 +789,10 @@ export async function readCreateCheckDiagnostics(userData) {
     if (original) {
       receipt.createCheckDetails = [];
       receipt.createCheckDetailsTruncated = false;
+      receipt.windowsLaunchRefusals = [];
+      receipt.windowsLaunchRefusalsTruncated = false;
+      receipt.runtimeOpenRefusals = [];
+      receipt.runtimeOpenRefusalsTruncated = false;
     }
     if (detailed) {
       receipt.windowsSourceSelectionRefusals = [];
@@ -797,8 +801,6 @@ export async function readCreateCheckDiagnostics(userData) {
       receipt.windowsMainAllocationTimingsTruncated = false;
       receipt.windowsPreallocationTimings = [];
       receipt.windowsPreallocationTimingsTruncated = false;
-      receipt.windowsLaunchRefusals = [];
-      receipt.windowsLaunchRefusalsTruncated = false;
       receipt.windowsQualificationRefusals = [];
       receipt.windowsQualificationRefusalsTruncated = false;
       receipt.hostRequests = [];
@@ -822,7 +824,35 @@ export async function readCreateCheckDiagnostics(userData) {
         try {
           const row = JSON.parse(line);
           if (
-            detailed &&
+            original && row?.v === 1 && row.process === 'main' && row.level === 'diagnostic' &&
+            row.namespace === 'Host:RuntimeOpen' && typeof row.message === 'string' &&
+            row.message.startsWith('Runtime open refusal ')
+          ) {
+            const v = JSON.parse(row.message.slice('Runtime open refusal '.length));
+            const phases = {
+              factory: ['selection', 'authority', 'worktree', 'model-readiness', 'bindings', 'endpoint',
+                'provider-prepare', 'provider-create', 'interactions', 'driver-open', 'driver-wrap'],
+              runtime: ['authority', 'driver-open', 'session-ref', 'publish', 'observe', 'sealed-close',
+                'readiness', 'readiness-publish'],
+            };
+            if (v && typeof v === 'object' && !Array.isArray(v) &&
+              Object.keys(v).sort().join(',') === 'category,configurationHash,hostPid,observedAtMs,phase,profileHash,source' &&
+              Number.isSafeInteger(v.hostPid) && v.hostPid > 0 &&
+              Number.isSafeInteger(v.observedAtMs) && v.observedAtMs >= 0 &&
+              typeof v.profileHash === 'string' && /^[0-9a-f]{64}$/.test(v.profileHash) &&
+              typeof v.configurationHash === 'string' && /^[0-9a-f]{64}$/.test(v.configurationHash) &&
+              (v.source === 'factory' || v.source === 'runtime') && phases[v.source].includes(v.phase) &&
+              ['invalid', 'conflict', 'forbidden', 'held', 'busy', 'aborted', 'deadline', 'unknown'].includes(v.category)) {
+              receipt.runtimeOpenRefusals.push({ source: v.source, phase: v.phase, category: v.category });
+              if (receipt.runtimeOpenRefusals.length > 64) {
+                receipt.runtimeOpenRefusals.shift();
+                receipt.runtimeOpenRefusalsTruncated = true;
+              }
+            }
+            continue;
+          }
+          if (
+            original &&
             row?.v === 1 &&
             row.process === 'main' &&
             row.level === 'diagnostic' &&
