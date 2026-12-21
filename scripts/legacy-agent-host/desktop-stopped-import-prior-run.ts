@@ -1,3 +1,6 @@
+import { desktopDevNode, desktopDevEnvironment } from './desktop-dev-node.ts';
+import { createDesktopDevCustody } from './desktop-dev-custody.ts';
+import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 // Source preparation only. The existing desktop smoke owns all import/Launch acceptance.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -60,7 +63,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
   cdpLibrary: DesktopCdpLibrary;
   model: Awaited<ReturnType<typeof startNativeTeamModel>>;
   evidence: Row;
-}): Promise<void> {
+}): Promise<DesktopDevCustody> {
   const { fixture, model } = options;
   assert.equal(process.env.LEGACY_DESKTOP_STOPPED_IMPORT_LAUNCH, '1');
   assert.equal(process.env.LEGACY_DESKTOP_DONOR_SAVED_ONLY ?? '', '');
@@ -142,8 +145,9 @@ export async function produceDesktopCurrentStoppedTeam(options: {
   const log = createWriteStream(join(fixture.root, 'desktop-current-stopped-app.log'), {
     mode: 0o600,
   });
+  const devNode = desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
   const invocation = [
-    fixture.node,
+    devNode,
     fixture.packageManager.entry,
     'dev:mcp',
     '--remoteDebuggingPort',
@@ -151,7 +155,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
   ];
   const app = spawn(invocation[0]!, invocation.slice(1), {
     cwd: inputs.root,
-    env,
+    env: desktopDevEnvironment(env, fixture.root, devNode),
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -161,7 +165,8 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     quitRequested = false;
   let cdp: DesktopCdpPort | undefined,
     seed: Omit<CurrentNativeStoppedImportSeed, 'priorRun'> | undefined;
-  const native = captureDesktopNativeExecutable(inputs.runtime.path, group);
+  let custody: DesktopDevCustody | undefined, desktopGroup = group;
+  let native = captureDesktopNativeExecutable(inputs.runtime.path, group);
   app.once('error', () => {
     spawnError = true;
   });
@@ -174,19 +179,23 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       timeout: 3000,
     }).trim();
     proof.app = { pid: group, processGroup: group, identity: appIdentity, invocation };
-    cdp = (
-      await connectCapturedDesktopApp({
+    custody = createDesktopDevCustody({ app, launcherGroup: group, launcherIdentity: appIdentity,
+      repo: inputs.root, devNode, port: selectedCdpPort, noSandbox: false });
+    const connected = await connectCapturedDesktopApp({
         app,
         group,
+        custody,
         spawnError: () => spawnError,
         packed: undefined,
         cdpLibrary: options.cdpLibrary,
         evidence: proof,
-      })
-    ).cdp;
+      });
+    desktopGroup = connected.group; cdp = connected.cdp;
+    native = captureDesktopNativeExecutable(inputs.runtime.path, desktopGroup);
     const renderer = cdp;
+    custody.assertLive();
     assert.ok(
-      groupMembers(group).some(
+      groupMembers(desktopGroup).some(
         (entry) =>
           command(entry.pid) === inputs.electron.path ||
           command(entry.pid).startsWith(inputs.electron.path + ' ')
@@ -195,7 +204,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     );
     proof.bundles = await compiledBundleHashes(join(inputs.root, 'dist-electron'));
     const assertOriginal = () => {
-      assertOwnedCdpListener(group);
+      custody!.assertLive(); assertOwnedCdpListener(desktopGroup);
       native.observe();
       assert.deepEqual(model.failures, []);
     };
@@ -407,8 +416,9 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     assert.equal(row(diagnostics.canonicalNodeRead).proofParseable, true);
     proof.originalStopDiagnostics = diagnostics;
     proof.sourceTask = task;
+    custody.assertLive();
     assert.ok(
-      !groupMembers(group).some(
+      !groupMembers(desktopGroup).some(
         (entry) => command(entry.pid) === fixture.node + ' ' + fixture.hostEntry
       )
     );
@@ -420,6 +430,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       Date.now() < deadline &&
       (app.exitCode === null ||
         groupMembers(group).length ||
+        groupMembers(desktopGroup).length ||
         native.remaining().length ||
         selectedDesktopRuntime(inputs.runtime.path).length)
     )
@@ -431,7 +442,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       processTable().some((entry) => entry.pid === group),
       false
     );
-    assert.equal(await portOccupied(), false);
+    custody!.assertAbsent(); assert.equal(await portOccupied(), false);
     assert.deepEqual(native.remaining(), []);
     assert.deepEqual(selectedDesktopRuntime(inputs.runtime.path), []);
     proof.nativeChildren = { captured: native.captured(), remaining: [], unmatched: [] };
@@ -518,14 +529,14 @@ export async function produceDesktopCurrentStoppedTeam(options: {
         model, captured: native.captured(), steps,
       });
     } catch { failureObservation = { phase, source: { kind: 'unclassified', frames: [] } }; }
-    if (/^Error: CDP command timed out: /u.test(String(error))) proof.failureLiveness = await observeDesktopGroupLiveness(group);
+    if (/^Error: CDP command timed out: /u.test(String(error))) proof.failureLiveness = await observeDesktopGroupLiveness(desktopGroup);
     proof.failure = error instanceof Error ? error.message.slice(0, 4000) : 'current source failed';
     throw error;
   } finally {
     if (cdp && !quitRequested && app.exitCode === null && app.signalCode === null) {
       quitRequested = true;
       try {
-        assertOwnedCdpListener(group);
+        custody!.assertLive(); assertOwnedCdpListener(desktopGroup);
         await cdp.evaluate('window.electronAPI.windowControls.close()');
       } catch {
         /* Captured original cleanup follows. */
@@ -535,12 +546,14 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     const cleanup = await cleanupCapturedDesktopApp({
       app,
       group,
+      custody,
       fixture,
       evidence: proof,
       appIdentity,
       hostPid: undefined,
       packedRelaunchMode: false,
     });
+    try { custody?.assertAbsent(); } catch { proof.status = 'INCOMPLETE'; }
     proof.cleanup = cleanup;
     const nativeChildrenAfterCleanup = {
       captured: native.captured(),
@@ -610,6 +623,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     ),
     { mode: 0o600, flag: 'wx' }
   );
+  assert.ok(custody); return custody;
 }
 
 async function runControlledPriorRun(rootInput: string, readOnly: boolean): Promise<void> {

@@ -12,6 +12,7 @@ import {
 import { bounded } from './desktop-proof-bounds.ts';
 import { requestObservedDesktopClose } from './startup-passive-observer.ts';
 
+import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 import type { DesktopCdpPort } from './desktop-captured-app.ts';
 import type { OwnerRoutingRow } from './desktop-owner-routing-fixture.ts';
 
@@ -81,6 +82,7 @@ export async function finishDesktopOwnerRoutingEpoch(options: {
   app: ChildProcess;
   group: number;
   appIdentity: string;
+  custody?: DesktopDevCustody;
   cdp: DesktopCdpPort | undefined;
   hosts: readonly { pid: number }[];
   epoch: OwnerRoutingRow;
@@ -208,6 +210,7 @@ export async function finishDesktopOwnerRoutingEpoch(options: {
     assert.equal(hostsAbsent, true, 'every captured owner Host is absent before the next epoch');
     if (naturalExit?.settled)
       assert.ok(Date.now() < observationDeadline, 'original natural-exit deadline after final census');
+    options.custody?.assertAbsent();
     assert.equal(await portOccupied(), false);
     if (naturalExit?.settled)
       assert.ok(Date.now() < observationDeadline, 'original natural-exit deadline after port qualification');

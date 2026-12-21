@@ -1,3 +1,6 @@
+import { desktopDevNode, desktopDevEnvironment } from './desktop-dev-node.ts';
+import { createDesktopDevCustody } from './desktop-dev-custody.ts';
+import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
@@ -71,17 +74,20 @@ async function main() {
     await writeFile(receiptPath, JSON.stringify(evidence, null, 2), { mode: 0o600, flag: 'wx' });
     console.log(JSON.stringify({ phase: 'prepared', receipt: receiptPath }));
     const log = createWriteStream(join(fixture.root, 'desktop-backend-app.log'), { mode: 0o600 });
-    const invocation = [fixture.node, pnpm, 'dev:mcp', '--remoteDebuggingPort', String(selectedCdpPort), '--noSandbox'];
+    const devNode = desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
+    const invocation = [devNode, pnpm, 'dev:mcp', '--remoteDebuggingPort', String(selectedCdpPort), '--noSandbox'];
     fixture.appEnvironment.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = '1';
-    const app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: fixture.appEnvironment,
+    const app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: desktopDevEnvironment(fixture.appEnvironment, fixture.root, devNode),
       detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let spawnError = false, appIdentity = '', quitRequested = false;
     let cdp: DesktopCdpPort | undefined;
     app.once('error', () => { spawnError = true; });
     app.stdout.pipe(log, { end: false }); app.stderr.pipe(log, { end: false });
-    const group = app.pid ?? 0, native = observeDesktopV2ManagementProcesses(group, fixture);
+    const group = app.pid ?? 0;
+    let desktopGroup = group, custody: DesktopDevCustody | undefined;
+    let native = observeDesktopV2ManagementProcesses(group, fixture);
     evidence.nativeProcesses = { children: native.children, probes: native.probes, unobservedCandidates: native.unobservedCandidates };
-    const assertOwnedRenderer = () => { assertOwnedCdpListener(group); };
+    const assertOwnedRenderer = () => { custody!.assertLive(); assertOwnedCdpListener(desktopGroup); };
     const close = async (key: 'startupDiagnosticClose' | 'failureQuit') => {
       assert.ok(cdp);
       await requestObservedDesktopClose(cdp, { assertOwnedRenderer,
@@ -93,29 +99,33 @@ async function main() {
       appIdentity = execFileSync('/bin/ps', ['-p', String(group), '-o', 'lstart=,command='],
         { encoding: 'utf8', timeout: 3000 }).trim();
       evidence.app = { pid: group, processGroup: group, identity: appIdentity, invocation };
-      const connected = await connectCapturedDesktopApp({ app, group, spawnError: () => spawnError,
+      custody = createDesktopDevCustody({ app, launcherGroup: group, launcherIdentity: appIdentity, repo, devNode,
+        port: selectedCdpPort, noSandbox: true });
+      const connected = await connectCapturedDesktopApp({ app, group, custody, spawnError: () => spawnError,
         packed: undefined, cdpLibrary, evidence });
-      cdp = connected.cdp;
+      desktopGroup = connected.group; cdp = connected.cdp;
+      native = observeDesktopV2ManagementProcesses(desktopGroup, fixture);
+      evidence.nativeProcesses = { children: native.children, probes: native.probes, unobservedCandidates: native.unobservedCandidates };
       const remainingMs = () => connected.startupBudgetMs - (performance.now() - connected.startupStarted);
       await attachRendererDiagnostics(cdp, String(connected.target.url), evidence, { remainingMs: remainingMs(), assertOwnedRenderer });
-      await verifyCapturedDesktopBinding({ cdp, group, mode, fixture, evidence, repo, packed: undefined, remainingStartupMs: remainingMs() });
-      await native.observe();
+      await verifyCapturedDesktopBinding({ cdp, group: desktopGroup, custody, mode, fixture, evidence, repo, packed: undefined, remainingStartupMs: remainingMs() });
+      custody.assertLive(); await native.observe();
       await runDesktopV2ManagementUi(cdp, { fixture, model, evidence, assertOwnedRenderer,
-        observeNative: step => native.observe(step) });
+        observeNative: step => { custody!.assertLive(); return native.observe(step); } });
       assert.equal(native.probes.length, 5);
       evidence.hostChild = { ...native.hostIdentity(), observedBeforeShutdown: true };
       // Passive native directory owners deliberately remain live until this Host closes.
       evidence.nativeBeforeClose = await native.remaining();
       await close('startupDiagnosticClose');
       const deadline = Date.now() + 30_000;
-      while (Date.now() < deadline && (groupMembers(group).length || app.exitCode === null))
+      while (Date.now() < deadline && (groupMembers(group).length || groupMembers(desktopGroup).length || app.exitCode === null))
         await new Promise<void>(resolve => setTimeout(resolve, 100));
       assert.equal(processTable().some(row => row.pid === native.hostPid()), false, 'original Host retired on app close');
       assert.deepEqual(await native.remaining(), [], 'original native directory and probe children retired on app close');
       evidence.originalClose = { appExitCode: app.exitCode, appSignalCode: app.signalCode,
         groupRemaining: groupMembers(group), hostAbsent: true, nativeRemaining: await native.remaining() };
       assert.deepEqual(groupMembers(group), [], 'original app close empties its group before harness cleanup');
-      assert.equal(app.exitCode, 0); assert.equal(app.signalCode, null);
+      assert.equal(app.exitCode, 0); assert.equal(app.signalCode, null); custody.assertAbsent();
       evidence.status = 'PASS';
     } catch (error) {
       evidence.status = 'INCOMPLETE';
@@ -134,8 +144,9 @@ async function main() {
     } finally {
       evidence.quitRequested = quitRequested;
       if (cdp) await bounded(cdp.close(), 3000, 'disconnect TEST renderer').catch(() => undefined);
-      evidence.cleanup = await cleanupCapturedDesktopApp({ app, group, fixture, evidence, appIdentity,
+      evidence.cleanup = await cleanupCapturedDesktopApp({ app, group, custody, fixture, evidence, appIdentity,
         hostPid: native.hostPid(), packedRelaunchMode: false });
+      try { custody?.assertAbsent(); } catch { evidence.status = 'INCOMPLETE'; }
       const cleanup = evidence.cleanup as Awaited<ReturnType<typeof cleanupCapturedDesktopApp>>;
       if (cleanup.cleanupFailure || cleanup.remaining === null || cleanup.remaining.length || !cleanup.capturedHostAbsent)
         evidence.status = 'INCOMPLETE';

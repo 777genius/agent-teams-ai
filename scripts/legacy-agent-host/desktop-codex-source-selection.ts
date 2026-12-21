@@ -423,7 +423,7 @@ async function restartCodexSourceSelection(options: Parameters<Restart>[0], inpu
   assert.equal(options.createdHandleId, undefined); assert.equal(options.afterOriginalSettingsQuit, undefined); assert.equal(options.afterOriginalMembershipQuit, undefined);
   assert.equal(options.model, input.model);
   const hosts = groupMembers(group).filter(row => command(row.pid) === fixture.node + ' ' + fixture.hostEntry);
-  assert.equal(hosts.length, 1); const originalHost = hosts[0]!; options.adoptRenderer(cdp, originalHost.pid);
+  assert.equal(hosts.length, 1); const originalHost = hosts[0]!; options.adoptRenderer(cdp, originalHost.pid, options.custody);
   const proof: Row = { status: 'INCOMPLETE', firstEpoch: { app: evidence.app, host: originalHost, rendererTarget: evidence.rendererTarget } };
   input.proof.cold = proof; proof.originalCheckpointsAndHistories = input.frozen.witnesses;
   const unchanged = async () => {
@@ -466,12 +466,12 @@ async function restartCodexSourceSelection(options: Parameters<Restart>[0], inpu
     assert.equal(await fileDigest(target), sha); assert.equal(await fileDigest(source), sha);
   }
   proof.epoch1BundleSnapshot = { directory: bundleDirectory, files: pins };
-  assertOwnedCdpListener(group); for (const census of input.pairs.values()) census.observe();
+  options.custody?.assertLive(); assertOwnedCdpListener(group); for (const census of input.pairs.values()) census.observe();
   options.markQuitRequested(); const quit: Row = { attempted: true }; proof.firstQuit = quit;
   try { await bounded(cdp.evaluate('window.electronAPI.windowControls.close()'), 3000, 'original Codex source Quit'); quit.reply = 'acknowledged'; }
   catch (error) { quit.reply = 'unconfirmed'; quit.reason = /timed out/i.test(String(error)) ? 'timeout' : 'closed-or-rejected'; }
   const until = Date.now() + 30000;
-  while (Date.now() < until && (app.exitCode === null || groupMembers(group).length)) await tick();
+  while (Date.now() < until && (app.exitCode === null || groupMembers(group).length || (options.custody && groupMembers(options.custody.launcherGroup).length))) await tick();
   const remaining = groupMembers(group), absent = !processTable().some(row => row.pid === originalHost.pid);
   const writerReleased = await lstat(join(fixture.root, 'hoststore/.legacy-agent-host-writer.lock')).then(() => false,
     (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return true; throw error; });
@@ -488,22 +488,23 @@ async function restartCodexSourceSelection(options: Parameters<Restart>[0], inpu
   assert.equal(await portOccupied(), false);
   for (const [path, sha] of [[fixture.node, fixture.pins.nodeSha256], [fixture.hostEntry, fixture.pins.hostEntrySha256],
     [fixture.profilePath, fixture.pins.profileSha256], [fixture.descriptorPath, fixture.pins.descriptorSha256]]) assert.equal(await fileDigest(path!), sha);
+  options.custody?.assertAbsent();
   const next = options.spawnNext(fixture); assert.ok(next.group > 0 && next.group !== group);
   const second: Row = { status: 'INCOMPLETE', app: { pid: next.app.pid, processGroup: next.group, identity: next.identity, invocation: next.invocation } };
   proof.secondEpoch = second;
-  const connected = await connectCapturedDesktopApp({ app: next.app, group: next.group, spawnError: next.spawnError,
+  const connected = await connectCapturedDesktopApp({ app: next.app, group: next.group, custody: next.custody, spawnError: next.spawnError,
     packed: undefined, cdpLibrary, evidence: second });
-  options.adoptRenderer(connected.cdp);
+  options.adoptRenderer(connected.cdp, undefined, next.custody);
   await attachRendererDiagnostics(connected.cdp, String(connected.target.url), second, {
-    remainingMs: connected.startupBudgetMs - (performance.now() - connected.startupStarted), assertOwnedRenderer: () => assertOwnedCdpListener(next.group) });
-  await verifyCapturedDesktopBinding({ cdp: connected.cdp, group: next.group, mode: options.mode, fixture, evidence: second, repo, packed: undefined });
-  const newHosts = groupMembers(next.group).filter(row => command(row.pid) === fixture.node + ' ' + fixture.hostEntry);
+    remainingMs: connected.startupBudgetMs - (performance.now() - connected.startupStarted), assertOwnedRenderer: () => { next.custody?.assertLive(); assertOwnedCdpListener(connected.group); } });
+  await verifyCapturedDesktopBinding({ cdp: connected.cdp, group: connected.group, custody: next.custody, mode: options.mode, fixture, evidence: second, repo, packed: undefined });
+  const newHosts = groupMembers(connected.group).filter(row => command(row.pid) === fixture.node + ' ' + fixture.hostEntry);
   assert.equal(newHosts.length, 1); assert.notEqual(newHosts[0]!.pid, originalHost.pid);
-  options.adoptRenderer(connected.cdp, newHosts[0]!.pid); second.host = newHosts[0];
-  const coldCensus = [...input.pairs.keys()].map(path => ({ path, census: captureDesktopNativeExecutable(path, next.group) }));
+  options.adoptRenderer(connected.cdp, newHosts[0]!.pid, next.custody); second.host = newHosts[0];
+  const coldCensus = [...input.pairs.keys()].map(path => ({ path, census: captureDesktopNativeExecutable(path, connected.group) }));
   const coldUntil = Math.min(performance.now() + 30000, connected.startupStarted + connected.startupBudgetMs);
   do {
-    assertOwnedCdpListener(next.group);
+    next.custody?.assertLive(); assertOwnedCdpListener(connected.group);
     for (const row of coldCensus) row.census.observe();
     if (coldCensus.every(row => selectedDesktopRuntime(row.path).length === 0)) break;
     await tick();

@@ -20,6 +20,10 @@ import {
   readRendererBackendConnections,
 } from './desktop-backend-observations.ts';
 import { bounded } from './desktop-proof-bounds.ts';
+import { createDesktopDevCustody } from './desktop-dev-custody.ts';
+import { desktopDevEnvironment } from './desktop-dev-node.ts';
+import { selectedCdpPort } from './desktop-backend-observations.ts';
+import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 import { connectCapturedDesktopApp } from './desktop-captured-app.ts';
 import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
 import { selectOwnerRoutingSharedHistory } from './desktop-owner-routing-history-ui.ts';
@@ -46,6 +50,7 @@ export interface DesktopOwnerRoutingContinuation {
   receiptPath: string;
   frozenSources: readonly string[];
   selectedSourceHashes: readonly { path: string; sha256: string }[];
+  previousCustody?: DesktopDevCustody;
 }
 const teamA = 'test-desktop-backend';
 const teamB = 'test-owner-routing-b';
@@ -243,6 +248,7 @@ export async function runDesktopOwnerRoutingContinuation(
   let bBindingPath: string | undefined;
   let publishedB: Row | undefined;
   let originalWriter: ReturnType<typeof prepared.holdOriginalWriter> | undefined;
+  let previousCustody = context.previousCustody;
   try {
     await assertLeasesReleased();
     for (const phase of ['default-b', 'unavailable-a', 'rollback-a'] as const) {
@@ -295,9 +301,10 @@ export async function runDesktopOwnerRoutingContinuation(
       await save();
       const logPath = join(fixture.root, 'owner-routing-' + phase + '.log');
       const log = createWriteStream(logPath, { flags: 'wx', mode: 0o600 });
+      previousCustody?.assertAbsent();
       const app = spawn(context.invocation[0]!, context.invocation.slice(1), {
         cwd: context.repo,
-        env: generation.environment,
+        env: desktopDevEnvironment(generation.environment, fixture.root, context.invocation[0]!),
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
       });
@@ -309,12 +316,15 @@ export async function runDesktopOwnerRoutingContinuation(
       app.stdout.pipe(log, { end: false });
       app.stderr.pipe(log, { end: false });
       let appIdentity = '';
+      let custody: DesktopDevCustody | undefined;
+      let desktopGroup = group;
       let cdp: DesktopCdpPort | undefined;
       let active = true;
       let flowSucceeded = false;
       const assertOwned = () => {
         assert.ok(active);
-        assertOwnedCdpListener(group);
+        custody?.assertLive();
+        assertOwnedCdpListener(desktopGroup);
       };
       const assertCurrent = () => {
         assertBudget();
@@ -335,15 +345,21 @@ export async function runDesktopOwnerRoutingContinuation(
           timeout: 3000,
         }).trim();
         row(epoch.app).identity = appIdentity;
+        custody = createDesktopDevCustody({ app, launcherGroup: group, launcherIdentity: appIdentity,
+          repo: context.repo, devNode: context.invocation[0]!, port: selectedCdpPort,
+          noSandbox: context.invocation.includes('--noSandbox') });
+        previousCustody = custody;
         const connected = await connectCapturedDesktopApp({
           app,
           group,
+          custody,
           spawnError: () => spawnError,
           packed: undefined,
           cdpLibrary: context.cdpLibrary,
           evidence: epoch,
         });
         cdp = connected.cdp;
+        desktopGroup = connected.group;
         assertCurrent();
         epoch.compiledBundleHashes = await compiledBundleHashes(
           join(context.repo, 'dist-electron')
@@ -670,7 +686,7 @@ export async function runDesktopOwnerRoutingContinuation(
         const table = processTable();
         const hosts = table.filter(
           (entry) =>
-            entry.pgid === group && command(entry.pid) === fixture.node + ' ' + fixture.hostEntry
+            entry.pgid === desktopGroup && command(entry.pid) === fixture.node + ' ' + fixture.hostEntry
         );
         assert.equal(
           hosts.length,
@@ -728,7 +744,7 @@ export async function runDesktopOwnerRoutingContinuation(
             (epoch.hostsBeforeQuit as { pid: number }[] | undefined) ??
             processTable().filter(
               (entry) =>
-                entry.pgid === group &&
+                entry.pgid === desktopGroup &&
                 command(entry.pid) === fixture.node + ' ' + fixture.hostEntry
             );
           try {
@@ -736,6 +752,7 @@ export async function runDesktopOwnerRoutingContinuation(
               app,
               group,
               appIdentity,
+              custody,
               cdp,
               hosts: retainedHosts,
               epoch,
