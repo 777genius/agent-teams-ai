@@ -79,8 +79,20 @@ interface QualificationSettlement {
   confirm(confirmed: boolean): boolean;
 }
 
+// TEST-only timings: ordinal and monotonic clock, no request contents or identities.
+const allocateProbeReplies = new WeakMap<object, (event: string) => void>();
+export function observeAllocateAfterAwait(reply: object): void { allocateProbeReplies.get(reply)?.('after-await'); }
+let allocateProbeOrdinal = 0;
+function allocateProbe(): ((event: string) => void) | undefined {
+  if (process.platform !== 'win32' || allocateProbeOrdinal >= 100) return;
+  const ordinal = ++allocateProbeOrdinal;
+  return event => { try { process.stderr.write('legacy-agent-host: windows-preallocation ' +
+    JSON.stringify({ phase: `probe-${ordinal}-${event}`, elapsedMs: Math.round(performance.now()) }) + '\n', () => {}); } catch {} };
+}
+
 interface NativeAdmission {
   readonly operation: HostCustodyCall['operation'];
+  readonly probe?: (event: string) => void;
   readonly build: (deadlineMs: number) => HostCustodyCall;
   readonly deadline: number;
   readonly expiresAtNs: bigint;
@@ -109,6 +121,7 @@ export class HostCustodyClient {
       finish: (reply: HostCustodyReply) => void;
       timer: ReturnType<typeof setTimeout>;
       qualification?: QualificationSettlement;
+      probe?: (event: string) => void;
     }
   >();
   private readonly observers = new Set<(hint: HostCustodyHint) => void>();
@@ -213,6 +226,8 @@ export class HostCustodyClient {
     // Anchor before the process-local sample; a sampling pause can only shorten the cutoff.
     const startedAtNs = process.hrtime.bigint();
     const now = performance.now();
+    const probe = operation === 'allocate' ? allocateProbe() : undefined;
+    probe?.('admit');
     const deadline = Math.min(
       deadlineMs ?? now + this.options.timeoutMs,
       now + this.options.timeoutMs
@@ -240,6 +255,7 @@ export class HostCustodyClient {
       let settled = false;
       const admission: NativeAdmission = {
         operation,
+        ...(probe ? { probe } : {}),
         build,
         deadline,
         expiresAtNs,
@@ -249,6 +265,8 @@ export class HostCustodyClient {
         timer: setTimeout(() => admission.finish({ status: 'refused' }), deadline - now),
         finish: (reply) => {
           if (settled) return;
+          probe?.('settled');
+          if (probe) allocateProbeReplies.set(reply, probe);
           settled = true;
           clearTimeout(admission.timer);
           const index = lane.indexOf(admission);
@@ -288,10 +306,13 @@ export class HostCustodyClient {
         }
         if (this.pending.size >= capacity || this.options.canSend?.(control) === false) return;
         lane.shift();
+        admission.probe?.('dequeue');
         clearTimeout(admission.timer);
         let parsed: ReturnType<typeof hostCustodyCallSchema.safeParse>;
         try {
+          admission.probe?.('build-start');
           parsed = hostCustodyCallSchema.safeParse(admission.build(admission.deadline));
+          admission.probe?.('build-end');
         } catch {
           admission.finish({ status: 'refused' });
           continue;
@@ -307,7 +328,8 @@ export class HostCustodyClient {
           admission.deadline,
           admission.expiresAtNs,
           admission.qualification,
-          admission.dispatch
+          admission.dispatch,
+          admission.probe
         ).then(admission.finish);
       }
     } finally {
@@ -320,7 +342,8 @@ export class HostCustodyClient {
     deadline: number,
     expiresAtNs: bigint,
     qualification?: QualificationSettlement,
-    observation?: HostCustodyDispatchObservation
+    observation?: HostCustodyDispatchObservation,
+    probe?: (event: string) => void
   ): Promise<HostCustodyReply> {
     const refused = () => {
       qualification?.confirm(true);
@@ -386,6 +409,7 @@ export class HostCustodyClient {
         }
       };
       const finish = (reply: HostCustodyReply) => {
+        probe?.('reply');
         const pending = this.pending.get(id);
         if (!pending) return;
         if (
@@ -416,6 +440,7 @@ export class HostCustodyClient {
       };
       // A caller timeout is not an ACK: retain its slot, ID and marker until the original reply.
       const expire = () => {
+        probe?.('timeout');
         const pending = this.pending.get(id);
         if (!pending) return;
         const left = expiresAtNs - process.hrtime.bigint();
@@ -426,15 +451,20 @@ export class HostCustodyClient {
         settle({ status: 'unknown' });
       };
       const timer = setTimeout(expire, remaining);
-      this.pending.set(id, { call, finish, timer, ...(qualification ? { qualification } : {}) });
+      this.pending.set(id, { call, finish, timer, ...(qualification ? { qualification } : {}), ...(probe ? { probe } : {}) });
       try {
+        probe?.('guard-start');
         observation?.beforeSend();
+        probe?.('guard-end');
       } catch {
         finish({ status: 'refused' });
         return;
       }
       try {
-        if (!this.options.send(frame, control)) {
+        probe?.('send-start');
+        const sent = this.options.send(frame, control);
+        probe?.('send-end');
+        if (!sent) {
           observation?.notSent();
           finish({ status: 'refused' });
         }
@@ -482,6 +512,7 @@ export class HostCustodyClient {
     if (typeof candidate?.id !== 'string' || !candidate.id.startsWith('custody:')) return false;
     const pending = this.pending.get(candidate.id);
     if (!pending) return true; // Old, retired or timed-out reply cannot finish a different request/epoch.
+    pending.probe?.('receive');
     const response = hostCustodyResponseSchema.safeParse(value);
     if (
       frameBytes > HOST_CUSTODY_FRAME_BYTES ||

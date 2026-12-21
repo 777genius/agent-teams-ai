@@ -891,7 +891,7 @@ export async function readCreateCheckDiagnostics(userData) {
               typeof v === 'object' &&
               !Array.isArray(v) &&
               Object.keys(v).sort().join(',') === 'elapsedMs,phase' &&
-              [
+              ([
                 'admitted',
                 'broker-verified',
                 'target-verified',
@@ -909,13 +909,13 @@ export async function readCreateCheckDiagnostics(userData) {
                 'remote-post-commit',
                 'remote-prepare',
                 'remote-post-prepare',
-              ].includes(v.phase) &&
+              ].includes(v.phase) || /^probe-(?:[1-9]|[1-9][0-9]|100)-(?:admit|dequeue|build-start|build-end|guard-start|guard-end|send-start|send-end|receive|reply|timeout|settled|after-await)$/.test(v.phase)) &&
               Number.isSafeInteger(v.elapsedMs) &&
               v.elapsedMs >= 0 &&
               v.elapsedMs <= 86_400_000
             ) {
               receipt.windowsPreallocationTimings.push(v);
-              if (receipt.windowsPreallocationTimings.length > 64) {
+              if (receipt.windowsPreallocationTimings.length > 512) {
                 receipt.windowsPreallocationTimings.shift();
                 receipt.windowsPreallocationTimingsTruncated = true;
               }
