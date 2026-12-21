@@ -78,7 +78,7 @@ it.skipIf(process.platform === 'win32')('selects the finite installer source wit
   const sources = [{ path: peer, sha256: createHash('sha256').update(await readFile(peer)).digest('hex') }];
   const fixture = {
     root, node,
-    appEnvironment: { PATH: join(root, 'bin'), CODEX_CLI_PATH: join(root, 'bin/codex') } as Record<string, string>,
+    appEnvironment: { PATH: `${join(root, 'bin')}:/usr/bin:/bin`, CODEX_CLI_PATH: join(root, 'bin/codex') } as Record<string, string>,
     pins: { sentinelSha256: createHash('sha256').update(await readFile(join(vendorBin, 'codex'))).digest('hex') },
   };
   Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
@@ -110,6 +110,28 @@ it.skipIf(process.platform === 'win32')('selects the finite installer source wit
   expect(fixture.appEnvironment.CODEX_CLI_PATH).toBeUndefined();
   vi.stubEnv('PATH', fixture.appEnvironment.PATH);
   vi.stubEnv('CODEX_CLI_PATH', undefined);
+
+  // Reproduce dev:mcp's inherited shell PATH: a sentinel before A must fail closed.
+  // The installer-specific dev environment keeps A first without replacing the sentinel.
+  const { desktopDevEnvironment } = await import('../../scripts/legacy-agent-host/desktop-dev-node');
+  const nodeDir = join(root, 'TEST-dev-node');
+  await mkdir(nodeDir);
+  const devNode = join(nodeDir, 'node');
+  await writeFile(devNode, 'TEST dev Node path only', { mode: 0o700 });
+  await writeFile(join(root, 'bin/codex'), versionProgram('2.777.777 (TEST sentinel)'), { mode: 0o700 });
+  const fixed = desktopDevEnvironment(fixture.appEnvironment, root, devNode, '/TEST/pnpm.js', installer.executable);
+  const oldPath = [join(root, 'dev-bin'), join(root, 'bin'), nodeDir, fixture.appEnvironment.PATH].join(':');
+  vi.stubEnv('PATH', oldPath); selected.shell = { PATH: oldPath };
+  await expect(CodexBinaryResolver.captureSelection(() => true).resolve()).rejects.toThrow(
+    'The original Codex version could not be confirmed.'
+  );
+  expect(selected.launches.at(-1)).toBe(join(root, 'bin/codex'));
+  vi.stubEnv('PATH', fixed.PATH); selected.shell = { PATH: fixed.PATH };
+  const capturedA = await CodexBinaryResolver.captureSelection(() => true).resolve();
+  expect(capturedA?.selection.nativeCli.executable).toEqual(installer.executable);
+  expect(capturedA?.selection.nativeCli.version).toBe(installer.binaryVersionA);
+  expect(selected.launches.at(-1)).toBe(installer.executable.path);
+  selected.launches = []; selected.shell = null; vi.stubEnv('PATH', fixture.appEnvironment.PATH);
 
   for (const shell of [null, { PATH: fixture.appEnvironment.PATH }]) {
     selected.shell = shell;

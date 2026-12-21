@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 
 /** Select the repository toolchain separately from the pinned Host runtime. */
@@ -16,7 +17,8 @@ const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 
 /** Private Node26 pnpm shim, verified against the already pinned Corepack entry. */
 export function desktopDevEnvironment<T extends Record<string, string | undefined>>(
-  environment: T, root: string, node: string, pnpmEntry: string
+  environment: T, root: string, node: string, pnpmEntry: string,
+  installerCodex?: Readonly<{ path: string; sha256: string }>
 ): T {
   assert.ok(environment.PATH, 'TEST PATH is required');
   assert.ok(isAbsolute(root) && /(?:^|\/)TEST-[^/]+$/u.test(root) && realpathSync(root) === root, 'physical TEST root required');
@@ -39,5 +41,19 @@ export function desktopDevEnvironment<T extends Record<string, string | undefine
   assert.ok(stat.isFile() && stat.nlink === 1 && stat.size === Buffer.byteLength(source) &&
     (stat.mode & 0o077) === 0 && realpathSync(path) === path, 'private dev pnpm must be the bounded private file');
   assert.equal(readFileSync(path, 'utf8'), source, 'private dev pnpm must match selected Node and Corepack');
+  if (installerCodex) {
+    const executable = join(root, 'TEST-codex-install/bin/codex'), preferred = dirname(executable);
+    assert.equal(installerCodex.path, executable, 'only the captured installer Codex may precede sentinels');
+    assert.match(installerCodex.sha256, /^[a-f0-9]{64}$/u);
+    assert.ok(environment.PATH.startsWith(`${preferred}:${join(root, 'bin')}:`), 'original installer PATH required');
+    const original = lstatSync(executable);
+    assert.ok(original.isFile() && original.nlink === 1 && (original.mode & 0o111) !== 0 && realpathSync(executable) === executable,
+      'captured installer Codex must remain a private executable physical file');
+    assert.equal(createHash('sha256').update(readFileSync(executable)).digest('hex'), installerCodex.sha256);
+    assert.deepEqual(readdirSync(dir), ['pnpm'], 'private dev bin must contain only the pinned pnpm shim');
+    assert.deepEqual(readdirSync(preferred), ['codex'], 'installer bin must contain only the captured Codex');
+    const prefix = `${preferred}:${join(root, 'bin')}:`;
+    return { ...environment, PATH: `${dir}:${prefix}${dirname(node)}:${environment.PATH.slice(prefix.length)}` };
+  }
   return { ...environment, PATH: `${dir}:${join(root, 'bin')}:${dirname(node)}:${environment.PATH}` };
 }

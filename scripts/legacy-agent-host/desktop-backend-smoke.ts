@@ -294,7 +294,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     ? await realpath(join(repo, 'mcp-server/node_modules/tsup/dist/cli-default.js')).catch(() => undefined)
     : undefined;
   const devNode = packed ? undefined : desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
-  const devEnvironment = (selected: typeof fixture) => desktopDevEnvironment(selected.appEnvironment, selected.root, devNode!, selected.packageManager.entry);
+  const devEnvironment = (selected: typeof fixture) => desktopDevEnvironment(selected.appEnvironment, selected.root, devNode!, selected.packageManager.entry, mode === 'emulated-installer-ui' ? emulatedRuntimeFixture?.emulatedRuntime.installer?.executable ?? assert.fail('captured installer Codex required') : undefined);
   const invocation = packed ? [packed.executable, `--remote-debugging-port=${selectedCdpPort}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] : [devNode!, pnpm, 'dev:mcp', '--remoteDebuggingPort', String(selectedCdpPort), ...(process.platform === 'linux' ? ['--noSandbox'] : [])];
   previousProducerCustody?.assertAbsent();
   let app = spawn(invocation[0]!, invocation.slice(1), {
