@@ -1,3 +1,4 @@
+import { resetTestRepairPhases, testRepairPhase } from './testRepairPhases';
 import { isOpenCodeRuntimeUsable } from '@features/runtime-provider-management';
 import {
   classifyAnalyticsError,
@@ -145,6 +146,7 @@ export function createOpenCodeRuntimeActions(
       if (!api.openCodeRuntime) return;
       // One UI operation owns installation and its follow-up refresh.
       if (installInFlight) return installInFlight;
+      if (options?.supportOnly) resetTestRepairPhases();
       const startedAt = Date.now();
       const contextEpoch = captureContextScopedRequestEpoch();
       const previous = get().openCodeRuntimeStatus;
@@ -181,7 +183,9 @@ export function createOpenCodeRuntimeActions(
         .then(async () => {
           let status: OpenCodeRuntimeStatus;
           try {
+            testRepairPhase('install-start');
             status = await api.openCodeRuntime.install(options);
+            testRepairPhase('install-ok');
           } catch (error) {
             const message =
               error instanceof Error ? error.message : 'Failed to install OpenCode runtime';
@@ -200,7 +204,9 @@ export function createOpenCodeRuntimeActions(
           });
           if (isOpenCodeRuntimeUsable(status)) {
             try {
+              testRepairPhase('invalidate-start');
               await api.openCodeRuntime.invalidateStatus();
+              testRepairPhase('invalidate-ok');
               const confirmedRevision = revision;
               const sourceRevision = status.sourceRevision;
               if (
@@ -248,7 +254,9 @@ export function createOpenCodeRuntimeActions(
                     // Optional registry metadata must not change the confirmed installation.
                   });
               }
+              testRepairPhase('provider-refresh-start');
               await refreshProviderStatus();
+              testRepairPhase('provider-refresh-ok');
             } catch (error) {
               // A catalog refresh cannot turn a completed native installation into a failure.
               logger.warn('OpenCode provider refresh after installation failed:', error);
@@ -256,6 +264,7 @@ export function createOpenCodeRuntimeActions(
           }
         })
         .finally(() => {
+          testRepairPhase('install-finally');
           if (installInFlight === request) installInFlight = null;
           finishReplacement();
           // Notify once after the bounded follow-up settles, including failure,

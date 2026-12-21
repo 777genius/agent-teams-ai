@@ -1,3 +1,4 @@
+import { testRepairPhase } from './testRepairPhases';
 /**
  * CLI Installer slice — manages CLI installation status and install/update progress.
  */
@@ -671,13 +672,17 @@ export async function refreshOpenCodeProviderStatusAfterRuntimeInstall(
   }
 
   for (let attempt = 1; attempt <= OPENCODE_PROVIDER_INSTALL_REFRESH_ATTEMPTS; attempt += 1) {
+    testRepairPhase('provider-invalidate-start');
     await api.cliInstaller.invalidateStatus();
+    testRepairPhase('provider-invalidate-ok');
     clearCliProviderStatusInFlight('opencode');
+    testRepairPhase('provider-fetch-start');
     const refreshed = await get().fetchCliProviderStatus('opencode', {
       silent: false,
       requireModelList: true,
       checkReason: 'runtime_install',
     });
+    testRepairPhase('provider-fetch-ok');
 
     if (refreshed && hasOpenCodeModels(getProviderStatus(get().cliStatus, 'opencode'))) {
       return;

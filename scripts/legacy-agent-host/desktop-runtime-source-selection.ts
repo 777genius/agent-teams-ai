@@ -1,4 +1,4 @@
-import { observeRepairTimeout } from './desktop-repair-timeout-diagnostic.ts';
+import { observeRepairPhases, observeRepairTimeout } from './desktop-repair-timeout-diagnostic.ts';
 /** Original visible source Install/Update/Repair, four native inputs and same-profile cold history. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -227,9 +227,10 @@ export async function runDesktopRuntimeSourceSelection(input: {
           current();
           try { const value = await read(); return accepts(value) ? { value } : null; }
           catch (error) { if (error instanceof SnapshotChanged) return null; throw error; }
-        }, label, 90_000).then(result => result.value, (error: unknown) => {
-          // A timed-out gate keeps the last closed renderer status it read; it is never retried.
+        }, label, 90_000).then(result => result.value, async (error: unknown) => {
           phase.pollTimeoutObservation ??= { label, statusAttempts, statusAttemptOverflow, lastStatus };
+          if (label === 'original Repair operation completes' && error instanceof Error && error.message === `Native gate timed out: ${label}`)
+            phase.repairPhaseObservation = await observeRepairPhases(app!);
           throw error;
         });
       const own = (value: unknown, key: string): unknown => value && typeof value === 'object'
