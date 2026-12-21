@@ -223,7 +223,14 @@ export async function runDesktopRuntimeSourceSelection(input: {
     for (const initial of ['missing', 'path'] as const) {
       await verifyInputs();
       const memberPort = await reservePort(), metadataPort = await reservePort();
-      assert.notEqual(memberPort, metadataPort); assert.equal(await reservePort(9222), 9222);
+      assert.notEqual(memberPort, metadataPort);
+      let cdpPort: number | undefined;
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const candidate = await reservePort();
+        if (candidate !== memberPort && candidate !== metadataPort) { cdpPort = candidate; break; }
+      }
+      assert.ok(cdpPort !== undefined, 'unable to choose a distinct loopback CDP port');
+      const selectedCdpPort = cdpPort;
       const endpoint = `http://127.0.0.1:${memberPort}`;
       fixture = await prepareDesktopBackendFixture(input.repo, { pnpmEntry: text(corepack.path),
         seedUiTask: true, seedUiPreferences: true, creation: true,
@@ -256,9 +263,9 @@ export async function runDesktopRuntimeSourceSelection(input: {
       let retainedIndex: Awaited<ReturnType<typeof sourceIndex>> | undefined;
       let sourceMetadata: DesktopSourceMetadataLineage | undefined;
       const start = async () => {
-        await pins(); assert.equal(await reservePort(9222), 9222);
+        await pins(); assert.equal(await reservePort(selectedCdpPort), selectedCdpPort);
         const value = await startRetainedOpenCodeApp({ repo: input.repo, root, node: input.node,
-          env: selectedFixture.appEnvironment, port: 9222, epoch: ++epoch });
+          env: selectedFixture.appEnvironment, port: selectedCdpPort, epoch: ++epoch });
         phase.appEpochs = [...(phase.appEpochs as unknown[] ?? []),
           { epoch, original: value.original, electron: value.electron }];
         return value;
