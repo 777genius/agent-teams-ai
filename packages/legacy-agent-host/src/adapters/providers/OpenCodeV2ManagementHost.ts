@@ -176,11 +176,16 @@ export class OpenCodeV2ManagementHost {
     return directory;
   }
 
-  private async start(signal: AbortSignal): Promise<void> {
+  private async start(signal: AbortSignal, observe?: (phase: OpenCodeCatalogPhase) => void): Promise<void> {
+    const mark = (phase: OpenCodeCatalogPhase) => { try { observe?.(phase); } catch { /* TEST observation */ } };
     this.assertCurrent(signal);
+    mark('v2-data-start');
     const data = await this.namespace(this.profile.environment.XDG_DATA_HOME!);
+    mark('v2-data-end');
     this.assertCurrent(signal);
+    mark('v2-config-start');
     const configuration = await this.namespace(this.profile.environment.XDG_CONFIG_HOME!);
+    mark('v2-config-end');
     this.assertCurrent(signal);
     const runtimeTransport = this.options.target.captureRuntimeTransport();
     this.server = createOpenCodeV2EmbeddedServer({
@@ -195,14 +200,18 @@ export class OpenCodeV2ManagementHost {
       ...(this.processCustody ? { processCustody: this.processCustody } : {}),
       ...(this.configuration.selectedFile ? { selectedFile: { source: this.configuration.selectedFile, mode: 'catalog' as const } } : {}),
     });
+    mark('v2-server-start');
     this.ready = await this.server.start(signal);
+    mark('v2-server-end');
     this.metadataDiagnostic?.ready(this.ready);
     this.assertCurrent(signal);
+    mark('v2-post-start-current');
   }
 
-  private async nativeClient(signal: AbortSignal, deadline: number) {
+  private async nativeClient(signal: AbortSignal, deadline: number, observe?: (phase: OpenCodeCatalogPhase) => void) {
     this.assertCurrent(signal);
-    await (this.starting ??= this.start(signal));
+    try { observe?.(this.starting ? 'v2-start-joined' : 'v2-start-owned'); } catch { /* TEST observation */ }
+    await (this.starting ??= this.start(signal, observe));
     this.assertCurrent(signal);
     if (!this.ready || !this.server) return held();
     const ready = this.ready, server = this.server;
@@ -256,7 +265,7 @@ export class OpenCodeV2ManagementHost {
       if (!Number.isSafeInteger(remaining) || remaining <= 0) return held();
       signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(remaining)]);
       enter('native-client');
-      const { client, config, ready } = await this.nativeClient(signal, deadline);
+      const { client, config, ready } = await this.nativeClient(signal, deadline, observe);
       const selected = this.profile.nativeModel!;
       let result: ProviderManagementCatalog | undefined, failure: unknown, failed = false;
       const proofGuards: (() => void)[] = [];

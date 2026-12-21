@@ -19,7 +19,11 @@ const writeDiagnostic = (line: string): void => {
 };
 
 const catalogRequestPhases = new Set(['queued', 'joined', 'started', 'returned']);
-export type OpenCodeCatalogPhase = 'queued' | 'joined' | 'started' | 'returned' | `v2-${MetadataReadStage}`;
+const nativeStartPhases = new Set(['v2-start-owned', 'v2-start-joined', 'v2-data-start', 'v2-data-end',
+  'v2-config-start', 'v2-config-end', 'v2-server-start', 'v2-server-end', 'v2-post-start-current']);
+export type OpenCodeCatalogPhase = 'queued' | 'joined' | 'started' | 'returned' | `v2-${MetadataReadStage}` |
+  'v2-start-owned' | 'v2-start-joined' | 'v2-data-start' | 'v2-data-end' | 'v2-config-start' |
+  'v2-config-end' | 'v2-server-start' | 'v2-server-end' | 'v2-post-start-current';
 /** Only joins the original RPC to its existing catalog queue; never grants custody. */
 export function createOpenCodeCatalogDiagnostic(requestId: unknown,
   input: { providerId?: string | undefined; includeModels?: boolean | undefined; runtimeOnly?: true | undefined },
@@ -36,7 +40,7 @@ export function createOpenCodeCatalogDiagnostic(requestId: unknown,
     try {
       // Read stages are named only for include-models, the bounded request that stalls a cold Dashboard.
       if (identity && (catalogRequestPhases.has(phase) || (identity.inputKind === 'include-models' &&
-          phase.startsWith('v2-') && metadataReadStages.has(phase.slice(3) as MetadataReadStage))))
+          (nativeStartPhases.has(phase) || (phase.startsWith('v2-') && metadataReadStages.has(phase.slice(3) as MetadataReadStage)))))
         write(`legacy-agent-host: opencode-catalog ${JSON.stringify({ ...identity, phase })}\n`);
     } catch { /* Observations never change the original queue or read outcome. */ }
   };

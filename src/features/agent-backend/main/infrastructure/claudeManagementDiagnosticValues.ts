@@ -19,6 +19,8 @@ const openCodeCatalogPhases = new Set([
   'joined',
   'started',
   'returned',
+  'v2-start-owned', 'v2-start-joined', 'v2-data-start', 'v2-data-end',
+  'v2-config-start', 'v2-config-end', 'v2-server-start', 'v2-server-end', 'v2-post-start-current',
   ...openCodeV2ReadStages.map((stage) => `v2-${stage}`),
   'capture-failed',
   'initialize-failed',
