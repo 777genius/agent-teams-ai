@@ -81,10 +81,10 @@ export function createOpenCodeRuntimeActions(
   };
   let installEvidence: InstallEvidence | null = null;
   let recovery: (InstallEvidence & { continuation?: Promise<void> }) | null = null;
-  const invalidateReads = (): number => {
+  const invalidateReads = (preserveInstallEvidence = false): number => {
     statusInFlight = null;
     recovery = null;
-    installEvidence = null;
+    if (!preserveInstallEvidence) installEvidence = null;
     return ++revision;
   };
   const invalidateProjectScopes = (notify: boolean): void => {
@@ -115,24 +115,23 @@ export function createOpenCodeRuntimeActions(
     strict = false
   ): Promise<void> => {
     if (confirmedRevision !== revision || !isContextScopedRequestEpochCurrent(contextEpoch)) return;
-    const before = get().openCodeRuntimeStatus;
-    if (
-      strict &&
-      (!before ||
-        before.state !== 'ready' ||
-        !status.sourceRevision ||
-        before.sourceRevision !== status.sourceRevision ||
-        before.source !== status.source ||
-        !status.installed ||
-        !status.version ||
-        !status.engineVersion ||
-        status.v2Support !== 'ready' ||
-        before.installed !== status.installed ||
-        before.version !== status.version ||
-        before.engineVersion !== status.engineVersion ||
-        before.v2Support !== status.v2Support)
-    )
-      return;
+    const sameIdentity = (value: OpenCodeRuntimeStatus | null | undefined): boolean =>
+      Boolean(
+        value &&
+        value.state === 'ready' &&
+        status.installed &&
+        status.sourceRevision &&
+        status.version &&
+        status.engineVersion &&
+        status.v2Support === 'ready' &&
+        value.installed === status.installed &&
+        value.sourceRevision === status.sourceRevision &&
+        value.source === status.source &&
+        value.version === status.version &&
+        value.engineVersion === status.engineVersion &&
+        value.v2Support === status.v2Support
+      );
+    if (strict && !sameIdentity(get().openCodeRuntimeStatus)) return;
     const sourceRevision = status.sourceRevision;
     if (
       status.state === 'ready' &&
@@ -146,15 +145,7 @@ export function createOpenCodeRuntimeActions(
           if (
             confirmedRevision !== revision ||
             !isContextScopedRequestEpochCurrent(contextEpoch) ||
-            (strict &&
-              (!current ||
-                current.state !== 'ready' ||
-                current.sourceRevision !== status.sourceRevision ||
-                current.source !== status.source ||
-                current.installed !== status.installed ||
-                current.version !== status.version ||
-                current.engineVersion !== status.engineVersion ||
-                current.v2Support !== status.v2Support))
+            (strict && !sameIdentity(current))
           )
             return null;
           return api.openCodeRuntime.getStatus();
@@ -169,21 +160,7 @@ export function createOpenCodeRuntimeActions(
             !refreshed ||
             refreshed.state !== 'ready' ||
             refreshed.sourceRevision !== sourceRevision ||
-            (strict &&
-              (!status.installed ||
-                !status.version ||
-                !status.engineVersion ||
-                status.v2Support !== 'ready' ||
-                current.source !== status.source ||
-                refreshed.source !== status.source ||
-                current.installed !== status.installed ||
-                current.version !== status.version ||
-                current.engineVersion !== status.engineVersion ||
-                current.v2Support !== status.v2Support ||
-                refreshed.installed !== status.installed ||
-                refreshed.version !== status.version ||
-                refreshed.engineVersion !== status.engineVersion ||
-                refreshed.v2Support !== status.v2Support))
+            (strict && (!sameIdentity(current) || !sameIdentity(refreshed)))
           )
             return;
           const latest =
@@ -237,10 +214,18 @@ export function createOpenCodeRuntimeActions(
           isContextScopedRequestEpochCurrent(recovery.epoch)
         ) {
           const selected = recovery;
-          selected.continuation ??= selected.install.then(async () => {
-            if (installInFlight !== null) return;
-            await startOptionalStatus(selected.status, selected.revision, selected.epoch, true);
-          });
+          if (!selected.continuation) {
+            const continuation = selected.install
+              .then(async () => {
+                if (installInFlight !== null) return;
+                await startOptionalStatus(selected.status, selected.revision, selected.epoch, true);
+              })
+              .finally(() => {
+                if (statusInFlight === continuation) statusInFlight = null;
+              });
+            selected.continuation = continuation;
+            statusInFlight = continuation;
+          }
           return selected.continuation;
         }
         return installInFlight;
@@ -368,7 +353,7 @@ export function createOpenCodeRuntimeActions(
     },
     invalidateOpenCodeRuntimeStatus: async (mode) => {
       const eligible = installEvidence;
-      const current = invalidateReads();
+      const current = invalidateReads(mode === 'cache-only');
       const installing = installInFlight;
       const epoch = captureContextScopedRequestEpoch();
       await (mode === undefined
@@ -379,12 +364,13 @@ export function createOpenCodeRuntimeActions(
         eligible &&
         installing === eligible.install &&
         installing === installInFlight &&
-        eligible.revision + 1 === current &&
         current === revision &&
         epoch === eligible.epoch &&
         isContextScopedRequestEpochCurrent(epoch)
-      )
-        recovery = { ...eligible, revision: current };
+      ) {
+        installEvidence = { ...eligible, revision: current };
+        recovery = { ...installEvidence };
+      }
       if (current === revision && !installInFlight)
         set({ openCodeRuntimeStatus: null, openCodeRuntimeStatusLoading: false });
     },
