@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { retainTestSyncSpan, noteTestSync } from './diagnostics/testSyncSpanRing.js';
+import { retainTestSyncSpan, noteTestSync, testWithRpcScope } from './diagnostics/testSyncSpanRing.js';
 
 import {
   HOST_PROTOCOL_VERSION,
@@ -271,10 +271,9 @@ export function createHostServer(options: HostServerOptions): HostServer {
     try {
       const syncStart = process.hrtime.bigint();
       let pendingResult: ReturnType<HostMethod['handle']>;
-      try { pendingResult = method.handle(request.params, {
-        requestId: request.id,
-        signal: abort.signal,
-      }); } finally { testRpcTiming(request.method, syncStart); }
+      try { pendingResult = process.platform === 'win32'
+        ? testWithRpcScope(request.method, () => method.handle(request.params, { requestId: request.id, signal: abort.signal }))
+        : method.handle(request.params, { requestId: request.id, signal: abort.signal }); } finally { testRpcTiming(request.method, syncStart); }
       const result = await pendingResult;
       if (!closing)
         output.sendPriority(

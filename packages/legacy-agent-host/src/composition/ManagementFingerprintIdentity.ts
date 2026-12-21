@@ -1,3 +1,4 @@
+import { testPhysicalStart, testPhysicalEnd } from '../diagnostics/testSyncSpanRing.js';
 import { FileHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import { isAcquiredProfileWriterCheck, observeAcquiredWriterRoot } from '../adapters/profile/ProfileWriterLease.js';
 import { isGenuineManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
@@ -145,9 +146,12 @@ export class ManagementFingerprintIdentity {
             isRuntimeSourcePlainData(saved);
           this.assertIdentityCurrent();
           header.assertCurrent();
-          const current = this.commands.readCanonical
+          const testPhysical = process.platform === 'win32' ? testPhysicalStart() : undefined;
+          let current: string | undefined;
+          try { current = this.commands.readCanonical
             ? this.commands.readCanonical(original.commandId)
-            : canonicalOf(this.commands.read(original.commandId));
+            : canonicalOf(this.commands.read(original.commandId)); }
+          finally { testPhysicalEnd('c', testPhysical); }
           if (current !== originalForm || !managementValuesEqualToProven(saved, original))
             throw new ManagementCommandError('held');
           // Opaque store/caller work cannot be reused by an enclosing composite guard.

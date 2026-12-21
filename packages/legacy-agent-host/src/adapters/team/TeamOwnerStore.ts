@@ -1,3 +1,4 @@
+import { testPhysicalStart, testPhysicalEnd } from '../../diagnostics/testSyncSpanRing.js';
 import { createHash } from 'node:crypto';
 import type { BigIntStats } from 'node:fs';
 import {
@@ -341,6 +342,7 @@ export class TeamOwnerStore implements TeamStore {
 
   private observeNamespace(previous: NamespaceSnapshot | undefined, lockHeld: boolean): NamespaceSnapshot {
     const timing = beginModelReadinessNamespaceTiming();
+    const testPhysical = process.platform === 'win32' ? testPhysicalStart() : undefined;
     try {
       const team = join(this.root, 'teams', this.teamName);
       const tasks = join(this.root, 'tasks', this.teamName);
@@ -516,7 +518,7 @@ export class TeamOwnerStore implements TeamStore {
         reliable: rows.every(reliableDirectoryIdentity),
         lockHeld,
       };
-    } finally { timing?.finish(); }
+    } finally { timing?.finish(); testPhysicalEnd('n', testPhysical); }
   }
 
   metadata(directory: string) {

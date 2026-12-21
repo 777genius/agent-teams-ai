@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 // TEST-only bounded rolling evidence. No request data, paths or identifiers.
 type Entry = { phase: string; elapsedMs: number };
 const capacity = 128;
@@ -18,10 +19,10 @@ export function flushTestSyncSpans(): void {
 }
 
 type Aggregate = { count: number; totalUs: number; maxUs: number; crossing: number };
-type RefreshStats = { passes: number; count: number; totalUs: number; maxUs: number; startedNs: bigint; aggregates: Map<string, Aggregate> };
+type RefreshStats = { passes: number; count: number; totalUs: number; maxUs: number; startedNs: bigint; aggregates: Map<string, Aggregate>; physical: Map<string, Aggregate> };
 const refreshWindows = new Set<RefreshStats>();
 export function openTestRefreshWindow(): () => RefreshStats {
-  const stats: RefreshStats = { passes: 0, count: 0, totalUs: 0, maxUs: 0, startedNs: process.hrtime.bigint(), aggregates: new Map() };
+  const stats: RefreshStats = { passes: 0, count: 0, totalUs: 0, maxUs: 0, startedNs: process.hrtime.bigint(), aggregates: new Map(), physical: new Map() };
   refreshWindows.add(stats);
   return () => { refreshWindows.delete(stats); return stats; };
 }
@@ -42,4 +43,45 @@ export function noteTestSync(kind: string, start: bigint, end: bigint): void {
     const us = Number((end - start) / 1000n);
     row.count++; row.totalUs += us; row.maxUs = Math.max(row.maxUs, us);
   }
+}
+
+// TEST-only fixed RPC provenance: sync prefix and inherited async are not equivalent.
+const testCategories: Record<string, number> = {
+  'team.registry.list': 0, 'team.lifecycle.retired.read': 1, 'team.messages.page': 2,
+  'team.launch.capture': 3, 'team.launch.configuration.read': 4, 'team.snapshot': 5,
+  'team.changes.read': 6, 'team.roster.read': 7, 'team.identity.read': 8, 'runtime.read': 9,
+};
+type TestScope = { category: number; synchronous: boolean };
+const testScope = new AsyncLocalStorage<TestScope>();
+export function testWithRpcScope<T>(method: string, run: () => T): T {
+  const scope = { category: Object.hasOwn(testCategories, method) ? testCategories[method]! : 10, synchronous: true };
+  return testScope.run(scope, () => { try { return run(); } finally { scope.synchronous = false; } });
+}
+export function testPhysicalStart(): bigint | undefined {
+  return refreshWindows.size ? process.hrtime.bigint() : undefined;
+}
+export function testPhysicalEnd(kind: 'n' | 'c', start: bigint | undefined): void {
+  if (start === undefined) return;
+  try {
+    const end = process.hrtime.bigint(), scope = testScope.getStore();
+    const key = `${kind}${scope?.category ?? 11}${scope ? scope.synchronous ? 's' : 'a' : 'u'}`;
+    for (const stats of refreshWindows) {
+      let row = stats.physical.get(key);
+      if (!row) { row = { count: 0, totalUs: 0, maxUs: 0, crossing: 0 }; stats.physical.set(key, row); }
+      if (start < stats.startedNs) { row.crossing++; continue; }
+      const us = Number((end - start) / 1000n);
+      row.count++; row.totalUs += us; row.maxUs = Math.max(row.maxUs, us);
+    }
+  } catch { /* Diagnostic cannot change the physical check. */ }
+}
+export function encodeTestPhysicalSummary(rows: Map<string, Aggregate>): string {
+  if (rows.size > 46) return 'error';
+  const entries: string[] = [];
+  for (const [key, row] of [...rows].sort(([a], [b]) => a.localeCompare(b))) {
+    const values = [row.count, row.totalUs, row.maxUs, row.crossing];
+    if (!/^[nc](?:[0-9]|10)[sa]$|^[nc]11u$/.test(key) ||
+        !values.every(v => Number.isSafeInteger(v) && v >= 0 && v <= 999999999999)) return 'error';
+    entries.push(`${key}.${values.join('.')}`);
+  }
+  return entries.length ? entries.join('_') : 'none';
 }

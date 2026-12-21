@@ -1,6 +1,6 @@
 /** Closed private Main/Host custody transport. This module grants no native process authority. */
 import { performance } from 'node:perf_hooks';
-import { flushTestSyncSpans, openTestRefreshWindow } from '../diagnostics/testSyncSpanRing.js';
+import { flushTestSyncSpans, openTestRefreshWindow, encodeTestPhysicalSummary } from '../diagnostics/testSyncSpanRing.js';
 import { z } from 'zod';
 export type { HostLauncherSelectionPreparation } from './retainedServiceContracts.js';
 import type { HostLimits, RpcRequest } from '../contracts.js';
@@ -126,7 +126,8 @@ function allocateProbe(): ((event: string) => void) | undefined {
   timer.unref();
   return event => { if (event === 'settled') {
     clearInterval(timer); flushTestSyncSpans();
-    const { passes, count, totalUs, maxUs, aggregates } = finishRefresh();
+    const { passes, count, totalUs, maxUs, aggregates, physical } = finishRefresh();
+    record(`attr-${encodeTestPhysicalSummary(physical)}`);
     for (const [kind, row] of aggregates) {
       const values = [row.count, row.totalUs, row.maxUs, row.crossing];
       if (values.every(v => Number.isSafeInteger(v) && v >= 0 && v <= 999999999999)) record(`agg-${kind}-${values.join('-')}`);
