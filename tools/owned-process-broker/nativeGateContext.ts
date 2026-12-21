@@ -11,6 +11,41 @@ import type {
 import type { GatePhase, HelperRole } from './nativeGateDiagnostics';
 import type { NativeGateEvents } from './nativeGateEvents';
 
+/** TEST-only observation: closed facts from the original open, never authority or an await. */
+export function createPendingOpenObservation(now: () => number = () => performance.now()) {
+  let started: number | null = null;
+  try { started = now(); } catch { /* Observation only. */ }
+  let state: 'pending' | 'fulfilled' | 'rejected' = 'pending';
+  let ok: boolean | 'unknown' = 'unknown';
+  let code = 'unknown';
+  let settledAtMs: number | null = null;
+  const elapsed = () => {
+    if (started === null) return null;
+    const n = Math.floor(now() - started);
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  };
+  return {
+    fulfilled(response: unknown): void {
+      try {
+        state = 'fulfilled'; settledAtMs = elapsed();
+        if (!response || typeof response !== 'object') return;
+        const okField = Object.getOwnPropertyDescriptor(response, 'ok');
+        const codeField = Object.getOwnPropertyDescriptor(response, 'code');
+        if (okField && 'value' in okField && typeof okField.value === 'boolean') ok = okField.value;
+        if (ok === false && codeField && 'value' in codeField && typeof codeField.value === 'string' &&
+          ['invalid', 'conflict', 'forbidden', 'hold', 'busy'].includes(codeField.value)) code = codeField.value;
+      } catch { /* Observation cannot alter the original outcome. */ }
+    },
+    rejected(): void {
+      try { state = 'rejected'; settledAtMs = elapsed(); } catch { /* Observation only. */ }
+    },
+    snapshot() {
+      try { return { state, ok, code, elapsedMs: elapsed(), settledAtMs }; }
+      catch { return { state, ok, code, elapsedMs: null, settledAtMs }; }
+    },
+  };
+}
+
 export function timeout<T>(promise: Promise<T>, ms = 10000): Promise<T> {
   return new Promise((resolvePromise, reject) => {
     const timer = setTimeout(() => reject(new Error('Native gate deadline')), ms);

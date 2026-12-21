@@ -4,7 +4,7 @@ import { once } from 'node:events';
 
 import { afterEach, beforeEach, describe, it, vi } from 'vitest';
 
-import { capturedGateSentinel, capturedQueryableWitness } from './nativeGateContext';
+import { capturedGateSentinel, capturedQueryableWitness, createPendingOpenObservation } from './nativeGateContext';
 import { createNativeGateEvents } from './nativeGateEvents';
 
 vi.mock('node:child_process', async (original) => {
@@ -136,5 +136,40 @@ describe('original gate sentinel lifetime', () => {
     await exited;
     assert.equal(owner.process.exitCode, 60);
     await assert.rejects(owner.close(), /Original gate sentinel remains alive until owned EOF/);
+  });
+});
+
+describe('original pending open observation', () => {
+  it('captures pending and fulfilled closed facts at the barrier failure instant', () => {
+    let time = 10; const observation = createPendingOpenObservation(() => time);
+    time = 20; const atFailure = observation.snapshot();
+    assert.deepEqual(atFailure,
+      { state: 'pending', ok: 'unknown', code: 'unknown', elapsedMs: 10, settledAtMs: null });
+    time = 25; observation.fulfilled({ ok: false, code: 'hold', payload: 'TEST-secret' });
+    assert.equal(atFailure.state, 'pending'); // Later cleanup cannot rewrite the failure observation.
+    time = 40; const snapshot = observation.snapshot();
+    assert.deepEqual(snapshot, { state: 'fulfilled', ok: false, code: 'hold', elapsedMs: 30, settledAtMs: 15 });
+    assert(!JSON.stringify(snapshot).includes('TEST-secret'));
+  });
+  it('preserves only boolean ok and allowlisted refusal codes', () => {
+    for (const code of ['invalid', 'conflict', 'forbidden', 'hold', 'busy']) {
+      const observation = createPendingOpenObservation(() => 1); observation.fulfilled({ ok: false, code });
+      assert.equal(observation.snapshot().code, code);
+    }
+    for (const value of [{ ok: false, code: 'TEST-secret' }, { ok: true, code: 'hold' },
+      { ok: 'false', code: 'hold' }, null, { get ok() { throw Error('TEST-secret'); } }]) {
+      const observation = createPendingOpenObservation(() => 1); observation.fulfilled(value);
+      assert.equal(observation.snapshot().code, 'unknown');
+      assert(!JSON.stringify(observation.snapshot()).includes('TEST-secret'));
+    }
+  });
+  it('records rejected without exporting the error, and does not change the original promise outcome', async () => {
+    const observation = createPendingOpenObservation(() => 1), original = new Error('TEST-secret');
+    const result = await Promise.reject(original).then(
+      response => { observation.fulfilled(response); return { state: 'fulfilled' as const, response }; },
+      error => { observation.rejected(); return { state: 'rejected' as const, error }; });
+    assert.equal(result.state, 'rejected');
+    if (result.state === 'rejected') assert.equal(result.error, original); assert.equal(observation.snapshot().state, 'rejected');
+    assert(!JSON.stringify(observation.snapshot()).includes('TEST-secret'));
   });
 });

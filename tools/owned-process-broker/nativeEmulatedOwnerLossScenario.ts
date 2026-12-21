@@ -10,7 +10,7 @@ import { CapturedHostClient } from '../../src/features/agent-backend/main/infras
 import { captureMainWindowsCustody } from '../../src/features/agent-backend/main/infrastructure/CapturedWindowsCustody';
 import { HostClientError } from '../../src/features/agent-backend/main/infrastructure/selectedHostProfile';
 import { fileHash, prepareEmulatedProfile } from './nativeEmulatedProfile';
-import { capturedQueryableWitness, timeout } from './nativeGateContext';
+import { capturedQueryableWitness, createPendingOpenObservation, timeout } from './nativeGateContext';
 import { createNativeGateEvents } from './nativeGateEvents';
 
 import type { ChildProcess } from 'node:child_process';
@@ -389,9 +389,10 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
     const a = new CapturedHostClient(selected.host, observed); clients.push(a);
     const aHello = await trace('host-a-start', () => a.start()), aAttachment = rememberHost(0, aHello);
     let openingPending = true; intents.original++;
+    const openObservation = createPendingOpenObservation();
     pendingOpen = rpc(a, 'runtime.open', 'TEST-open', { memberId: binding.memberId }).then(
-      response => { openingPending = false; return { state: 'fulfilled' as const, response }; },
-      (error: unknown) => { openingPending = false; return { state: 'rejected' as const, error }; });
+      response => { openingPending = false; openObservation.fulfilled(response); return { state: 'fulfilled' as const, response }; },
+      (error: unknown) => { openingPending = false; openObservation.rejected(); return { state: 'rejected' as const, error }; });
     const command: JsonValue = { operation: 'message.send', payload: {
       to: 'alice', text: 'TEST-register-services', messageId: 'TEST-input', actionMode: 'do' } };
     if (afterEffect) {
@@ -406,7 +407,11 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
       const deliveryId = object(completedCommand.effects).deliveryId; assert.equal(typeof deliveryId, 'string');
       evidence.commandReceipt = completedCommand;
     }
-    await observe('observe-barrier', () => reached);
+    try { await observe('observe-barrier', () => reached); }
+    catch (error) {
+      try { evidence.pendingOpenAtBarrierFailure = openObservation.snapshot(); } catch { /* Diagnostic only. */ }
+      throw error;
+    }
     if (afterEffect) { await observe('observe-turn-write', () => turnWriteFinished); barrier.nativeWriteAcknowledged = true; }
     stage(afterEffect ? 'completed-effects-before-runtime-completion' : 'completed-install-before-physical-resume');
     assert.ok(witnesses[0] && capability && root); assertCounts();
