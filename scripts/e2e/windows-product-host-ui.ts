@@ -249,11 +249,12 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     await ui.waitRead(windowsModelStabilityExpression(choice), 'original Claude model list stable');
     await ui.scrollTo(choice, 'original Sonnet 4.6 model', undefined, 12, { visibleOnly: true });
     await ui.click(choice, 'select original Sonnet 4.6 model');
-    await ui.waitRead(`(() => {const rows=[...document.querySelectorAll(${desktopJsLiteral(choice)})].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;});return rows.length===1&&rows[0].getAttribute('aria-pressed')==='true';})()`,
+    const selectedModel = await ui.waitRead(`(() => {const rows=[...document.querySelectorAll(${desktopJsLiteral(choice)})].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;});return rows.length===1&&rows[0].getAttribute('aria-pressed')==='true'?rows[0].getAttribute('data-model-id'):null;})()`,
       'original Sonnet 4.6 retained');
+    assert.ok(selectedModel === 'claude-sonnet-4-6' || selectedModel === 'sonnet');
     await ui.scrollTo(toggle, 'original configured Claude selector');
     await ui.click(toggle, 'collapse original configured Claude selector');
-    return model;
+    return selectedModel;
   };
   const selectTeam = async (team: WindowsHostTeam) => {
     own(team);
