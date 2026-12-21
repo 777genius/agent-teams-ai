@@ -1,3 +1,4 @@
+import { desktopDevNode } from './desktop-dev-node.ts';
 import {
   GROUP_ALICE_CONTEXT,
   GROUP_BOB_CONTEXT,
@@ -187,7 +188,7 @@ export async function prepareDesktopBackendFixture(
   // and private HOME/cache. PATH must never select an unrelated global shim.
   const pnpmStubSource = options.candidateRuntime
     ? "#!/bin/sh\nprintf 'TEST refuses package-manager execution in packed app\\n' >&2\nexit 78\n"
-    : `#!/bin/sh\nexec ${quoteShellArgument(node)} ${quoteShellArgument(pnpmEntry)} "$@"\n`;
+    : `#!/bin/sh\nexec ${quoteShellArgument(process.env.LEGACY_DESKTOP_DEV_NODE ? desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE) : node)} ${quoteShellArgument(pnpmEntry)} "$@"\n`;
   await writeFile(join(root, 'bin/pnpm'), pnpmStubSource, { mode: 0o700 });
   if (options.observeCodexLoginOpen)
     await prepareDesktopCodexLoginOpener(root, desktopNodeScriptHeader(node));

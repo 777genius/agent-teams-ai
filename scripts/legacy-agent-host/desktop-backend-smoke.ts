@@ -1,3 +1,4 @@
+import { desktopDevNode, desktopDevEnvironment } from './desktop-dev-node.ts';
 import { runDesktopOwnerRoutingContinuation } from './desktop-owner-routing-ui-smoke.ts';
 import { prepareDesktopEmulatedManagementFixture, observeDesktopEmulatedManagementCleanup } from './desktop-emulated-management-fixture.ts';
 import { runDesktopEmulatedManagementUi } from './desktop-emulated-management-ui.ts';
@@ -291,12 +292,13 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   const mcpBuilderEntry = !packed && process.platform === 'linux'
     ? await realpath(join(repo, 'mcp-server/node_modules/tsup/dist/cli-default.js')).catch(() => undefined)
     : undefined;
-  // Invoke the pinned pnpm JS entry through selected Node: no /usr/bin/env
-  // shebang exec transition can invalidate the captured leader identity.
-  const invocation = packed ? [packed.executable, `--remote-debugging-port=${selectedCdpPort}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] : [fixture.node, pnpm, 'dev:mcp', '--remoteDebuggingPort', String(selectedCdpPort), ...(process.platform === 'linux' ? ['--noSandbox'] : [])];
+  // Keep the captured leader as the repository Node; Host selection remains pinned separately.
+  const devNode = packed ? undefined : desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
+  const devEnvironment = (selected: typeof fixture) => desktopDevEnvironment(selected.appEnvironment, selected.root, devNode!);
+  const invocation = packed ? [packed.executable, `--remote-debugging-port=${selectedCdpPort}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] : [devNode!, pnpm, 'dev:mcp', '--remoteDebuggingPort', String(selectedCdpPort), ...(process.platform === 'linux' ? ['--noSandbox'] : [])];
   let app = spawn(invocation[0]!, invocation.slice(1), {
     cwd: packed ? fixture.root : repo,
-    env: packed ? { ...fixture.appEnvironment, NODE_ENV: 'production', PATH: join(fixture.root, 'bin') + ':/usr/bin:/bin' } : fixture.appEnvironment,
+    env: packed ? { ...fixture.appEnvironment, NODE_ENV: 'production', PATH: join(fixture.root, 'bin') + ':/usr/bin:/bin' } : devEnvironment(fixture),
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
@@ -317,7 +319,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
         nextFixture === checkpointUpgrade.successor);
       fixture = nextFixture;
     }
-    app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: fixture.appEnvironment,
+    app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: packed ? fixture.appEnvironment : devEnvironment(fixture),
       stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     appEpochHandles.push(app); group = app.pid ?? 0; spawnError = false; appIdentity = '';
     hostPid = undefined; quitRequested = false;
