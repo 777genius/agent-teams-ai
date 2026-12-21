@@ -34,7 +34,7 @@ import {
 } from './desktop-owner-routing-fixture.ts';
 import { verifyDesktopSourceFreeze } from './desktop-source-freeze.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
-import { finishDesktopOwnerRoutingEpoch } from './desktop-owner-routing-epoch.ts';
+import { finishDesktopOwnerRoutingEpoch, createOwnerRoutingSentinel } from './desktop-owner-routing-epoch.ts';
 
 import type { DesktopCdpLibrary, DesktopCdpPort } from './desktop-captured-app.ts';
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
@@ -132,24 +132,7 @@ export async function runDesktopOwnerRoutingContinuation(
     ],
   });
   await save();
-  const initialSentinel = await readFile(fixture.sentinelLog, 'utf8');
-  const sentinel = async (label: string) => {
-    const bytes = await readFile(fixture.sentinelLog, 'utf8');
-    assert.ok(bytes.startsWith(initialSentinel), 'original sentinel evidence is retained');
-    const rows = bytes
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => row(JSON.parse(line)));
-    assert.ok(rows.length <= 1024);
-    assert.ok(
-      rows.every((entry) => entry.allowed === true),
-      'no legacy agent/control invocation in owner continuation'
-    );
-    const path = join(proofRoot, label + '-sentinel.ndjson');
-    await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
-    return { path, sha256: digest(bytes), invocations: rows };
-  };
+  const sentinel = await createOwnerRoutingSentinel(fixture.sentinelLog, proofRoot);
   const deadline = Date.now() + 12 * 60_000;
   const assertBudget = () =>
     assert.ok(

@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { ChildProcess, execFileSync } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { digest } from './desktop-backend-fixture.ts';
+import { ownerRoutingRow as row } from './desktop-owner-routing-fixture.ts';
 
 import {
   groupMembers,
@@ -15,6 +19,22 @@ import { requestObservedDesktopClose } from './startup-passive-observer.ts';
 import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 import type { DesktopCdpPort } from './desktop-captured-app.ts';
 import type { OwnerRoutingRow } from './desktop-owner-routing-fixture.ts';
+
+/** Preserve the initial sentinel prefix and capture only allowed invocations. */
+export async function createOwnerRoutingSentinel(sentinelLog: string, proofRoot: string) {
+  const initialSentinel = await readFile(sentinelLog, 'utf8');
+  return async (label: string) => {
+    const bytes = await readFile(sentinelLog, 'utf8');
+    assert.ok(bytes.startsWith(initialSentinel), 'original sentinel evidence is retained');
+    const rows = bytes.trim().split('\n').filter(Boolean).map((line) => row(JSON.parse(line)));
+    assert.ok(rows.length <= 1024);
+    assert.ok(rows.every((entry) => entry.allowed === true),
+      'no legacy agent/control invocation in owner continuation');
+    const path = join(proofRoot, label + '-sentinel.ndjson');
+    await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
+    return { path, sha256: digest(bytes), invocations: rows };
+  };
+}
 
 /** A refused invocation is never signal authority; only original exit and absence may settle it. */
 async function observeOriginalEpochNaturalExit(input: {
