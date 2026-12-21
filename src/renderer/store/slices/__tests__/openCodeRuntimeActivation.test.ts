@@ -135,6 +135,18 @@ describe('OpenCode installation without restarting the renderer', () => {
     expect(store.getState().openCodeRuntimeError).toBeNull();
   });
 
+  it('does not publish a completed install into a closed context', async () => {
+    const pending = deferred<OpenCodeRuntimeStatus>();
+    const { store, runtime } = setup({ install: () => pending.promise });
+    const installing = store.getState().installOpenCodeRuntime({ generation: 'v2' });
+    invalidateContextScopedRequestEpoch();
+    store.setState({ openCodeRuntimeStatus: missing, openCodeRuntimeStatusLoading: false });
+    pending.resolve(ready);
+    await installing;
+    expect(store.getState().openCodeRuntimeStatus).toEqual(missing);
+    expect(runtime.getStatus).not.toHaveBeenCalled();
+  });
+
   it.each(['progress', 'invalidate', 'context'] as const)(
     'discards a post-install status after %s changes its guard', async (change) => {
       const pending = deferred<OpenCodeRuntimeStatus>();
