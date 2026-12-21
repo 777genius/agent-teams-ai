@@ -61,7 +61,8 @@ function nodeExecutables(dev: number, supervisor: number, node: string): boolean
   });
   if (result.error) {
     const failure = new Error('system executable lookup failed') as NodeJS.ErrnoException;
-    if (['ETIMEDOUT', 'EACCES', 'EPERM', 'ENOENT', 'ESRCH'].includes(result.error.code ?? '')) failure.code = result.error.code;
+    const code = (result.error as NodeJS.ErrnoException).code;
+    if (['ETIMEDOUT', 'EACCES', 'EPERM', 'ENOENT', 'ESRCH'].includes(code ?? '')) failure.code = code;
     throw failure;
   }
   if (result.signal) throw Object.assign(new Error('system executable lookup signalled'), { signal: result.signal });
