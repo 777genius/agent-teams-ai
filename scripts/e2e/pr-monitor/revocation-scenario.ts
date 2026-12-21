@@ -5,7 +5,20 @@ import path from 'node:path';
 import { boardRoot, hostButton } from './scenario.ts';
 import { isRecord, pause, VisualBoard } from './visual-driver.ts';
 
+import type { FixtureCdp } from './cdp.ts';
 import type { NativeScenario } from './scenario.ts';
+
+/** Fixed fixture probe: no selector or user data is interpolated into code. */
+export function cachedDetailDiagnostics(cdp: Pick<FixtureCdp, 'evaluate'>): Promise<unknown> {
+  return cdp.evaluate(`(()=>{
+    const section=Array.from(document.querySelectorAll('section[aria-label="Pull Requests"]'))
+      .find(e=>e.getBoundingClientRect().width>0&&e.querySelector('header p')?.textContent?.toLowerCase()==='test/fixture');
+    const root=section?.querySelector('.inflight-board');
+    const row=root?.querySelector('[data-pr="3"]');
+    const refresh=Array.from(section?.querySelectorAll('button')??[]).find(e=>e.textContent?.trim()==='Refresh');
+    return {board:Boolean(root),row:Boolean(row),selected:row?.getAttribute('aria-pressed')??null,detail:Boolean(root?.querySelector('[aria-label="PR 3"]')),refreshDisabled:refresh?.disabled??null};
+  })()`);
+}
 
 /** Observe the real feature promise beyond the coordinator's early abort reply.
  * This test-bundle transform changes neither the request, signal nor result.
@@ -82,16 +95,43 @@ export async function qualifyPendingRevocation(
   const primaryTitle = 'TEST deterministic pull request';
   const secondaryTitle = 'TEST secondary project pull request';
   const privatePresent = `Boolean(document.querySelector('.inflight-board,[aria-label="PR 3"]'))||[${JSON.stringify(primaryTitle)},${JSON.stringify(secondaryTitle)}].some(text=>document.body.innerText.includes(text))`;
-  await scenario.click(`${boardRoot()}?.querySelector('[data-pr="3"] .gutter .title')`);
+  const board = new VisualBoard(cdp, boardRoot());
+  // A prior pane change can still be refreshing this board. Let that real
+  // refresh finish before selecting the cached detail used by this scenario.
   await cdp.waitFor(
-    `${boardRoot()}?.querySelector('[aria-label="PR 3"]')&&(${hostButton('Refresh')})?.disabled===false`,
-    'cached private board and detail before the pending refresh'
+    `Boolean(${boardRoot()})&&(${hostButton('Refresh')})?.disabled===false`,
+    'cached private board ready before selecting its detail',
+    90_000
   );
+  // Move the real pointer first, as in the split-pane checks, then let the
+  // normal click helper revalidate stable geometry after hover effects.
+  const title = `${boardRoot()}?.querySelector('[data-pr="3"] .gutter .title')`;
+  await cdp.waitFor(`Boolean(${title})`, 'cached private board row before pointer movement');
+  await cdp.evaluate(
+    `(${title}).scrollIntoView({behavior:'instant',block:'center',inline:'nearest'})`
+  );
+  await board.point(title, 'hover');
+  await board.settle();
+  await scenario.click(title);
+  try {
+    await cdp.waitFor(
+      `${boardRoot()}?.querySelector('[aria-label="PR 3"]')&&(${hostButton('Refresh')})?.disabled===false`,
+      'cached private board and detail before the pending refresh'
+    );
+  } catch (error) {
+    // Preserve the failed condition without recording private board content.
+    const state = await cachedDetailDiagnostics(cdp).catch(() => null);
+    throw new Error(
+      `Cached detail was not ready: ${String(error)}; state=${JSON.stringify(state)}`,
+      {
+        cause: error,
+      }
+    );
+  }
   const before = (await scenario.audit()).length;
   await scenario.phase('passed', { holdOpenInventory: id, releaseOpenInventory: undefined });
   let released = false;
   try {
-    const board = new VisualBoard(cdp, boardRoot());
     await board.click(board.button('Refresh'));
     const started = await waitForAudit(
       scenario,

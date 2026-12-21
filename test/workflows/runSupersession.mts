@@ -27,6 +27,7 @@ export const HOST_EMULATED_SUPERSESSION_GROUP = SUPERSESSION_GROUP.replace(
 export const RUN_SUPERSESSION_POLICY = {
   // Automatic checks: the canonical expression, verbatim.
   canonical: [
+    'agent-debug-desktop-e2e',
     'announcements-content',
     'anthropic-compatible-status-e2e',
     'anthropic-env-portability',

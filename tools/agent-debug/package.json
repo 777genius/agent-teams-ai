@@ -1,0 +1,15 @@
+{
+  "name": "agent-teams-debug-tools",
+  "private": true,
+  "version": "0.0.0",
+  "engines": {
+    "node": ">=26.15.1 <27"
+  },
+  "dependencies": {
+    "@electron-stagewright/core": "0.12.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@playwright/mcp": "0.0.88",
+    "chrome-devtools-mcp": "1.17.0",
+    "playwright": "1.66.0"
+  }
+}

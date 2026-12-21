@@ -236,6 +236,10 @@ async function withholdOffscreenForecast(
 async function hoverForecastEnd(board: VisualBoard, target: string): Promise<void> {
   for (let step = 0; step <= 14; step++) {
     try {
+      // A narrow native window can leave the forecast under the sticky row
+      // gutter even though scrollIntoView considers it inside the scroller.
+      // Pan with real input before probing and hovering the visible target.
+      await board.revealTimelineTarget(target);
       await board.point(target, 'hover');
       return;
     } catch (error) {

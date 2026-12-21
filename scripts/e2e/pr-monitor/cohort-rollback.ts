@@ -89,6 +89,29 @@ function object(value: unknown): ObjectValue {
   assert(value && typeof value === 'object' && !Array.isArray(value), 'Expected an object');
   return value as ObjectValue;
 }
+
+/** Compare resolved packages while excluding mutable registry advisory text. */
+export function nonCohortDependencyGraph(lock: ObjectValue): Record<string, ObjectValue> {
+  return Object.fromEntries(
+    ['packages', 'snapshots'].map((section) => [
+      section,
+      Object.fromEntries(
+        Object.entries(object(lock[section]))
+          .filter(([id]) => !id.startsWith('@pr-monitor/'))
+          .map(([id, entry]) => [
+            id,
+            section === 'packages'
+              ? Object.fromEntries(
+                  Object.entries(object(entry)).filter(
+                    ([key, value]) => key !== 'deprecated' || typeof value !== 'string'
+                  )
+                )
+              : entry,
+          ])
+      ),
+    ])
+  );
+}
 export const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const parse = (value: string): ObjectValue => object(JSON.parse(value));
 

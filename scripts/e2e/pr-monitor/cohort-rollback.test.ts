@@ -41,6 +41,30 @@ const previousManifest = {
   })),
 };
 
+test('registry deprecation text does not hide changes to resolved dependencies', () => {
+  const baseline = {
+    packages: {
+      'tw-animate-css@1.4.0': { resolution: { integrity: 'sha512-pinned' } },
+      '@pr-monitor/core@0.2.0': { resolution: { integrity: 'cohort' } },
+    },
+    snapshots: { 'tw-animate-css@1.4.0': { dependencies: { example: '1.0.0' } } },
+  };
+  const withAdvisory = structuredClone(baseline);
+  const cssPackage: { resolution: { integrity: string }; deprecated?: string } =
+    withAdvisory.packages['tw-animate-css@1.4.0'];
+  cssPackage.deprecated = 'No longer maintained';
+  assert.deepEqual(nonCohortDependencyGraph(withAdvisory), nonCohortDependencyGraph(baseline));
+  assert.equal(cssPackage.deprecated, 'No longer maintained');
+  cssPackage.resolution.integrity = 'sha512-changed';
+  assert.notDeepEqual(nonCohortDependencyGraph(withAdvisory), nonCohortDependencyGraph(baseline));
+  cssPackage.resolution.integrity = 'sha512-pinned';
+  withAdvisory.snapshots['tw-animate-css@1.4.0'].dependencies.example = '2.0.0';
+  assert.notDeepEqual(nonCohortDependencyGraph(withAdvisory), nonCohortDependencyGraph(baseline));
+  const malformed = structuredClone(baseline);
+  Reflect.set(malformed.packages['tw-animate-css@1.4.0'], 'deprecated', { unexpected: true });
+  assert.notDeepEqual(nonCohortDependencyGraph(malformed), nonCohortDependencyGraph(baseline));
+});
+
 test('consumer selection retains exact peer/optional dependencies and only their existing patches', () => {
   const lock = {
     importers: {
