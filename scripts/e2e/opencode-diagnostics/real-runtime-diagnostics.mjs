@@ -909,13 +909,13 @@ export async function readCreateCheckDiagnostics(userData) {
                 'remote-post-commit',
                 'remote-prepare',
                 'remote-post-prepare',
-              ].includes(v.phase) || /^probe-(?:[1-9]|[1-9][0-9]|100)-(?:admit|dequeue|build-start|build-end|guard-start|guard-end|send-start|send-end|receive|reply|timeout|settled|after-await|lag-[0-9]{1,5})$/.test(v.phase) || /^probe-main-(?:[1-9]|[1-9][0-9]|100)-(?:enter|exit)$/.test(v.phase) || /^probe-sync-(?:rpc-(?:registry|retired|messages|capture|configuration|snapshot|changes|roster|identity|runtime|other)|verify)-[0-9]{1,5}$/.test(v.phase)) &&
+              ].includes(v.phase) || /^probe-(?:[1-9]|[1-9][0-9]|100)-(?:admit|dequeue|build-start|build-end|guard-start|guard-end|send-start|send-end|receive|reply|timeout|settled|after-await|lag-[0-9]{1,5})$/.test(v.phase) || /^probe-main-(?:[1-9]|[1-9][0-9]|100)-(?:enter|exit)$/.test(v.phase) || /^probe-sync-(?:rpc-(?:registry|retired|messages|capture|configuration|snapshot|changes|roster|identity|runtime|other)|verify|observe|guard|fence)-[0-9]{1,5}$/.test(v.phase) || /^probe-lock-(?:controller|cross)-(?:acquired|timeout|error)-[0-9]{1,4}-[0-9]{1,5}$/.test(v.phase)) &&
               Number.isSafeInteger(v.elapsedMs) &&
               v.elapsedMs >= 0 &&
               (v.phase.startsWith('probe-') || v.elapsedMs <= 86_400_000)
             ) {
               receipt.windowsPreallocationTimings.push(v);
-              if (receipt.windowsPreallocationTimings.length > 512) {
+              if (receipt.windowsPreallocationTimings.length > 1024) {
                 receipt.windowsPreallocationTimings.shift();
                 receipt.windowsPreallocationTimingsTruncated = true;
               }

@@ -298,6 +298,18 @@ function resolveLockOptions(options: FileLockOptions): Required<FileLockOptions>
   };
 }
 
+let testLockRows = 0;
+function testLockTiming(start: bigint, attempts: number, outcome: string): void {
+  if (process.platform !== 'win32' || testLockRows >= 128) return;
+  try {
+    const end = process.hrtime.bigint(), ms = Number((end - start) / 1_000_000n);
+    if (attempts <= 1 && ms < 100) return;
+    testLockRows++;
+    const phase = `probe-lock-cross-${outcome}-${Math.min(attempts, 9999)}-${Math.min(ms, 60000)}`;
+    process.stderr.write('legacy-agent-host: windows-preallocation ' + JSON.stringify({ phase, elapsedMs: Number(end / 1_000_000n) }) + '\n', () => {});
+  } catch {}
+}
+
 export function withFileLockSync<T>(
   filePath: string,
   fn: () => T,
@@ -308,12 +320,18 @@ export function withFileLockSync<T>(
   const deadline = Date.now() + resolvedOptions.acquireTimeoutMs;
   const token = resolvedOptions.preventLiveOwnerTakeover ? `strict-${randomUUID()}` : randomUUID();
   let owned: fs.Stats | null;
-  while (!(owned = tryAcquire(lockPath, resolvedOptions, token))) {
-    if (Date.now() >= deadline) {
-      throw new Error(`File lock timeout: ${filePath}`);
+  const testStart = process.hrtime.bigint();
+  let testAttempts = 0, testOutcome = 'error';
+  try {
+    while ((testAttempts++, !(owned = tryAcquire(lockPath, resolvedOptions, token)))) {
+      if (Date.now() >= deadline) {
+        testOutcome = 'timeout';
+        throw new Error(`File lock timeout: ${filePath}`);
+      }
+      sleepSync(Math.min(resolvedOptions.retryIntervalMs, Math.max(0, deadline - Date.now())));
     }
-    sleepSync(Math.min(resolvedOptions.retryIntervalMs, Math.max(0, deadline - Date.now())));
-  }
+    testOutcome = 'acquired';
+  } finally { testLockTiming(testStart, testAttempts, testOutcome); }
 
   try {
     // A lock fence is a verification boundary: no outer pass observation is reused inside.

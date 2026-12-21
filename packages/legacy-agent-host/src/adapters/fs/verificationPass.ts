@@ -38,15 +38,15 @@ let boundaries = 0;
 let failures = 0;
 
 // TEST-only bounded outer synchronous verification spans; no path or guard identity.
-let testVerificationRows = 0;
-function testVerificationTiming(start: bigint): void {
-  if (process.platform !== 'win32' || testVerificationRows >= 256) return;
+const testVerificationRows = { verify: 0, observe: 0, guard: 0, fence: 0 };
+function testVerificationTiming(start: bigint, kind: keyof typeof testVerificationRows = 'verify'): void {
+  if (process.platform !== 'win32' || testVerificationRows[kind] >= 128) return;
   try {
     const end = process.hrtime.bigint(), duration = Number((end - start) / 1_000_000n);
     if (duration < 100) return;
-    testVerificationRows++;
+    testVerificationRows[kind]++;
     process.stderr.write('legacy-agent-host: windows-preallocation ' + JSON.stringify({
-      phase: `probe-sync-verify-${Math.min(duration, 60000)}`, elapsedMs: Number(end / 1_000_000n)
+      phase: `probe-sync-${kind}-${Math.min(duration, 60000)}`, elapsedMs: Number(end / 1_000_000n)
     }) + '\n', () => {});
   } catch {}
 }
@@ -85,6 +85,7 @@ function pass<T>(run: () => T): T {
 
 /** Run `observe` with no pass: nothing inside it may be served from (or published into) a pass. */
 function isolated<T>(observe: () => T): { value: T; reusable: boolean } {
+  const testStart = process.platform === 'win32' ? process.hrtime.bigint() : undefined;
   const outerMemo = memo,
     outerDepth = depth,
     writesBefore = writes,
@@ -99,6 +100,7 @@ function isolated<T>(observe: () => T): { value: T; reusable: boolean } {
     // A write or boundary inside the observation invalidates everything seen before it.
     const unchanged = writes === writesBefore && boundaries === boundariesBefore;
     memo = outerMemo === undefined ? undefined : unchanged ? outerMemo : new Map();
+    if (testStart !== undefined) testVerificationTiming(testStart, 'observe');
   }
 }
 
@@ -140,7 +142,8 @@ export function passGuard(owner: object, run: () => void): void {
   if (memo === undefined) return run();
   if (memo.get(owner)?.has(GUARD)) return;
   const writesBefore = writes;
-  run();
+  const testStart = process.platform === 'win32' ? process.hrtime.bigint() : undefined;
+  try { run(); } finally { if (testStart !== undefined) testVerificationTiming(testStart, 'guard'); }
   const current = memo as Memo | undefined;
   if (writes !== writesBefore || current === undefined) return;
   let row = current.get(owner);
@@ -271,6 +274,7 @@ export function verificationInterval(around: 'other' | 'host-read' = 'other'): v
 
 /** File-lock fences and foreign work: the body starts without a pass, the outer resumes empty. */
 export function verificationFence<T>(run: () => T): T {
+  const testStart = process.platform === 'win32' ? process.hrtime.bigint() : undefined;
   const outerDepth = depth;
   boundaries++;
   memo = undefined;
@@ -281,6 +285,7 @@ export function verificationFence<T>(run: () => T): T {
     boundaries++;
     depth = outerDepth;
     memo = outerDepth > 0 ? new Map() : undefined;
+    if (testStart !== undefined) testVerificationTiming(testStart, 'fence');
   }
 }
 
