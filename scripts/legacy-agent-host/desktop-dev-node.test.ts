@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import { desktopDevEnvironment, desktopDevNode } from './desktop-dev-node.ts';
 
 test('dev Node is explicit and exactly pinned, and takes precedence in app PATH', () => {
-  assert.throws(() => desktopDevNode(undefined));
+  if (process.versions.node === '26.15.1') assert.equal(desktopDevNode(undefined), process.execPath);
+  else assert.throws(() => desktopDevNode(undefined), /absolute Desktop dev Node/);
   assert.throws(() => desktopDevNode('relative/node'));
   const dir = mkdtempSync(join(tmpdir(), 'TEST-desktop-dev-node-'));
   try {
