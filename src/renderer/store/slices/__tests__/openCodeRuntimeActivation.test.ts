@@ -3,8 +3,8 @@ import {
   createLoadingMultimodelCliStatus,
   getCliProviderStatusScopeKey,
 } from '@renderer/store/slices/cliInstallerSlice';
-import { hasEffectiveProviderLaunchAuthority } from '@renderer/utils/providerReadiness';
 import { invalidateContextScopedRequestEpoch } from '@renderer/store/utils/contextScopedRequestEpoch';
+import { hasEffectiveProviderLaunchAuthority } from '@renderer/utils/providerReadiness';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand/vanilla';
 
