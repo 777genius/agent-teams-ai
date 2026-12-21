@@ -229,19 +229,27 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     const provider = scope + ' [data-testid="team-model-selector-provider-nav-anthropic"]';
     await ui.scrollTo(provider, 'original Claude provider');
     await ui.click(provider, 'select original Claude provider');
-    const selector = scope + ' [data-testid="team-model-selector-model-option"]';
+    const picker = scope + ' [data-testid="team-model-selector-provider-tabs"]:has([data-testid="team-model-selector-provider-nav-anthropic"][data-state="active"]) + div';
+    const selector = picker + ' [data-testid="team-model-selector-model-grid"] [data-testid="team-model-selector-model-option"]';
+    await ui.waitRead(`(() => {
+      const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
+      const providers=[...document.querySelectorAll(${desktopJsLiteral(provider)})].filter(visible);
+      const grids=[...document.querySelectorAll(${desktopJsLiteral(picker + ' [data-testid="team-model-selector-model-grid"]')})].filter(visible);
+      return providers.length===1&&providers[0].getAttribute('data-state')==='active'&&grids.length===1;
+    })()`, 'original Anthropic picker selected');
     const model = await cdp.evaluate(`(() => {
-      const ids=[...document.querySelectorAll(${desktopJsLiteral(selector)})].map(e=>e.getAttribute('data-model-id'));
-      return ids.includes('claude-sonnet-4-6')?'claude-sonnet-4-6':ids.includes('sonnet')?'sonnet':null;
+      const ids=[...document.querySelectorAll(${desktopJsLiteral(selector)})].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;}).map(e=>e.getAttribute('data-model-id'));
+      const candidates=ids.filter(id=>id==='claude-sonnet-4-6'||id==='sonnet');
+      return candidates.length===1?candidates[0]:null;
     })()`);
     assert.ok(model === 'claude-sonnet-4-6' || model === 'sonnet', 'Original Sonnet 4.6 choice is required');
     const choice = selector + '[data-model-id=' + desktopJsLiteral(model) + ']';
     // Host hydration may relayout the chosen grid; unrelated provider spinners do not block it.
     await cdp.evaluate('delete window.__sonnetListStable');
     await ui.waitRead(windowsModelStabilityExpression(choice), 'original Claude model list stable');
-    await ui.scrollTo(choice, 'original Sonnet 4.6 model');
+    await ui.scrollTo(choice, 'original Sonnet 4.6 model', undefined, 12, { visibleOnly: true });
     await ui.click(choice, 'select original Sonnet 4.6 model');
-    await ui.waitRead(`document.querySelector(${desktopJsLiteral(choice)})?.getAttribute('aria-pressed')==='true'`,
+    await ui.waitRead(`(() => {const rows=[...document.querySelectorAll(${desktopJsLiteral(choice)})].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;});return rows.length===1&&rows[0].getAttribute('aria-pressed')==='true';})()`,
       'original Sonnet 4.6 retained');
     await ui.scrollTo(toggle, 'original configured Claude selector');
     await ui.click(toggle, 'collapse original configured Claude selector');

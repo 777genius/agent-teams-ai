@@ -40,6 +40,33 @@ test('model stability follows the selected grid, not an unrelated provider spinn
   assert.equal(read(), true);
 });
 
+test('model scrolling ignores hidden duplicates and refuses two visible targets', async () => {
+  for (const ambiguous of [false, true]) {
+    const scroller = { parentElement: null, scrollHeight: 800, clientHeight: 600,
+      getBoundingClientRect: () => ({ x: 0, top: 0, bottom: 600, width: 800 }) };
+    const card = (visible: boolean) => ({ parentElement: scroller,
+      getBoundingClientRect: () => visible
+        ? { x: 20, y: 100, top: 100, bottom: 140, width: 100, height: 40 }
+        : { x: 0, y: 0, top: 0, bottom: 0, width: 0, height: 0 } });
+    const cards = [card(false), card(true), ...(ambiguous ? [card(true)] : [])];
+    let sends = 0;
+    const ui = createDesktopUiControls({
+      async evaluate(expression) {
+        const result = runInNewContext(expression, { innerWidth: 800, innerHeight: 600,
+          getComputedStyle: () => ({ overflowY: 'auto' }),
+          document: { documentElement: scroller, querySelectorAll: () => cards } });
+        if (result === null) throw new Error('ambiguous target');
+        return result;
+      },
+      async send() { sends++; },
+    }, { assertOwnedRenderer() {}, step() {} });
+    const action = ui.scrollTo('[data-model-id="sonnet"]', 'model', undefined, 12, { visibleOnly: true });
+    if (ambiguous) await assert.rejects(action, /ambiguous target/);
+    else await action;
+    assert.equal(sends, 0, 'no input is dispatched for an already visible or ambiguous target');
+  }
+});
+
 test('native Windows focus observation never enables Chromium focus emulation', async () => {
   const calls: string[] = [];
   const cdp = { send: async (method: string) => { calls.push(method); },
