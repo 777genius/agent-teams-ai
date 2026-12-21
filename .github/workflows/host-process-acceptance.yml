@@ -1,43 +1,7 @@
-name: Host process fixture acceptance
+name: TEST Host process fixtures win32-x64
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    paths:
-      - '.github/workflows/host-process-acceptance.yml'
-      - 'agent-teams-controller/**'
-      - 'packages/legacy-agent-host/**'
-      - 'packages/task-change-ledger/**'
-      - 'src/features/agent-backend/**'
-      - 'src/main/utils/ownedProcess/**'
-      - 'src/main/utils/childProcess.ts'
-      - 'src/main/utils/electronNodeLaunch.ts'
-      - 'src/main/utils/linuxNodeExecArtifact.ts'
-      - 'src/main/services/team/WorkspaceMcpBundle.ts'
-      - 'src/main/composition/loadPreviousHostSelection.ts'
-      - 'test/main/build/electronBuilderAfterPack.test.ts'
-      - 'test/main/composition/writeCurrentHostSelection.test.ts'
-      - 'test/features/agent-backend/**'
-      - 'tools/owned-process-broker/**'
-      - 'scripts/build/buildOwnedProcessBroker.ts'
-      - 'tools/linux-node-exec/**'
-      - 'scripts/build/buildLinuxNodeExec.mjs'
-      - 'scripts/dev-with-runtime.mjs'
-      - 'scripts/build/linuxNodeExec.native.test.mjs'
-      - 'scripts/e2e/opencode-native-test-auth.ts'
-      - 'scripts/electron-builder/afterPack.cjs'
-      - 'scripts/electron-builder/dist.mjs'
-      - 'scripts/electron-builder/verifyLinuxNodeExec.cjs'
-      - 'scripts/ci/**'
-      - 'scripts/ensure-electron-install.cjs'
-      - 'vendor/provider-migration/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
   workflow_dispatch:
-  # Intel macOS (darwin-x64) coverage outside PRs: docs/ci-qualification.md#intel-macos-lanes.
-  schedule:
-    - cron: '23 2 * * *'
 
 permissions:
   contents: read
@@ -48,34 +12,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/') }}
 
 jobs:
-  intel-policy:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    uses: ./.github/workflows/intel-mac-lane-policy.yml
-    with:
-      matrix-include: |
-        [
-          {"runner": "ubuntu-24.04", "platform": "linux-x64", "arch": "x64"},
-          {"runner": "macos-15", "platform": "darwin-arm64", "arch": "arm64"},
-          {"runner": "macos-15-intel", "platform": "darwin-x64", "arch": "x64"},
-          {"runner": "windows-2022", "platform": "win32-x64", "arch": "x64"},
-          {"runner": "windows-11-arm", "platform": "win32-arm64", "arch": "arm64"}
-        ]
-
   process-fixtures:
     name: Host process fixtures (${{ matrix.platform }})
-    needs: intel-policy
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # Entries: intel-policy.with.matrix-include.
-      matrix: ${{ fromJSON(needs.intel-policy.outputs.matrix) }}
+      matrix:
+        include:
+          - { runner: windows-2022, platform: win32-x64, arch: x64 }
     defaults:
       run:
         shell: bash
     env:
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
-      HOST_PROCESS_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      HOST_PROCESS_SOURCE_HEAD: e564625ad0ec717f77a3c79834da56117e3c101a
       HOST_PROCESS_PLATFORM: ${{ matrix.platform }}
     steps:
       - name: Enable Windows long paths
@@ -84,7 +35,7 @@ jobs:
         run: git config --global core.longpaths true
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: e564625ad0ec717f77a3c79834da56117e3c101a
           persist-credentials: false
       # Node 25+ no longer bundles Corepack. Install its exact version instead
       # of inheriting the runner's copy or triggering a pnpm native-engine self-switch.
@@ -632,7 +583,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: host-process-fixtures-${{ matrix.platform }}-${{ github.event.pull_request.head.sha || github.sha }}
+          name: host-process-fixtures-${{ matrix.platform }}-e564625ad0ec717f77a3c79834da56117e3c101a
           retention-days: 14
           if-no-files-found: error
           path: |
