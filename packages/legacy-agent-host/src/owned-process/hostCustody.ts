@@ -86,8 +86,16 @@ let allocateProbeOrdinal = 0;
 function allocateProbe(): ((event: string) => void) | undefined {
   if (process.platform !== 'win32' || allocateProbeOrdinal >= 100) return;
   const ordinal = ++allocateProbeOrdinal;
-  return event => { try { process.stderr.write('legacy-agent-host: windows-preallocation ' +
-    JSON.stringify({ phase: `probe-${ordinal}-${event}`, elapsedMs: Math.round(performance.now()) }) + '\n', () => {}); } catch {} };
+  const clock = () => Number(process.hrtime.bigint() / 1_000_000n);
+  const record = (event: string) => { try { process.stderr.write('legacy-agent-host: windows-preallocation ' +
+    JSON.stringify({ phase: `probe-${ordinal}-${event}`, elapsedMs: clock() }) + '\n', () => {}); } catch {} };
+  let last = clock(), lagRows = 0;
+  const timer = setInterval(() => {
+    const now = clock(), lag = now - last - 250; last = now;
+    if (lag >= 250 && lagRows++ < 32) record(`lag-${Math.min(60000, lag)}`);
+  }, 250);
+  timer.unref();
+  return event => { if (event === 'settled') clearInterval(timer); record(event); };
 }
 
 interface NativeAdmission {
@@ -235,6 +243,7 @@ export class HostCustodyClient {
     const remaining = Math.floor(deadline - now);
     const queued = this.admissions.control.length + this.admissions.work.length;
     const refused = () => {
+      probe?.('settled');
       qualification?.confirm(true);
       return Promise.resolve<HostCustodyReply>({ status: 'refused' });
     };
