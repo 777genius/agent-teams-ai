@@ -85,6 +85,16 @@ for (const [name, job] of Object.entries(deferredJobs)) {
   });
 }
 
+test('Linux native proof installs with workspace Node before selecting Host Node', () => {
+  const job = jobBody(workflow('sentry-owned-process-native'), 'linux-registered');
+  const workspaceNode = job.indexOf('node-version-file: .node-version');
+  const install = job.indexOf('node ./scripts/ci/install-dependencies-with-retry.mjs');
+  const hostNode = job.indexOf('node-version: 24.21.0');
+  const hostGate = job.indexOf('name: Genuine Host Node pidfs and cold-original gates');
+  assert.ok(workspaceNode >= 0 && workspaceNode < install, 'Frozen workspace install must use the root Node pin');
+  assert.ok(install < hostNode && hostNode < hostGate, 'Host proof must select its pinned Node after installation');
+});
+
 test('Windows console Electron GUI stages pinned prerequisites before boot', () => {
   // This policy test runs before dependencies are installed. Inspect the YAML
   // job/step structure by indentation, not comments or another job's text.
