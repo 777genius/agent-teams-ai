@@ -1,8 +1,8 @@
 /** Original visible source Install/Update/Repair, four native inputs and same-profile cold history. */
 import assert from 'node:assert/strict';
-import { constants } from 'node:fs'; import { createHash } from 'node:crypto';
-import { lstat, open, readdir, readlink, realpath, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net'; import { performance } from 'node:perf_hooks';
+import { createHash } from 'node:crypto';
+import { lstat, readdir, readlink, realpath, writeFile } from 'node:fs/promises';
+import { performance } from 'node:perf_hooks';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
@@ -20,6 +20,7 @@ import { waitFor } from '../e2e/release-updater/cdp.mts';
 import { fileDigest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts'; import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
 import { readDesktopNativeHostProcesses, readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
+import { originalCmdline, readJson, reservePort, SnapshotChanged } from './desktop-source-selection-observation.ts';
 import { assertDesktopSourceChildClassified, assertStableDesktopSourceChildren } from './desktop-source-process-snapshot.ts';
 import { linuxProcessIdentity, originalLinuxProcessPresent, snapshotLinuxProcesses, startRetainedOpenCodeApp,
   testNamespaceLinuxProcesses } from './desktop-retained-opencode-app.ts';
@@ -37,55 +38,6 @@ type Birth = ReturnType<typeof linuxProcessIdentity>;
 type Marker = (typeof SOURCE_SELECTION_MARKERS)[number];
 const binding = (value: unknown) => normalizeBinding(record(value) as unknown as RuntimeBinding);
 const birthKey = (value: Birth) => `${value.pid}:${value.birth}`;
-
-/** A discarded observation may be reread only by the existing bounded poll. */
-class SnapshotChanged extends Error {}
-
-/** Bounded original-file snapshots only; no Host store constructor or recovery is invoked. */
-async function readJson(path: string, maximum = 8 * 1024 * 1024): Promise<Row> {
-  const before = await lstat(path, { bigint: true });
-  assert.ok(before.isFile() && !before.isSymbolicLink() && before.nlink === 1n &&
-    before.size <= BigInt(maximum));
-  assert.equal(await realpath(path), path);
-  const same = (value: typeof before) => {
-    assert.ok(value.isFile() && !value.isSymbolicLink() && value.nlink <= 1n &&
-      value.size <= BigInt(maximum), 'original JSON path remains a bounded regular file');
-    for (const key of ['dev', 'ino', 'size', 'mode', 'nlink', 'uid', 'mtimeNs', 'ctimeNs'] as const)
-      if (value[key] !== before[key]) throw new SnapshotChanged('Original JSON snapshot changed');
-  };
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    same(await file.stat({ bigint: true }));
-    const bytes = Buffer.alloc(Number(before.size) + 1);
-    let offset = 0;
-    while (offset < bytes.length) {
-      const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset);
-      if (bytesRead === 0) break;
-      offset += bytesRead;
-    }
-    assert.equal(BigInt(offset), before.size);
-    same(await file.stat({ bigint: true })); same(await lstat(path, { bigint: true }));
-    assert.equal(await realpath(path), path);
-    return record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, offset))));
-  } finally { await file.close(); }
-}
-
-async function originalCmdline(pid: number): Promise<string[]> {
-  const file = await open('/proc/' + pid + '/cmdline', constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    const bytes = Buffer.alloc(8193);
-    let offset = 0;
-    while (offset < bytes.length) {
-      const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset);
-      if (bytesRead === 0) break;
-      offset += bytesRead;
-    }
-    assert.ok(offset <= 8192, 'bounded original native command line');
-    const argv = bytes.subarray(0, offset).toString('utf8').split('\0');
-    if (argv.at(-1) === '') argv.pop();
-    return argv;
-  } finally { await file.close(); }
-}
 
 async function sourceIndex(root: string, allowMissing = false, observed?: () => void) {
   const path = join(root, 'hoststore/runtime-sources/index.json');
@@ -119,16 +71,6 @@ async function managementRows(root: string) {
     assert.equal(name, managementDigest(parsed.commandId) + '.json'); selected.push(parsed);
   }
   return selected;
-}
-
-async function reservePort(port = 0) {
-  const server = createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject); server.listen(port, '127.0.0.1', resolve);
-  });
-  const address = server.address(); assert.ok(address && typeof address !== 'string');
-  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  return address.port;
 }
 
 function sessionIdentity(session: Row) {
