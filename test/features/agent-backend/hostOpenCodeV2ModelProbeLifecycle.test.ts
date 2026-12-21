@@ -312,6 +312,7 @@ async function fixture(mode: 'http' | 'custody' | 'stop-unknown' | 'final-cut' |
     heldSignal: () => heldSignal,
     openRead: {
       entered: openEntered.promise,
+      observed: () => ({ session: openResponses.has('session'), mcp: openResponses.has('mcp') }),
       cancelled: openCancelled,
       failSession() {
         const response = openResponses.get('session'); assert.ok(response);
@@ -398,8 +399,23 @@ test.each(['absent', 'healthy', 'throws'] as const)(
   };
   const f = await fixture('open-read-failed');
   try {
-    const running = f.start(); void running.then(() => { runSettled = true; }, () => { runSettled = true; });
-    await within(f.openRead.entered, 'original session and MCP HTTP');
+    const running = f.start();
+    let probeOutcome: 'pending' | 'resolved' | 'rejected' = 'pending';
+    void running.then(() => { runSettled = true; probeOutcome = 'resolved'; },
+      () => { runSettled = true; probeOutcome = 'rejected'; });
+    try {
+      await within(f.openRead.entered, 'original session and MCP HTTP');
+    } catch (error) {
+      console.error('TEST_OPEN_READ_OBSERVATION', JSON.stringify({
+        routes: f.openRead.observed(), owners, calls: {
+          session: calls.filter(value => value === 'session').length,
+          permissions: calls.filter(value => value === 'permissions').length,
+          plugins: calls.filter(value => value === 'plugins').length,
+          mcp: calls.filter(value => value === 'mcp').length,
+        }, probeOutcome,
+      }));
+      throw error;
+    }
     expect(owners).toBe(2); expect(disposals).toEqual([1]);
     f.openRead.failSession();
     await expect(within(failedRead.promise, 'original failed session read')).resolves.toMatchObject({ code: 'invalid_response' });
