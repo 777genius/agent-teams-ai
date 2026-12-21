@@ -3,7 +3,6 @@ import { createDesktopReadWait, projectDesktopSidebarFacts, projectDesktopUnavai
 import { PROVIDER_LAUNCH_AUTHORITY_MARKER_ATTRIBUTE, PROVIDER_LAUNCH_AUTHORITY_MARKER_LIMIT,
   readProviderLaunchAuthorityMarker, UNKNOWN_PROVIDER_LAUNCH_AUTHORITY_MARKER
 } from '../../src/shared/utils/providerLaunchAuthorityMarker.ts';
-
 const literalEscapes: Readonly<Record<string, string>> = {
   '<': '\\u003c',
   '>': '\\u003e',
@@ -22,7 +21,6 @@ export function desktopJsLiteral(value: unknown): string {
   if (typeof serialized !== 'string') throw new TypeError('TEST CDP value is not JSON-serializable');
   return serialized.replace(/[<>\b\f\n\r\t\0\u2028\u2029]/g, (char) => literalEscapes[char]!);
 }
-
 export interface UiCdpPort {
   evaluate(expression: string): Promise<unknown>;
   send(method: string, params?: Record<string, unknown>): Promise<unknown>;
