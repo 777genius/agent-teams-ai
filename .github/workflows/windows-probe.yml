@@ -1,0 +1,225 @@
+name: TEST exact V2 source selection
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  opencode-source-selection-desktop:
+    name: Host OpenCode V1 and V2 source selection Desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      AGENT_TEAMS_INSTALL_PROFILE: node-ci
+      OPENCODE_V2_TEST_SOURCE_HEAD: e6465671e95ea74cb962220fa0e9f4c2b5753abb
+      OPENCODE_V2_TEST_PLATFORM: linux-x64
+    steps:
+      - name: Bind private TEST receipt paths after runner allocation
+        run: |
+          set -euo pipefail
+          printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'OPENCODE_V2_EMBEDDED_INPUTS_RECEIPT=%s/opencode-source-selection-v2-embedded-inputs.json\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v6
+        with:
+          ref: e6465671e95ea74cb962220fa0e9f4c2b5753abb
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install private Linux desktop session prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb dbus-x11 gnome-keyring libsecret-1-0 libglib2.0-bin
+      - name: Install frozen workspace and original Electron
+        run: |
+          set -euo pipefail
+          node scripts/ci/install-dependencies-with-retry.mjs
+          node scripts/ensure-electron-install.cjs --strict
+      - name: Rebuild original SQLite for the pinned Electron ABI
+        timeout-minutes: 10
+        run: |
+          node -e "require('node:assert/strict').equal(require('electron/package.json').version, '44.10.1')"
+          pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
+      - name: Capture repository Node for Desktop dev tools
+        run: echo "LEGACY_DESKTOP_DEV_NODE=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
+      - name: Restore the exact Host runtime for the original proof
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
+      - name: Build existing Host and stage checksum-pinned current V2 base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pnpm --filter @agent-teams/legacy-agent-host build
+          node scripts/stage-runtime.mjs --platform linux-x64
+      - name: Check existing strict source-selection script project and changed files
+        run: |
+          set -euo pipefail
+          pnpm typecheck:legacy-host-scripts
+          pnpm lint:fast:files -- \
+            scripts/legacy-agent-host/prepare-opencode-source-selection.ts \
+            scripts/legacy-agent-host/opencode-v2-next-cli.ts \
+            scripts/legacy-agent-host/desktop-runtime-source-selection.native.ts \
+            scripts/legacy-agent-host/desktop-runtime-source-selection.ts \
+            scripts/legacy-agent-host/desktop-retained-opencode-app.ts \
+            scripts/legacy-agent-host/desktop-retained-opencode-app-profile.ts \
+            scripts/legacy-agent-host/desktop-retained-opencode-app-profile.test.ts \
+            scripts/e2e/pr-monitor/linux-session.ts \
+            scripts/legacy-agent-host/desktop-retained-opencode-model.ts \
+            scripts/legacy-agent-host/desktop-retained-opencode-model.test.ts
+          node --test scripts/legacy-agent-host/desktop-opencode-v2-fixture.test.ts
+          node --test scripts/legacy-agent-host/desktop-retained-opencode-model.test.ts scripts/legacy-agent-host/desktop-retained-opencode-app-profile.test.ts scripts/legacy-agent-host/desktop-retained-open-diagnostics.test.ts scripts/e2e/pr-monitor/keyring-readiness.test.ts
+      - name: Prepare existing verified V2 graph and original Bun
+        run: node --import tsx scripts/legacy-agent-host/prepare-opencode-v2-native.ts
+      - name: Stage exact OpenCode V1 and V2 source packages and existing TEST package manager
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          selected_inputs="$(mktemp -d "$RUNNER_TEMP/TEST-opencode-source-inputs-XXXXXX")"
+          printf '{"name":"test-opencode-source-inputs","private":true}\n' > "$selected_inputs/package.json"
+          pnpm --dir "$selected_inputs" add --ignore-scripts --save-exact opencode-ai@1.19.4 opencode-linux-x64@1.19.4 corepack@0.36.0
+          selected_v2_a="$(mktemp -d "$RUNNER_TEMP/TEST-opencode-source-v2-a-XXXXXX")"
+          selected_v2_b="$(mktemp -d "$RUNNER_TEMP/TEST-opencode-source-v2-b-XXXXXX")"
+          printf '{"name":"test-opencode-source-v2-a","private":true}\n' > "$selected_v2_a/package.json"
+          printf '{"name":"test-opencode-source-v2-b","private":true}\n' > "$selected_v2_b/package.json"
+          pnpm --dir "$selected_v2_a" add --ignore-scripts --save-exact @opencode/cli@2.0.21 @opencode/cli-linux-x64@2.0.21 corepack@0.36.0
+          # Captured-host V2 Install/Update follows npm latest (as on main); stage that exact release once.
+          next_v2="$(node scripts/legacy-agent-host/opencode-v2-next-cli.ts)"
+          pnpm --dir "$selected_v2_b" add --ignore-scripts --save-exact "@opencode/cli@$next_v2" "@opencode/cli-linux-x64@$next_v2"
+          printf 'OPENCODE_V1_UI_ORIGINAL_PACKAGES=%s\nOPENCODE_V2_UI_ORIGINAL_PACKAGES=%s\nOPENCODE_V2_UI_NEXT_PACKAGES=%s\nOPENCODE_V2_UI_NEXT_VERSION=%s\n' "$selected_inputs" "$selected_v2_a" "$selected_v2_b" "$next_v2" >> "$GITHUB_ENV"
+          LEGACY_LINUX_CHILD_EXEC_GO=1 node packages/legacy-agent-host/scripts/buildLinuxProcessNativeArtifact.ts \
+            --linux-child-exec "$selected_inputs/linux-child-exec" "$(command -v cc)" "$(command -v readelf)" \
+            > "$selected_inputs/linux-child-exec-selection.json"
+          node --input-type=module - "$selected_inputs/linux-child-exec-selection.json" <<'NODE'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
+          import { dirname, join } from 'node:path';
+          const pin = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          assert.deepEqual(Object.keys(pin).sort(), ['binarySha256', 'manifestPath', 'manifestSha256']);
+          assert.equal(pin.manifestPath, join(dirname(process.argv[2]), 'linux-child-exec/manifest.json'));
+          assert.equal(realpathSync(pin.manifestPath), pin.manifestPath);
+          const digest = path => createHash('sha256').update(readFileSync(path)).digest('hex');
+          assert.match(pin.manifestSha256, /^[a-f0-9]{64}$/);
+          assert.equal(digest(pin.manifestPath), pin.manifestSha256);
+          const manifest = JSON.parse(readFileSync(pin.manifestPath, 'utf8'));
+          assert.equal(manifest.protocol, 'linux-child-exec-v1');
+          assert.equal(manifest.sourceSha256, digest('packages/legacy-agent-host/native/linux-child-exec.c'));
+          assert.equal(manifest.binarySha256, pin.binarySha256);
+          assert.equal(digest(join(dirname(pin.manifestPath), 'linux-child-exec')), pin.binarySha256);
+          assert.ok(!/[\r\n]/.test(pin.manifestPath));
+          appendFileSync(process.env.GITHUB_ENV, `LEGACY_LINUX_CHILD_EXEC_MANIFEST=${pin.manifestPath}\nLEGACY_LINUX_CHILD_EXEC_SHA256=${pin.manifestSha256}\n`);
+          NODE
+      - name: Exercise original V2 download support Install Update and healthy Repair once
+        env:
+          OPENCODE_V2_UI_SOURCE_SELECTION_GO: '1'
+          OPENCODE_SOURCE_SELECTION_PACKAGES: ${{ env.OPENCODE_V2_UI_ORIGINAL_PACKAGES }}
+          OPENCODE_V2_UI_SOURCE_INPUTS_RECEIPT: ${{ runner.temp }}/opencode-source-selection-v2-inputs.json
+          OPENCODE_SOURCE_SELECTION_RECEIPT: ${{ runner.temp }}/opencode-source-selection-v2.json
+        run: |
+          set -euo pipefail
+          node scripts/legacy-agent-host/prepare-opencode-source-selection.ts
+          dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --opencode-source-selection 2>&1 | tee "$RUNNER_TEMP/opencode-source-selection-v2.log"
+      - name: Require original V2 source owners Repair member selection and cold history
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          import { readNativeProviderArtifact } from './packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
+          const r = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'opencode-source-selection-v2.json'), 'utf8'));
+          const provider = await readNativeProviderArtifact(process.cwd());
+          assert.equal(r.kind, 'TEST_NATIVE_OPENCODE_SOURCE_SELECTION_DESKTOP');
+          assert.equal(r.sourceHead, process.env.OPENCODE_V2_TEST_SOURCE_HEAD);
+          assert.equal(r.platform, 'linux-x64'); assert.equal(r.generation, 'v2');
+          assert.equal(r.status, 'PASS'); assert.equal(r.cleanup, true);
+          assert.deepEqual(r.cleanupErrors, []); assert.deepEqual(r.modelFailures, []);
+          assert.equal(r.releaseQualified, false); assert.equal(r.vendorAuthQualified, false);
+          assert.equal(r.build.providerDigest, provider.sha256);
+          assert.equal(r.inputs.kind, 'TEST_DESKTOP_V2_SOURCE_INPUTS'); assert.equal(r.inputs.status, 'READY');
+          const nextCli = process.env.OPENCODE_V2_UI_NEXT_VERSION;
+          assert.match(nextCli ?? '', /^2\.\d+\.\d+$/);
+          assert.equal(r.inputs.v2.version, '2.0.21'); assert.equal(r.inputs.next.version, nextCli);
+          assert.equal(r.inputs.next.packageName, '@opencode/cli-linux-x64');
+          assert.equal(r.inputs.engine.version, '2.1.4');
+          assert.match(r.inputs.v2.sha256, /^[a-f0-9]{64}$/); assert.match(r.inputs.next.executableSha256, /^[a-f0-9]{64}$/);
+          assert.equal(r.inputs.next.integrity, r.inputs.next.nativeIntegrity);
+          const markers = ['TEST_SOURCE_INSTALL_B', 'TEST_SOURCE_PATH_A', 'TEST_SOURCE_LIVE_A', 'TEST_SOURCE_UPDATE_B'];
+          assert.deepEqual(r.businessInputs, markers);
+          assert.deepEqual(r.modelObservations.filter(row => row.marker).map(row => row.marker), markers);
+          assert.ok(r.modelObservations.length <= 32);
+          assert.ok(r.modelObservations.every(row => row.owner === 'host' && (row.marker || row.sourcePreflight === true)));
+          assert.deepEqual(r.namespaces.map(row => row.initial), ['missing', 'path']);
+          assert.ok(r.namespaces.every(row => row.status === 'PASS' && row.cleanup.every(command => !command.resourceHeld)));
+          const [install, update] = r.namespaces;
+          for (const phase of r.namespaces) {
+            assert.equal(phase.configuration.index.records.length, 1);
+            assert.equal(phase.configuration.selected.intent, 'configuration');
+            assert.equal(phase.configuration.selected.candidate.nativeCli, undefined);
+            assert.deepEqual(phase.configuration.selected.candidate.executable, r.inputs.engine.bun);
+            assert.equal(phase.before.installed, true); assert.equal(phase.before.state, 'ready');
+            assert.equal(phase.before.engineVersion, '2.1.4'); assert.equal(phase.before.v2Support, 'ready');
+          }
+          assert.deepEqual(install.before.maintenance, { generation: 'v2', kind: 'missing', engineVersion: '2.1.4' });
+          assert.equal(install.publication.index.records.length, 2);
+          assert.equal(install.publication.selected.previousRevision, install.configuration.selected.revision);
+          assert.equal(install.publication.selected.candidate.nativeCli.version, nextCli);
+          assert.equal(install.publication.selected.candidate.sourceKind, 'app-managed');
+          assert.equal(install.teams.length, 1); assert.equal(install.appEpochs.length, 1);
+          assert.deepEqual(update.before.maintenance, { generation: 'v2', kind: 'installed', cliVersion: '2.0.21', engineVersion: '2.1.4', support: 'required' });
+          assert.equal(update.publicationA.index.records.length, 2);
+          assert.equal(update.publicationA.selected.previousRevision, update.configuration.selected.revision);
+          assert.equal(update.publicationA.selected.candidate.sourceKind, 'path');
+          assert.equal(update.publicationA.selected.candidate.nativeCli.version, '2.0.21');
+          assert.equal(update.publicationB.index.records.length, 3);
+          assert.equal(update.publicationB.selected.candidate.sourceKind, 'app-managed');
+          assert.equal(update.publicationB.selected.candidate.nativeCli.version, nextCli);
+          assert.equal(update.publicationB.selected.previousRevision, update.publicationA.selected.revision);
+          assert.deepEqual(update.publicationB.index.records.slice(0, 2), update.publicationA.index.records);
+          assert.equal(update.repair.verified, true); assert.equal(update.repair.newInstance, false);
+          assert.equal(update.repair.samePublication, true);
+          assert.equal(update.repair.completed.sourceRevision, update.publicationB.selected.revision);
+          assert.equal(update.repair.completed.loading, false);
+          assert.deepEqual(update.repair.support.embedded, update.publicationB.selected.candidate.embedded);
+          assert.deepEqual(update.publicationA.selected.candidate.embedded, update.publicationB.selected.candidate.embedded);
+          assert.equal(update.teams.length, 2); assert.equal(update.appEpochs.length, 2);
+          assert.equal(update.retainedAAfterUpdate.runtime.inputs.length, 2);
+          assert.deepEqual(update.retainedAAfterUpdate.native, update.teams[0].native);
+          assert.equal(update.cold.originalProfile, true); assert.equal(update.cold.historyEqual, true);
+          assert.equal(update.cold.callsAfter, update.cold.callsBefore);
+          assert.deepEqual(update.cold.sourceIndex, update.publicationB.index);
+          for (const selected of [install.publication.selected, update.publicationA.selected, update.publicationB.selected]) {
+            assert.equal(selected.candidate.nativeCli.generation, 'v2');
+            assert.equal(selected.candidate.embedded.version, '2.1.4');
+            assert.deepEqual(selected.candidate.executable, r.inputs.engine.bun);
+          }
+          assert.equal(r.metadataLineages.length, 3);
+          assert.ok(r.metadataLineages.every(row => row.lineage.live.length === 0 &&
+            row.lineage.profileHashes.length <= 3 && row.lineage.partitions.length > 0));
+          assert.ok(r.metadataLineages.reduce((sum, row) => sum + row.lineage.events.length, 0) <= 128);
+          assert.ok(r.originalNativeBirths.length > 0 && r.originalNativeBirths.length <= 64);
+          NODE
+      - name: Preserve source-selection receipts and failure diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-source-selection-desktop-e6465671e95ea74cb962220fa0e9f4c2b5753abb
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/opencode-source-selection-*.json
+            ${{ runner.temp }}/opencode-source-selection-*.log
+            ${{ runner.temp }}/TEST-opencode-source-inputs-*/linux-child-exec-selection.json
+            ${{ runner.temp }}/TEST-opencode-source-inputs-*/linux-child-exec/**
+            ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.json
+            ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.log
+            ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.png
+            ${{ runner.temp }}/TEST-desktop-backend-*/userData/logs/app-errors.ndjson
+            ${{ runner.temp }}/TEST-desktop-backend-*/userData/logs/app-errors.1.ndjson
+            ${{ runner.temp }}/TEST-desktop-backend-*/userData/opencode-bridge/diagnostics/latest.json
+            ${{ runner.temp }}/TEST-desktop-backend-*/userData/opencode-bridge/diagnostics/events.ndjson
