@@ -130,6 +130,8 @@ export const desktopProofIntegrationSources = [
   'scripts/legacy-agent-host/desktop-proof-ui-sources.ts',
   'scripts/legacy-agent-host/desktop-runtime-source-fixture.ts',
   'scripts/legacy-agent-host/desktop-dev-node.ts',
+  'scripts/legacy-agent-host/desktop-dev-custody.ts',
+  'scripts/legacy-agent-host/desktop-ipc-pair.ts',
   'scripts/legacy-agent-host/desktop-ui-controls.ts',
   'scripts/legacy-agent-host/desktop-update-notice.ts',
   'scripts/stage-opencode-console-wrapper.mjs',

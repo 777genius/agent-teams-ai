@@ -90,6 +90,8 @@ jobs:
           headers=$(node -p "require('path').resolve(require('path').dirname(process.execPath),'../include/node')")
           node packages/legacy-agent-host/scripts/qualifyLinuxProcessNative.ts "$RUNNER_TEMP/TEST-linux-node26-$GITHUB_RUN_ID" "$(command -v cc)" "$(command -v readelf)" "$headers" | tee native-evidence/linux-node26.log
           cp -R "$RUNNER_TEMP/TEST-linux-node26-$GITHUB_RUN_ID" native-evidence/node26
+      - name: Capture repository Node for Desktop acceptance
+        run: echo "LEGACY_DESKTOP_DEV_NODE=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: 24.21.0

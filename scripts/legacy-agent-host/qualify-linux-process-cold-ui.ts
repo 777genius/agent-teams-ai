@@ -144,6 +144,7 @@ export async function qualifyLinuxProcessColdUi(input: {
     execFileSync(node.path, [join(import.meta.dirname, 'desktop-backend-smoke.ts')], {
       cwd: repository, stdio: ['ignore', log, log], env: {
         HOME: join(output, 'home'), TMPDIR: join(output, 'tmp'), PATH: dirname(node.path) + ':/usr/bin:/bin', NO_COLOR: '1',
+        LEGACY_DESKTOP_DEV_NODE: process.env.LEGACY_DESKTOP_DEV_NODE,
         LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_PROCESS_COLD_UI_GO: '1', LEGACY_DESKTOP_PROOF_MODE: 'process-cold-ui',
         LEGACY_DESKTOP_PROCESS_CAPTURE_PATH: capture.path, LEGACY_DESKTOP_PROCESS_CAPTURE_SHA256: capture.sha256,
         LEGACY_DESKTOP_NODE_SHA256: node.sha256, LEGACY_DESKTOP_HOST_ENTRY_SHA256: host.sha256,

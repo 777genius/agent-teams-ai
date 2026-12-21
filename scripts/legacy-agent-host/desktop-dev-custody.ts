@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { execFileSync, type ChildProcess } from 'node:child_process';
+import { readFileSync, readlinkSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { command, processTable, type ProcessIdentity } from './desktop-backend-observations.ts';
+import { findIpcPair, linuxIpcEndpoints, macIpcEndpoints } from './desktop-ipc-pair.ts';
+
+export interface DesktopDevCustody {
+  readonly launcherGroup: number;
+  readonly desktopGroup: number;
+  capture(): boolean;
+  assertLive(): void;
+  assertAbsent(): void;
+}
+interface Input { app: ChildProcess; launcherGroup: number; launcherIdentity: string; repo: string; devNode: string; port: number; noSandbox: boolean }
+interface Captured { dev: ProcessIdentity; supervisor: ProcessIdentity; chain: (ProcessIdentity & { birth: string })[]; devBirth: string; supervisorBirth: string; ipc: string }
+
+// OS-specific Host custody and live descriptor observation are outside the
+// shared finite-command contract; the TEST harness owns these bounded probes.
+const probe = (file: string, args: string[]) => execFileSync(file, args, {
+  encoding: 'utf8', timeout: 3000, maxBuffer: 1024 * 1024,
+});
+function birth(pid: number): string {
+  if (process.platform === 'linux') {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const end = stat.lastIndexOf(')'); assert.ok(end > 0);
+    const fields = stat.slice(end + 2).trim().split(/\s+/u);
+    assert.match(fields[19] ?? '', /^\d+$/u); return fields[19]!;
+  }
+  assert.equal(process.platform, 'darwin');
+  const value = probe('/bin/ps', ['-p', String(pid), '-o', 'lstart=']).trim();
+  assert.ok(value); return value;
+}
+function nodeExecutable(pid: number, node: string): boolean {
+  const executable = process.platform === 'linux' ? readlinkSync(`/proc/${pid}/exe`) :
+    probe('/bin/ps', ['-p', String(pid), '-o', 'comm=']).trim();
+  return realpathSync(executable) === realpathSync(node);
+}
+function ipcPair(dev: number, supervisor: number): string | undefined {
+  if (process.platform === 'darwin')
+    return findIpcPair(macIpcEndpoints(probe('/usr/sbin/lsof', ['-nP', '-a', '-p', `${dev},${supervisor}`, '-U', '-Fpfdtn']), [dev, supervisor]), dev, supervisor);
+  assert.equal(process.platform, 'linux');
+  const pair = findIpcPair(linuxIpcEndpoints(probe('/usr/bin/ss', ['-xnep'])), dev, supervisor);
+  if (!pair) return;
+  const [fd, local, peer] = pair.split('/');
+  assert.equal(readlinkSync(`/proc/${supervisor}/fd/3`), `socket:[${local}]`);
+  assert.equal(readlinkSync(`/proc/${dev}/fd/${fd}`), `socket:[${peer}]`);
+  return pair;
+}
+function same(a: ProcessIdentity | undefined, b: ProcessIdentity): boolean {
+  return !!a && a.pid === b.pid && a.ppid === b.ppid && a.pgid === b.pgid;
+}
+export function createDesktopDevCustody(input: Input): DesktopDevCustody {
+  const { app, launcherGroup, launcherIdentity, repo, devNode, port, noSandbox } = input;
+  assert.ok(app.pid === launcherGroup && launcherGroup > 0 && launcherIdentity);
+  assert.ok(Number.isSafeInteger(port) && port >= 1024 && port <= 65535);
+  const forwarded = `--remoteDebuggingPort ${port}${noSandbox ? ' --noSandbox' : ''}`;
+  const devCommands = new Set([`node ./tools/agent-debug/dev.mts ${forwarded}`, `${devNode} ./tools/agent-debug/dev.mts ${forwarded}`]);
+  const supervisorCommand = `${devNode} ${join(repo, 'tools/agent-debug/group-supervisor.mts')} dev --remoteDebuggingPort 9222 ${forwarded}`;
+  let selected: Captured | undefined;
+  const outer = (table: ProcessIdentity[]) => {
+    assert.equal(app.pid, launcherGroup); assert.equal(app.exitCode, null); assert.equal(app.signalCode, null);
+    const row = table.find(item => item.pid === launcherGroup);
+    assert.ok(row && row.ppid === process.pid && row.pgid === launcherGroup);
+    assert.equal(probe('/bin/ps', ['-p', String(launcherGroup), '-o', 'lstart=,command=']).trim(), launcherIdentity);
+  };
+  const ancestry = (table: ProcessIdentity[], dev: ProcessIdentity): ProcessIdentity[] | undefined => {
+    const chain: ProcessIdentity[] = []; const seen = new Set<number>();
+    let row: ProcessIdentity | undefined = dev;
+    while (row && row.pid !== launcherGroup && chain.length < 64) {
+      if (row.pgid !== launcherGroup || seen.has(row.pid)) return;
+      seen.add(row.pid); chain.push(row); row = table.find(item => item.pid === row!.ppid);
+    }
+    return row?.pid === launcherGroup ? chain : undefined;
+  };
+  const verifyChain = (table: ProcessIdentity[], value: Captured) => {
+    const chain = ancestry(table, table.find(row => row.pid === value.dev.pid)!);
+    assert.ok(chain && chain.length === value.chain.length && chain.every((row, i) => same(row, value.chain[i]!) && birth(row.pid) === value.chain[i]!.birth), 'desktop launcher ancestry changed');
+  };
+  const verify = (value: Captured) => {
+    const before = processTable(); outer(before); verifyChain(before, value);
+    assert.ok(same(before.find(row => row.pid === value.dev.pid), value.dev));
+    assert.ok(same(before.find(row => row.pid === value.supervisor.pid), value.supervisor));
+    assert.equal(birth(value.dev.pid), value.devBirth); assert.equal(birth(value.supervisor.pid), value.supervisorBirth);
+    assert.ok(devCommands.has(command(value.dev.pid))); assert.equal(command(value.supervisor.pid), supervisorCommand);
+    assert.ok(nodeExecutable(value.dev.pid, devNode)); assert.ok(nodeExecutable(value.supervisor.pid, devNode));
+    assert.equal(ipcPair(value.dev.pid, value.supervisor.pid), value.ipc);
+    const after = processTable(); outer(after); verifyChain(after, value);
+    assert.ok(same(after.find(row => row.pid === value.dev.pid), value.dev));
+    assert.ok(same(after.find(row => row.pid === value.supervisor.pid), value.supervisor));
+    assert.equal(birth(value.dev.pid), value.devBirth); assert.equal(birth(value.supervisor.pid), value.supervisorBirth);
+    assert.equal(ipcPair(value.dev.pid, value.supervisor.pid), value.ipc);
+  };
+  return {
+    launcherGroup,
+    get desktopGroup() { assert.ok(selected, 'desktop supervisor has not been captured'); return selected.supervisor.pid; },
+    capture() {
+      if (selected) { verify(selected); return true; }
+      const table = processTable(); outer(table);
+      assert.ok(table.filter(row => row.pgid === launcherGroup).length <= 256, 'launcher group exceeds bounded custody');
+      const devs = table.filter(row => row.pgid === launcherGroup && row.pid !== launcherGroup && devCommands.has(command(row.pid)));
+      assert.ok(devs.length <= 1, 'ambiguous dev launcher');
+      if (!devs.length) return false;
+      const dev = devs[0]!;
+      const chain = ancestry(table, dev);
+      assert.ok(chain, 'dev launcher is not a descendant of original pnpm');
+      const supers = table.filter(row => row.ppid === dev.pid && row.pgid === row.pid && command(row.pid) === supervisorCommand);
+      assert.ok(supers.length <= 1, 'ambiguous desktop supervisor');
+      if (!supers.length) return false;
+      const supervisor = supers[0]!;
+      const ipc = ipcPair(dev.pid, supervisor.pid);
+      assert.ok(ipc, 'desktop supervisor IPC is not provably connected');
+      const value = { dev, supervisor, chain: chain.map(row => ({ ...row, birth: birth(row.pid) })), devBirth: birth(dev.pid), supervisorBirth: birth(supervisor.pid), ipc };
+      verify(value); selected = value; return true;
+    },
+    assertLive() { assert.ok(selected, 'desktop supervisor not captured'); verify(selected); },
+    assertAbsent() {
+      assert.ok(selected, 'desktop supervisor not captured; cleanup is unknown');
+      assert.ok(app.exitCode !== null || app.signalCode !== null, 'original launcher not reaped');
+      const table = processTable();
+      assert.ok(!table.some(row => row.pgid === launcherGroup || row.pgid === selected!.supervisor.pid), 'captured groups remain');
+    },
+  };
+}

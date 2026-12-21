@@ -1,3 +1,4 @@
+import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, type ChildProcess } from 'node:child_process';
 import { constants, realpathSync } from 'node:fs';
@@ -40,10 +41,11 @@ const tick = () => new Promise<void>(done => setTimeout(done, 100));
 
 /** Retain the original bounded failure observations without changing cleanup authority. */
 export async function captureDesktopRendererFailure(cdp: DesktopCdpPort, options: {
-  group: number; root: string; screenshotName: string; evidence: Evidence;
+  group: number; root: string; screenshotName: string; evidence: Evidence; custody?: DesktopDevCustody;
 }): Promise<void> {
   const { group, root, screenshotName, evidence } = options;
   try {
+    options.custody?.assertLive();
     assertOwnedCdpListener(group);
     try {
       evidence.rendererFailureSnapshot = await bounded(readRendererFailureSnapshot(cdp), 4000, 'read renderer startup snapshot');
@@ -117,9 +119,10 @@ export function captureDesktopNativeExecutable(executable: string, group: number
 /** Existing bounded startup and CDP ownership checks shared by two captured TEST epochs. */
 export async function connectCapturedDesktopApp(options: {
   app: ChildProcess; group: number; spawnError(): boolean; packed: Packed;
-  cdpLibrary: DesktopCdpLibrary; evidence: Evidence;
+  cdpLibrary: DesktopCdpLibrary; evidence: Evidence; custody?: DesktopDevCustody;
 }) {
-  const { app, group, packed, cdpLibrary, evidence } = options;
+  const { app, group, packed, cdpLibrary, evidence, custody } = options;
+  let desktopGroup = group;
   const startupStarted = performance.now();
   const startupBudgetMs = 180_000;
   const startupTimeline: Record<string, unknown>[] = [];
@@ -141,9 +144,16 @@ export async function connectCapturedDesktopApp(options: {
     try {
       assert.equal(options.spawnError(), false, 'captured pnpm launch failed');
       assert.equal(app.exitCode, null, 'captured app exited during startup');
+      if (custody) {
+        let captured = false;
+        try { captured = custody.capture(); } catch (error) { assert.fail(`desktop custody capture refused: ${String(error)}`); }
+        if (!captured) { await tick(); continue; }
+        desktopGroup = custody.desktopGroup; custody.assertLive();
+      }
+      assert.ok(performance.now() - startupStarted < startupBudgetMs, 'original startup budget exhausted');
       if (await portOccupied()) {
         phase.portOccupied = true;
-        evidence.cdpListener = assertOwnedCdpListener(group);
+        evidence.cdpListener = assertOwnedCdpListener(desktopGroup);
         const targets = await getTargets();
         const pages = targets.filter(
           (row) =>
@@ -194,23 +204,31 @@ export async function connectCapturedDesktopApp(options: {
   };
   assert.ok(target, 'one main TEST renderer target becomes available');
   assert.equal(typeof target.webSocketDebuggerUrl, 'string');
-  assertOwnedCdpListener(group);
-  const cdp = await bounded(
+  custody?.assertLive();
+  assertOwnedCdpListener(desktopGroup);
+  const rawCdp = await bounded(
     cdpLibrary.CdpClient.connect(String(target.webSocketDebuggerUrl)),
     5000,
     'attach captured renderer'
   );
+  const guard = () => { custody?.assertLive(); assertOwnedCdpListener(desktopGroup); };
+  const cdp: DesktopCdpPort = custody ? {
+    on: (method, listener) => rawCdp.on(method, listener),
+    send: (method, params, timeoutMs) => { guard(); return rawCdp.send(method, params, timeoutMs); },
+    evaluate: (expression, timeoutMs) => { guard(); return rawCdp.evaluate(expression, timeoutMs); },
+    close: () => rawCdp.close(),
+  } : rawCdp;
   evidence.rendererTarget = { id: target.id, url: target.url };
-  return { cdp, target, startupStarted, startupBudgetMs };
+  return { cdp, target, startupStarted, startupBudgetMs, group: desktopGroup };
 }
 /** Existing descriptor, compiled bytes and safe HOME checks; no product mutation. */
 export async function verifyCapturedDesktopBinding(options: {
   cdp: DesktopCdpPort; mode: string; fixture: Fixture; evidence: Evidence; repo: string; packed: Packed;
-  remainingStartupMs?: number;
+  remainingStartupMs?: number; custody?: DesktopDevCustody;
   savedTeamBindings?: { handleId: string; executionHandleId?: string; original: readonly Evidence[] };
 } & ({ group: number; assertOwnedRenderer?: never } | { group?: never; assertOwnedRenderer(): void })): Promise<void> {
   const { cdp, group, mode, fixture, evidence, repo, packed } = options;
-  const assertCurrent = options.assertOwnedRenderer ?? (() => { assert.ok(group !== undefined); assertOwnedCdpListener(group); });
+  const assertCurrent = () => { options.custody?.assertLive(); if (options.assertOwnedRenderer) options.assertOwnedRenderer(); else { assert.ok(group !== undefined); assertOwnedCdpListener(group); } };
   const bridgeDeadline = performance.now() + Math.min(60_000, options.remainingStartupMs ?? 60_000);
   let connections: Record<string, unknown> | undefined;
   let discoveryAttempts = 0;
@@ -390,9 +408,9 @@ export async function cleanupCapturedDesktopApp(options: {
   evidence: Evidence;
   appIdentity: string;
   hostPid: number | undefined;
-  packedRelaunchMode: boolean;
+  packedRelaunchMode: boolean; custody?: DesktopDevCustody;
 }) {
-  const { app, group, fixture, evidence, appIdentity, packedRelaunchMode } = options;
+  const { app, group, fixture, evidence, appIdentity, packedRelaunchMode, custody } = options;
   let hostPid = options.hostPid;
   let remaining: ProcessIdentity[] | null = null;
   let cleanupFailure: string | undefined;
@@ -413,7 +431,8 @@ export async function cleanupCapturedDesktopApp(options: {
     remaining = group > 0 ? await settledGroupMembers(group, observationDeadline) : [];
     evidence.beforeHarnessCleanup = remaining;
     if (hostPid === undefined) {
-      const hosts = remaining.filter(
+      const hostCandidates = custody ? (() => { try { return groupMembers(custody.desktopGroup); } catch { return []; } })() : remaining;
+      const hosts = hostCandidates.filter(
         (row) => command(row.pid) === `${fixture.node} ${fixture.hostEntry}`
       );
       if (hosts.length === 1) {
@@ -499,6 +518,7 @@ export async function cleanupCapturedDesktopApp(options: {
         }
       }
     }
+    custody?.assertAbsent();
     capturedHostAbsent =
       hostPid === undefined ? null : !processTable().some((row) => row.pid === hostPid);
   } catch (error) {
@@ -511,7 +531,7 @@ export async function cleanupCapturedDesktopApp(options: {
 /** Original guarded same-profile cold startup. The caller immediately retains every new ChildProcess. */
 export async function restartCapturedDesktopApp(options: {
   app: ChildProcess; cdp: DesktopCdpPort; group: number; fixture: Fixture; repo: string; mode: string;
-  evidence: Evidence; cdpLibrary: DesktopCdpLibrary;
+  evidence: Evidence; cdpLibrary: DesktopCdpLibrary; custody?: DesktopDevCustody;
   provider: 'claude' | 'codex' | 'opencode';
   model: { observations: readonly unknown[]; failures: readonly string[] };
   boundary: 'resume-after-stop' | 'extensions-before-launch' | 'settings-saved-before-launch' | 'live-membership-after-stop';
@@ -520,9 +540,9 @@ export async function restartCapturedDesktopApp(options: {
   afterOriginalMembershipQuit?(): Promise<void>;
   checkpointUpgrade?: DesktopClaudeCheckpointUpgrade;
   markQuitRequested(): void;
-  adoptRenderer(cdp: DesktopCdpPort | undefined, hostPid?: number): void;
+  adoptRenderer(cdp: DesktopCdpPort | undefined, hostPid?: number, custody?: DesktopDevCustody): void;
   spawnNext(fixture: Fixture): { app: ChildProcess; group: number; identity: string; invocation: readonly string[];
-    spawnError(): boolean };
+    custody?: DesktopDevCustody; spawnError(): boolean };
 }): Promise<DesktopCdpPort> {
   const { app, cdp, group, fixture, repo, mode, evidence, provider, model, cdpLibrary } = options;
   const settings = options.boundary === 'settings-saved-before-launch';
@@ -554,7 +574,7 @@ export async function restartCapturedDesktopApp(options: {
   const hosts = groupMembers(group).filter(row => command(row.pid) === fixture.node + ' ' + fixture.hostEntry);
   assert.equal(hosts.length, 1, 'capture original Host before guarded cold startup Quit');
   const originalHost = hosts[0]!;
-  options.adoptRenderer(cdp, originalHost.pid);
+  options.adoptRenderer(cdp, originalHost.pid, options.custody);
   const proof: Evidence = { status: 'INCOMPLETE', provider,
     scope: membership ? 'Guarded same-profile cold history after Add, Remove, Restore and exact Team Stop'
       : settings ? 'Guarded same-profile cold startup after Settings and one saved Team, before native Launch'
@@ -716,7 +736,8 @@ export async function restartCapturedDesktopApp(options: {
     quitObservation.reason = /timed out/i.test(String(error)) ? 'timeout' : 'closed-or-rejected';
   }
   const until = Date.now() + 30_000;
-  while (Date.now() < until && (app.exitCode === null || groupMembers(group).length)) await tick();
+  while (Date.now() < until && (app.exitCode === null || processTable().some(row => row.pgid === group || row.pgid === options.custody?.launcherGroup))) await tick();
+  options.custody?.assertAbsent();
   const remaining = groupMembers(group), hostAbsent = !processTable().some(row => row.pid === originalHost.pid);
   const writerReleased = await lstat(join(fixture.root, 'hoststore/.legacy-agent-host-writer.lock'))
     .then(() => false, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return true; throw error; });
@@ -761,17 +782,17 @@ export async function restartCapturedDesktopApp(options: {
   assert.ok(next.group > 0 && next.group !== group);
   second.app = { pid: next.app.pid, processGroup: next.group, identity: next.identity, invocation: next.invocation };
   const connected = await connectCapturedDesktopApp({
-    app: next.app, group: next.group, spawnError: next.spawnError, packed: undefined, cdpLibrary, evidence: second });
-  options.adoptRenderer(connected.cdp);
+    app: next.app, group: next.group, spawnError: next.spawnError, packed: undefined, cdpLibrary, evidence: second, custody: next.custody });
+  options.adoptRenderer(connected.cdp, undefined, next.custody);
   await attachRendererDiagnostics(connected.cdp, String(connected.target.url), second, {
     remainingMs: connected.startupBudgetMs - (performance.now() - connected.startupStarted),
-    assertOwnedRenderer: () => assertOwnedCdpListener(next.group) });
-  await verifyCapturedDesktopBinding({ cdp: connected.cdp, group: next.group, mode, fixture: nextFixture, evidence: second,
+    assertOwnedRenderer: () => { next.custody?.assertLive(); assertOwnedCdpListener(connected.group); } });
+  await verifyCapturedDesktopBinding({ cdp: connected.cdp, group: connected.group, custody: next.custody, mode, fixture: nextFixture, evidence: second,
     repo, packed: undefined, ...(savedTeamBindings ? { savedTeamBindings } : {}) });
-  const currentHosts = groupMembers(next.group).filter(row => command(row.pid) === nextFixture.node + ' ' + nextFixture.hostEntry);
+  const currentHosts = groupMembers(connected.group).filter(row => command(row.pid) === nextFixture.node + ' ' + nextFixture.hostEntry);
   assert.equal(currentHosts.length, 1, 'one new standalone Host after cold discovery');
   assert.notEqual(currentHosts[0]!.pid, originalHost.pid);
-  options.adoptRenderer(connected.cdp, currentHosts[0]!.pid); second.host = currentHosts[0];
+  options.adoptRenderer(connected.cdp, currentHosts[0]!.pid, next.custody); second.host = currentHosts[0];
   assert.deepEqual(await readSessions(), postQuit);
   if (originalCheckpoint) {
     const cold = await checkpoint(fixture.root, sources[0]!, provider);

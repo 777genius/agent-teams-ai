@@ -119,6 +119,8 @@ jobs:
           node scripts/ensure-electron-install.cjs --strict
           node -e "require('node:assert/strict').equal(require('electron/package.json').version, '44.10.1')"
           pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
+      - name: Capture repository Node for Desktop acceptance
+        run: echo "LEGACY_DESKTOP_DEV_NODE=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
       - name: Restore the exact Host test runtime after the frozen install
         uses: actions/setup-node@v6
         with:
