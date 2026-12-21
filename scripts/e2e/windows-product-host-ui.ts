@@ -243,7 +243,7 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
       return candidates.length===1?candidates[0]:null;
     })()`);
     assert.ok(model === 'claude-sonnet-4-6' || model === 'sonnet', 'Original Sonnet 4.6 choice is required');
-    const choice = selector + '[data-model-id=' + desktopJsLiteral(model) + ']';
+    const choice = selector + ':is([data-model-id="claude-sonnet-4-6"],[data-model-id="sonnet"])';
     // Host hydration may relayout the chosen grid; unrelated provider spinners do not block it.
     await cdp.evaluate('delete window.__sonnetListStable');
     await ui.waitRead(windowsModelStabilityExpression(choice), 'original Claude model list stable');
