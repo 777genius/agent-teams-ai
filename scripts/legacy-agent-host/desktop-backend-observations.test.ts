@@ -71,6 +71,24 @@ test('offline Desktop admission refuses inherited native selections before prepa
   process.env.LEGACY_DESKTOP_PROOF_MODE = 'team-ui';
   assert.throws(() => assertDesktopProofEnvironment(false), /original import lifecycle/);
   delete process.env.LEGACY_DESKTOP_IMPORT_MIXED_SAVED_ONLY;
+  process.env.LEGACY_DESKTOP_PROOF_MODE = 'emulated-installer-ui';
+  process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC = '1';
+  if (process.platform === 'darwin' || process.platform === 'linux' && process.arch === 'x64')
+    assert.doesNotThrow(() => assertDesktopProofEnvironment(false));
+  for (const value of ['', '0', 'true', '2']) {
+    process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC = value;
+    assert.throws(() => assertDesktopProofEnvironment(false), /exact Codex status diagnostic admission/);
+  }
+  process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC = '1';
+  for (const mode of ['team-ui', 'emulated-selection-ui', 'native-launch-ui']) {
+    process.env.LEGACY_DESKTOP_PROOF_MODE = mode;
+    assert.throws(() => assertDesktopProofEnvironment(true), /Codex status diagnostic requires original installer/);
+  }
+  process.env.LEGACY_DESKTOP_PROOF_MODE = 'emulated-installer-ui';
+  delete process.env.LEGACY_DESKTOP_EMULATED_ONLY;
+  assert.throws(() => assertDesktopProofEnvironment(true), /Codex status diagnostic requires provider emulation/);
+  process.env.LEGACY_DESKTOP_EMULATED_ONLY = '1';
+  delete process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC;
   for (const mode of ['native-launch-ui', 'codex-login-ui', 'process-cold-ui', 'bridge-diagnostics', 'native-review-ui', 'native-review-readback-ui', 'native-readback-ui']) {
     process.env.LEGACY_DESKTOP_PROOF_MODE = mode;
     assert.throws(() => assertDesktopProofEnvironment(true), /only the original offline/);
@@ -376,6 +394,12 @@ test('Installer closed app environment adds only its validated map choice', {
   process.env.AGENT_TEAMS_DISABLE_SOURCEMAPS = '1';
   const selected = environment();
   assert.deepEqual(selected, { ...baseline, AGENT_TEAMS_DISABLE_SOURCEMAPS: '1' });
+  process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC = '1';
+  assert.deepEqual(environment(), { ...selected, LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC: '1' });
+  process.env.LEGACY_DESKTOP_PROOF_MODE = 'emulated-selection-ui';
+  assert.equal(Object.hasOwn(environment(), 'LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC'), false);
+  process.env.LEGACY_DESKTOP_PROOF_MODE = 'emulated-installer-ui';
+  delete process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC;
   for (const key of ['SENTRY_AUTH_TOKEN', 'UV_THREADPOOL_SIZE', 'LEGACY_DESKTOP_TEST_FINITE_HEAP_1536',
     'LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4']) assert.equal(Object.hasOwn(selected, key), false);
   const ui = { ...selected, UV_THREADPOOL_SIZE: '16' }, before = { ...ui };

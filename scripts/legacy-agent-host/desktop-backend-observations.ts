@@ -55,6 +55,12 @@ export function assertDesktopProofEnvironment(linuxModeAllowed: boolean): void {
     assert.equal(process.env.LEGACY_DESKTOP_PROOF_MODE, 'emulated-import-lifecycle-ui', 'mixed saved-source requires its original import lifecycle');
   }
   assert.ok(emulatedOnly === undefined || emulatedOnly === '1', 'explicit provider-emulation admission');
+  const codexStatusDiagnostic = process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC;
+  if (codexStatusDiagnostic !== undefined) {
+    assert.equal(codexStatusDiagnostic, '1', 'exact Codex status diagnostic admission');
+    assert.equal(emulatedOnly, '1', 'Codex status diagnostic requires provider emulation');
+    assert.equal(process.env.LEGACY_DESKTOP_PROOF_MODE, 'emulated-installer-ui', 'Codex status diagnostic requires original installer');
+  }
   if (emulatedOnly === '1') {
     const mode = process.env.LEGACY_DESKTOP_PROOF_MODE;
     const controlled = mode === 'process-cold-ui' && process.env.LEGACY_PROCESS_COLD_UI_GO === '1' &&
@@ -72,6 +78,7 @@ export function assertDesktopProofEnvironment(linuxModeAllowed: boolean): void {
     for (const key of Object.keys(process.env))
       if (key.startsWith('LEGACY_DESKTOP_')) assert.ok(allowed.test(key) ||
         key === 'LEGACY_DESKTOP_IMPORT_MIXED_SAVED_ONLY' && mixedSavedImport === '1' ||
+        key === 'LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC' && codexStatusDiagnostic === '1' && mode === 'emulated-installer-ui' ||
         mode === 'review-readback-ui' && /^LEGACY_DESKTOP_READBACK_(?:ROOT|RECEIPT_SHA256)$/u.test(key) ||
         controlled && /^LEGACY_DESKTOP_PROCESS_CAPTURE_(?:PATH|SHA256)$/u.test(key),
         `provider-emulation refuses ${key}`);
