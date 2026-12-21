@@ -25,6 +25,7 @@ const muxPlayerUrl = computed(() => {
   url.searchParams.set('metadata-player-name', 'Landing hero');
   url.searchParams.set('title', muxVideoTitle.value);
   url.searchParams.set('video-title', muxVideoTitle.value);
+  if (playerActivated.value) url.searchParams.set('autoplay', 'true');
   return url.toString();
 });
 const muxPosterUrl = computed(() => {
@@ -44,19 +45,12 @@ const isMobileViewport = ref(false);
 // Avoid creating a Mux iframe before checking whether this is a phone.
 const viewportReady = ref(false);
 const playerActivated = ref(false);
-// Preserve an already-running desktop player when the viewport narrows.
-const playerPreviouslyMounted = ref(false);
-const shouldShowMobilePoster = computed(
-  () =>
-    Boolean(muxPlayerUrl.value) &&
-    !hasError.value &&
-    viewportReady.value &&
-    isMobileViewport.value &&
-    !playerActivated.value &&
-    !playerPreviouslyMounted.value,
+const playerContainerRef = ref<HTMLElement | null>(null);
+const shouldShowPoster = computed(
+  () => Boolean(muxPlayerUrl.value) && !hasError.value && viewportReady.value && !playerActivated.value,
 );
 const shouldShowPlayer = computed(
-  () => Boolean(muxPlayerUrl.value) && !hasError.value && viewportReady.value && !shouldShowMobilePoster.value,
+  () => Boolean(muxPlayerUrl.value) && !hasError.value && viewportReady.value && playerActivated.value,
 );
 
 let loadFallbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -84,6 +78,9 @@ function syncMobileViewport() {
 }
 
 function activatePlayer() {
+  // Fullscreen must be requested directly during the user gesture.
+  const request = playerContainerRef.value?.requestFullscreen?.();
+  request?.catch(() => {});
   playerActivated.value = true;
 }
 
@@ -95,7 +92,6 @@ watch(
     clearLoadFallback();
     isLoaded.value = false;
     if (!visible) return;
-    playerPreviouslyMounted.value = true;
     loadFallbackTimer = setTimeout(markLoaded, 2500);
   },
   { flush: 'sync' },
@@ -115,7 +111,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="hero-video">
+  <div ref="playerContainerRef" class="hero-video">
     <div class="hero-video__ambient" aria-hidden="true" />
     <div class="hero-video__edge hero-video__edge--top" aria-hidden="true" />
     <div class="hero-video__edge hero-video__edge--bottom" aria-hidden="true" />
@@ -151,7 +147,7 @@ onUnmounted(() => {
     </ClientOnly>
 
     <button
-      v-if="shouldShowMobilePoster"
+      v-if="shouldShowPoster"
       type="button"
       class="hero-video__poster"
       :style="{
@@ -186,6 +182,22 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.hero-video:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+.hero-video:fullscreen .hero-video__player {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
 .hero-video {
   --hero-video-cyan: #00f0ff;
   --hero-video-cyan-soft: rgba(0, 240, 255, 0.22);

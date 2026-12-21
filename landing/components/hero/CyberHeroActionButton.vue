@@ -21,6 +21,7 @@ withDefaults(defineProps<{
     class="cyber-action-button"
     :class="`cyber-action-button--${tone}`"
   >
+    <BorderGlow overlay aria-hidden="true" background-color="transparent" :fill-opacity="0" glow-color="185 100 75" :border-radius="0" :colors="['#00eaff', '#785cff', '#ff2bff']" />
     <span class="cyber-action-button__glow" aria-hidden="true" />
     <svg
       class="cyber-action-button__frame"

@@ -58,7 +58,7 @@ const rootStyle = computed(() => ({
       <div class="cyber-agent__eyes" />
     </div>
 
-    <div class="cyber-agent__card cyber-panel">
+    <div v-if="false" class="cyber-agent__card cyber-panel">
       <div class="cyber-agent__label">{{ agent.label }}</div>
       <ul class="cyber-agent__tasks">
         <li v-for="task in agent.tasks" :key="task">{{ task }}</li>

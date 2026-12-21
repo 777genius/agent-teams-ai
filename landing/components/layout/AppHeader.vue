@@ -126,12 +126,14 @@ const navItems = computed(() => [
       <div class="app-header__brand-frame">
         <AppLogo />
       </div>
-      <nav class="app-header__nav">
-        <v-btn v-for="item in navItems" :key="item.href" variant="text" :href="item.href">
-          <span class="app-header__nav-label app-header__nav-label--full">{{ item.label }}</span>
-          <span class="app-header__nav-label app-header__nav-label--short">{{ item.shortLabel }}</span>
-        </v-btn>
-      </nav>
+      <GooeyNav
+        class="app-header__nav"
+        :items="navItems"
+        :frame="false"
+        color="#00eaff"
+        active-text-color="#03111e"
+        :particle-count="12"
+      />
       <div class="app-header__spacer" />
       <div class="app-header__desktop-actions">
         <LanguageSwitcher icon-only />
@@ -365,15 +367,14 @@ const navItems = computed(() => [
 }
 
 .app-header__nav {
-  --nav-pad-start: clamp(34px, 4cqw, 56px);
-  --nav-pad-end: clamp(38px, 4.5cqw, 68px);
+  --nav-pad-start: clamp(22px, 3cqw, 42px);
+  --nav-pad-end: clamp(26px, 3.5cqw, 48px);
 
   position: absolute;
   top: calc((var(--header-height) - var(--header-panel-height, 86px)) / 2);
   left: calc(456 / 2048 * 100%);
   right: calc((2048 - 1568) / 2048 * 100%);
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  display: flex;
   z-index: 1;
   min-width: 0;
   align-items: center;
@@ -385,6 +386,21 @@ const navItems = computed(() => [
   clip-path: polygon(0 17%, 94% 17%, 97.4% 36%, 100% 36%, 100% 64%, 97.4% 64%, 94% 83%, 0 83%);
 }
 
+.app-header__nav :deep(.gooey-nav__stage) { width: 100%; }
+.app-header__nav :deep(.gooey-nav__list) { display: grid; grid-template-columns: 1.08fr 1.4fr .9fr 1.08fr 1.12fr .55fr; gap: 4px; }
+.app-header__nav :deep(.gooey-nav__item) { min-width: 0; justify-content: center; }
+.app-header__nav :deep(.gooey-nav__link) {
+  width: 100%; min-width: 0; justify-content: center; padding: 10px 6px;
+  color: rgba(244, 247, 255, 0.88); font: 700 clamp(12px, 1.45cqw, 17px) var(--at-font-mono);
+  letter-spacing: .05em; text-transform: uppercase; overflow: hidden;
+}
+.app-header__nav :deep(.gooey-nav__list--active .gooey-nav__link) { color: #03111e; }
+.app-header__nav :deep(.gooey-nav__label) { overflow: hidden; text-overflow: clip; }
+.app-header__nav :deep(.app-header__nav-label--short) { display: none; }
+@container (max-width: 550px) {
+  .app-header__nav :deep(.app-header__nav-label--full) { display: none; }
+  .app-header__nav :deep(.app-header__nav-label--short) { display: inline; }
+}
 .app-header__nav::before {
   display: none;
 }

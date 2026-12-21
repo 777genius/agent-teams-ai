@@ -262,31 +262,46 @@ const linuxRobotBubble = computed(() => t('download.readyToStart'));
 
 <template>
   <section id="download" class="download-section section anchor-offset">
+    <svg class="download-section__mask" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="download-ascii-fade" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox">
+          <stop offset="0" stop-color="white" /><stop offset="0.55" stop-color="white" /><stop offset="1" stop-color="black" />
+        </linearGradient>
+        <mask id="download-ascii-wave" maskContentUnits="objectBoundingBox">
+          <path d="M0 .08 C.125 .015 .375 .145 .5 .08 C.625 .015 .875 .145 1 .08 L1 1 L0 1 Z" fill="url(#download-ascii-fade)" />
+        </mask>
+      </defs>
+    </svg>
+    <div class="download-section__ascii" aria-hidden="true">
+      <GradientASCII :colors="['#042849', '#075478', '#623586', '#00b8ce']" :speed="0.5" :density="0.65" :dpr="1" :mouse-interaction="false" :intro="false" />
+    </div>
     <v-container>
       <!-- Header -->
-      <div class="download-section__header">
+      <AnimatedContent class="download-section__header" :animate-opacity="false">
         <h2 class="download-section__title">{{ content.download.title }}</h2>
         <p class="download-section__subtitle">{{ content.download.note }}</p>
-      </div>
+      </AnimatedContent>
 
       <!-- Platform cards -->
       <div class="download-section__cards">
-        <div
+        <AnimatedContent
           v-for="(asset, index) in visibleAssets"
           :key="asset.id"
           class="download-section__card"
+          :animate-opacity="false"
           :class="{
             'download-section__card--active': downloadStore.selectedId === asset.id,
             'download-section__card--with-robot': asset.os === 'linux',
             'download-section__card--robot-flying': asset.os === 'linux' && isLinuxRobotDetached,
           }"
           :style="{
-            '--delay': `${index * 0.1}s`,
             '--accent': platformPresentation[asset.os]?.color || '#00f0ff',
           }"
+          :delay="index * 0.1"
           :data-download-os="asset.os"
           @click="downloadStore.setSelected(asset.id)"
         >
+          <BorderGlow overlay aria-hidden="true" background-color="transparent" :fill-opacity="0" glow-color="185 100 70" :border-radius="16" :colors="['#00eaff', '#785cff', '#ff2bff']" />
           <!-- Card glow effect -->
           <div class="download-section__card-glow" />
 
@@ -354,7 +369,7 @@ const linuxRobotBubble = computed(() => t('download.readyToStart'));
             <v-icon size="16" :icon="mdiCheckCircle" />
             <span>{{ t('download.detected') }}</span>
           </div>
-        </div>
+        </AnimatedContent>
       </div>
 
       <p v-if="isMounted && releaseVersion" class="download-section__release-info">
@@ -386,6 +401,26 @@ const linuxRobotBubble = computed(() => t('download.readyToStart'));
 <style scoped>
 .download-section {
   position: relative;
+  z-index: 1;
+  isolation: isolate;
+}
+.download-section > :deep(.v-container) {
+  position: relative;
+  z-index: 1;
+}
+.download-section__mask { position: absolute; width: 0; height: 0; }
+.download-section__ascii {
+  position: absolute;
+  z-index: 0;
+  inset: -75px 0 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 10%, rgba(34, 129, 183, .25), transparent 75%);
+  mask: url(#download-ascii-wave);
+  -webkit-mask: url(#download-ascii-wave);
+  opacity: .56;
+}
+@media (max-width: 767px), (prefers-reduced-motion: reduce) {
+  .download-section__ascii { opacity: .3; }
 }
 
 /* Header */
@@ -439,7 +474,7 @@ const linuxRobotBubble = computed(() => t('download.readyToStart'));
   text-align: center;
   padding: 26px 22px 24px;
   border-radius: 16px;
-  background: rgba(10, 10, 15, 0.8);
+  background: #0a0a0f;
   border: 1px solid rgba(0, 240, 255, 0.08);
   backdrop-filter: blur(16px);
   cursor: pointer;
@@ -448,8 +483,6 @@ const linuxRobotBubble = computed(() => t('download.readyToStart'));
     box-shadow 0.35s cubic-bezier(0.4, 0, 0.2, 1),
     border-color 0.35s ease;
   overflow: hidden;
-  animation: downloadFadeUp 0.5s ease both;
-  animation-delay: var(--delay, 0s);
 }
 
 .download-section__card--with-robot {
@@ -467,7 +500,7 @@ const linuxRobotBubble = computed(() => t('download.readyToStart'));
 
 .download-section__card--active {
   border-color: rgba(57, 255, 20, 0.4);
-  background: rgba(57, 255, 20, 0.06);
+  background: #0d1b0e;
   box-shadow:
     0 8px 32px rgba(57, 255, 20, 0.1),
     0 0 0 2px rgba(57, 255, 20, 0.15);
@@ -829,17 +862,6 @@ const linuxRobotBubble = computed(() => t('download.readyToStart'));
   font-family: 'JetBrains Mono', monospace;
 }
 
-@keyframes downloadFadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(28px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 /* Light Theme */
 .v-theme--light .download-section__title {
   background: linear-gradient(135deg, #1e293b 0%, #0891b2 100%);
@@ -853,7 +875,7 @@ const linuxRobotBubble = computed(() => t('download.readyToStart'));
 }
 
 .v-theme--light .download-section__card {
-  background: rgba(255, 255, 255, 0.75);
+  background: #ffffff;
   border-color: rgba(0, 0, 0, 0.06);
 }
 
@@ -862,7 +884,7 @@ const linuxRobotBubble = computed(() => t('download.readyToStart'));
 }
 
 .v-theme--light .download-section__card--active {
-  background: rgba(240, 253, 244, 0.9);
+  background: #f0fdf4;
   border-color: rgba(34, 197, 94, 0.35);
 }
 
