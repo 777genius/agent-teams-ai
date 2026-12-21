@@ -1130,7 +1130,8 @@
       "comments": "கருத்துகள்",
       "description": "விளக்கம்",
       "taskLogs": "Task Logs",
-      "workflowHistory": "Workflow வரலாறு"
+      "workflowHistory": "Workflow வரலாறு",
+      "acceptanceCriteria": "ஏற்பு அளவுகோல்கள்"
     },
     "unassigned": "ஒதுக்கப்படாதது",
     "workflow": {
@@ -1186,6 +1187,20 @@
       "approved": "ஒப்புதல் அளிக்கப்பட்டது",
       "needsFix": "திருத்தம் தேவை",
       "inReview": "மதிப்பாய்வில்"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "மதிப்பீடு செய்யப்படவில்லை",
+        "verified": "சரிபார்க்கப்பட்டது",
+        "violated": "மீறப்பட்டது",
+        "needs_evidence": "மேலும் சான்று தேவை"
+      },
+      "recordedBy": "{{recordedBy}} பதிவு செய்தது",
+      "provenanceMissing": "பதிவு மூலம் பதிவு செய்யப்படவில்லை",
+      "evidence": "சான்று: {{evidenceReference}}",
+      "evidenceMissing": "எந்த சான்று குறிப்பும் பதிவு செய்யப்படவில்லை",
+      "claimNotice": "பதிவு செய்யப்பட்ட கூற்று — சுயாதீனமாக சரிபார்க்கப்படவில்லை",
+      "idConflict": "நகல் அளவுகோல் ஐடி — மற்றொரு பதிவு செய்யப்பட்ட அளவுகோலும் இந்த ஐடியைப் பயன்படுத்துகிறது"
     }
   },
   "tasks": {
