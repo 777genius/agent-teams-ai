@@ -142,7 +142,7 @@ describe('OpenCode installation without restarting the renderer', () => {
       const { store } = setup({ install: vi.fn(async () => confirmed), getStatus });
       await store.getState().installOpenCodeRuntime({ generation: 'v2' });
       await vi.waitFor(() => expect(getStatus).toHaveBeenCalledOnce());
-      await Promise.resolve();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
       expect(store.getState().openCodeRuntimeStatus).toEqual(confirmed);
     }
   );
@@ -167,7 +167,7 @@ describe('OpenCode installation without restarting the renderer', () => {
       if (change === 'invalidate') await store.getState().invalidateOpenCodeRuntimeStatus('cache-only');
       if (change === 'context') invalidateContextScopedRequestEpoch();
       pending.resolve({ ...confirmed, latestVersion: '2.6.6', updateAvailable: true });
-      await Promise.resolve();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
       expect(store.getState().openCodeRuntimeStatus?.latestVersion).toBeUndefined();
       expect(store.getState().openCodeRuntimeStatusLoading).toBe(false);
     }
