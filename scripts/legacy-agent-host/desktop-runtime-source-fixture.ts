@@ -277,6 +277,11 @@ export function desktopBackendEnvironment(
     PATH: `${join(root, 'bin')}:${dirname(node)}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
     SHELL: join(root, 'bin/shell-env'),
     NODE_ENV: 'development',
+    ...(process.env.LEGACY_DESKTOP_BACKEND_GO === '1' &&
+      process.env.LEGACY_DESKTOP_EMULATED_ONLY === '1' &&
+      process.env.LEGACY_DESKTOP_PROOF_MODE === 'emulated-installer-ui' &&
+      process.env.LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC === '1'
+      ? { LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC: '1' } : {}),
     ...(process.platform === 'linux' ? {
       DISPLAY: process.env.LEGACY_DESKTOP_TEST_DISPLAY ?? '',
       XAUTHORITY: process.env.LEGACY_DESKTOP_TEST_XAUTHORITY ?? '',

@@ -727,6 +727,38 @@ describe('CodexRuntimeInstallerService resolver', () => {
     }
   );
 
+  it('reports only a TEST status phase and preserves the original error', async () => {
+    const key = 'LEGACY_DESKTOP_TEST_CODEX_STATUS_DIAGNOSTIC';
+    const previous = process.env[key];
+    process.env[key] = '1';
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const secret = new Error('TEST private source error');
+      const resolver: CapturedCodexResolver = {
+        fingerprint: 'TEST', assertAuthority: () => {}, assertCurrent: () => {},
+        acceptAcquired: () => {}, resolve: async () => null,
+      };
+      const sources = { current: async () => { throw secret; } } as unknown as CapturedRuntimeSources;
+      const installer = new CapturedCodexRuntimeInstaller({
+        installCaptured: vi.fn(), readLatestVersion: vi.fn(async () => null),
+        publishCapturedStatus: vi.fn(),
+      });
+      await expect(installer.getStatus({ sources: Promise.resolve(sources), resolver })).rejects.toBe(secret);
+      expect(diagnostic).toHaveBeenCalledOnce();
+      expect(JSON.parse(String(diagnostic.mock.calls[0]![0]))).toEqual({
+        kind: 'TEST_CODEX_STATUS_PHASE', phase: 'initial-source',
+      });
+      expect(JSON.stringify(diagnostic.mock.calls)).not.toContain(secret.message);
+      diagnostic.mockClear();
+      delete process.env[key];
+      await expect(installer.getStatus({ sources: Promise.resolve(sources), resolver })).rejects.toBe(secret);
+      expect(diagnostic).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env[key]; else process.env[key] = previous;
+      diagnostic.mockRestore();
+    }
+  });
+
   it('does not borrow an unaccepted candidate version on subsequent warm or cold status reads', async () => {
     const selected: RuntimeSourceSummary = {
       sourceId: 'a'.repeat(64),
