@@ -174,7 +174,10 @@ describe('OpenCode installation without restarting the renderer', () => {
           ? []
           : [actions.fetchOpenCodeRuntimeStatus(), actions.fetchOpenCodeRuntimeStatus()];
       if (scenario === 'progress') actions.applyOpenCodeRuntimeProgress(missing);
-      if (scenario === 'context') invalidateContextScopedRequestEpoch();
+      if (scenario === 'context') {
+        invalidateContextScopedRequestEpoch();
+        invalidateContextScopedRequestEpoch();
+      }
       if (scenario === 'source')
         store.setState({ openCodeRuntimeStatus: { ...confirmed, sourceRevision: 'TEST-other' } });
       old.resolve({ ...confirmed, compatibleV2Version: '2.1.4' });
@@ -182,13 +185,47 @@ describe('OpenCode installation without restarting the renderer', () => {
       expect(store.getState().openCodeRuntimeStatus?.compatibleV2Version).toBeUndefined();
       catalog.resolve();
       await Promise.all([installing, ...joined]);
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
       expect(getStatus).toHaveBeenCalledTimes(
         scenario === 'success' || scenario === 'read-failed' ? 2 : 1
       );
       expect(store.getState().openCodeRuntimeStatus?.compatibleV2Version).toBe(
         scenario === 'success' ? '2.1.4' : undefined
       );
+    }
+  );
+
+  it.each(['success', 'failure'] as const)(
+    'does not create recovery before the install invalidation settles: %s',
+    async (result) => {
+      const confirmed = {
+        ...ready,
+        sourceRevision: 'TEST-source',
+        engineVersion: '2.1.4',
+        compatibleV2Version: undefined,
+      };
+      const required = deferred<void>();
+      const invalidate = vi.fn().mockReturnValueOnce(required.promise).mockResolvedValue(undefined);
+      const getStatus = vi.fn(async () => ({ ...confirmed, compatibleV2Version: '2.1.4' }));
+      const { store } = setup({
+        install: vi.fn(async () => confirmed),
+        invalidateStatus: invalidate,
+        getStatus,
+      });
+      const actions = createOpenCodeRuntimeActions(
+        (patch) => store.setState(patch),
+        store.getState,
+        async () => {},
+        () => {}
+      );
+      const installing = actions.installOpenCodeRuntime({ generation: 'v2' });
+      await vi.waitFor(() => expect(invalidate).toHaveBeenCalledOnce());
+      await actions.invalidateOpenCodeRuntimeStatus('cache-only');
+      const joined = actions.fetchOpenCodeRuntimeStatus();
+      if (result === 'failure') required.reject(new Error('TEST required invalidate failed'));
+      else required.resolve();
+      await Promise.all([installing, joined]);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(getStatus).toHaveBeenCalledTimes(result === 'success' ? 1 : 0);
     }
   );
 
@@ -222,14 +259,14 @@ describe('OpenCode installation without restarting the renderer', () => {
       const joined = actions.fetchOpenCodeRuntimeStatus();
       old.resolve({ ...confirmed, compatibleV2Version: '2.1.4' });
       catalog.resolve();
-      await Promise.all([installing, joined]);
+      await installing;
       await vi.waitFor(() => expect(getStatus).toHaveBeenCalledTimes(2));
       if (scenario === 'progress') actions.applyOpenCodeRuntimeProgress(missing);
       if (scenario === 'context') invalidateContextScopedRequestEpoch();
       if (scenario === 'source')
         store.setState({ openCodeRuntimeStatus: { ...confirmed, sourceRevision: 'TEST-other' } });
       fresh.resolve({ ...confirmed, compatibleV2Version: '2.1.4' });
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      await joined;
       expect(store.getState().openCodeRuntimeStatus?.compatibleV2Version).toBeUndefined();
     }
   );

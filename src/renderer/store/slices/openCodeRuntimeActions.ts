@@ -73,16 +73,18 @@ export function createOpenCodeRuntimeActions(
   let revision = 0;
   let statusInFlight: Promise<void> | null = null;
   let installInFlight: Promise<void> | null = null;
-  let recovery: {
+  type InstallEvidence = {
     install: Promise<void>;
     revision: number;
     epoch: number;
     status: OpenCodeRuntimeStatus;
-    requested: boolean;
-  } | null = null;
+  };
+  let installEvidence: InstallEvidence | null = null;
+  let recovery: (InstallEvidence & { continuation?: Promise<void> }) | null = null;
   const invalidateReads = (): number => {
     statusInFlight = null;
     recovery = null;
+    installEvidence = null;
     return ++revision;
   };
   const invalidateProjectScopes = (notify: boolean): void => {
@@ -106,12 +108,12 @@ export function createOpenCodeRuntimeActions(
       openCodeRuntimeStatusLoading: isInstalling(status) || installInFlight !== null,
     });
   };
-  const startOptionalStatus = (
+  const startOptionalStatus = async (
     status: OpenCodeRuntimeStatus,
     confirmedRevision: number,
     contextEpoch: number,
     strict = false
-  ): void => {
+  ): Promise<void> => {
     if (confirmedRevision !== revision || !isContextScopedRequestEpochCurrent(contextEpoch)) return;
     const before = get().openCodeRuntimeStatus;
     if (
@@ -138,7 +140,7 @@ export function createOpenCodeRuntimeActions(
       isContextScopedRequestEpochCurrent(contextEpoch)
     ) {
       // A direct read avoids joining the installation promise from inside itself.
-      void Promise.resolve()
+      await Promise.resolve()
         .then(() => {
           const current = get().openCodeRuntimeStatus;
           if (
@@ -233,8 +235,14 @@ export function createOpenCodeRuntimeActions(
           recovery.install === installInFlight &&
           recovery.revision === revision &&
           isContextScopedRequestEpochCurrent(recovery.epoch)
-        )
-          recovery.requested = true;
+        ) {
+          const selected = recovery;
+          selected.continuation ??= selected.install.then(async () => {
+            if (installInFlight !== null) return;
+            await startOptionalStatus(selected.status, selected.revision, selected.epoch, true);
+          });
+          return selected.continuation;
+        }
         return installInFlight;
       }
       if (statusInFlight) return statusInFlight;
@@ -321,10 +329,23 @@ export function createOpenCodeRuntimeActions(
             durationMs: elapsedMsSince(startedAt),
           });
           if (isOpenCodeRuntimeUsable(status)) {
+            const installStatusRevision = revision;
             try {
               await api.openCodeRuntime.invalidateStatus();
               const confirmedRevision = revision;
-              startOptionalStatus(status, confirmedRevision, contextEpoch);
+              if (
+                installStatusRevision === revision &&
+                installInFlight === request &&
+                isContextScopedRequestEpochCurrent(contextEpoch) &&
+                status.state === 'ready' &&
+                status.installed &&
+                status.sourceRevision &&
+                status.version &&
+                status.engineVersion &&
+                status.v2Support === 'ready'
+              )
+                installEvidence = { install: request, revision, epoch: contextEpoch, status };
+              void startOptionalStatus(status, confirmedRevision, contextEpoch);
               await refreshProviderStatus();
             } catch (error) {
               // A catalog refresh cannot turn a completed native installation into a failure.
@@ -333,26 +354,20 @@ export function createOpenCodeRuntimeActions(
           }
         })
         .finally(() => {
-          const pendingRecovery = recovery?.install === request ? recovery : null;
           if (installInFlight === request) installInFlight = null;
-          if (pendingRecovery) recovery = null;
+          if (recovery?.install === request) recovery = null;
+          if (installEvidence?.install === request) installEvidence = null;
           finishReplacement();
           // Notify once after the bounded follow-up settles, including failure,
           // so selected projects read the installed runtime after all retries.
           invalidateProjectScopes(true);
           set({ openCodeRuntimeStatusLoading: isInstalling(get().openCodeRuntimeStatus) });
-          if (pendingRecovery?.requested)
-            startOptionalStatus(
-              pendingRecovery.status,
-              pendingRecovery.revision,
-              pendingRecovery.epoch,
-              true
-            );
         });
       installInFlight = request;
       return request;
     },
     invalidateOpenCodeRuntimeStatus: async (mode) => {
+      const eligible = installEvidence;
       const current = invalidateReads();
       const installing = installInFlight;
       const epoch = captureContextScopedRequestEpoch();
@@ -361,22 +376,15 @@ export function createOpenCodeRuntimeActions(
         : api.openCodeRuntime?.invalidateStatus(mode));
       if (
         mode === 'cache-only' &&
-        installing &&
+        eligible &&
+        installing === eligible.install &&
         installing === installInFlight &&
+        eligible.revision + 1 === current &&
         current === revision &&
+        epoch === eligible.epoch &&
         isContextScopedRequestEpochCurrent(epoch)
-      ) {
-        const status = get().openCodeRuntimeStatus;
-        if (
-          status?.state === 'ready' &&
-          status.installed &&
-          status.sourceRevision &&
-          status.version &&
-          status.engineVersion &&
-          status.v2Support === 'ready'
-        )
-          recovery = { install: installing, revision: current, epoch, status, requested: false };
-      }
+      )
+        recovery = { ...eligible, revision: current };
       if (current === revision && !installInFlight)
         set({ openCodeRuntimeStatus: null, openCodeRuntimeStatusLoading: false });
     },
