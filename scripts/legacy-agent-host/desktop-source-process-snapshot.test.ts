@@ -20,8 +20,10 @@ test('kernel birth changes cannot pass even when ps snapshots match', () => {
 test('a stable Bun omitted by the owned native census cannot pass classification', () => {
   const child = { pid: 20, ppid: 10, group: 20, birth: '100' };
   assert.throws(() => assertDesktopSourceChildClassified(child, '/test/bun', '/test/bun', []),
-    /selected executable child must appear in native census/);
+    /selected executable child must match native census/);
   assert.doesNotThrow(() => assertDesktopSourceChildClassified(child, '/test/other', '/test/bun', []));
+  assert.throws(() => assertDesktopSourceChildClassified(child, '/test/other', '/test/bun', [child]),
+    /selected executable child must match native census/);
   assert.doesNotThrow(() => assertDesktopSourceChildClassified(child, '/test/bun', '/test/bun', [child]));
   assert.throws(() => assertDesktopSourceChildClassified(child, '/test/bun', '/test/bun',
     [{ ...child, birth: '101' }]));

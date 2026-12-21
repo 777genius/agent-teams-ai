@@ -23,8 +23,8 @@ export function assertStableDesktopSourceChildren(
 export function assertDesktopSourceChildClassified(
   identity: KernelChild, executable: string, selectedExecutable: string, direct: readonly KernelChild[]
 ): void {
-  if (executable !== selectedExecutable) return;
-  assert.ok(direct.some(row => row.pid === identity.pid && row.ppid === identity.ppid &&
-    row.group === identity.group && row.birth === identity.birth),
-  'selected executable child must appear in native census with the same kernel identity');
+  const present = direct.some(row => row.pid === identity.pid && row.ppid === identity.ppid &&
+    row.group === identity.group && row.birth === identity.birth);
+  assert.equal(executable === selectedExecutable, present,
+    'selected executable child must match native census with the same kernel identity');
 }
