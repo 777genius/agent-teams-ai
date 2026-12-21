@@ -178,14 +178,14 @@ export async function startFiniteLegacyCatalog() {
 }
 
 /** Closed TEST discovery census of the pinned sentinels and absent resolver candidates. */
-export async function verifyFiniteLegacyCandidates(repo: string, fixture: FiniteImportFixture) {
+export async function verifyFiniteLegacyCandidates(repo: string, fixture: FiniteImportFixture, devNode: string) {
   const absent = async (path: string) => {
     try { await lstat(path); return false; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true; throw error; }
   };
   const root = fixture.root, home = join(root, 'home');
   assert.match(basename(root), /^TEST-desktop-backend-/);
-  const directories = [join(root, 'bin'), dirname(fixture.node), join(repo, 'node_modules/.bin'),
+  const directories = [join(root, 'dev-bin'), dirname(devNode), join(root, 'bin'), dirname(fixture.node), join(repo, 'node_modules/.bin'),
     join(root, 'claude/local/node_modules/.bin'),
     ...['.bun/bin', '.local/bin', '.npm-global/bin', '.npm/bin', '.asdf/shims', '.local/share/mise/shims',
       '.volta/bin', 'Library/pnpm', '.local/share/pnpm', '.cargo/bin', '.nix-profile/bin'].map(name => join(home, name)),

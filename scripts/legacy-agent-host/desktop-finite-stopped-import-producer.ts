@@ -1,3 +1,6 @@
+import { desktopDevNode, desktopDevEnvironment } from './desktop-dev-node.ts';
+import { createDesktopDevCustody } from './desktop-dev-custody.ts';
+import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createWriteStream, readFileSync } from 'node:fs';
@@ -43,7 +46,8 @@ export async function produceDesktopFiniteStoppedTeam(options: {
   assert.equal(await portOccupied(), false);
   const team = join(fixture.root, 'claude/teams', FINITE_SOURCE_TEAM);
   await assert.rejects(lstat(team), { code: 'ENOENT' }, 'no source records before original Create');
-  const candidates = await verifyFiniteLegacyCandidates(repo, fixture);
+  const devNode = desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
+  const candidates = await verifyFiniteLegacyCandidates(repo, fixture, devNode);
   const executable = await prepareFiniteLegacyExecutable(repo, fixture), catalog = await startFiniteLegacyCatalog();
   const env: Record<string, string> = { ...fixture.appEnvironment };
   delete env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH; delete env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256;
@@ -71,11 +75,12 @@ export async function produceDesktopFiniteStoppedTeam(options: {
   options.evidence.finiteStoppedProducer = proof;
   const receiptPath = join(fixture.root, 'finite-stopped-import-producer.json');
   const log = createWriteStream(join(fixture.root, 'finite-stopped-import-source-app.log'), { mode: 0o600 });
-  const invocation = [fixture.node, fixture.packageManager.entry, 'dev:mcp', '--remoteDebuggingPort',
+  const invocation = [devNode, fixture.packageManager.entry, 'dev:mcp', '--remoteDebuggingPort',
     String(selectedCdpPort), ...(process.platform === 'linux' ? ['--noSandbox'] : [])];
-  const app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: desktopDevEnvironment(env, fixture.root, devNode, fixture.packageManager.entry), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const group = app.pid ?? 0;
   let spawnError = false, appIdentity = '', quitRequested = false, phase = 'connect';
+  let custody: DesktopDevCustody | undefined, desktopGroup = group;
   let cdp: DesktopCdpPort | undefined, sourcePid: number | undefined, sourceBirth: string | undefined;
   let sourceIdentityUnknown = false;
   let seed: FiniteImportRow | undefined;
@@ -109,15 +114,18 @@ export async function produceDesktopFiniteStoppedTeam(options: {
     assert.ok(group > 0);
     appIdentity = execFileSync('/bin/ps', ['-p', String(group), '-o', 'lstart=,command='], { encoding: 'utf8', timeout: 3000 }).trim();
     proof.app = { pid: group, processGroup: group, identity: appIdentity, invocation };
-    cdp = (await connectCapturedDesktopApp({ app, group, spawnError: () => spawnError, packed: undefined,
-      cdpLibrary: options.cdpLibrary, evidence: proof })).cdp;
+    custody = createDesktopDevCustody({ app, launcherGroup: group, launcherIdentity: appIdentity, repo, devNode,
+      port: selectedCdpPort, noSandbox: process.platform === 'linux' });
+    const connected = await connectCapturedDesktopApp({ app, group, custody, spawnError: () => spawnError, packed: undefined,
+      cdpLibrary: options.cdpLibrary, evidence: proof });
+    desktopGroup = connected.group; cdp = connected.cdp;
     const renderer = cdp;
-    assert.ok(groupMembers(group).some(entry => command(entry.pid) === options.electron || command(entry.pid).startsWith(options.electron + ' ')));
+    custody.assertLive(); assert.ok(groupMembers(desktopGroup).some(entry => command(entry.pid) === options.electron || command(entry.pid).startsWith(options.electron + ' ')));
     proof.bundles = await compiledBundleHashes(join(repo, 'dist-electron'));
     const assertOriginal = () => {
-      assertOwnedCdpListener(group); assert.deepEqual(catalog.failures, []);
+      custody!.assertLive(); assertOwnedCdpListener(desktopGroup); assert.deepEqual(catalog.failures, []);
       observeSource();
-      assert.ok(!groupMembers(group).some(entry => command(entry.pid) === fixture.node + ' ' + fixture.hostEntry));
+      assert.ok(!groupMembers(desktopGroup).some(entry => command(entry.pid) === fixture.node + ' ' + fixture.hostEntry));
     };
     const ui = createDesktopUiControls(renderer, { assertOwnedRenderer: assertOriginal,
       step: value => steps.push({ ...value, producerPhase: phase }) });
@@ -188,10 +196,10 @@ export async function produceDesktopFiniteStoppedTeam(options: {
       phase = 'quit'; quitRequested = true; proof.quitRequested = true;
       await renderer.evaluate('window.electronAPI.windowControls.close()').catch(() => undefined);
       const until = Date.now() + 30_000;
-      while (Date.now() < until && (app.exitCode === null || groupMembers(group).length || !sourceAbsent())) await tick();
+      while (Date.now() < until && (app.exitCode === null || groupMembers(group).length || groupMembers(desktopGroup).length || !sourceAbsent())) await tick();
       assert.equal(app.exitCode, 0); assert.equal(app.signalCode, null);
       assert.deepEqual(groupMembers(group), []); assert.equal(sourceAbsent(), true);
-      assert.equal(await portOccupied(), false);
+      custody!.assertAbsent(); assert.equal(await portOccupied(), false);
       proof.ordinaryQuit = { requestedOnce: true, exitCode: 0, signalCode: null, originalGroupAbsent: true, listenerAbsent: true, sourcePeerAbsent: true };
       const sourceEffects = await readFiniteLegacyEffects(fixture.root);
       assert.ok(sourceEffects.every(value => ['metadata-version', 'metadata-control'].includes(String(value.event))));
@@ -263,9 +271,9 @@ export async function produceDesktopFiniteStoppedTeam(options: {
     phase = 'quit'; quitRequested = true; proof.quitRequested = true;
     await renderer.evaluate('window.electronAPI.windowControls.close()').catch(() => undefined);
     const quitDeadline = Date.now() + 30_000;
-    while (Date.now() < quitDeadline && (app.exitCode === null || groupMembers(group).length || !sourceAbsent())) await tick();
+    while (Date.now() < quitDeadline && (app.exitCode === null || groupMembers(group).length || groupMembers(desktopGroup).length || !sourceAbsent())) await tick();
     assert.equal(app.exitCode, 0); assert.equal(app.signalCode, null); assert.deepEqual(groupMembers(group), []);
-    assert.equal(sourceAbsent(), true); assert.equal(await portOccupied(), false);
+    assert.equal(sourceAbsent(), true); custody!.assertAbsent(); assert.equal(await portOccupied(), false);
     proof.ordinaryQuit = { requestedOnce: true, exitCode: 0, signalCode: null, originalGroupAbsent: true, listenerAbsent: true, sourcePeerAbsent: true };
     phase = 'freeze';
     const sourceEffects = await readFiniteLegacyEffects(fixture.root);
@@ -287,7 +295,7 @@ export async function produceDesktopFiniteStoppedTeam(options: {
     proof.source = seed; proof.status = 'PASS';
   } catch (error) {
     proof.failure = error instanceof Error ? error.message.slice(0, 4000) : 'finite source failed'; proof.failurePhase = phase;
-    if (cdp) await captureDesktopRendererFailure(cdp, { group, root: fixture.root, screenshotName: 'ui-finite-import-source-failure.png', evidence: proof });
+    if (cdp) await captureDesktopRendererFailure(cdp, { group: desktopGroup, custody, root: fixture.root, screenshotName: 'ui-finite-import-source-failure.png', evidence: proof });
     throw error;
   } finally {
     try {
@@ -298,17 +306,18 @@ export async function produceDesktopFiniteStoppedTeam(options: {
     } catch { sourceIdentityUnknown = true; proof.sourceIdentityObservationFailed = true; proof.status = 'INCOMPLETE'; }
     if (cdp && !quitRequested && app.exitCode === null && app.signalCode === null) {
       quitRequested = true; proof.quitRequested = true;
-      try { assertOwnedCdpListener(group); await cdp.evaluate('window.electronAPI.windowControls.close()'); } catch { /* Original captured cleanup follows. */ }
+      try { custody!.assertLive(); assertOwnedCdpListener(desktopGroup); await cdp.evaluate('window.electronAPI.windowControls.close()'); } catch { /* Original captured cleanup follows. */ }
     }
     if (cdp) await cdp.close().catch(() => undefined);
-    proof.cleanup = await cleanupCapturedDesktopApp({ app, group, fixture, evidence: proof, appIdentity, hostPid: undefined, packedRelaunchMode: false });
+    proof.cleanup = await cleanupCapturedDesktopApp({ app, group, custody, fixture, evidence: proof, appIdentity, hostPid: undefined, packedRelaunchMode: false });
+    try { custody?.assertAbsent(); } catch { proof.status = 'INCOMPLETE'; }
     const cleanup = row(proof.cleanup);
     if (cleanup.cleanupFailure || !Array.isArray(cleanup.remaining) || cleanup.remaining.length || !sourceAbsent()) proof.status = 'INCOMPLETE';
     proof.sourcePeerAbsentAfterCleanup = sourceAbsent();
     try {
       assert.equal(await fileDigest(executable.path), executable.sha256);
       assert.equal(await fileDigest(executable.source), executable.sourceSha256);
-      assert.deepEqual(await verifyFiniteLegacyCandidates(repo, fixture), candidates);
+      assert.deepEqual(await verifyFiniteLegacyCandidates(repo, fixture, devNode), candidates);
       assert.deepEqual(catalog.failures, []); proof.inputsFrozen = true;
     } catch (error) { proof.status = 'INCOMPLETE'; proof.freezeFailure = error instanceof Error ? error.message : 'finite source changed'; }
     await catalog.close(); app.stdout.unpipe(log); app.stderr.unpipe(log);
@@ -319,6 +328,7 @@ export async function produceDesktopFiniteStoppedTeam(options: {
   assert.ok(seed);
   await writeFile(join(fixture.root, 'finite-stopped-import-seed.json'), JSON.stringify({ ...seed,
     producer: { path: receiptPath, sha256: await fileDigest(receiptPath) } }, null, 2), { mode: 0o600, flag: 'wx' });
+  assert.ok(custody); return custody;
 }
 
 

@@ -113,6 +113,7 @@ async function failedLaunchHostHandoff(captureFails: boolean, descendantRemains 
     const { runDesktopLaunchUiSmoke, cleanupCapturedDesktopApp, fixture, evidence, group } = env;
     return async () => {
       let hostPid, thrown, cleanup;
+      const custody = undefined;
       const cdp = {}, app = { pid: group, exitCode: 0, signalCode: null }, appIdentity = 'TEST original child';
       const packedRelaunchMode = false, checkpointUpgrade = undefined, conversationModel = undefined;
       const codexResumeModel = undefined, openCodeLifecycleModel = { observations: [], failures: [] };

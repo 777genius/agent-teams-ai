@@ -630,6 +630,8 @@ jobs:
         run: |
           node -e "require('node:assert/strict').equal(require('electron/package.json').version, '44.10.1')"
           pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
+      - name: Capture repository Node for Desktop dev tools
+        run: echo "LEGACY_DESKTOP_DEV_NODE=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
       - name: Restore the exact Host runtime for the original proof
         uses: actions/setup-node@v6
         with:
@@ -921,6 +923,8 @@ jobs:
           node scripts/ensure-electron-install.cjs --strict
           node -e "require('node:assert/strict').equal(require('electron/package.json').version, '44.10.1')"
           pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
+      - name: Capture repository Node for Desktop dev tools
+        run: echo "LEGACY_DESKTOP_DEV_NODE=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
       - name: Restore the exact Host runtime for the original proof
         uses: actions/setup-node@v6
         with:
@@ -1190,6 +1194,8 @@ jobs:
           cache: pnpm
       - name: Install Desktop dependencies including Electron
         run: node scripts/ci/install-dependencies-with-retry.mjs
+      - name: Capture repository Node for Desktop dev tools
+        run: echo "LEGACY_DESKTOP_DEV_NODE=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
       - name: Restore the exact Host runtime for the original proof
         uses: actions/setup-node@v6
         with:
@@ -2641,6 +2647,8 @@ jobs:
           cache: pnpm
       - name: Install Desktop dependencies including Electron
         run: node scripts/ci/install-dependencies-with-retry.mjs
+      - name: Capture repository Node for Desktop dev tools
+        run: echo "LEGACY_DESKTOP_DEV_NODE=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
       - name: Restore the exact Host runtime for the original proof
         uses: actions/setup-node@v6
         with:
