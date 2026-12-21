@@ -1,3 +1,5 @@
+import { retainTestSyncSpan } from '../../diagnostics/testSyncSpanRing.js';
+
 /**
  * One synchronous, read-only verification pass.
  *
@@ -37,8 +39,20 @@ let boundaries = 0;
 /** Failures leaving a pass or a shared guard verdict. */
 let failures = 0;
 
+// TEST-only bounded outer synchronous verification spans; no path or guard identity.
+const testVerificationRows = { verify: 0, observe: 0, guard: 0, fence: 0 };
+function testVerificationTiming(start: bigint, kind: keyof typeof testVerificationRows = 'verify'): void {
+  if (process.platform !== 'win32') return;
+  try {
+    const end = process.hrtime.bigint(), duration = Number((end - start) / 1_000_000n);
+    if (duration < 100) return;
+    retainTestSyncSpan(`probe-sync-${kind}-${Math.min(duration, 60000)}`, Number(end / 1_000_000n));
+  } catch {}
+}
+
 /** Run a synchronous guard as (part of) one verification pass. */
 export function withVerificationPass<T>(run: () => T): T {
+  const testOuterStart = process.platform === 'win32' && depth === 0 ? process.hrtime.bigint() : undefined;
   try {
     return pass(run);
   } catch (error) {
@@ -46,7 +60,7 @@ export function withVerificationPass<T>(run: () => T): T {
     failures++;
     resetBracket();
     throw error;
-  }
+  } finally { if (testOuterStart !== undefined) testVerificationTiming(testOuterStart); }
 }
 
 function pass<T>(run: () => T): T {
@@ -70,6 +84,7 @@ function pass<T>(run: () => T): T {
 
 /** Run `observe` with no pass: nothing inside it may be served from (or published into) a pass. */
 function isolated<T>(observe: () => T): { value: T; reusable: boolean } {
+  const testStart = process.platform === 'win32' ? process.hrtime.bigint() : undefined;
   const outerMemo = memo,
     outerDepth = depth,
     writesBefore = writes,
@@ -84,6 +99,7 @@ function isolated<T>(observe: () => T): { value: T; reusable: boolean } {
     // A write or boundary inside the observation invalidates everything seen before it.
     const unchanged = writes === writesBefore && boundaries === boundariesBefore;
     memo = outerMemo === undefined ? undefined : unchanged ? outerMemo : new Map();
+    if (testStart !== undefined) testVerificationTiming(testStart, 'observe');
   }
 }
 
@@ -125,7 +141,8 @@ export function passGuard(owner: object, run: () => void): void {
   if (memo === undefined) return run();
   if (memo.get(owner)?.has(GUARD)) return;
   const writesBefore = writes;
-  run();
+  const testStart = process.platform === 'win32' ? process.hrtime.bigint() : undefined;
+  try { run(); } finally { if (testStart !== undefined) testVerificationTiming(testStart, 'guard'); }
   const current = memo as Memo | undefined;
   if (writes !== writesBefore || current === undefined) return;
   let row = current.get(owner);
@@ -256,6 +273,7 @@ export function verificationInterval(around: 'other' | 'host-read' = 'other'): v
 
 /** File-lock fences and foreign work: the body starts without a pass, the outer resumes empty. */
 export function verificationFence<T>(run: () => T): T {
+  const testStart = process.platform === 'win32' ? process.hrtime.bigint() : undefined;
   const outerDepth = depth;
   boundaries++;
   memo = undefined;
@@ -266,6 +284,7 @@ export function verificationFence<T>(run: () => T): T {
     boundaries++;
     depth = outerDepth;
     memo = outerDepth > 0 ? new Map() : undefined;
+    if (testStart !== undefined) testVerificationTiming(testStart, 'fence');
   }
 }
 

@@ -32,6 +32,9 @@ const ALWAYS_REPORTED = new Set<HostCustodyCall['operation']>([
 ]);
 
 const logger = createLogger('Host:MainTiming');
+const allocateProbeLogger = createLogger('Host:WindowsLaunch');
+let allocateProbeOrdinal = 0;
+function allocateProbe(event: string, ordinal: number): void { try { allocateProbeLogger.diagnostic('Windows preallocation timing', { phase: `probe-main-${ordinal}-${event}`, elapsedMs: Number(process.hrtime.bigint() / 1_000_000n) }); } catch {} }
 const active = new Map<number, HostCustodyCall['operation']>();
 let nextActive = 0;
 let stallRows = 0;
@@ -92,6 +95,8 @@ export function timeMainCustodyPort(port: HostCustodyPort): HostCustodyPort {
     ...port,
     handle: (call, admission) => {
       const startedAt = performance.now();
+      const probeOrdinal = call.operation === 'allocate' ? ++allocateProbeOrdinal : 0;
+      if (probeOrdinal > 0 && probeOrdinal <= 100) allocateProbe('enter', probeOrdinal);
       const key = nextActive++;
       active.set(key, call.operation);
       const deadline = admission?.deadline;
@@ -116,6 +121,7 @@ export function timeMainCustodyPort(port: HostCustodyPort): HostCustodyPort {
           : undefined;
       overdue?.unref?.();
       const settle = (status: 'completed' | 'unknown', value?: HostCustodyResult): void => {
+        if (probeOrdinal > 0 && probeOrdinal <= 100) allocateProbe('exit', probeOrdinal);
         active.delete(key);
         if (overdue) clearTimeout(overdue);
         const finishedAt = performance.now();

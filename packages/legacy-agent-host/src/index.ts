@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { retainTestSyncSpan } from './diagnostics/testSyncSpanRing.js';
 
 import {
   HOST_PROTOCOL_VERSION,
@@ -95,6 +96,24 @@ function isRequest(value: unknown): value is RpcRequest {
     typeof request.method === 'string' &&
     (typeof request.id === 'string' || Number.isSafeInteger(request.id))
   );
+}
+
+// TEST-only bounded synchronous RPC prefix evidence, no request data or identifiers.
+const testRpcLabels: Record<string, string> = {
+  'team.registry.list': 'registry', 'team.lifecycle.retired.read': 'retired',
+  'team.messages.page': 'messages', 'team.launch.capture': 'capture',
+  'team.launch.configuration.read': 'configuration', 'team.snapshot': 'snapshot',
+  'team.changes.read': 'changes', 'team.roster.read': 'roster',
+  'team.identity.read': 'identity', 'runtime.read': 'runtime',
+};
+function testRpcTiming(method: string, start: bigint): void {
+  if (process.platform !== 'win32') return;
+  try {
+    const end = process.hrtime.bigint(), duration = Number((end - start) / 1_000_000n);
+    if (duration < 100) return;
+    const phase = `probe-sync-rpc-${testRpcLabels[method] ?? 'other'}-${Math.min(duration, 60000)}`;
+    retainTestSyncSpan(phase, Number(end / 1_000_000n));
+  } catch {}
 }
 
 export function createHostServer(options: HostServerOptions): HostServer {
@@ -249,10 +268,13 @@ export function createHostServer(options: HostServerOptions): HostServer {
 
   async function execute(request: RpcRequest, method: HostMethod): Promise<void> {
     try {
-      const result = await method.handle(request.params, {
+      const syncStart = process.hrtime.bigint();
+      let pendingResult: ReturnType<HostMethod['handle']>;
+      try { pendingResult = method.handle(request.params, {
         requestId: request.id,
         signal: abort.signal,
-      });
+      }); } finally { testRpcTiming(request.method, syncStart); }
+      const result = await pendingResult;
       if (!closing)
         output.sendPriority(
           { jsonrpc: '2.0', id: request.id, result },

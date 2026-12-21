@@ -1,3 +1,4 @@
+import { noteTestRefresh, noteTestRefreshPass } from '../diagnostics/testSyncSpanRing.js';
 import { publishNativeCommandOutput } from './publishNativeCommandOutput.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
@@ -21,8 +22,11 @@ export async function settleRuntimeTeamWork(options: {
   available(teamId: string): boolean;
   settleGoal(team: HostedTeam): Promise<void>;
 }): Promise<void> {
+  if (process.platform === 'win32') noteTestRefreshPass();
   for (const launch of options.launches) {
+    const testStart = process.platform === 'win32' ? process.hrtime.bigint() : undefined;
     try { launch.refresh(); } catch { /* Original roster/custody debt remains held. */ }
+    finally { if (testStart !== undefined) noteTestRefresh(Number((process.hrtime.bigint() - testStart) / 1000n)); }
   }
   for (const team of options.teams) {
     if (options.isSealed()) break;
