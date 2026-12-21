@@ -179,7 +179,8 @@ const setup = () => {
 
   const mode = safeMode.value;
   const trigger = activeTrigger.value;
-  const reduce = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let reduce = motionQuery.matches;
   const cells = charRefs.slice(0, charCount.value).filter((cell): cell is HTMLSpanElement => Boolean(cell));
   const written: Record<string, string> = {};
   const swaps = new Map<number, number>();
@@ -377,6 +378,18 @@ const setup = () => {
     wake();
   };
 
+  const onMotionChange = (event: MediaQueryListEvent) => {
+    reduce = event.matches;
+    if (reduce) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      rest();
+    } else {
+      wake();
+    }
+  };
+  motionQuery.addEventListener('change', onMotionChange);
+
   if (trigger === 'hover') {
     root.addEventListener('pointerenter', onEnter);
     root.addEventListener('pointerleave', onLeave);
@@ -399,6 +412,7 @@ const setup = () => {
     root.removeEventListener('pointerenter', onEnter);
     root.removeEventListener('pointerleave', onLeave);
     root.removeEventListener('click', onClick);
+    motionQuery.removeEventListener('change', onMotionChange);
     rest();
   };
 };

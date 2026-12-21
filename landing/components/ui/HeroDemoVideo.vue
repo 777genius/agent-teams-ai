@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { mdiPlay } from '@mdi/js';
+import { mdiFullscreenExit, mdiPlay } from '@mdi/js';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const exitFullscreenLabel = computed(() => locale.value === 'ru' ? 'Выйти из полного экрана' : 'Exit fullscreen');
 const config = useRuntimeConfig();
 const muxAccentColor = '#00f0ff';
 const muxPrimaryColor = '#e6fbff';
@@ -46,6 +47,7 @@ const isMobileViewport = ref(false);
 const viewportReady = ref(false);
 const playerActivated = ref(false);
 const playerContainerRef = ref<HTMLElement | null>(null);
+const isFullscreen = ref(false);
 const shouldShowPoster = computed(
   () => Boolean(muxPlayerUrl.value) && !hasError.value && viewportReady.value && !playerActivated.value,
 );
@@ -84,6 +86,16 @@ function activatePlayer() {
   playerActivated.value = true;
 }
 
+function syncFullscreen() {
+  isFullscreen.value = document.fullscreenElement === playerContainerRef.value;
+}
+
+function exitFullscreen() {
+  if (document.fullscreenElement === playerContainerRef.value) {
+    void document.exitFullscreen().catch(() => {});
+  }
+}
+
 // One lifecycle for every iframe mount, including transitions between breakpoints.
 // Clearing the timer prevents a detached player from marking a new one loaded.
 watch(
@@ -102,10 +114,12 @@ onMounted(() => {
   syncMobileViewport();
   viewportReady.value = true;
   mobileQuery.addEventListener('change', syncMobileViewport);
+  document.addEventListener('fullscreenchange', syncFullscreen);
 });
 
 onUnmounted(() => {
   mobileQuery?.removeEventListener('change', syncMobileViewport);
+  document.removeEventListener('fullscreenchange', syncFullscreen);
   clearLoadFallback();
 });
 </script>
@@ -177,11 +191,30 @@ onUnmounted(() => {
       <span class="hero-video__error-text">{{ t('hero.videoUnavailable') }}</span>
     </div>
 
+    <button v-if="isFullscreen" type="button" class="hero-video__exit-fullscreen" :aria-label="exitFullscreenLabel" @click="exitFullscreen">
+      <v-icon :icon="mdiFullscreenExit" size="24" />
+    </button>
     <div class="hero-video__scan" aria-hidden="true" />
   </div>
 </template>
 
 <style scoped>
+.hero-video__exit-fullscreen {
+  position: absolute;
+  z-index: 20;
+  top: 16px;
+  right: 16px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgba(0, 0, 0, .72);
+  border: 1px solid rgba(255, 255, 255, .65);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.hero-video__exit-fullscreen:focus-visible { outline: 2px solid #00eaff; outline-offset: 3px; }
 .hero-video:fullscreen {
   width: 100vw;
   height: 100vh;

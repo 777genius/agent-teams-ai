@@ -338,7 +338,7 @@ const props = withDefaults(defineProps<GooeyNavProps>(), {
 
 const innerIndex = ref(props.initialActiveIndex);
 const current = computed(() =>
-  Math.min(Math.max(0, props.activeIndex ?? innerIndex.value), Math.max(0, props.items.length - 1))
+  Math.min(Math.max(-1, props.activeIndex ?? innerIndex.value), Math.max(-1, props.items.length - 1))
 );
 const stageRef = ref<HTMLDivElement | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
@@ -400,7 +400,8 @@ const createEngine = () => {
   const fallback = fallbackRef.value;
   if (!stage || !canvas || !list || !overlay || !fallback) return null;
 
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let reduced = motionQuery.matches;
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
   const pipeline = gl ? build(gl) : null;
   fallback.style.display = pipeline ? 'none' : 'block';
@@ -709,7 +710,15 @@ const createEngine = () => {
         }
         drop.x = x;
         drop.y = y;
-        if (t >= 1) drop.state = 'absorbing';
+        if (t >= 1) {
+          if (source && drop.given < drop.mass) {
+            const remaining = drop.mass - drop.given;
+            source.mass = Math.max(0, source.mass - remaining);
+            source.outgoing = Math.max(0, source.outgoing - remaining);
+            drop.given = drop.mass;
+          }
+          drop.state = 'absorbing';
+        }
       }
       if (drop.state === 'absorbing') {
         const step = Math.min(1 - drop.absorbed, dt / absorbTime);
@@ -789,7 +798,7 @@ const createEngine = () => {
 
   const go = (index: number, animate: boolean) => {
     if (index === target) return;
-    if (!rects[index] || !animate || reduced || target < 0) {
+    if (!pipeline || !gl || !rects[index] || !animate || reduced || target < 0) {
       settle(index);
       return;
     }
@@ -833,6 +842,18 @@ const createEngine = () => {
     wake();
   };
 
+  const onMotionChange = (event: MediaQueryListEvent) => {
+    reduced = event.matches;
+    if (reduced) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      hover.index = -1;
+      hover.alpha = 0;
+      settle(current.value);
+    }
+  };
+  motionQuery.addEventListener('change', onMotionChange);
+
   const resizeObserver = new ResizeObserver(() => {
     measure();
     if (!drops.length) settle(target < 0 ? current.value : target);
@@ -866,6 +887,7 @@ const createEngine = () => {
     resizeObserver.disconnect();
     list.removeEventListener('pointerover', onOver);
     list.removeEventListener('pointerleave', onLeave);
+    motionQuery.removeEventListener('change', onMotionChange);
     if (gl && pipeline) {
       gl.deleteBuffer(pipeline.buffer);
       gl.deleteProgram(pipeline.program);

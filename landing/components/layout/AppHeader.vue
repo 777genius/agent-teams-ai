@@ -33,6 +33,18 @@ const navItems = computed(() => [
   { href: '#pricing', label: t('nav.pricing'), shortLabel: isRu.value ? 'Беспл.' : 'Free' },
   { href: '#faq', label: t('nav.faq'), shortLabel: 'FAQ' },
 ]);
+
+const activeNavIndex = ref(-1);
+function syncActiveNav() {
+  activeNavIndex.value = navItems.value.findIndex(item => item.href.startsWith('#') && item.href === window.location.hash);
+}
+onMounted(() => {
+  syncActiveNav();
+  window.addEventListener('hashchange', syncActiveNav);
+});
+onUnmounted(() => window.removeEventListener('hashchange', syncActiveNav));
+watch(navItems, () => { if (import.meta.client) syncActiveNav(); });
+
 </script>
 
 <template>
@@ -129,6 +141,7 @@ const navItems = computed(() => [
       <GooeyNav
         class="app-header__nav"
         :items="navItems"
+        :active-index="activeNavIndex"
         :frame="false"
         color="#00eaff"
         active-text-color="#03111e"

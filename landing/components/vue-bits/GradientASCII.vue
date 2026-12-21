@@ -602,7 +602,8 @@ const setup = () => {
     return rgb;
   };
 
-  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let reduce = motionQuery.matches;
   const view = { width: 1, height: 1, ratio: 1 };
   const ramp = new Float32Array(MAX_COLORS * 3);
   const clickData = new Float32Array(MAX_CLICKS * 4);
@@ -890,6 +891,20 @@ const setup = () => {
     last = 0;
     wake();
   };
+  const onMotionChange = (event: MediaQueryListEvent) => {
+    reduce = event.matches;
+    if (reduce) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      clicks.length = 0;
+      trail.length = 0;
+      clickData.fill(0);
+      trailData.fill(0);
+      introClock = 1;
+    }
+    last = 0;
+    wake();
+  };
 
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(container);
@@ -904,6 +919,7 @@ const setup = () => {
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   window.addEventListener('pointerdown', onPointerDown, { passive: true });
   document.addEventListener('visibilitychange', onVisibility);
+  motionQuery.addEventListener('change', onMotionChange);
   resize();
   wakeHandler = wake;
 
@@ -917,6 +933,7 @@ const setup = () => {
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerdown', onPointerDown);
     document.removeEventListener('visibilitychange', onVisibility);
+    motionQuery.removeEventListener('change', onMotionChange);
     [fieldTarget, haloA, haloB].forEach(target => {
       target.textures.forEach(texture => gl.deleteTexture(texture));
       gl.deleteFramebuffer(target.framebuffer);

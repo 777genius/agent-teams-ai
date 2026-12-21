@@ -112,6 +112,7 @@ function onGetStarted() {
 }
 
 /* Pricing Card */
+.pricing-card.pixel-card:focus-visible { outline: 2px solid #00f0ff; outline-offset: 3px; }
 .pricing-card.pixel-card > :deep(.border-glow-card--overlay) { position: absolute; z-index: 3; }
 .pricing-card.pixel-card {
   width: 100%;

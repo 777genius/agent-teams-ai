@@ -218,7 +218,8 @@ onMounted(() => {
   if (!container || !canvas) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let reduce = motionQuery.matches;
 
   const state = {
     alive: true,
@@ -500,7 +501,7 @@ onMounted(() => {
       state.pulses.length > 0 ||
       state.spotPower > 0.002 ||
       Math.abs(state.spotVX) + Math.abs(state.spotVY) > 0.5;
-    if (settling && state.visible) state.raf = requestAnimationFrame(frame);
+    if (!reduce && settling && state.visible) state.raf = requestAnimationFrame(frame);
     else state.last = 0;
   };
 
@@ -598,6 +599,19 @@ onMounted(() => {
     }
   };
 
+  const onMotionChange = (event: MediaQueryListEvent) => {
+    reduce = event.matches;
+    if (reduce) {
+      state.introAt = -1;
+      state.releaseAt = -1;
+      state.pulses.length = 0;
+      state.spotPower = 0;
+    }
+    state.last = 0;
+    wake();
+  };
+  motionQuery.addEventListener('change', onMotionChange);
+
   container.addEventListener('pointerenter', onEnter);
   container.addEventListener('pointermove', onMove);
   container.addEventListener('pointerleave', onLeave);
@@ -645,6 +659,7 @@ onMounted(() => {
     container.removeEventListener('pointerdown', onDown);
     container.removeEventListener('keydown', onKey);
     document.removeEventListener('pointerdown', onOutside);
+    motionQuery.removeEventListener('change', onMotionChange);
     engine = null;
   };
 });
