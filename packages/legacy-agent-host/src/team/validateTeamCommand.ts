@@ -74,7 +74,17 @@ export function validateTeamCommand(command: TeamCommand): void {
       break;
     case 'task.update':
       safeSegment(command.payload.taskId);
-      if (command.payload.subject === undefined && command.payload.description === undefined)
+      if (
+        command.payload.subject === undefined &&
+        command.payload.description === undefined &&
+        command.payload.groupChatId === undefined
+      )
+        throw new TeamOwnerError('invalid');
+      if (
+        command.payload.groupChatId !== undefined &&
+        command.payload.groupChatId !== null &&
+        !isGroupUuid(command.payload.groupChatId)
+      )
         throw new TeamOwnerError('invalid');
       if (command.payload.subject !== undefined) validateTeamText(command.payload.subject);
       if (command.payload.description !== undefined)
@@ -238,7 +248,7 @@ export function validateTeamCommand(command: TeamCommand): void {
       'expectedRecipient',
       'descriptionTaskRefs',
     ],
-    'task.update': ['taskId', 'subject', 'description'],
+    'task.update': ['taskId', 'subject', 'description', 'groupChatId'],
     'task.attachment.add': ['taskId', 'attachment'],
     'task.attachment.remove': ['taskId', 'attachmentId'],
     'task.board.clear': ['taskId'],
