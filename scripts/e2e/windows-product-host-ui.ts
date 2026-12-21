@@ -30,9 +30,13 @@ const row = (value: unknown): Row => {
 };
 
 /** Only the selected provider's visible model grid can delay this model choice. */
-export function windowsModelStabilityExpression(choice: string): string {
+export function windowsModelStabilityExpression(choice: string, provider?: string, pickerGrid?: string): string {
   return `(() => {
-    const targets = [...document.querySelectorAll(${desktopJsLiteral(choice)})].filter(e => e.getClientRects().length);
+    const visible = e => { const r=e.getBoundingClientRect(); return r.width>0&&r.height>0; };
+    const targets = [...document.querySelectorAll(${desktopJsLiteral(choice)})].filter(visible);
+    ${provider && pickerGrid ? `const providers=[...document.querySelectorAll(${desktopJsLiteral(provider)})].filter(visible);
+    const grids=[...document.querySelectorAll(${desktopJsLiteral(pickerGrid)})].filter(visible);
+    if(providers.length!==1||providers[0].getAttribute('data-state')!=='active'||grids.length!==1) { window.__sonnetListStable=undefined; return false; }` : ''}
     const grid = targets.length === 1 ? targets[0].closest('[data-testid="team-model-selector-model-grid"]') : null;
     const cards = grid ? [...grid.querySelectorAll('[data-testid="team-model-selector-model-option"]')] : [];
     const busySelector = '[aria-busy="true"],[data-loading],[role="progressbar"],.animate-spin';
@@ -231,22 +235,11 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     await ui.click(provider, 'select original Claude provider');
     const picker = scope + ' [data-testid="team-model-selector-provider-tabs"]:has([data-testid="team-model-selector-provider-nav-anthropic"][data-state="active"]) + div';
     const selector = picker + ' [data-testid="team-model-selector-model-grid"] [data-testid="team-model-selector-model-option"]';
-    await ui.waitRead(`(() => {
-      const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
-      const providers=[...document.querySelectorAll(${desktopJsLiteral(provider)})].filter(visible);
-      const grids=[...document.querySelectorAll(${desktopJsLiteral(picker + ' [data-testid="team-model-selector-model-grid"]')})].filter(visible);
-      return providers.length===1&&providers[0].getAttribute('data-state')==='active'&&grids.length===1;
-    })()`, 'original Anthropic picker selected');
-    const model = await cdp.evaluate(`(() => {
-      const ids=[...document.querySelectorAll(${desktopJsLiteral(selector)})].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;}).map(e=>e.getAttribute('data-model-id'));
-      const candidates=ids.filter(id=>id==='claude-sonnet-4-6'||id==='sonnet');
-      return candidates.length===1?candidates[0]:null;
-    })()`);
-    assert.ok(model === 'claude-sonnet-4-6' || model === 'sonnet', 'Original Sonnet 4.6 choice is required');
     const choice = selector + ':is([data-model-id="claude-sonnet-4-6"],[data-model-id="sonnet"])';
-    // Host hydration may relayout the chosen grid; unrelated provider spinners do not block it.
+    // Provider readiness and grid stability share the original read deadline.
     await cdp.evaluate('delete window.__sonnetListStable');
-    await ui.waitRead(windowsModelStabilityExpression(choice), 'original Claude model list stable');
+    await ui.waitRead(windowsModelStabilityExpression(choice, provider,
+      picker + ' [data-testid="team-model-selector-model-grid"]'), 'original Claude model list stable');
     await ui.scrollTo(choice, 'original Sonnet 4.6 model', undefined, 12, { visibleOnly: true });
     await ui.click(choice, 'select original Sonnet 4.6 model');
     const selectedModel = await ui.waitRead(`(() => {const rows=[...document.querySelectorAll(${desktopJsLiteral(choice)})].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;});return rows.length===1&&rows[0].getAttribute('aria-pressed')==='true'?rows[0].getAttribute('data-model-id'):null;})()`,

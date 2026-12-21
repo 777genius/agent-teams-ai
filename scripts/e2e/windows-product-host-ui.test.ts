@@ -11,7 +11,7 @@ test('model stability follows the selected grid, not an unrelated provider spinn
   const model = {
     getClientRects: () => visible ? [{}] : [],
     getAttribute: () => 'claude-sonnet-4-6',
-    getBoundingClientRect: () => ({ x, y: 20, width: 100, height: 40 }),
+    getBoundingClientRect: () => ({ x, y: 20, width: visible ? 100 : 0, height: visible ? 40 : 0 }),
     closest: () => grid,
   };
   const grid = {
