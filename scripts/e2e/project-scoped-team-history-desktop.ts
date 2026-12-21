@@ -27,6 +27,7 @@ import { nativeIdentityCommand, captureWindowsNativeActor, readDefaultWindowsHos
 import { createHistoryWorkSyncReplicaObservation, projectHistoryScheduleImportFailure, projectHistorySourceArchiveFailure,
   type HistoryWorkSyncReplicaObservation } from '../legacy-agent-host/desktop-backend-failures.ts';
 import { createDesktopUiControls, desktopJsLiteral } from '../legacy-agent-host/desktop-ui-controls.ts';
+import { projectScheduleRunStatus } from './project-history-schedule-status.ts';
 import { projectHistoryImportOutput, readHistoryImportDiagnostic, type HistoryImportDiagnosticWindow } from '../legacy-agent-host/desktop-retained-open-diagnostics.ts';
 import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { parseHostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
@@ -1240,18 +1241,25 @@ async function waitForJson<T = Record<string, unknown>>(
   file: string,
   predicate: (value: T) => boolean,
   label: string,
-  timeoutMs = 30_000
+  timeoutMs = 30_000,
+  timeoutProjection?: (last: T | null, readObserved: boolean) => unknown
 ): Promise<T> {
   const deadline = Date.now() + timeoutMs;
-  let last: T | null = null;
+  let last: T | null = null, readObserved = false;
   while (Date.now() < deadline) {
     try {
       last = await readJsonFile<T>(file);
+      readObserved = true;
       if (predicate(last)) return last;
     } catch {
       // The file is being replaced atomically; read again.
     }
     await pause(100);
+  }
+  if (timeoutProjection) {
+    let projection: unknown = { readObserved, firstStatus: 'unknown' };
+    try { projection = timeoutProjection(last, readObserved); } catch { /* Diagnostic only. */ }
+    throw new Error('Timed out: ' + label + ' (last projection: ' + JSON.stringify(projection) + ')');
   }
   throw new Error('Timed out: ' + label + ' (last: ' + JSON.stringify(last)?.slice(0, 400) + ')');
 }
@@ -2001,7 +2009,7 @@ async function verifySchedules(f: Fixture) {
   const runs = await waitForJson<StoredRun[]>(
     runsFile,
     (list) => list.length > 0 && !['pending', 'warming_up', 'warm', 'running'].includes(list[0].status),
-    'the scheduled run is recorded', SCHEDULED_RUN_SETTLE_MS
+    'the scheduled run is recorded', SCHEDULED_RUN_SETTLE_MS, projectScheduleRunStatus
   );
   const recorded = runs[0];
   assert.equal(recorded.teamName, f.host.logical.key, 'The run belongs to the original imported logical team');
@@ -2804,7 +2812,7 @@ async function waitForScheduledLaunch(f: Fixture, scheduleId: string) {
   assert(result.ok, 'The original schedule trigger must be accepted');
   const runs = await waitForJson<StoredRun[]>(runsFile,
     (list) => list.length === 1 && !['pending', 'warming_up', 'warm', 'running'].includes(list[0].status),
-    'the scheduled run is recorded', SCHEDULED_RUN_SETTLE_MS);
+    'the scheduled run is recorded', SCHEDULED_RUN_SETTLE_MS, projectScheduleRunStatus);
   const run = runs[0]!;
   assert.equal(run.teamName, f.host.logical.key); assert.equal(run.executionTeamName, f.host.a.key);
   assert(run.linkedTaskId);
