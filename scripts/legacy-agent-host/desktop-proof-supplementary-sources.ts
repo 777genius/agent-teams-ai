@@ -250,6 +250,7 @@ export const desktopProofSupplementarySources = [
   'scripts/legacy-agent-host/desktop-backend-smoke.ts',
   'scripts/legacy-agent-host/desktop-dev-node.ts',
   'scripts/legacy-agent-host/desktop-dev-custody.ts',
+  'scripts/legacy-agent-host/desktop-renderer-failure.ts',
   'scripts/legacy-agent-host/desktop-ipc-pair.ts',
   'scripts/legacy-agent-host/desktop-codex-account-proof.ts',
   'scripts/legacy-agent-host/desktop-live-membership-ui-smoke.ts',

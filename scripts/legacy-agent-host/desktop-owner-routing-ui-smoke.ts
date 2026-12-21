@@ -304,7 +304,7 @@ export async function runDesktopOwnerRoutingContinuation(
       previousCustody?.assertAbsent();
       const app = spawn(context.invocation[0]!, context.invocation.slice(1), {
         cwd: context.repo,
-        env: desktopDevEnvironment(generation.environment, fixture.root, context.invocation[0]!),
+        env: desktopDevEnvironment(generation.environment, fixture.root, context.invocation[0]!, fixture.packageManager.entry),
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
       });

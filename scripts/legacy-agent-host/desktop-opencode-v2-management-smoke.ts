@@ -77,7 +77,7 @@ async function main() {
     const devNode = desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
     const invocation = [devNode, pnpm, 'dev:mcp', '--remoteDebuggingPort', String(selectedCdpPort), '--noSandbox'];
     fixture.appEnvironment.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = '1';
-    const app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: desktopDevEnvironment(fixture.appEnvironment, fixture.root, devNode),
+    const app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: desktopDevEnvironment(fixture.appEnvironment, fixture.root, devNode, fixture.packageManager.entry),
       detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let spawnError = false, appIdentity = '', quitRequested = false;
     let cdp: DesktopCdpPort | undefined;

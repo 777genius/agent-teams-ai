@@ -77,7 +77,7 @@ export async function produceDesktopFiniteStoppedTeam(options: {
   const devNode = desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
   const invocation = [devNode, fixture.packageManager.entry, 'dev:mcp', '--remoteDebuggingPort',
     String(selectedCdpPort), ...(process.platform === 'linux' ? ['--noSandbox'] : [])];
-  const app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: desktopDevEnvironment(env, fixture.root, devNode), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: desktopDevEnvironment(env, fixture.root, devNode, fixture.packageManager.entry), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const group = app.pid ?? 0;
   let spawnError = false, appIdentity = '', quitRequested = false, phase = 'connect';
   let custody: DesktopDevCustody | undefined, desktopGroup = group;

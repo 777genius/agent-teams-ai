@@ -31,10 +31,25 @@ function birth(pid: number): string {
   const value = probe('/bin/ps', ['-p', String(pid), '-o', 'lstart=']).trim();
   assert.ok(value); return value;
 }
-function nodeExecutable(pid: number, node: string): boolean {
-  const executable = process.platform === 'linux' ? readlinkSync(`/proc/${pid}/exe`) :
-    probe('/bin/ps', ['-p', String(pid), '-o', 'comm=']).trim();
-  return realpathSync(executable) === realpathSync(node);
+function nodeExecutables(dev: number, supervisor: number, node: string): boolean {
+  const expected = realpathSync(node);
+  if (process.platform === 'linux')
+    return [dev, supervisor].every(pid => realpathSync(readlinkSync(`/proc/${pid}/exe`)) === expected);
+  assert.equal(process.platform, 'darwin');
+  // libproc returns the kernel-selected executable, unlike ps comm (which may be argv[0]).
+  const script = `import ctypes,json,sys
+p=ctypes.CDLL('/usr/lib/libproc.dylib',use_errno=True).proc_pidpath
+p.argtypes=(ctypes.c_int,ctypes.c_void_p,ctypes.c_uint32)
+p.restype=ctypes.c_int
+r=[]
+for arg in sys.argv[1:]:
+ b=ctypes.create_string_buffer(4096); n=p(int(arg),b,len(b))
+ if n<=0 or n>=len(b): raise RuntimeError('proc_pidpath refused')
+ r.append(b.value.decode('utf-8'))
+print(json.dumps(r))`;
+  const paths: unknown = JSON.parse(probe('/usr/bin/python3', ['-I', '-S', '-c', script, String(dev), String(supervisor)]));
+  assert.ok(Array.isArray(paths) && paths.length === 2 && paths.every(path => typeof path === 'string' && path.startsWith('/')));
+  return paths.every(path => realpathSync(path) === expected);
 }
 function ipcPair(dev: number, supervisor: number): string | undefined {
   if (process.platform === 'darwin')
@@ -83,7 +98,7 @@ export function createDesktopDevCustody(input: Input): DesktopDevCustody {
     assert.ok(same(before.find(row => row.pid === value.supervisor.pid), value.supervisor));
     assert.equal(birth(value.dev.pid), value.devBirth); assert.equal(birth(value.supervisor.pid), value.supervisorBirth);
     assert.ok(devCommands.has(command(value.dev.pid))); assert.equal(command(value.supervisor.pid), supervisorCommand);
-    assert.ok(nodeExecutable(value.dev.pid, devNode)); assert.ok(nodeExecutable(value.supervisor.pid, devNode));
+    assert.ok(nodeExecutables(value.dev.pid, value.supervisor.pid, devNode));
     assert.equal(ipcPair(value.dev.pid, value.supervisor.pid), value.ipc);
     const after = processTable(); outer(after); verifyChain(after, value);
     assert.ok(same(after.find(row => row.pid === value.dev.pid), value.dev));

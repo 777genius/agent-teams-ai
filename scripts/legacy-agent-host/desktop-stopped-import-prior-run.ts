@@ -155,7 +155,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
   ];
   const app = spawn(invocation[0]!, invocation.slice(1), {
     cwd: inputs.root,
-    env: desktopDevEnvironment(env, fixture.root, devNode),
+    env: desktopDevEnvironment(env, fixture.root, devNode, fixture.packageManager.entry),
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });

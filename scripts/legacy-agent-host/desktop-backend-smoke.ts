@@ -257,8 +257,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     evidence.nativeProcessReadbackSource = processReadbackSource;
     evidence.scope = 'Separate original M19 cold UI continuation only: no model server, native allocation, input, launch or crash replay; original pre-app INCOMPLETE/HOLD retained';
   }
-  const selectedSourceHashes = await captureDesktopSourceHashes(repo, desktopProofSources);
-  evidence.selectedSourceHashesBeforeApp = selectedSourceHashes;
+  const selectedSourceHashes = await captureDesktopSourceHashes(repo, desktopProofSources); evidence.selectedSourceHashesBeforeApp = selectedSourceHashes;
   if (nativeInputs.length) evidence.selectedNativeInputHashesBeforeApp = nativeInputs;
   const artifacts = desktopReadbackArtifacts({ readbackMode, nativeReviewContinuationMode, nativeReviewReadbackMode, reviewReadbackMode });
   const receiptPath = join(fixture.root, artifacts.receipt);
@@ -294,9 +293,8 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   const mcpBuilderEntry = !packed && process.platform === 'linux'
     ? await realpath(join(repo, 'mcp-server/node_modules/tsup/dist/cli-default.js')).catch(() => undefined)
     : undefined;
-  // Keep the captured leader as the repository Node; Host selection remains pinned separately.
   const devNode = packed ? undefined : desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
-  const devEnvironment = (selected: typeof fixture) => desktopDevEnvironment(selected.appEnvironment, selected.root, devNode!);
+  const devEnvironment = (selected: typeof fixture) => desktopDevEnvironment(selected.appEnvironment, selected.root, devNode!, selected.packageManager.entry);
   const invocation = packed ? [packed.executable, `--remote-debugging-port=${selectedCdpPort}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] : [devNode!, pnpm, 'dev:mcp', '--remoteDebuggingPort', String(selectedCdpPort), ...(process.platform === 'linux' ? ['--noSandbox'] : [])];
   previousProducerCustody?.assertAbsent();
   let app = spawn(invocation[0]!, invocation.slice(1), {
@@ -313,8 +311,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   });
   app.stdout.pipe(log, { end: false });
   app.stderr.pipe(log, { end: false });
-  let appIdentity = '', quitRequested = false;
-  let custody: DesktopDevCustody | undefined;
+  let appIdentity = '', quitRequested = false, custody: DesktopDevCustody | undefined;
   let cdp: CdpPort | undefined, hostPid: number | undefined;
   let finishMixedSettings: (() => Promise<void>) | undefined, disposeMixedReadObservations: (() => void) | undefined;
   const spawnNextDesktopEpoch = (nextFixture: typeof fixture) => {
@@ -325,7 +322,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     }
     app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: packed ? fixture.appEnvironment : devEnvironment(fixture),
       stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-    appEpochHandles.push(app); group = app.pid ?? 0; spawnError = false; appIdentity = '';
+    custody = undefined; appEpochHandles.push(app); group = app.pid ?? 0; spawnError = false; appIdentity = '';
     hostPid = undefined; quitRequested = false;
     app.once('error', () => { spawnError = true; });
     app.stdout.pipe(log, { end: false }); app.stderr.pipe(log, { end: false });
@@ -691,12 +688,12 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     hostPid = cleanedHostPid;
     const coldBoundary = evidence.coldResumeBoundary ?? evidence.coldExtensionBoundary ?? evidence.coldSettingsBoundary ?? evidence.coldMembershipBoundary ?? evidence.emulatedColdResumeBoundary;
     if (coldBoundary && object(coldBoundary).secondEpoch) object(coldBoundary).secondCleanup = {
-      processGroup: group, remaining, appExitCode: app.exitCode, appSignalCode: app.signalCode, capturedHostAbsent,
+      processGroup: custody?.launcherGroup ?? group, remaining, appExitCode: app.exitCode, appSignalCode: app.signalCode, capturedHostAbsent,
       ...(cleanupFailure ? { cleanupFailure } : {}),
     };
     evidence.cleanup = {
       ...(coldBoundary ? { scope: object(coldBoundary).secondEpoch ? 'second captured app epoch; firstCleanup retained separately' : 'original epoch; second spawn refused' } : {}),
-      processGroup: group,
+      processGroup: custody?.launcherGroup ?? group, ...(custody ? { desktopProcessGroup: group } : {}),
       remaining,
       appExitCode: app.exitCode,
       appSignalCode: app.signalCode,
@@ -787,7 +784,6 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     return { fixture, repo, invocation, cdpLibrary, evidence, receiptPath, frozenSources: desktopProofSources, selectedSourceHashes, previousCustody: custody };
   }
 }
-
 let originalFailure: unknown;
 try {
   const ownerContinuation = await main();
