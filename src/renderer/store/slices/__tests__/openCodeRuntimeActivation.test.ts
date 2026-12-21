@@ -4,6 +4,7 @@ import {
   getCliProviderStatusScopeKey,
 } from '@renderer/store/slices/cliInstallerSlice';
 import { hasEffectiveProviderLaunchAuthority } from '@renderer/utils/providerReadiness';
+import { invalidateContextScopedRequestEpoch } from '@renderer/store/utils/contextScopedRequestEpoch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand/vanilla';
 
@@ -117,6 +118,40 @@ function setup(overrides: Partial<ElectronAPI['openCodeRuntime']> = {}) {
 }
 
 describe('OpenCode installation without restarting the renderer', () => {
+  it('refreshes the confirmed installation status including the latest version', async () => {
+    const latest = { ...ready, latestVersion: '2.6.6', updateAvailable: true };
+    const { store, runtime } = setup({ getStatus: vi.fn(async () => latest) });
+    await store.getState().installOpenCodeRuntime({ generation: 'v2', supportOnly: true });
+    expect(runtime.install).toHaveBeenCalledTimes(1);
+    expect(runtime.getStatus).toHaveBeenCalledTimes(1);
+    expect(store.getState().openCodeRuntimeStatus).toEqual(latest);
+    expect(store.getState().openCodeRuntimeStatusLoading).toBe(false);
+  });
+
+  it('retains confirmed installation when the status refresh fails', async () => {
+    const { store } = setup({ getStatus: vi.fn(async () => { throw new Error('offline'); }) });
+    await store.getState().installOpenCodeRuntime({ generation: 'v2' });
+    expect(store.getState().openCodeRuntimeStatus).toEqual(ready);
+    expect(store.getState().openCodeRuntimeError).toBeNull();
+  });
+
+  it.each(['progress', 'invalidate', 'context'] as const)(
+    'discards a post-install status after %s changes its guard', async (change) => {
+      const pending = deferred<OpenCodeRuntimeStatus>();
+      const getStatus = vi.fn(() => pending.promise);
+      const { store } = setup({ getStatus });
+      const installing = store.getState().installOpenCodeRuntime({ generation: 'v2' });
+      await vi.waitFor(() => expect(getStatus).toHaveBeenCalledOnce());
+      if (change === 'progress') store.getState().applyOpenCodeRuntimeProgress(missing);
+      if (change === 'invalidate') await store.getState().invalidateOpenCodeRuntimeStatus('cache-only');
+      if (change === 'context') invalidateContextScopedRequestEpoch();
+      pending.resolve({ ...ready, latestVersion: '2.6.6', updateAvailable: true });
+      await installing;
+      expect(store.getState().openCodeRuntimeStatus?.latestVersion).toBeUndefined();
+      if (change === 'progress') expect(store.getState().openCodeRuntimeStatus).toEqual(missing);
+    }
+  );
+
   it.each([null, '/TEST/model-refresh'])(
     'joins a later ordinary status read to the current model refresh in scope %s',
     async (projectPath) => {
@@ -365,7 +400,7 @@ describe('OpenCode installation without restarting the renderer', () => {
     'ignores a pre-install status %s after V2 is ready',
     async (outcome) => {
       const old = deferred<OpenCodeRuntimeStatus>();
-      const { store } = setup({ getStatus: () => old.promise });
+      const { store } = setup({ getStatus: vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue(ready) });
       const checking = store.getState().fetchOpenCodeRuntimeStatus();
       await store.getState().installOpenCodeRuntime({ generation: 'v2' });
       if (outcome === 'success') old.resolve(missing);
@@ -382,7 +417,7 @@ describe('OpenCode installation without restarting the renderer', () => {
   it('a pre-install status response cannot clear the installation busy state', async () => {
     const old = deferred<OpenCodeRuntimeStatus>();
     const installing = deferred<OpenCodeRuntimeStatus>();
-    const { store } = setup({ getStatus: () => old.promise, install: () => installing.promise });
+    const { store } = setup({ getStatus: vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue(ready), install: () => installing.promise });
     const checking = store.getState().fetchOpenCodeRuntimeStatus();
     const install = store.getState().installOpenCodeRuntime({ generation: 'v2' });
     old.resolve(missing);
