@@ -39,8 +39,9 @@ export function createOpenCodeCatalogDiagnostic(requestId: unknown,
   return (phase: OpenCodeCatalogPhase): void => {
     try {
       // Read stages are named only for include-models, the bounded request that stalls a cold Dashboard.
-      if (identity && (catalogRequestPhases.has(phase) || (identity.inputKind === 'include-models' &&
-          (nativeStartPhases.has(phase) || (phase.startsWith('v2-') && metadataReadStages.has(phase.slice(3) as MetadataReadStage)))))
+      const readPhase = nativeStartPhases.has(phase) ||
+        (phase.startsWith('v2-') && metadataReadStages.has(phase.slice(3) as MetadataReadStage));
+      if (identity && (catalogRequestPhases.has(phase) || (identity.inputKind === 'include-models' && readPhase)))
         write(`legacy-agent-host: opencode-catalog ${JSON.stringify({ ...identity, phase })}\n`);
     } catch { /* Observations never change the original queue or read outcome. */ }
   };
