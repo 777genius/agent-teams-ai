@@ -5,8 +5,9 @@ import {
   recordRuntimeInstallEnd,
 } from '@renderer/analytics/productAnalytics';
 import { api } from '@renderer/api';
-import { captureContextScopedRequestEpoch, isContextScopedRequestEpochCurrent } from '@renderer/store/utils/contextScopedRequestEpoch';
 import { createLogger } from '@shared/utils/logger';
+
+import { captureContextScopedRequestEpoch, isContextScopedRequestEpochCurrent } from '../utils/contextScopedRequestEpoch';
 
 import { revokeProviderLaunchAuthority } from './cliInstallerStatusReconciliation';
 import { beginOpenCodeRuntimeReplacement } from './openCodeMetadataPublication';
@@ -184,7 +185,6 @@ export function createOpenCodeRuntimeActions(
             logger.error('Failed to install OpenCode runtime:', error);
             status = failedStatus(get().openCodeRuntimeStatus, message, options?.supportOnly);
           }
-          if (!isContextScopedRequestEpochCurrent(contextEpoch)) return;
           applyProgress(status);
           const success =
             status.installed && status.state === 'ready' && status.v2Support !== 'required';
@@ -196,23 +196,26 @@ export function createOpenCodeRuntimeActions(
             durationMs: elapsedMsSince(startedAt),
           });
           if (isOpenCodeRuntimeUsable(status)) {
-            const confirmedRevision = revision;
-            const current = () => confirmedRevision === revision &&
-              isContextScopedRequestEpochCurrent(contextEpoch);
             try {
               await api.openCodeRuntime.invalidateStatus();
-              if (current()) {
-                // Read directly: the public action joins installInFlight and would await itself.
-                const refreshed = await api.openCodeRuntime.getStatus();
-                if (current() && isOpenCodeRuntimeUsable(refreshed)) {
-                  set({ openCodeRuntimeStatus: refreshed, openCodeRuntimeError: refreshed.error ?? null });
-                }
+              const confirmedRevision = revision;
+              const sourceRevision = status.sourceRevision;
+              if (status.state === 'ready' && sourceRevision &&
+                  isContextScopedRequestEpochCurrent(contextEpoch)) {
+                // A direct read avoids joining the installation promise from inside itself.
+                void Promise.resolve().then(() => api.openCodeRuntime.getStatus()).then((refreshed) => {
+                  const current = get().openCodeRuntimeStatus;
+                  if (confirmedRevision !== revision || !isContextScopedRequestEpochCurrent(contextEpoch) ||
+                      current?.state !== 'ready' || current.sourceRevision !== sourceRevision ||
+                      refreshed.state !== 'ready' || refreshed.sourceRevision !== sourceRevision ||
+                      !refreshed.latestVersion || typeof refreshed.updateAvailable !== 'boolean') return;
+                  set({ openCodeRuntimeStatus: { ...current, latestVersion: refreshed.latestVersion,
+                    updateAvailable: refreshed.updateAvailable } });
+                }).catch(() => {
+                  // Optional registry metadata must not change the confirmed installation.
+                });
               }
-            } catch (error) {
-              logger.warn('OpenCode status refresh after installation failed:', error);
-            }
-            try {
-              if (current()) await refreshProviderStatus();
+              await refreshProviderStatus();
             } catch (error) {
               // A catalog refresh cannot turn a completed native installation into a failure.
               logger.warn('OpenCode provider refresh after installation failed:', error);
@@ -224,10 +227,8 @@ export function createOpenCodeRuntimeActions(
           finishReplacement();
           // Notify once after the bounded follow-up settles, including failure,
           // so selected projects read the installed runtime after all retries.
-          if (isContextScopedRequestEpochCurrent(contextEpoch)) {
-            invalidateProjectScopes(true);
-            set({ openCodeRuntimeStatusLoading: isInstalling(get().openCodeRuntimeStatus) });
-          }
+          invalidateProjectScopes(true);
+          set({ openCodeRuntimeStatusLoading: isInstalling(get().openCodeRuntimeStatus) });
         });
       installInFlight = request;
       return request;

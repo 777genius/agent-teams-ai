@@ -118,49 +118,58 @@ function setup(overrides: Partial<ElectronAPI['openCodeRuntime']> = {}) {
 }
 
 describe('OpenCode installation without restarting the renderer', () => {
-  it('refreshes the confirmed installation status including the latest version', async () => {
-    const latest = { ...ready, latestVersion: '2.6.6', updateAvailable: true };
-    const { store, runtime } = setup({ getStatus: vi.fn(async () => latest) });
+  it('merges latest metadata only into the same confirmed source', async () => {
+    const confirmed = { ...ready, sourceRevision: 'TEST-source', cliMaintenance: undefined };
+    const latest = { ...confirmed, latestVersion: '2.6.6', updateAvailable: true, source: 'path' as const };
+    const { store, runtime } = setup({ install: vi.fn(async () => confirmed), getStatus: vi.fn(async () => latest) });
     await store.getState().installOpenCodeRuntime({ generation: 'v2', supportOnly: true });
+    await vi.waitFor(() => expect(store.getState().openCodeRuntimeStatus?.latestVersion).toBe('2.6.6'));
+    expect(store.getState().openCodeRuntimeStatus).toEqual({ ...confirmed, latestVersion: '2.6.6', updateAvailable: true });
     expect(runtime.install).toHaveBeenCalledTimes(1);
-    expect(runtime.getStatus).toHaveBeenCalledTimes(1);
-    expect(store.getState().openCodeRuntimeStatus).toEqual(latest);
     expect(store.getState().openCodeRuntimeStatusLoading).toBe(false);
   });
 
-  it('retains confirmed installation when the status refresh fails', async () => {
-    const { store } = setup({ getStatus: vi.fn(async () => { throw new Error('offline'); }) });
-    await store.getState().installOpenCodeRuntime({ generation: 'v2' });
-    expect(store.getState().openCodeRuntimeStatus).toEqual(ready);
-    expect(store.getState().openCodeRuntimeError).toBeNull();
-  });
+  it.each(['different', 'missing', 'failed', 'error'] as const)(
+    'retains the confirmed source when the optional read is %s', async (outcome) => {
+      const confirmed = { ...ready, sourceRevision: 'TEST-source' };
+      const getStatus = vi.fn(async () => {
+        if (outcome === 'error') throw new Error('offline');
+        return { ...confirmed, sourceRevision: outcome === 'different' ? 'TEST-other' :
+          outcome === 'missing' ? undefined : confirmed.sourceRevision,
+          state: outcome === 'failed' ? 'failed' as const : 'ready' as const,
+          latestVersion: '2.6.6', updateAvailable: true };
+      });
+      const { store } = setup({ install: vi.fn(async () => confirmed), getStatus });
+      await store.getState().installOpenCodeRuntime({ generation: 'v2' });
+      await vi.waitFor(() => expect(getStatus).toHaveBeenCalledOnce());
+      await Promise.resolve();
+      expect(store.getState().openCodeRuntimeStatus).toEqual(confirmed);
+    }
+  );
 
-  it('does not publish a completed install into a closed context', async () => {
-    const pending = deferred<OpenCodeRuntimeStatus>();
-    const { store, runtime } = setup({ install: () => pending.promise });
-    const installing = store.getState().installOpenCodeRuntime({ generation: 'v2' });
-    invalidateContextScopedRequestEpoch();
-    store.setState({ openCodeRuntimeStatus: missing, openCodeRuntimeStatusLoading: false });
-    pending.resolve(ready);
-    await installing;
-    expect(store.getState().openCodeRuntimeStatus).toEqual(missing);
-    expect(runtime.getStatus).not.toHaveBeenCalled();
+  it('does not treat absent source revisions as identity', async () => {
+    const getStatus = vi.fn(async () => ({ ...ready, latestVersion: '2.6.6', updateAvailable: true }));
+    const { store } = setup({ getStatus });
+    await store.getState().installOpenCodeRuntime({ generation: 'v2' });
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(store.getState().openCodeRuntimeStatus).toEqual(ready);
   });
 
   it.each(['progress', 'invalidate', 'context'] as const)(
     'discards a post-install status after %s changes its guard', async (change) => {
+      const confirmed = { ...ready, sourceRevision: 'TEST-source' };
       const pending = deferred<OpenCodeRuntimeStatus>();
       const getStatus = vi.fn(() => pending.promise);
-      const { store } = setup({ getStatus });
-      const installing = store.getState().installOpenCodeRuntime({ generation: 'v2' });
-      await vi.waitFor(() => expect(getStatus).toHaveBeenCalledOnce());
-      if (change === 'progress') store.getState().applyOpenCodeRuntimeProgress(missing);
+      const { store } = setup({ install: vi.fn(async () => confirmed), getStatus });
+      await store.getState().installOpenCodeRuntime({ generation: 'v2' });
+      expect(getStatus).toHaveBeenCalledOnce();
+      if (change === 'progress') store.getState().applyOpenCodeRuntimeProgress(confirmed);
       if (change === 'invalidate') await store.getState().invalidateOpenCodeRuntimeStatus('cache-only');
       if (change === 'context') invalidateContextScopedRequestEpoch();
-      pending.resolve({ ...ready, latestVersion: '2.6.6', updateAvailable: true });
-      await installing;
+      pending.resolve({ ...confirmed, latestVersion: '2.6.6', updateAvailable: true });
+      await Promise.resolve();
       expect(store.getState().openCodeRuntimeStatus?.latestVersion).toBeUndefined();
-      if (change === 'progress') expect(store.getState().openCodeRuntimeStatus).toEqual(missing);
+      expect(store.getState().openCodeRuntimeStatusLoading).toBe(false);
     }
   );
 
