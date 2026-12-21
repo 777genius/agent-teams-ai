@@ -58,8 +58,8 @@ function ipcPair(dev: number, supervisor: number): string | undefined {
   const pair = findIpcPair(linuxIpcEndpoints(probe('/usr/bin/ss', ['-xnep'])), dev, supervisor);
   if (!pair) return;
   const [fd, local, peer] = pair.split('/');
-  assert.equal(readlinkSync(`/proc/${supervisor}/fd/3`), `socket:[${local}]`);
-  assert.equal(readlinkSync(`/proc/${dev}/fd/${fd}`), `socket:[${peer}]`);
+  assert.ok(readlinkSync(`/proc/${supervisor}/fd/3`) === `socket:[${local}]`, 'supervisor IPC descriptor changed');
+  assert.ok(readlinkSync(`/proc/${dev}/fd/${fd}`) === `socket:[${peer}]`, 'dev IPC descriptor changed');
   return pair;
 }
 function same(a: ProcessIdentity | undefined, b: ProcessIdentity): boolean {
@@ -99,12 +99,12 @@ export function createDesktopDevCustody(input: Input): DesktopDevCustody {
     assert.equal(birth(value.dev.pid), value.devBirth); assert.equal(birth(value.supervisor.pid), value.supervisorBirth);
     assert.ok(devCommands.has(command(value.dev.pid))); assert.equal(command(value.supervisor.pid), supervisorCommand);
     assert.ok(nodeExecutables(value.dev.pid, value.supervisor.pid, devNode));
-    assert.equal(ipcPair(value.dev.pid, value.supervisor.pid), value.ipc);
+    assert.ok(ipcPair(value.dev.pid, value.supervisor.pid) === value.ipc, 'captured supervisor IPC changed');
     const after = processTable(); outer(after); verifyChain(after, value);
     assert.ok(same(after.find(row => row.pid === value.dev.pid), value.dev));
     assert.ok(same(after.find(row => row.pid === value.supervisor.pid), value.supervisor));
     assert.equal(birth(value.dev.pid), value.devBirth); assert.equal(birth(value.supervisor.pid), value.supervisorBirth);
-    assert.equal(ipcPair(value.dev.pid, value.supervisor.pid), value.ipc);
+    assert.ok(ipcPair(value.dev.pid, value.supervisor.pid) === value.ipc, 'captured supervisor IPC changed');
   };
   return {
     launcherGroup,
