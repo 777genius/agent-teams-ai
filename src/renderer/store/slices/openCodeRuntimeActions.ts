@@ -73,12 +73,12 @@ export function createOpenCodeRuntimeActions(
   let revision = 0;
   let statusInFlight: Promise<void> | null = null;
   let installInFlight: Promise<void> | null = null;
-  type InstallEvidence = {
+  interface InstallEvidence {
     install: Promise<void>;
     revision: number;
     epoch: number;
     status: OpenCodeRuntimeStatus;
-  };
+  }
   let installEvidence: InstallEvidence | null = null;
   let recovery: (InstallEvidence & { continuation?: Promise<void> }) | null = null;
   const invalidateReads = (preserveInstallEvidence = false): number => {
