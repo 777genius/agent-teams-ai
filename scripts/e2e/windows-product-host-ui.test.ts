@@ -7,7 +7,7 @@ import { readWindowsHostMemberGeneration, readWindowsHostRestartGeneration,
   readWindowsHostTeam, retainWindowsCreateFailure, windowsModelStabilityExpression } from './windows-product-host-ui.ts';
 
 test('model stability follows the selected grid, not an unrelated provider spinner', () => {
-  let now = 0, x = 10, gridBusy = false, visible = true;
+  let now = 0, x = 10, gridBusy = false, visible = true, duplicate = false;
   const model = {
     getClientRects: () => visible ? [{}] : [],
     getAttribute: () => 'claude-sonnet-4-6',
@@ -19,16 +19,22 @@ test('model stability follows the selected grid, not an unrelated provider spinn
     matches: () => false,
     querySelector: () => gridBusy ? {} : null,
   };
-  const document = { querySelectorAll: () => [model], querySelector: () => ({ unrelatedSpinner: true }) };
+  const document = { querySelectorAll: () => duplicate ? [model, model] : [model], querySelector: () => ({ unrelatedSpinner: true }) };
   const context = { document, window: {}, Date: { now: () => now }, Math };
   const expression = windowsModelStabilityExpression('[data-model-id="claude-sonnet-4-6"]');
   const read = () => runInNewContext(expression, context);
   assert.equal(read(), false);
   now = 300;
   assert.equal(read(), true, 'an unrelated loading indicator cannot block the selected grid');
+  duplicate = true;
+  assert.equal(read(), false, 'two visible model candidates cannot qualify');
+  duplicate = false;
+  assert.equal(read(), false, 'ambiguity resets stability');
+  now = 600;
+  assert.equal(read(), true);
   x++;
   assert.equal(read(), false, 'a geometry change restarts the observation');
-  now = 600;
+  now = 900;
   gridBusy = true;
   assert.equal(read(), false, 'loading inside the selected grid still blocks');
   gridBusy = false;
@@ -36,7 +42,7 @@ test('model stability follows the selected grid, not an unrelated provider spinn
   assert.equal(read(), false, 'a hidden or missing target cannot qualify');
   visible = true;
   assert.equal(read(), false);
-  now = 900;
+  now = 1200;
   assert.equal(read(), true);
 });
 
