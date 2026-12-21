@@ -28,7 +28,7 @@ import {
   noteOriginalWrite,
   noteVerificationFailure,
   passObservation,
-  verificationLockFence,
+  verificationLockFence as testOriginalVerificationLockFence,
   verificationInterval,
   withVerificationFrame,
 } from '../fs/verificationPass.js';
@@ -679,3 +679,6 @@ export class TeamOwnerStore implements TeamStore {
     return digest(files);
   }
 }
+
+// TEST-only fixed category; identical original fence and checks.
+function verificationLockFence<T>(run: () => T): T { return testOriginalVerificationLockFence(run, 't'); }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeTestPhysicalSummary, openTestRefreshWindow, testPhysicalStart, testPhysicalEnd, testWithRpcScope } from '../../../packages/legacy-agent-host/src/diagnostics/testSyncSpanRing.ts';
+import { encodeTestPhysicalSummary, openTestRefreshWindow, testPhysicalStart, testPhysicalEnd, testWithRpcScope, testFenceBegin, testFenceEnd, encodeTestFenceSummary } from '../../../packages/legacy-agent-host/src/diagnostics/testSyncSpanRing.ts';
 
 test('fixed provenance distinguishes synchronous, inherited async, and unattributed observations', async () => {
   const finish = openTestRefreshWindow();
@@ -62,4 +62,33 @@ test('bounded summary survives TEST collector without disclosing unknown data', 
     const result = await readCreateCheckDiagnostics(data);
     assert.deepEqual(result.windowsPreallocationTimings, [{phase, elapsedMs: 1000}]);
   } finally { await rm(root, {recursive: true, force: true}); }
+});
+
+
+test('fixed fence categories count nested spans exclusively and mark pre-existing coverage', () => {
+  const outside = testFenceBegin('r');
+  const closePartial = openTestRefreshWindow();
+  testFenceEnd(outside);
+  assert.equal(encodeTestFenceSummary(closePartial()), '1-none');
+  const close = openTestRefreshWindow();
+  const outer = testFenceBegin('r');
+  const child = testFenceBegin('t');
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+  testFenceEnd(child);
+  testFenceEnd(outer);
+  const report = close();
+  assert.equal(report.fences.get('r')?.count, 1);
+  assert.equal(report.fences.get('t')?.count, 1);
+  assert.ok((report.fences.get('t')?.totalUs ?? 0) >= 1000);
+  assert.ok((report.fences.get('r')?.totalUs ?? 0) < (report.fences.get('t')?.totalUs ?? 0));
+  assert.match(encodeTestFenceSummary(report), /^0-r\.1\.[0-9]+\.[0-9]+\.0_t\.1\.[0-9]+\.[0-9]+\.0$/);
+});
+
+test('closed fence category summary passes the decoder, while extra labels are rejected', async () => {
+  const { decodeWindowsPreallocationTiming } = await import('../../../src/features/agent-backend/main/infrastructure/decodeWindowsLaunchRefusal.ts');
+  const prefix = 'legacy-agent-host: windows-preallocation ';
+  const encode = (phase: string) => prefix + JSON.stringify({phase, elapsedMs: 1000});
+  assert.ok(decodeWindowsPreallocationTiming(encode('probe-3-fencat-0-m.20.300.80.0_r.2.120.100.0_t.5.24.10.0')));
+  assert.ok(decodeWindowsPreallocationTiming(encode('probe-3-fencat-1-none')));
+  assert.equal(decodeWindowsPreallocationTiming(encode('probe-3-fencat-0-private.20.300.80.0')), undefined);
 });

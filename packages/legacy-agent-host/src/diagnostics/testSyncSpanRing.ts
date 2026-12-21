@@ -19,10 +19,10 @@ export function flushTestSyncSpans(): void {
 }
 
 type Aggregate = { count: number; totalUs: number; maxUs: number; crossing: number };
-type RefreshStats = { passes: number; count: number; totalUs: number; maxUs: number; startedNs: bigint; aggregates: Map<string, Aggregate>; physical: Map<string, Aggregate> };
+type RefreshStats = { passes: number; count: number; totalUs: number; maxUs: number; startedNs: bigint; aggregates: Map<string, Aggregate>; physical: Map<string, Aggregate>; fences: Map<string, Aggregate>; fenceDepthAtStart: number; fenceInvalid: boolean };
 const refreshWindows = new Set<RefreshStats>();
 export function openTestRefreshWindow(): () => RefreshStats {
-  const stats: RefreshStats = { passes: 0, count: 0, totalUs: 0, maxUs: 0, startedNs: process.hrtime.bigint(), aggregates: new Map(), physical: new Map() };
+  const stats: RefreshStats = { passes: 0, count: 0, totalUs: 0, maxUs: 0, startedNs: process.hrtime.bigint(), aggregates: new Map(), physical: new Map(), fences: new Map(), fenceDepthAtStart: testFenceDepth, fenceInvalid: false };
   refreshWindows.add(stats);
   return () => { refreshWindows.delete(stats); return stats; };
 }
@@ -84,4 +84,49 @@ export function encodeTestPhysicalSummary(rows: Map<string, Aggregate>): string 
     entries.push(`${key}.${values.join('.')}`);
   }
   return entries.length ? entries.join('_') : 'none';
+}
+
+// TEST-only exclusive accounting for fixed direct fence-owner categories.
+export type TestFenceCategory = 'r' | 'm' | 'g' | 'o' | 't' | 'u' | 'x' | 'z';
+type TestFenceFrame = { label: TestFenceCategory; start: bigint; child: bigint };
+let testFenceDepth = 0;
+const testFenceStack: TestFenceFrame[] = [];
+export function testFenceBegin(label: TestFenceCategory): TestFenceFrame | undefined {
+  testFenceDepth++;
+  if (!refreshWindows.size && !testFenceStack.length) return undefined;
+  try {
+    const frame = { label, start: process.hrtime.bigint(), child: 0n };
+    testFenceStack.push(frame);
+    return frame;
+  } catch { for (const window of refreshWindows) window.fenceInvalid = true; return undefined; }
+}
+export function testFenceEnd(frame: TestFenceFrame | undefined): void {
+  testFenceDepth--;
+  if (!frame) return;
+  try {
+    const end = process.hrtime.bigint(), elapsed = end - frame.start;
+    if (testFenceStack.pop() !== frame || elapsed < frame.child) {
+      for (const window of refreshWindows) window.fenceInvalid = true;
+      return;
+    }
+    const parent = testFenceStack.at(-1);
+    if (parent) parent.child += elapsed;
+    const exclusiveUs = Number((elapsed - frame.child) / 1000n);
+    for (const window of refreshWindows) {
+      let row = window.fences.get(frame.label);
+      if (!row) { row = { count: 0, totalUs: 0, maxUs: 0, crossing: 0 }; window.fences.set(frame.label, row); }
+      if (frame.start < window.startedNs) { row.crossing++; continue; }
+      row.count++; row.totalUs += exclusiveUs; row.maxUs = Math.max(row.maxUs, exclusiveUs);
+    }
+  } catch { for (const window of refreshWindows) window.fenceInvalid = true; }
+}
+export function encodeTestFenceSummary(window: RefreshStats): string {
+  if (window.fenceInvalid || window.fences.size > 8 || !Number.isSafeInteger(window.fenceDepthAtStart) || window.fenceDepthAtStart < 0 || window.fenceDepthAtStart > 999999) return 'error';
+  const parts: string[] = [];
+  for (const [key, row] of [...window.fences].sort(([a], [b]) => a.localeCompare(b))) {
+    const values = [row.count, row.totalUs, row.maxUs, row.crossing];
+    if (!/^[rmgotuxz]$/.test(key) || !values.every(v => Number.isSafeInteger(v) && v >= 0 && v <= 999999999999)) return 'error';
+    parts.push(`${key}.${values.join('.')}`);
+  }
+  return `${window.fenceDepthAtStart}-${parts.length ? parts.join('_') : 'none'}`;
 }

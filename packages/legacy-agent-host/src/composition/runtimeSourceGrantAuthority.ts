@@ -17,7 +17,7 @@ import {
   bracketedCheck,
   passGuard,
   verificationBarrier,
-  verificationFence,
+  verificationFence as testOriginalVerificationFence,
   verificationInterval,
   withVerificationPass,
 } from '../adapters/fs/verificationPass.js';
@@ -758,3 +758,6 @@ export function captureRuntimeSourceFamily(
     },
   });
 }
+
+// TEST-only fixed category; identical original fence and checks.
+function verificationFence<T>(run: () => T): T { return testOriginalVerificationFence(run, 'g'); }

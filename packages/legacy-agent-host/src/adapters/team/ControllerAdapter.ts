@@ -11,7 +11,7 @@ import { RuntimeOwnerError } from '../../runtime/contracts.js';
 
 import type { JsonValue } from '../../contracts.js';
 import type { TaskBoardPolicy, TeamBoardReadPolicy, TeamPolicyPort } from '../../team/ports.js';
-import { verificationLockFence } from '../fs/verificationPass.js';
+import { verificationLockFence as testOriginalVerificationLockFence } from '../fs/verificationPass.js';
 
 const require = createRequire(import.meta.url);
 
@@ -225,3 +225,6 @@ export function createTeamPolicy(root: string, teamName: string, reviewFlowDefau
     },
   };
 }
+
+// TEST-only fixed category; identical original fence and checks.
+function verificationLockFence<T>(run: () => T): T { return testOriginalVerificationLockFence(run, 't'); }

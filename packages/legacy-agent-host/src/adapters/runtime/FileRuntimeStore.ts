@@ -12,7 +12,7 @@ import type {
 } from '../../runtime/contracts.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../../runtime/identity.js';
 import { FileCheckpointStorage } from './FileCheckpointStorage.js';
-import { verificationBarrier, verificationLockFence } from '../fs/verificationPass.js';
+import { verificationBarrier, verificationLockFence as testOriginalVerificationLockFence } from '../fs/verificationPass.js';
 import { FileRuntimeEventStorage } from './FileRuntimeEventStorage.js';
 import { validateConversationMarker } from '../../runtime/runtimeConversation.js';
 import type {
@@ -344,3 +344,6 @@ export class FileRuntimeStore implements RuntimeStore, CheckpointStorage, Runtim
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new RuntimeOwnerError('hold');
   }
 }
+
+// TEST-only fixed category; identical original fence and checks.
+function verificationLockFence<T>(run: () => T): T { return testOriginalVerificationLockFence(run, 'u'); }

@@ -13,7 +13,7 @@ import { deriveSecretFingerprint, secretFingerprintsEqual } from '../../manageme
 import type { SecretFingerprint, SecretFingerprintKdf } from '../../management/secretFingerprint.js';
 import type { PreparedOpenCodeV2Credential } from './PreparedOpenCodeV2Credential.js';
 import { DeferredOpenCodeV2FileKey, isOpenCodeV2ManagedFileSpelling } from './OpenCodeV2SelectedFileKey.js';
-import { passCurrent, verificationBarrier, verificationFence, verificationInterval } from '../fs/verificationPass.js';
+import { passCurrent, verificationBarrier, verificationFence as testOriginalVerificationFence, verificationInterval } from '../fs/verificationPass.js';
 import type { CapturedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
 import type { OpenCodeManagementProfile } from '../../management/profile.js';
 import type { BigIntStats } from 'node:fs';
@@ -626,3 +626,6 @@ export class RetainedOpenCodeProbeOriginal {
     return held();
   }
 }
+
+// TEST-only fixed category; identical original fence and checks.
+function verificationFence<T>(run: () => T): T { return testOriginalVerificationFence(run, 'o'); }

@@ -1,4 +1,4 @@
-import { retainTestSyncSpan, noteTestSync } from '../../diagnostics/testSyncSpanRing.js';
+import { retainTestSyncSpan, noteTestSync, testFenceBegin, testFenceEnd } from '../../diagnostics/testSyncSpanRing.js';
 
 /**
  * One synchronous, read-only verification pass.
@@ -273,7 +273,8 @@ export function verificationInterval(around: 'other' | 'host-read' = 'other'): v
 }
 
 /** File-lock fences and foreign work: the body starts without a pass, the outer resumes empty. */
-export function verificationFence<T>(run: () => T): T {
+export function verificationFence<T>(run: () => T, testCategory: import('../../diagnostics/testSyncSpanRing.js').TestFenceCategory = 'z'): T {
+  const testFrame = process.platform === 'win32' ? testFenceBegin(testCategory) : undefined;
   const testStart = process.platform === 'win32' ? process.hrtime.bigint() : undefined;
   const outerDepth = depth;
   boundaries++;
@@ -286,6 +287,7 @@ export function verificationFence<T>(run: () => T): T {
     depth = outerDepth;
     memo = outerDepth > 0 ? new Map() : undefined;
     if (testStart !== undefined) testVerificationTiming(testStart, 'fence');
+    if (process.platform === 'win32') testFenceEnd(testFrame);
   }
 }
 
@@ -297,14 +299,14 @@ export function verificationFence<T>(run: () => T): T {
  * A Team write under the lock (TeamOwnerStore noteOriginalWrite) does not reset the bracket itself;
  * the bracket's closing check covers it.
  */
-export function verificationLockFence<T>(run: () => T): T {
+export function verificationLockFence<T>(run: () => T, testCategory: import('../../diagnostics/testSyncSpanRing.js').TestFenceCategory = 'z'): T {
   const open = bracket;
-  if (open === undefined) return verificationFence(run);
+  if (open === undefined) return verificationFence(run, testCategory);
   const outerFresh = open.fresh;
   const outerResets = bracketResets;
   open.fresh = new Set();
   try {
-    return verificationFence(run);
+    return verificationFence(run, testCategory);
   } finally {
     open.fresh = outerFresh;
     if (bracketResets !== outerResets) outerFresh.clear();

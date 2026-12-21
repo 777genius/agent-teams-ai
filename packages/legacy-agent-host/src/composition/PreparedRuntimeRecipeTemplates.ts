@@ -7,7 +7,7 @@ import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
-import { verificationBarrier, verificationFence, withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { verificationBarrier, verificationFence as testOriginalVerificationFence, withVerificationPass } from '../adapters/fs/verificationPass.js';
 import {
   assertMemberProfilePairsMatch,
   normalizeMemberProfilePairs,
@@ -696,3 +696,6 @@ type ProfileObservation = ProfilePairObservation | ProfileGuardObservation;
 function profileError(): TeamLaunchError {
   return new TeamLaunchError('hold', 'runtime-profile-original');
 }
+
+// TEST-only fixed category; identical original fence and checks.
+function verificationFence<T>(run: () => T): T { return testOriginalVerificationFence(run, 'r'); }

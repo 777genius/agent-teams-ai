@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { verificationLockFence } from '../fs/verificationPass.js';
+import { verificationLockFence as testOriginalVerificationLockFence } from '../fs/verificationPass.js';
 
 const STALE_TIMEOUT_MS = 30_000;
 const ACQUIRE_TIMEOUT_MS = 5_000;
@@ -372,3 +372,6 @@ export async function withFileLock<T>(
     releaseLock(lockPath, token, owned);
   }
 }
+
+// TEST-only fixed category; identical original fence and checks.
+function verificationLockFence<T>(run: () => T): T { return testOriginalVerificationLockFence(run, 'x'); }

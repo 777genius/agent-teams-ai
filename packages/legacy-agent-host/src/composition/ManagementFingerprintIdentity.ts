@@ -12,7 +12,7 @@ import {
   bracketedCheck,
   passGuard,
   verificationBarrier,
-  verificationFence,
+  verificationFence as testOriginalVerificationFence,
 } from '../adapters/fs/verificationPass.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
@@ -208,3 +208,6 @@ export class ManagementFingerprintIdentity {
 function canonicalOf(value: unknown): string | undefined {
   return value === undefined ? undefined : canonicalManagementValue(value);
 }
+
+// TEST-only fixed category; identical original fence and checks.
+function verificationFence<T>(run: () => T): T { return testOriginalVerificationFence(run, 'm'); }
