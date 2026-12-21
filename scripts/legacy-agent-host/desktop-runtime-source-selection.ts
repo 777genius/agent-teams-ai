@@ -20,7 +20,8 @@ import { waitFor } from '../e2e/release-updater/cdp.mts';
 import { fileDigest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts'; import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
 import { readDesktopNativeHostProcesses, readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
-import { linuxProcessIdentity, originalLinuxProcessPresent, startRetainedOpenCodeApp,
+import { assertStableDesktopSourceChildren } from './desktop-source-process-snapshot.ts';
+import { linuxProcessIdentity, originalLinuxProcessPresent, snapshotLinuxProcesses, startRetainedOpenCodeApp,
   testNamespaceLinuxProcesses } from './desktop-retained-opencode-app.ts';
 import { SOURCE_SELECTION_MARKERS, startRetainedOpenCodeModel } from './desktop-retained-opencode-model.ts';
 import { createDesktopUiControls, desktopJsLiteral as literal } from './desktop-ui-controls.ts';
@@ -363,9 +364,16 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(before, retainedIndex, 'no source publication during the physical witness');
         if (commands.some(row => row.resourceHeld)) throw new SnapshotChanged('Original management cleanup is pending');
         const captured = readDesktopNativeHostProcesses(selectedFixture, app!.original.group);
+        const kernelBefore = await snapshotLinuxProcesses();
         const natives = await app!.nativeChildren(text(bun.path)); remember(natives);
+        const kernelAfter = await snapshotLinuxProcesses();
         const direct = natives.filter(row => row.ppid === captured.host.pid);
         const observed = processFacts();
+        assertStableDesktopSourceChildren(captured.host.pid, captured.children, observed, kernelBefore, kernelAfter);
+        for (const native of direct) {
+          assert.ok(kernelBefore.some(row => row.pid === native.pid && row.ppid === native.ppid &&
+            row.group === native.group && row.birth === native.birth), 'native identity matches independent kernel census');
+        }
         // Linux ps reports comm as a basename. Promote only the already-owned,
         // kernel-verified children to their executable path, with both ps samples
         // and the exact kernel birth, ancestry, executable and argv still intact.
