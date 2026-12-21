@@ -1,3 +1,4 @@
+import { observeRepairTimeout } from './desktop-repair-timeout-diagnostic.ts';
 /** Original visible source Install/Update/Repair, four native inputs and same-profile cold history. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -305,32 +306,9 @@ export async function runDesktopRuntimeSourceSelection(input: {
         try {
           await ui.scrollTo(card + ' button', 'original OpenCode maintenance control', label);
         } catch (error) {
-          if (v2 && label === 'Reinstall V2 support') {
-            try {
-              const observation = await app!.call(`(async () => {
-                const state = window.__agentTeamsDevStore?.getState();
-                const s = state?.openCodeRuntimeStatus;
-                const d = await window.__TEST_retainedApi.openCodeRuntime.getStatus();
-                const choice = v => ['idle','checking','downloading','installing','ready','failed'].includes(v) ? v : null;
-                const version = v => typeof v === 'string' && /^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$/.test(v) ? v : null;
-                const present = v => typeof v === 'string' && v.length > 0;
-                return {
-                  store: { state: choice(s?.state), loading: typeof state?.openCodeRuntimeStatusLoading === 'boolean' ? state.openCodeRuntimeStatusLoading : null,
-                    compatibleV2Version: version(s?.compatibleV2Version) },
-                  direct: { state: choice(d?.state), compatibleV2Version: version(d?.compatibleV2Version) },
-                  identity: { storeRevisionPresent: present(s?.sourceRevision), directRevisionPresent: present(d?.sourceRevision),
-                    sameRevision: present(s?.sourceRevision) && s.sourceRevision === d?.sourceRevision,
-                    sameVersion: present(s?.version) && s.version === d?.version,
-                    sameEngineVersion: present(s?.engineVersion) && s.engineVersion === d?.engineVersion,
-                    sameSupport: present(s?.v2Support) && s.v2Support === d?.v2Support }
-                };
-              })()`, 5_000);
-              phase.repairTimeoutObservation = observation;
-              await save();
-            } catch {
-              phase.repairTimeoutObservation = { unavailable: true };
-              try { await save(); } catch { /* retain the original timeout */ }
-            }
+          if (v2 && label === 'Reinstall V2 support' && error instanceof Error &&
+              error.message === 'UI read timed out: original OpenCode maintenance control; no mutation retry') {
+            phase.repairTimeoutObservation = await observeRepairTimeout(app!);
           }
           throw error;
         }
