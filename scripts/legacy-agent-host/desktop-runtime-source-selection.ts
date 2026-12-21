@@ -302,7 +302,38 @@ export async function runDesktopRuntimeSourceSelection(input: {
       };
       const card = '[data-testid="provider-settings-page"] div.grid:has(> div > div > button[data-testid="runtime-manage-opencode"])';
       const maintenance = async (label: string) => {
-        await ui.scrollTo(card + ' button', 'original OpenCode maintenance control', label);
+        try {
+          await ui.scrollTo(card + ' button', 'original OpenCode maintenance control', label);
+        } catch (error) {
+          if (v2 && label === 'Reinstall V2 support') {
+            try {
+              const observation = await app!.call(`(async () => {
+                const state = window.__agentTeamsDevStore?.getState();
+                const s = state?.openCodeRuntimeStatus;
+                const d = await window.__TEST_retainedApi.openCodeRuntime.getStatus();
+                const choice = v => ['idle','checking','downloading','installing','ready','failed'].includes(v) ? v : null;
+                const version = v => typeof v === 'string' && /^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$/.test(v) ? v : null;
+                const present = v => typeof v === 'string' && v.length > 0;
+                return {
+                  store: { state: choice(s?.state), loading: typeof state?.openCodeRuntimeStatusLoading === 'boolean' ? state.openCodeRuntimeStatusLoading : null,
+                    compatibleV2Version: version(s?.compatibleV2Version) },
+                  direct: { state: choice(d?.state), compatibleV2Version: version(d?.compatibleV2Version) },
+                  identity: { storeRevisionPresent: present(s?.sourceRevision), directRevisionPresent: present(d?.sourceRevision),
+                    sameRevision: present(s?.sourceRevision) && s.sourceRevision === d?.sourceRevision,
+                    sameVersion: present(s?.version) && s.version === d?.version,
+                    sameEngineVersion: present(s?.engineVersion) && s.engineVersion === d?.engineVersion,
+                    sameSupport: present(s?.v2Support) && s.v2Support === d?.v2Support }
+                };
+              })()`, 5_000);
+              phase.repairTimeoutObservation = observation;
+              await save();
+            } catch {
+              phase.repairTimeoutObservation = { unavailable: true };
+              try { await save(); } catch { /* retain the original timeout */ }
+            }
+          }
+          throw error;
+        }
         await ui.click(card + ' button', 'one original OpenCode maintenance action', label);
       };
       const census = async () => {
