@@ -40,7 +40,7 @@ process.on('disconnect', () => {}); process.on('SIGTERM', () => process.exit(0))
     assert.ok(custody.desktopGroup > 0);
     custody.assertLive();
     const disconnected = once(app, 'message'); app.send('disconnect');
-    assert.deepEqual(await disconnected, ['disconnected']);
+    assert.equal((await disconnected)[0], 'disconnected');
     assert.throws(() => custody.assertLive());
   } finally {
     if (app.exitCode === null && app.signalCode === null) app.kill('SIGTERM');

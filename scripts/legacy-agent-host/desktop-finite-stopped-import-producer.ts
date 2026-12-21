@@ -46,7 +46,8 @@ export async function produceDesktopFiniteStoppedTeam(options: {
   assert.equal(await portOccupied(), false);
   const team = join(fixture.root, 'claude/teams', FINITE_SOURCE_TEAM);
   await assert.rejects(lstat(team), { code: 'ENOENT' }, 'no source records before original Create');
-  const candidates = await verifyFiniteLegacyCandidates(repo, fixture);
+  const devNode = desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
+  const candidates = await verifyFiniteLegacyCandidates(repo, fixture, devNode);
   const executable = await prepareFiniteLegacyExecutable(repo, fixture), catalog = await startFiniteLegacyCatalog();
   const env: Record<string, string> = { ...fixture.appEnvironment };
   delete env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH; delete env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256;
@@ -74,7 +75,6 @@ export async function produceDesktopFiniteStoppedTeam(options: {
   options.evidence.finiteStoppedProducer = proof;
   const receiptPath = join(fixture.root, 'finite-stopped-import-producer.json');
   const log = createWriteStream(join(fixture.root, 'finite-stopped-import-source-app.log'), { mode: 0o600 });
-  const devNode = desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
   const invocation = [devNode, fixture.packageManager.entry, 'dev:mcp', '--remoteDebuggingPort',
     String(selectedCdpPort), ...(process.platform === 'linux' ? ['--noSandbox'] : [])];
   const app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: desktopDevEnvironment(env, fixture.root, devNode, fixture.packageManager.entry), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -317,7 +317,7 @@ export async function produceDesktopFiniteStoppedTeam(options: {
     try {
       assert.equal(await fileDigest(executable.path), executable.sha256);
       assert.equal(await fileDigest(executable.source), executable.sourceSha256);
-      assert.deepEqual(await verifyFiniteLegacyCandidates(repo, fixture), candidates);
+      assert.deepEqual(await verifyFiniteLegacyCandidates(repo, fixture, devNode), candidates);
       assert.deepEqual(catalog.failures, []); proof.inputsFrozen = true;
     } catch (error) { proof.status = 'INCOMPLETE'; proof.freezeFailure = error instanceof Error ? error.message : 'finite source changed'; }
     await catalog.close(); app.stdout.unpipe(log); app.stderr.unpipe(log);
