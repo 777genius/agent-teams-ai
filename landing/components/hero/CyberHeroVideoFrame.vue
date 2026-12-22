@@ -10,10 +10,6 @@ const { t } = useI18n();
     :aria-label="t('hero.videoFrameLabel')"
   >
     <div class="cyber-video-frame__bezel" aria-hidden="true" />
-    <div class="cyber-video-frame__status" aria-hidden="true">
-      <span>{{ t('hero.commandFeed') }}</span>
-      <span>{{ t('hero.liveDemo') }}</span>
-    </div>
     <div class="cyber-video-frame__content">
       <HeroDemoVideo />
     </div>

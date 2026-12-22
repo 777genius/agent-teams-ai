@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Vollbild verlassen",
     "badge": "Agent Teams",
     "downloadNow": "Herunterladen",
     "ctaPrimary": "Für {platform} herunterladen",

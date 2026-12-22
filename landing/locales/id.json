@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Keluar dari layar penuh",
     "badge": "Agent Teams",
     "downloadNow": "Unduh Sekarang",
     "ctaPrimary": "Unduh untuk {platform}",

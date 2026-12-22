@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "পূর্ণ পর্দা থেকে প্রস্থান করুন",
     "badge": "Agent Teams",
     "downloadNow": "মেইল ডাউনলোড করো",
     "ctaPrimary": "ডাউনলোড করা হবে {platform}",

@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Lumabas sa buong screen",
     "badge": "Agent Teams",
     "downloadNow": "I-download Ngayon",
     "ctaPrimary": "I-download para sa {platform}",

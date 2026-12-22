@@ -16,26 +16,24 @@ function onGetStarted() {
 <template>
   <section id="pricing" class="pricing-section section anchor-offset">
     <v-container>
-      <div class="pricing-section__header">
+      <AnimatedContent class="pricing-section__header">
         <h2 class="pricing-section__title">
           {{ t("pricing.sectionTitle") }}
         </h2>
         <p class="pricing-section__subtitle">
           {{ t("pricing.sectionSubtitle") }}
         </p>
-      </div>
+      </AnimatedContent>
 
       <v-row justify="center">
         <v-col cols="12" sm="8" lg="5">
-          <div
+          <AnimatedContent
             v-for="plan in content.pricing"
             :key="plan.id"
-            class="pricing-card pricing-card--highlighted"
           >
-            <div class="pricing-card__popular">
-              {{ t("pricing.popular") }}
-            </div>
+            <PixelCard class="pricing-card pricing-card--highlighted" variant="blue" :gap="16" :pixel-size="1.5" :opacity="0.16" :glow="0.12" :spotlight="0.15" :radius="20" colors="#00eaff,#7a5cff,#ff2bff">
 
+            <BorderGlow overlay aria-hidden="true" background-color="transparent" :fill-opacity="0" glow-color="185 100 70" :border-radius="20" :colors="['#00eaff', '#785cff', '#ff2bff']" />
             <div class="pricing-card__header">
               <h3 class="pricing-card__name">{{ plan.name }}</h3>
               <div class="pricing-card__price-wrap">
@@ -68,7 +66,8 @@ function onGetStarted() {
             >
               {{ t("pricing.getStarted") }}
             </button>
-          </div>
+            </PixelCard>
+          </AnimatedContent>
         </v-col>
       </v-row>
 
@@ -113,7 +112,12 @@ function onGetStarted() {
 }
 
 /* Pricing Card */
-.pricing-card {
+.pricing-card.pixel-card:focus-visible { outline: 2px solid #00f0ff; outline-offset: 3px; }
+.pricing-card.pixel-card > :deep(.border-glow-card--overlay) { position: absolute; z-index: 3; }
+.pricing-card.pixel-card {
+  width: 100%;
+  height: auto;
+  place-items: initial;
   position: relative;
   background: rgba(10, 10, 15, 0.8);
   border: 1px solid rgba(0, 240, 255, 0.2);

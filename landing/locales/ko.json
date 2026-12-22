@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "전체 화면 종료",
     "badge": "Agent Teams",
     "downloadNow": "지금 다운로드",
     "ctaPrimary": "{platform}용 다운로드",

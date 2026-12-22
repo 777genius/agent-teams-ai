@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "خروج از تمام صفحه",
     "badge": "Agent Teams",
     "downloadNow": "اکنون دانلود کنید",
     "ctaPrimary": "دانلود برای {platform}",

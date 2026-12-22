@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Thoát toàn màn hình",
     "badge": "Agent Teams",
     "downloadNow": "Tải xuống ngay",
     "ctaPrimary": "Tải cho {platform}",
