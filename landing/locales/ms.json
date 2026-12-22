@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Keluar skrin penuh",
     "badge": "Agent Teams",
     "downloadNow": "Muat Turun Sekarang",
     "ctaPrimary": "Muat turun untuk {platform}",

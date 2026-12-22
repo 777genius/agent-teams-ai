@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Sair da tela cheia",
     "badge": "Agent Teams",
     "downloadNow": "Baixar agora",
     "ctaPrimary": "Baixar para {platform}",

@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "全画面表示を終了",
     "badge": "Agent Teams",
     "downloadNow": "ダウンロード",
     "ctaPrimary": "{platform}版をダウンロード",

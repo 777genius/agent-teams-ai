@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Volledig scherm afsluiten",
     "badge": "Agent Teams",
     "downloadNow": "Nu downloaden",
     "ctaPrimary": "Downloaden voor {platform}",

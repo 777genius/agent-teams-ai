@@ -2,8 +2,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { mdiFullscreenExit, mdiPlay } from '@mdi/js';
 
-const { t, locale } = useI18n();
-const exitFullscreenLabel = computed(() => locale.value === 'ru' ? 'Выйти из полного экрана' : 'Exit fullscreen');
+const { t } = useI18n();
+const exitFullscreenLabel = computed(() => t('hero.exitFullscreen'));
 const config = useRuntimeConfig();
 const muxAccentColor = '#00f0ff';
 const muxPrimaryColor = '#e6fbff';

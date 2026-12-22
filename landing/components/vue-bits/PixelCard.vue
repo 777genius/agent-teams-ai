@@ -543,7 +543,7 @@ onMounted(() => {
   const onLeave = (event: PointerEvent) => {
     state.hovering = false;
     if (state.mode === 'hover') {
-      if (event.pointerType === 'touch') state.releaseAt = state.time + 1.2;
+      if (event.pointerType === 'touch' && !reduce) state.releaseAt = state.time + 1.2;
       else setActiveState(false);
     }
     wake();
@@ -602,6 +602,7 @@ onMounted(() => {
   const onMotionChange = (event: MediaQueryListEvent) => {
     reduce = event.matches;
     if (reduce) {
+      if (state.releaseAt >= 0 && !state.hovering && state.mode !== 'always') setActiveState(false);
       state.introAt = -1;
       state.releaseAt = -1;
       state.pulses.length = 0;

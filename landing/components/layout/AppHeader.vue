@@ -3,6 +3,7 @@ import { mdiMenu, mdiClose, mdiGithub } from '@mdi/js';
 import { buildDocsHref } from '~/utils/docsUrl';
 
 const { t, locale } = useI18n();
+const route = useRoute();
 const { repoUrl } = useGithubRepo();
 const runtimeConfig = useRuntimeConfig();
 const { baseURL } = runtimeConfig.app;
@@ -43,7 +44,7 @@ onMounted(() => {
   window.addEventListener('hashchange', syncActiveNav);
 });
 onUnmounted(() => window.removeEventListener('hashchange', syncActiveNav));
-watch(navItems, () => { if (import.meta.client) syncActiveNav(); });
+watch([navItems, () => route.fullPath], () => { if (import.meta.client) syncActiveNav(); });
 
 </script>
 
