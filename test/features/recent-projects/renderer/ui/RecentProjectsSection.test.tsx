@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const hookState = vi.hoisted(() => ({
   cards: [{ id: 'repo:alpha' }],
+  showDeleted: false,
+  setShowDeleted: vi.fn(),
   loading: false,
   error: null,
   canLoadMore: false,
@@ -91,7 +93,7 @@ describe('RecentProjectsSection', () => {
     act(() => root.unmount());
   });
 
-  it('offers project selection when there are no recent projects', () => {
+  it('offers project selection and the deleted filter when there are no visible projects', () => {
     hookState.cards = [];
     const host = document.createElement('div');
     document.body.appendChild(host);
@@ -104,6 +106,12 @@ describe('RecentProjectsSection', () => {
     const selectFolder = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
       button.textContent?.includes('Select Folder')
     );
+
+    const showDeleted = host.querySelector<HTMLButtonElement>('[role="switch"]');
+    expect(showDeleted?.getAttribute('aria-checked')).toBe('false');
+    expect(host.querySelector('label')?.textContent).toBe('recentProjects.showDeleted');
+    act(() => showDeleted?.click());
+    expect(hookState.setShowDeleted).toHaveBeenCalledWith(true);
 
     expect(selectFolder).toBeDefined();
     act(() => selectFolder?.click());
