@@ -144,11 +144,11 @@ describe('original pending open observation', () => {
     let time = 10; const observation = createPendingOpenObservation(() => time);
     time = 20; const atFailure = observation.snapshot();
     assert.deepEqual(atFailure,
-      { state: 'pending', ok: 'unknown', code: 'unknown', elapsedMs: 10, settledAtMs: null });
+      { state: 'pending', ok: 'unknown', code: 'unknown', elapsedMs: 10, settledAtMs: null, valueProjection: null });
     time = 25; observation.fulfilled({ ok: false, code: 'hold', payload: 'TEST-secret' });
     assert.equal(atFailure.state, 'pending'); // Later cleanup cannot rewrite the failure observation.
     time = 40; const snapshot = observation.snapshot();
-    assert.deepEqual(snapshot, { state: 'fulfilled', ok: false, code: 'hold', elapsedMs: 30, settledAtMs: 15 });
+    assert.deepEqual(snapshot, { state: 'fulfilled', ok: false, code: 'hold', elapsedMs: 30, settledAtMs: 15, valueProjection: null });
     assert(!JSON.stringify(snapshot).includes('TEST-secret'));
   });
   it('preserves only boolean ok and allowlisted refusal codes', () => {
@@ -172,4 +172,25 @@ describe('original pending open observation', () => {
     if (result.state === 'rejected') assert.equal(result.error, original); assert.equal(observation.snapshot().state, 'rejected');
     assert(!JSON.stringify(observation.snapshot()).includes('TEST-secret'));
   });
+});
+
+it('projects only closed open value fields without invoking getters', () => {
+  const observation = createPendingOpenObservation(() => 1);
+  observation.fulfilled({ ok: true, value: { phase: 'held', custody: 'unknown', nativeReady: false,
+    diagnostic: 'open-refused', private: 'TEST-secret' } });
+  assert.deepEqual(observation.snapshot().valueProjection,
+    { phase: 'held', custody: 'unknown', nativeReady: false, diagnostic: 'open-refused' });
+  let invoked = false; const invalid = createPendingOpenObservation(() => 1);
+  invalid.fulfilled({ ok: true, value: { get phase() { invoked = true; return 'held'; }, custody: 'secret',
+    nativeReady: 'false', diagnostic: 'TEST-secret' } });
+  assert.equal(invoked, false);
+  assert.deepEqual(invalid.snapshot().valueProjection,
+    { phase: 'unknown', custody: 'unknown', nativeReady: 'unknown', diagnostic: 'unknown' });
+  assert(!JSON.stringify(invalid.snapshot()).includes('TEST-secret'));
+  const getter = createPendingOpenObservation(() => 1);
+  getter.fulfilled({ ok: true, get value() { throw Error('TEST-secret'); } });
+  assert.equal(getter.snapshot().valueProjection, null);
+  const refusal = createPendingOpenObservation(() => 1);
+  refusal.fulfilled({ ok: false, value: { phase: 'held' } });
+  assert.equal(refusal.snapshot().valueProjection, null);
 });
