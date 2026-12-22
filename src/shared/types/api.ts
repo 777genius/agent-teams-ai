@@ -16,6 +16,7 @@ import type { CliInstallerAPI, OpenCodeRuntimeAPI } from './cliInstaller';
 import type { TelemetryAPI, WindowsElevationStatus } from './desktopShell';
 import type { EditorAPI, EditorFileChangeEvent, ProjectAPI } from './editor';
 import type { ApiKeysAPI, McpCatalogAPI, PluginCatalogAPI, SkillsCatalogAPI } from './extensions';
+import type { IpcResult } from './ipc';
 import type {
   AppConfig,
   DetectedError,
@@ -526,6 +527,7 @@ export interface TeamsAPI
   ) => Promise<BoardTaskExactLogDetailResult>;
   getMemberStats: (teamName: string, memberName: string) => Promise<MemberFullStats>;
   launchTeam: (request: TeamLaunchRequest) => Promise<TeamLaunchResponse>;
+  launchTeamResult?: (request: TeamLaunchRequest) => Promise<IpcResult<TeamLaunchResponse>>;
   getAllTasks: () => Promise<GlobalTask[]>;
   addTaskComment: (
     teamName: string,

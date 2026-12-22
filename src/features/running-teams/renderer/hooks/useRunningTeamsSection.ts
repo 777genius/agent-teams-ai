@@ -7,8 +7,8 @@ import {
   getCurrentProvisioningProgressForTeam,
   isTeamProvisioningActive,
 } from '@renderer/store/slices/teamSlice';
-import { buildTaskCountsByTeam } from '@renderer/utils/pathNormalize';
-import { resolveTeamStatus } from '@renderer/utils/teamListStatus';
+import { buildTaskCountsByTeam, normalizePathForMatching } from '@renderer/utils/pathNormalize';
+import { resolveTeamStatus, resolveTeamStatusProjectPath } from '@renderer/utils/teamListStatus';
 import { useShallow } from 'zustand/react/shallow';
 
 import { buildRunningTeamsDashboard } from '../../core/domain/policies/buildRunningTeamsDashboard';
@@ -38,23 +38,41 @@ function toCandidate(input: {
   taskCountsByTeam: ReturnType<typeof buildTaskCountsByTeam>;
   nowMs: number;
 }): RunningTeamCandidate {
+  const progress = getCurrentProvisioningProgressForTeam(
+    input.provisioningState,
+    input.team.teamName
+  );
   const status = resolveTeamStatus(
     input.team,
     input.team.teamName,
     input.aliveTeams,
-    getCurrentProvisioningProgressForTeam(input.provisioningState, input.team.teamName),
+    progress,
     input.leadActivityByTeam,
     input.nowMs
   ) as RunningTeamsCandidateStatus;
+  const projectPath = resolveTeamStatusProjectPath(input.team, status, input.aliveTeams, progress);
+  const context =
+    projectPath &&
+    input.team.projectHistoryContexts?.find(
+      (history) =>
+        normalizePathForMatching(history.projectPath) === normalizePathForMatching(projectPath)
+    );
+  const taskTeamName =
+    input.team.projectContextMode === 'per_project'
+      ? context
+        ? context.executionTeamName
+        : null
+      : input.team.teamName;
 
   return {
     teamName: input.team.teamName,
+    attentionTeamName: taskTeamName,
     displayName: input.team.displayName,
     color: input.team.color,
-    projectPath: input.team.projectPath,
+    projectPath,
     lastActivity: input.team.lastActivity,
     status,
-    taskCounts: input.taskCountsByTeam.get(input.team.teamName),
+    taskCounts: taskTeamName ? input.taskCountsByTeam.get(taskTeamName) : undefined,
   };
 }
 
@@ -170,6 +188,7 @@ export function useRunningTeamsSection(searchQuery: string): RunningTeamsSection
 
   const openRunningTeam = useCallback(
     (row: RunningTeamRowModel): void => {
+      if (!row.canOpen) return;
       openTeamTab(row.teamName, row.projectPath);
     },
     [openTeamTab]
