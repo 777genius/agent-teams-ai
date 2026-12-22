@@ -2,6 +2,9 @@ const kanban = require('./kanban.js');
 const review = require('./review.js');
 const tasks = require('./tasks.js');
 const taskOwnershipGuards = require('./taskOwnershipGuards.js');
+const taskStore = require('./taskStore.js');
+const { withTeamBoardLock } = require('./boardLock.js');
+const { openQuestionSet, applyQuestionAnswers } = require('./taskClarificationQuestions.js');
 
 // Application boundary for task-board lifecycle writes.
 // Keep this thin so existing task, review, and kanban behavior remains stable.
@@ -90,8 +93,32 @@ function removeTaskAttachment(context, taskId, attachmentId) {
   return tasks.removeTaskAttachment(context, taskId, attachmentId);
 }
 
-function setNeedsClarification(context, taskId, value) {
+function setNeedsClarification(context, taskId, value, questionSet) {
+  if (questionSet !== undefined) {
+    if (value !== 'user') throw new Error('Question sets are only available for user clarification');
+    return withTeamBoardLock(context.paths, () => {
+      const current = taskOwnershipGuards.readMutableTask(context, taskId, 'requesting clarification');
+      const { memberName, leadName } = resolveTaskActor(context, questionSet?.from);
+      if (!memberName || !leadName || !taskOwnershipGuards.isSameMember(memberName, leadName)) {
+        throw new Error('Only the configured team lead may open a user question set');
+      }
+      const next = openQuestionSet({ ...current }, { ...questionSet, requestedBy: memberName }, new Date().toISOString());
+      return next.clarificationQuestionSet === current.clarificationQuestionSet ? current
+        : taskStore.updateTask(context.paths, taskId, () => next);
+    });
+  }
   return tasks.setNeedsClarification(context, taskId, value);
+}
+
+function saveClarificationAnswers(context, taskId, input) {
+  if (context.allowUserMessageSender === false) throw new Error('Only the user may answer a task clarification');
+  return withTeamBoardLock(context.paths, () => {
+    const current = taskOwnershipGuards.readMutableTask(context, taskId, 'answering clarification');
+    const now = new Date().toISOString();
+    const next = applyQuestionAnswers({ ...current }, input, now);
+    if (next.clarificationQuestionSet === current.clarificationQuestionSet) return current.clarificationQuestionSet;
+    return taskStore.updateTask(context.paths, taskId, () => next).clarificationQuestionSet;
+  });
 }
 
 function linkTask(context, taskId, targetId, linkType) {
@@ -209,6 +236,7 @@ module.exports = {
   setKanbanColumn,
   setReviewFlowSettings,
   setNeedsClarification,
+  saveClarificationAnswers,
   setTaskOwner,
   setTaskStatus,
   softDeleteTask,

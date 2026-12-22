@@ -85,7 +85,9 @@ export function filterAttentionEntries(
             (task) =>
               teamMatches(task) &&
               waitingMatches(task.requestedAt) &&
-              matches(task.subject, task.teamName, task.teamDisplayName, task.owner)
+              matches(task.subject, task.teamName, task.teamDisplayName, task.owner,
+                task.questionSet?.purpose, task.questionSet?.requestedBy,
+                ...(task.questionSet?.questions.map(({ prompt }) => prompt) ?? []))
           ),
     chats:
       filters.type === 'tasks'

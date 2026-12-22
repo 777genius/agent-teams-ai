@@ -1,5 +1,6 @@
 import { isUserAttentionMessage } from '@features/team-direct-chats';
 import { stripAgentBlocks } from '@shared/constants/agentBlocks';
+import { getOpenClarificationQuestionSet } from '@shared/utils/clarificationQuestions';
 import { isInboxNoiseMessage } from '@shared/utils/inboxNoise';
 import {
   isMemberWorkSyncNudgeMessage,
@@ -94,15 +95,19 @@ export function projectAttentionTasks(
     .filter(
       (task) => task.needsClarification === 'user' && task.status !== 'deleted' && !task.deletedAt
     )
-    .map((task) => ({
-      teamName: team.teamName,
-      ...(team.logicalTeamName ? { logicalTeamName: team.logicalTeamName } : {}),
-      teamDisplayName: team.displayName,
-      taskId: task.id,
-      displayId: task.displayId,
-      subject: task.subject.slice(0, 300),
-      ...(task.owner?.trim() ? { owner: task.owner.trim() } : {}),
-      requestedAt: task.clarificationRequestedAt ?? null,
-      projectPath: team.projectPath,
-    }));
+    .map((task) => {
+      const questionSet = getOpenClarificationQuestionSet(task);
+      return {
+        teamName: team.teamName,
+        ...(team.logicalTeamName ? { logicalTeamName: team.logicalTeamName } : {}),
+        teamDisplayName: team.displayName,
+        taskId: task.id,
+        displayId: task.displayId,
+        subject: task.subject.slice(0, 300),
+        ...(task.owner?.trim() ? { owner: task.owner.trim() } : {}),
+        requestedAt: task.clarificationRequestedAt ?? null,
+        projectPath: team.projectPath,
+        ...(questionSet ? { questionSet } : {}),
+      };
+    });
 }

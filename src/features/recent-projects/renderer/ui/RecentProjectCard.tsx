@@ -25,9 +25,7 @@ export const RecentProjectCard = ({
   const isDeleted = card.filesystemState === 'deleted';
 
   return (
-    <button
-      onClick={isDeleted ? undefined : onClick}
-      aria-disabled={isDeleted}
+    <article
       data-recent-project-cell="project"
       className={cn(
         'project-row-zebra-card group relative flex min-h-[112px] flex-col overflow-hidden p-3.5 text-left transition-colors duration-200 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-emphasis',
@@ -42,12 +40,15 @@ export const RecentProjectCard = ({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <h3 className="min-w-0 truncate text-sm font-medium text-text transition-colors duration-200 group-hover:text-text">
-              {card.name}
+              <button type="button" disabled={isDeleted} onClick={onClick}
+                className="max-w-full truncate text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-border-emphasis">
+                {card.name}
+              </button>
             </h3>
             {isDeleted && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span className="inline-flex shrink-0 items-center rounded-full border border-red-500/30 bg-red-500/10 px-1.5 py-0.5 text-[9px] font-medium text-red-700 dark:text-red-300">
+                  <span className="relative z-10 inline-flex shrink-0 items-center rounded-full border border-red-500/30 bg-red-500/10 px-1.5 py-0.5 text-[9px] font-medium text-red-700 dark:text-red-300">
                     {t('recentProjects.card.deleted')}
                   </span>
                 </TooltipTrigger>
@@ -59,7 +60,7 @@ export const RecentProjectCard = ({
             {card.pathSummary && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span className="inline-flex shrink-0 items-center rounded-full bg-surface-overlay px-1.5 py-0.5 text-[9px] font-medium text-text-muted">
+                  <span className="relative z-10 inline-flex shrink-0 items-center rounded-full bg-surface-overlay px-1.5 py-0.5 text-[9px] font-medium text-text-muted">
                     {card.pathSummary.badgeLabel}
                   </span>
                 </TooltipTrigger>
@@ -100,35 +101,17 @@ export const RecentProjectCard = ({
       <div className="flex w-full min-w-0 items-center gap-1 font-mono text-[10px] text-text-muted">
         <Tooltip>
           <TooltipTrigger asChild>
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={(event) => {
-                event.stopPropagation();
-                if (isDeleted) {
-                  return;
-                }
-                onOpenPath();
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (isDeleted) {
-                    return;
-                  }
-                  onOpenPath();
-                }
-              }}
+            <button type="button" disabled={isDeleted} onClick={onOpenPath}
+              aria-label={tCommon('actions.open')}
               className={cn(
-                'shrink-0 rounded p-0.5 transition-colors',
+                'relative z-10 shrink-0 rounded p-0.5 transition-colors',
                 isDeleted
                   ? 'cursor-not-allowed text-red-700/70 dark:text-red-300/70'
                   : 'cursor-pointer hover:bg-black/5 hover:text-text-secondary dark:hover:bg-white/5'
               )}
             >
               <FolderOpen className="size-3" />
-            </div>
+            </button>
           </TooltipTrigger>
           <TooltipContent side="bottom">
             {isDeleted ? t('recentProjects.card.projectFolderMissing') : tCommon('actions.open')}
@@ -136,7 +119,7 @@ export const RecentProjectCard = ({
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="truncate">{card.formattedPath}</span>
+            <span className="relative z-10 truncate">{card.formattedPath}</span>
           </TooltipTrigger>
           <TooltipContent side="bottom" align="start">
             <p className="font-mono text-[11px]">{card.project.primaryPath}</p>
@@ -240,6 +223,6 @@ export const RecentProjectCard = ({
           ))}
         </div>
       )}
-    </button>
+    </article>
   );
 };

@@ -15,6 +15,7 @@ import {
 } from '@renderer/utils/taskReferenceUtils';
 import { MAX_TEXT_LENGTH } from '@shared/constants';
 import { categorizeFile, getEffectiveMimeType } from '@shared/constants/attachments';
+import { getLegacyClarificationRequestId } from '@shared/utils/clarificationQuestions';
 import { useShallow } from 'zustand/react/shallow';
 
 import {
@@ -413,8 +414,7 @@ export function useTaskDetailSession({
     // The bound generation is captured when the draft was FIRST composed,
     // not at send time. A late task refresh must never rebind A's text to B.
     const boundCycle = current.answerClarificationRequestId;
-    const activeCycle =
-      activeTask?.needsClarification === 'user' ? activeTask.clarificationRequestId : undefined;
+    const activeCycle = getLegacyClarificationRequestId(activeTask);
     const revision = state.beginTaskDetailSubmitSession(identity);
     if (activeCycle && boundCycle !== activeCycle) {
       useStore.getState().failTaskDetailSubmitSession(

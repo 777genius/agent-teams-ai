@@ -890,7 +890,7 @@ function buildMemberTaskProtocol(teamName, messagingProtocol = createMemberMessa
    d) The clarification flag is durable until it is cleared explicitly.
       When the blocker is truly resolved, clear the flag yourself with:
       { teamName: "${teamName}", taskId: "<taskId>", value: "clear" }
-   e) Do NOT set clarification to "user" yourself — only the team lead escalates to the user.
+   e) Only the team lead escalates to "user". Provide questionSet: { from: "<lead-name>", purpose: "<reason>", questions: [{ prompt: "<question>", required: true }] }. Review answers with task_get. The app clears the request after all required questions are answered.
 13. DEPENDENCY AWARENESS:
     When your task has blockedBy dependencies, check if they are completed before starting.
     When you complete a task that blocks others, blocked task owners are notified automatically via a task comment.

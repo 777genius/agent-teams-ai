@@ -63,6 +63,9 @@ export const createProjectSlice: StateCreator<AppState, [], [], ProjectSlice> = 
         (a, b) => (b.mostRecentSession ?? 0) - (a.mostRecentSession ?? 0)
       );
       set({ projects: sorted, projectsLoading: false, projectsInitialized: true });
+      // A logical team tab opened against a cold catalog may be waiting to bind
+      // its physical project; resolve it now that the flat list is available.
+      get().resolveTeamTabProjectNavigationIntent();
     } catch (error) {
       if (
         get().activeContextId !== requestContextId ||
