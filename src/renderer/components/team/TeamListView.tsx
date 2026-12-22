@@ -704,7 +704,10 @@ export const TeamListView = memo(function TeamListView({
 
   const handleProjectSelectionChange = useCallback(
     (projectPath: string | null): void => {
-      useStore.setState({ teamsProjectNavigationIntent: null });
+      useStore.setState({
+        teamsProjectNavigationIntent: null,
+        teamTabProjectNavigationIntent: null,
+      });
       if (!projectPath) {
         setTeamPriorityProjectPath(null);
         useStore.setState(getProjectSelectionResetState());
