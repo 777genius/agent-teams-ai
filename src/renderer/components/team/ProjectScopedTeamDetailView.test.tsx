@@ -14,6 +14,7 @@ const { state, getView, launchTeam, launchTeamIpc, openTeamTab, selectTeam } = v
     selectedWorktreeId: null,
     selectedProjectId: 'project-a',
     activeProjectId: 'project-a',
+    teamTabProjectNavigationIntent: null as { teamName: string; projectPath: string } | null,
     selectedTeamName: null as string | null,
     teamByName: {
       builders: { displayName: 'Builders' },
@@ -157,6 +158,7 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     state.selectedTeamName = null;
     state.selectedProjectId = 'project-a';
     state.activeProjectId = 'project-a';
+    state.teamTabProjectNavigationIntent = null;
     state.provisioningRuns = {};
     state.currentProvisioningRunIdByTeam = {};
     state.provisioningErrorByTeam = {};
@@ -230,6 +232,42 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     expect(host.querySelector('[data-team]')?.getAttribute('data-team')).toBe('ptc-a');
     expect(getView).toHaveBeenCalledWith('builders', '/TEST/a');
     expect(getView).toHaveBeenCalledWith('builders', '/TEST/b');
+  });
+
+  it('binds the pending navigation project instead of the stale selection', async () => {
+    // The logical tab was opened against a project not yet in the selection
+    // (cold catalog / race): the selection still points at project A, but the
+    // recorded intent targets project B. The view must read B, never silently A.
+    getView.mockImplementation(async (_team: string, path: string) =>
+      path === '/TEST/a' ? native('ptc-a', path) : native('ptc-b', path)
+    );
+    state.selectedProjectId = 'project-a';
+    state.activeProjectId = 'project-a';
+    state.teamTabProjectNavigationIntent = { teamName: 'builders', projectPath: '/TEST/b' };
+    await act(async () =>
+      root.render(React.createElement(ProjectScopedTeamDetailView, { teamName: 'builders' }))
+    );
+    await settle();
+    expect(host.querySelector('[data-team]')?.getAttribute('data-team')).toBe('ptc-b');
+    expect(getView).toHaveBeenCalledWith('builders', '/TEST/b');
+    expect(getView).not.toHaveBeenCalledWith('builders', '/TEST/a');
+  });
+
+  it('ignores a pending navigation intent addressed to a different logical team', async () => {
+    // An intent left behind for another team must not hijack this team's
+    // resolved selection; this one still reads its own selected project A.
+    getView.mockImplementation(async (_team: string, path: string) =>
+      path === '/TEST/a' ? native('ptc-a', path) : native('ptc-b', path)
+    );
+    state.selectedProjectId = 'project-a';
+    state.activeProjectId = 'project-a';
+    state.teamTabProjectNavigationIntent = { teamName: 'other-team', projectPath: '/TEST/b' };
+    await act(async () =>
+      root.render(React.createElement(ProjectScopedTeamDetailView, { teamName: 'builders' }))
+    );
+    await settle();
+    expect(host.querySelector('[data-team]')?.getAttribute('data-team')).toBe('ptc-a');
+    expect(getView).toHaveBeenCalledWith('builders', '/TEST/a');
   });
 
   it('restores physical selection on repeated logical tab activation and preserves section navigation', async () => {

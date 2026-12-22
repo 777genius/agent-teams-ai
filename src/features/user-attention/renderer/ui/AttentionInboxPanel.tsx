@@ -5,6 +5,7 @@ import { ChatListRow } from '@features/team-direct-chats/renderer';
 import { ParticipantAvatar } from '@renderer/components/team/ParticipantAvatar';
 import { Input } from '@renderer/components/ui/input';
 import { agentAvatarUrl, displayMemberName } from '@renderer/utils/memberHelpers';
+import { getBaseName } from '@renderer/utils/pathUtils';
 import { AlertCircle, Inbox, MessageCircle, RefreshCw } from 'lucide-react';
 
 import {
@@ -217,6 +218,8 @@ export const AttentionInboxPanel = ({
             <div className="flex flex-col gap-1">
               {shownTasks.map((task) => {
                 const age = relativeAttentionAge(task.requestedAt, now, resolvedLanguage, '');
+                const project = task.projectPath && (getBaseName(task.projectPath) || task.projectPath);
+                const teamContext = project ? `${task.teamDisplayName} · ${project}` : task.teamDisplayName;
                 return (
                   <button
                     type="button"
@@ -226,7 +229,7 @@ export const AttentionInboxPanel = ({
                     aria-label={
                       t('attention.openTask', {
                         subject: task.subject,
-                        team: task.teamDisplayName,
+                        team: teamContext,
                       }) + (task.owner ? ` · ${displayMemberName(task.owner)}` : '')
                     }
                   >
@@ -237,7 +240,7 @@ export const AttentionInboxPanel = ({
                       </span>
                       <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-text-secondary">
                         <span className="truncate">
-                          {task.teamDisplayName}
+                          {teamContext}
                           {age ? ' · ' + age : ''}
                         </span>
                         {task.owner && (
@@ -296,6 +299,7 @@ export const AttentionInboxPanel = ({
                   <div key={['chat', chat.teamName, item.scope.kind, scopeKey].join(':')}>
                     <div className="px-2 text-xs text-text-secondary">
                       {chat.teamDisplayName}
+                      {chat.projectPath ? ` · ${getBaseName(chat.projectPath) || chat.projectPath}` : ''}
                       {age ? ' · ' + age : ''}
                     </div>
                     <ChatListRow

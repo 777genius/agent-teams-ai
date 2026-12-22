@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { openProjectOverviewForPath, openTeamProfile } from '@features/project-workspace/renderer';
 import { api } from '@renderer/api';
 import { Button } from '@renderer/components/ui/button';
 import { useStore } from '@renderer/store';
@@ -10,6 +11,8 @@ import {
   registerFocusedProjectTeam,
   registerVisiblePhysicalTeam,
 } from '@renderer/store/team/teamViewVisibility';
+import { normalizePathForMatching } from '@renderer/utils/pathNormalize';
+import { getBaseName } from '@renderer/utils/pathUtils';
 import { useShallow } from 'zustand/react/shallow';
 
 import { TeamDefinitionEditDialog } from './definitionEdit/TeamDefinitionEditDialog';
@@ -25,6 +28,7 @@ import type { TeamLaunchRequest } from '@shared/types';
 
 interface Props {
   teamName: string;
+  projectPath?: string;
   isActive?: boolean;
   isPaneFocused?: boolean;
 }
@@ -46,11 +50,13 @@ const LaunchTeamDialog = lazy(() =>
  */
 export const ProjectScopedTeamDetailView = ({
   teamName,
+  projectPath,
   isActive = true,
   isPaneFocused = true,
 }: Readonly<Props>): React.JSX.Element => {
   const { t } = useAppTranslation('team');
   const { t: translateCommon } = useAppTranslation('common');
+  const { t: dashboardT } = useAppTranslation('dashboard');
   const {
     repositoryGroups,
     projects,
@@ -59,6 +65,7 @@ export const ProjectScopedTeamDetailView = ({
     selectedProjectId,
     activeProjectId,
     logicalDisplayName,
+    teamTabProjectNavigationIntent,
   } = useStore(
     useShallow((state) => ({
       repositoryGroups: state.repositoryGroups,
@@ -68,14 +75,18 @@ export const ProjectScopedTeamDetailView = ({
       selectedProjectId: state.selectedProjectId,
       activeProjectId: state.activeProjectId,
       logicalDisplayName: state.teamByName[teamName]?.displayName ?? teamName,
+      teamTabProjectNavigationIntent: state.teamTabProjectNavigationIntent,
     }))
   );
   // A launch can start in Create Team or Team List, before this view owns a launchRef.
   const provisioningActive = useStore((s) => isTeamProvisioningActive(s, teamName));
   const provisioningError = useStore((s) => s.provisioningErrorByTeam[teamName] ?? null);
   const provisioningRunId = useStore((s) => s.currentProvisioningRunIdByTeam[teamName] ?? null);
+  const provisioningProjectPath = useStore((s) =>
+    provisioningRunId ? s.provisioningRuns?.[provisioningRunId]?.projectPath : undefined
+  );
   const selectedTeamName = useStore((s) => s.selectedTeamName);
-  const selectedProjectPath = useMemo(
+  const resolvedSelectionPath = useMemo(
     () =>
       resolveTeamProjectSelection({
         repositoryGroups,
@@ -94,6 +105,19 @@ export const ProjectScopedTeamDetailView = ({
       activeProjectId,
     ]
   );
+  // While a navigation target for this logical tab is still unresolved (cold
+  // catalog), bind to the intended physical path instead of the previously
+  // selected project, so the context view never silently reflects the prior one.
+  const pendingNavigationPath =
+    teamTabProjectNavigationIntent && teamTabProjectNavigationIntent.teamName === teamName
+      ? teamTabProjectNavigationIntent.projectPath.trim() || null
+      : null;
+  const selectedProjectPath = projectPath ?? pendingNavigationPath ?? resolvedSelectionPath;
+  const otherLaunchingProject =
+    provisioningActive && provisioningProjectPath && selectedProjectPath &&
+    normalizePathForMatching(provisioningProjectPath) !== normalizePathForMatching(selectedProjectPath)
+      ? provisioningProjectPath
+      : null;
   const key = `${teamName}\u0000${selectedProjectPath ?? ''}`;
   const [result, setResult] = useState<ViewResult | null>(null);
   const [launchDialogOpen, setLaunchDialogOpen] = useState(false);
@@ -264,13 +288,7 @@ export const ProjectScopedTeamDetailView = ({
           await refresh(() => activeKeyRef.current === targetKey);
         }
       } catch (reason) {
-        if (activeKeyRef.current === targetKey) {
-          setAwaitingReadyKey((current) => (current === targetKey ? null : current));
-          setResult({
-            key: targetKey,
-            error: reason instanceof Error ? reason.message : String(reason),
-          });
-        }
+        setAwaitingReadyKey((current) => (current === targetKey ? null : current));
         if (launchRef.current?.key === targetKey) launchRef.current = null;
         throw reason;
       } finally {
@@ -278,6 +296,19 @@ export const ProjectScopedTeamDetailView = ({
       }
     },
     [launchingKey, refresh, teamName]
+  );
+
+  const projectHeader = projectPath && (
+    <nav aria-label={logicalDisplayName} className="flex flex-wrap items-center gap-x-1 border-b border-border px-3 py-1">
+      <Button size="sm" variant="ghost" onClick={() => openProjectOverviewForPath(projectPath)}>
+        {getBaseName(projectPath) || projectPath}
+      </Button>
+      <span className="text-xs text-text-muted" aria-hidden="true">/</span>
+      <span className="min-w-0 break-words text-xs text-text-secondary" aria-current="page">{logicalDisplayName}</span>
+      <Button size="sm" variant="ghost" className="ml-auto" onClick={() => openTeamProfile(teamName)}>
+        {dashboardT('projectWorkspace.profile')}
+      </Button>
+    </nav>
   );
 
   if (context?.state === 'redirect' && !redirectProjectListed) {
@@ -317,6 +348,7 @@ export const ProjectScopedTeamDetailView = ({
     }
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-team-name={teamName}>
+        {projectHeader}
         <div className="flex min-h-0 min-w-0 flex-1" data-team-name={context.executionTeamName}>
           <TeamDetailView
             key={context.workContextId}
@@ -356,7 +388,11 @@ export const ProjectScopedTeamDetailView = ({
   let message = t('projectContextView.loading');
   if (error) message = error;
   else if (context?.state === 'needs_project') message = t('projectContextView.selectProject');
-  else if (context?.state === 'empty') {
+  else if (context?.state === 'empty' && otherLaunchingProject) {
+    message = t('projectContextView.launchBlockedTransition', {
+      project: getBaseName(otherLaunchingProject) || otherLaunchingProject,
+    });
+  } else if (context?.state === 'empty') {
     message = showEmptyPrompt
       ? t('projectContextView.empty', { team: logicalDisplayName })
       : t('projectContextView.pending');
@@ -373,6 +409,7 @@ export const ProjectScopedTeamDetailView = ({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {projectHeader}
       {showPendingBanner && (
         <div className="px-4 pt-3">
           <TeamProvisioningBanner teamName={teamName} />
@@ -384,6 +421,11 @@ export const ProjectScopedTeamDetailView = ({
         >
           {showEmptyPrompt ? t('projectContextView.emptyTitle') : logicalDisplayName}
         </h2>
+        {selectedProjectPath && (
+          <span className="max-w-full break-all text-xs text-text-muted">
+            {getBaseName(selectedProjectPath) || selectedProjectPath}
+          </span>
+        )}
         {(!(showPendingBanner && provisioningError) || incomplete || unresolved) && (
           <p className="max-w-md text-xs text-text-secondary" role={error ? 'alert' : 'status'}>
             {message}
@@ -398,6 +440,14 @@ export const ProjectScopedTeamDetailView = ({
           >
             {t(incomplete ? 'projectContextView.retryLaunch' : 'detail.actions.launch')}
           </button>
+        )}
+        {context?.state === 'empty' && otherLaunchingProject && (
+          <Button
+            variant="outline"
+            onClick={() => useStore.getState().openTeamTab(teamName, otherLaunchingProject)}
+          >
+            {t('projectContextView.openBlockingProject')}
+          </Button>
         )}
         {(error || unresolved) && (
           <Button

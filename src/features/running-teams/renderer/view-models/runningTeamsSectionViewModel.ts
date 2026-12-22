@@ -8,6 +8,8 @@ import type { TaskStatusCounts } from '@renderer/utils/pathNormalize';
 export interface RunningTeamRowModel {
   id: string;
   teamName: string;
+  attentionTeamName?: string | null;
+  canOpen: boolean;
   displayName: string;
   projectPath?: string;
   projectLabel: string;
@@ -60,6 +62,8 @@ export function buildRunningTeamsSectionViewModel(
   return teams.map((team) => ({
     id: team.teamName,
     teamName: team.teamName,
+    attentionTeamName: team.attentionTeamName,
+    canOpen: Boolean(team.projectPath) || team.attentionTeamName !== null,
     displayName: team.displayName,
     projectPath: team.projectPath,
     projectLabel: getProjectLabel(team.projectPath, text),

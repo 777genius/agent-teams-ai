@@ -2919,14 +2919,13 @@ export const TeamDetailView = memo(function TeamDetailView({
                     <h2 className="min-w-0 truncate text-base font-semibold text-[var(--color-text)]">
                       {teamDisplayName ?? data.config.name}
                     </h2>
-                    {(data.isAlive || isTeamProvisioning) && (
-                      <span className="shrink-0">
-                        <TeamStatusBadge
-                          teamName={teamName}
-                          status={isTeamProvisioning ? 'provisioning' : 'idle'}
-                        />
-                      </span>
-                    )}
+                    <span className="min-w-0">
+                      <TeamStatusBadge
+                        teamName={teamName}
+                        status={isTeamProvisioning ? 'provisioning' : data.isAlive ? 'idle' : 'offline'}
+                        projectPath={data.config.projectPath}
+                      />
+                    </span>
                   </div>
 
                   <div ref={teamHeaderActionsRef} className="flex shrink-0 items-center gap-1">
