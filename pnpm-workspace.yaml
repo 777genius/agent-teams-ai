@@ -64,6 +64,7 @@ overrides:
   'defu': '6.1.5'
   'devalue': '5.9.4'
   'dompurify': '3.5.0'
+  'es-toolkit': '1.54.0'
   'esbuild': '0.28.1'
   'fast-uri': '3.1.7'
   'file-type@21': '21.3.2'
