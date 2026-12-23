@@ -23,6 +23,7 @@ import { readDesktopFiniteMembershipPeers, desktopFiniteMembershipProcesses } fr
 import type { DesktopFiniteMembership } from './desktop-live-membership-controlled.ts';
 import { readDesktopLiveMembershipPayload } from './desktop-live-membership-selection.ts';
 import { readDesktopMembershipFile as read, readDesktopMembershipPublication } from './desktop-live-membership-file.ts';
+import { observeDesktopMembershipPoll } from './desktop-live-membership-poll-observation.ts';
 import { assertDesktopMembershipCensus, captureDesktopMembershipCensus, captureDesktopMembershipRuntimes } from './desktop-live-membership-census.ts';
 import type { DesktopMembershipCensus, DesktopMembershipRuntimeSelection } from './desktop-live-membership-census.ts';
 import { createDesktopLinuxMetadataBirthReader, createDesktopMetadataBirthCensus } from './desktop-metadata-birth-census.ts';
@@ -451,7 +452,10 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     };
     const commandAfter = async (before: Row, kind: 'add' | 'remove' | 'restore') => {
       const prior = rows(before.rosterCommands ?? []).map(row => row.commandId);
-      const state = await poll(() => readDesktopMembershipPublication(owner), value => value !== undefined &&
+      const priorSet = new Set(prior);
+      const state = await poll(() => readDesktopMembershipPublication(owner).then(value => {
+        proof.membershipPoll = { operation: kind, ...observeDesktopMembershipPoll(value, priorSet) }; return value;
+      }), value => value !== undefined &&
         rows(value.rosterCommands ?? []).some(row => !prior.includes(row.commandId) && row.liveMembership !== undefined &&
           record(row.liveMembership).phase === 'completed'), 'original ' + kind + ' completes');
       assert.ok(state);
