@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "فل اسکرین سے باہر نکلیں",
     "badge": "Agent Teams",
     "downloadNow": "اب ڈاؤن لوڈ کریں",
     "ctaPrimary": "گر تے هو ئے {platform}",

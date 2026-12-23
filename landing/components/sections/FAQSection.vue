@@ -30,10 +30,10 @@ const faqIcons = [
 <template>
   <section id="faq" class="faq-section section anchor-offset">
     <v-container>
-      <div class="faq-section__header">
+      <AnimatedContent class="faq-section__header">
         <h2 class="faq-section__title">{{ t('faq.sectionTitle') }}</h2>
         <p class="faq-section__subtitle">{{ t('faq.subtitle') }}</p>
-      </div>
+      </AnimatedContent>
 
       <div class="faq-section__content">
         <div class="faq-section__list">
@@ -43,25 +43,27 @@ const faqIcons = [
             variant="accordion"
             class="faq-section__panels"
           >
-            <v-expansion-panel
+            <AnimatedContent
               v-for="(item, index) in content.faq"
               :key="item.id"
-              class="faq-section__panel"
-              :style="{ '--delay': `${index * 0.08}s` }"
-              elevation="0"
+              class="faq-section__panel-wrap"
+              :delay="index * 0.08"
             >
-              <v-expansion-panel-title class="faq-section__panel-title">
-                <div class="faq-section__panel-header">
-                  <div class="faq-section__panel-icon-wrap">
-                    <v-icon size="22" class="faq-section__panel-icon" :icon="faqIcons[index] || mdiHelpCircleOutline" />
+              <v-expansion-panel class="faq-section__panel" elevation="0">
+                <BorderGlow overlay aria-hidden="true" background-color="transparent" :fill-opacity="0" glow-color="185 100 70" :border-radius="16" :colors="['#00eaff', '#785cff', '#ff2bff']" />
+                <v-expansion-panel-title class="faq-section__panel-title">
+                  <div class="faq-section__panel-header">
+                    <div class="faq-section__panel-icon-wrap">
+                      <v-icon size="22" class="faq-section__panel-icon" :icon="faqIcons[index] || mdiHelpCircleOutline" />
+                    </div>
+                    <span class="faq-section__panel-question">{{ item.question }}</span>
                   </div>
-                  <span class="faq-section__panel-question">{{ item.question }}</span>
-                </div>
-              </v-expansion-panel-title>
-              <v-expansion-panel-text class="faq-section__panel-text">
-                <div class="faq-section__answer">{{ item.answer }}</div>
-              </v-expansion-panel-text>
-            </v-expansion-panel>
+                </v-expansion-panel-title>
+                <v-expansion-panel-text class="faq-section__panel-text">
+                  <div class="faq-section__answer">{{ item.answer }}</div>
+                </v-expansion-panel-text>
+              </v-expansion-panel>
+            </AnimatedContent>
           </v-expansion-panels>
         </div>
 
@@ -140,6 +142,10 @@ const faqIcons = [
   gap: 12px;
 }
 
+.faq-section__panel-wrap {
+  width: 100%;
+}
+
 .faq-section__panel {
   border-radius: 16px !important;
   background: var(--faq-panel-bg) !important;
@@ -148,8 +154,6 @@ const faqIcons = [
   color: var(--faq-panel-question) !important;
   transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
   overflow: hidden;
-  animation: faqFadeIn 0.5s ease both;
-  animation-delay: var(--delay, 0s);
 }
 
 .faq-section__panel:hover {
@@ -295,11 +299,6 @@ const faqIcons = [
 .faq-section__deco-dot:nth-child(3) { bottom: 30%; left: 8%; }
 .faq-section__deco-dot:nth-child(4) { bottom: 15%; right: 22%; }
 .faq-section__deco-dot:nth-child(5) { top: 50%; right: 2%; }
-
-@keyframes faqFadeIn {
-  from { opacity: 0; transform: translateY(16px); }
-  to { opacity: 1; transform: translateY(0); }
-}
 
 @keyframes faqPulseRing {
   0%, 100% { opacity: 0.3; transform: translate(-50%, -50%) scale(1); }

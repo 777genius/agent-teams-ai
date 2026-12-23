@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "முழுத்திரையிலிருந்து வெளியேறு",
     "badge": "Agent Teams",
     "downloadNow": "இப்போது பதிவிறக்கு",
     "ctaPrimary": "{platform} க்காக பதிவிறக்கு",

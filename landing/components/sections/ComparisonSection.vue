@@ -290,14 +290,14 @@ function getPowerLabel(power: number): string {
 <template>
   <section id="comparison" class="comparison-section section anchor-offset">
     <v-container>
-      <div class="comparison-section__header">
+      <AnimatedContent class="comparison-section__header">
         <h2 class="comparison-section__title">
           {{ t("comparison.sectionTitle") }}
         </h2>
         <p class="comparison-section__subtitle">
           {{ t("comparison.sectionSubtitle") }}
         </p>
-      </div>
+      </AnimatedContent>
 
       <div class="comparison-table__wrap">
         <span

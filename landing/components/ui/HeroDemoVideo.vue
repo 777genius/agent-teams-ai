@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { mdiPlay } from '@mdi/js';
+import { mdiFullscreenExit, mdiPlay } from '@mdi/js';
 
 const { t } = useI18n();
+const exitFullscreenLabel = computed(() => t('hero.exitFullscreen'));
 const config = useRuntimeConfig();
 const muxAccentColor = '#00f0ff';
 const muxPrimaryColor = '#e6fbff';
@@ -25,6 +26,7 @@ const muxPlayerUrl = computed(() => {
   url.searchParams.set('metadata-player-name', 'Landing hero');
   url.searchParams.set('title', muxVideoTitle.value);
   url.searchParams.set('video-title', muxVideoTitle.value);
+  if (playerActivated.value) url.searchParams.set('autoplay', 'true');
   return url.toString();
 });
 const muxPosterUrl = computed(() => {
@@ -44,19 +46,13 @@ const isMobileViewport = ref(false);
 // Avoid creating a Mux iframe before checking whether this is a phone.
 const viewportReady = ref(false);
 const playerActivated = ref(false);
-// Preserve an already-running desktop player when the viewport narrows.
-const playerPreviouslyMounted = ref(false);
-const shouldShowMobilePoster = computed(
-  () =>
-    Boolean(muxPlayerUrl.value) &&
-    !hasError.value &&
-    viewportReady.value &&
-    isMobileViewport.value &&
-    !playerActivated.value &&
-    !playerPreviouslyMounted.value,
+const playerContainerRef = ref<HTMLElement | null>(null);
+const isFullscreen = ref(false);
+const shouldShowPoster = computed(
+  () => Boolean(muxPlayerUrl.value) && !hasError.value && viewportReady.value && !playerActivated.value,
 );
 const shouldShowPlayer = computed(
-  () => Boolean(muxPlayerUrl.value) && !hasError.value && viewportReady.value && !shouldShowMobilePoster.value,
+  () => Boolean(muxPlayerUrl.value) && !hasError.value && viewportReady.value && playerActivated.value,
 );
 
 let loadFallbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -84,7 +80,20 @@ function syncMobileViewport() {
 }
 
 function activatePlayer() {
+  // Fullscreen must be requested directly during the user gesture.
+  const request = playerContainerRef.value?.requestFullscreen?.();
+  request?.catch(() => {});
   playerActivated.value = true;
+}
+
+function syncFullscreen() {
+  isFullscreen.value = document.fullscreenElement === playerContainerRef.value;
+}
+
+function exitFullscreen() {
+  if (document.fullscreenElement === playerContainerRef.value) {
+    void document.exitFullscreen().catch(() => {});
+  }
 }
 
 // One lifecycle for every iframe mount, including transitions between breakpoints.
@@ -95,7 +104,6 @@ watch(
     clearLoadFallback();
     isLoaded.value = false;
     if (!visible) return;
-    playerPreviouslyMounted.value = true;
     loadFallbackTimer = setTimeout(markLoaded, 2500);
   },
   { flush: 'sync' },
@@ -106,16 +114,18 @@ onMounted(() => {
   syncMobileViewport();
   viewportReady.value = true;
   mobileQuery.addEventListener('change', syncMobileViewport);
+  document.addEventListener('fullscreenchange', syncFullscreen);
 });
 
 onUnmounted(() => {
   mobileQuery?.removeEventListener('change', syncMobileViewport);
+  document.removeEventListener('fullscreenchange', syncFullscreen);
   clearLoadFallback();
 });
 </script>
 
 <template>
-  <div class="hero-video">
+  <div ref="playerContainerRef" class="hero-video">
     <div class="hero-video__ambient" aria-hidden="true" />
     <div class="hero-video__edge hero-video__edge--top" aria-hidden="true" />
     <div class="hero-video__edge hero-video__edge--bottom" aria-hidden="true" />
@@ -151,7 +161,7 @@ onUnmounted(() => {
     </ClientOnly>
 
     <button
-      v-if="shouldShowMobilePoster"
+      v-if="shouldShowPoster"
       type="button"
       class="hero-video__poster"
       :style="{
@@ -181,11 +191,46 @@ onUnmounted(() => {
       <span class="hero-video__error-text">{{ t('hero.videoUnavailable') }}</span>
     </div>
 
+    <button v-if="isFullscreen" type="button" class="hero-video__exit-fullscreen" :aria-label="exitFullscreenLabel" @click="exitFullscreen">
+      <v-icon :icon="mdiFullscreenExit" size="24" />
+    </button>
     <div class="hero-video__scan" aria-hidden="true" />
   </div>
 </template>
 
 <style scoped>
+.hero-video__exit-fullscreen {
+  position: absolute;
+  z-index: 20;
+  top: 16px;
+  right: 16px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgba(0, 0, 0, .72);
+  border: 1px solid rgba(255, 255, 255, .65);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.hero-video__exit-fullscreen:focus-visible { outline: 2px solid #00eaff; outline-offset: 3px; }
+.hero-video:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+.hero-video:fullscreen .hero-video__player {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
 .hero-video {
   --hero-video-cyan: #00f0ff;
   --hero-video-cyan-soft: rgba(0, 240, 255, 0.22);

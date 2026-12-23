@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Ieși din ecran complet",
     "badge": "Agent Teams",
     "downloadNow": "Descarcă acum",
     "ctaPrimary": "Descarcă pentru {platform}",

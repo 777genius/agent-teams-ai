@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { t } = useI18n();
+const { baseURL } = useRuntimeConfig().app;
 </script>
 
 <template>
@@ -7,10 +8,13 @@ const { t } = useI18n();
     <div class="sponsors__content">
       <h2>{{ t('sponsorsTitle') }}</h2>
       <div class="sponsors__list">
-        <a href="https://go.open-design.ai/?utm_source=affiliate&amp;utm_medium=creator&amp;utm_campaign=affiliate_evergreen&amp;utm_content=aff_041&amp;ref=865fd99429754d27b1721c91236ded6d" rel="noopener">
-          OpenDesign
+        <a href="https://go.open-design.ai/?utm_source=affiliate&amp;utm_medium=creator&amp;utm_campaign=affiliate_evergreen&amp;utm_content=aff_041&amp;ref=865fd99429754d27b1721c91236ded6d" rel="noopener" class="sponsors__opendesign-link">
+          <img class="sponsors__opendesign" :src="`${baseURL}sponsors/opendesign-go.jpg`" alt="OpenDesign GO" loading="lazy" decoding="async">
         </a>
-        <a href="https://bf16.ai/?ref=q663abn3" rel="noopener">Inference supported by bf16.ai</a>
+        <a href="https://bf16.ai/?ref=q663abn3" rel="noopener" class="sponsors__bf16">
+          <img :src="`${baseURL}sponsors/bf16.svg`" alt="" width="52" height="52" loading="lazy" decoding="async">
+          <span>bf16.ai</span>
+        </a>
       </div>
     </div>
   </section>
@@ -34,16 +38,31 @@ const { t } = useI18n();
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 28px;
+  gap: 20px;
 }
 
+/* Logos are displayed on a dark surface to preserve their original colors. */
 .sponsors a {
-  color: rgb(var(--v-theme-primary));
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 80px;
+  width: min(100%, 360px);
+  padding: 16px 24px;
+  border: 1px solid rgba(0, 234, 255, .2);
+  border-radius: 14px;
+  background: #070d19;
+  text-decoration: none;
+  box-sizing: border-box;
+  transition: border-color .2s ease, box-shadow .2s ease;
 }
-
-.v-theme--light .sponsors a {
-  color: #006b76;
+.sponsors a:hover,
+.sponsors a:focus-visible {
+  border-color: #00eaff;
+  box-shadow: 0 0 24px rgba(0, 234, 255, .2);
 }
+.sponsors .sponsors__opendesign-link { background: #000; }
+.sponsors__opendesign { display: block; width: 100%; height: auto; }
+.sponsors__bf16 { gap: 14px; color: #fff; font-size: 1.6rem; font-weight: 700; }
+.sponsors__bf16 img { display: block; flex: none; }
 </style>

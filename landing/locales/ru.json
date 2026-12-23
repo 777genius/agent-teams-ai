@@ -20,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Выйти из полного экрана",
     "badge": "Agent Teams",
     "downloadNow": "Скачать",
     "ctaPrimary": "Скачать для {platform}",
