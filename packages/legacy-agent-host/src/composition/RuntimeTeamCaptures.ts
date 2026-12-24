@@ -10,14 +10,8 @@ import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
-import {
-  createRuntimeMetadataInventory,
-  createCapturedRuntimePreparation,
-} from './RuntimeTeamInitialization.js';
-import type {
-  RuntimeOriginalInventory,
-  RuntimeTeamCaptureOptions,
-} from './RuntimeTeamInitialization.js';
+import { createRuntimeMetadataInventory, createCapturedRuntimePreparation } from './RuntimeTeamInitialization.js';
+import type { RuntimeOriginalInventory, RuntimeTeamCaptureOptions } from './RuntimeTeamInitialization.js';
 import { prepareRuntimeCaptureProfiles } from './createRuntimeTeamLaunch.js';
 import {
   resolveRuntimeSelectedPreparation,
