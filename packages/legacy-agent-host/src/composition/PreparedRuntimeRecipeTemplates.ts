@@ -7,7 +7,12 @@ import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
-import { verificationBarrier, verificationFence, withVerificationPass } from '../adapters/fs/verificationPass.js';
+import {
+  verificationBarrier,
+  verificationFence,
+  withCheckBracket,
+  withVerificationPass,
+} from '../adapters/fs/verificationPass.js';
 import {
   assertMemberProfilePairsMatch,
   normalizeMemberProfilePairs,
@@ -410,8 +415,11 @@ export class PreparedRuntimeProfileIdentity {
     readMetadata: () => MemberProfilePairs
   ): MemberProfilePairs {
     // Public reads and original callbacks cannot borrow another read's active observations.
-    return verificationFence(() =>
-      withVerificationPass(() => PreparedRuntimeProfileIdentity.#readPairs(entry, readMetadata))
+    // One check bracket: its repeated owner checks (Header, Team guard) close once when it returns.
+    return withCheckBracket(() =>
+      verificationFence(() =>
+        withVerificationPass(() => PreparedRuntimeProfileIdentity.#readPairs(entry, readMetadata))
+      )
     );
   }
 
@@ -594,10 +602,13 @@ export class PreparedRuntimeProfileIdentity {
         throw error;
       }
     };
-    const preparing = () => {
-      current();
-      options.assertPreparationCurrent();
-    };
+    // One check bracket per preparation step: the original, Header and the caller's guard repeat
+    // inside it (derived predecessors, the caller's own stable original) and close once in full.
+    const preparing = () =>
+      withCheckBracket(() => {
+        current();
+        options.assertPreparationCurrent();
+      });
     // The derivation observes preparing() itself first, in this same synchronous step, and a
     // reused fingerprint has no work to bracket: the check below is the next observation.
     const reused = previous && sameProfileMaterial(material, previous.#material);
@@ -626,25 +637,29 @@ export class PreparedRuntimeProfileIdentity {
 
   assertCurrent(): void {
     if (!PreparedRuntimeProfileIdentity.is(this)) profileHeld();
-    verificationFence(() => withVerificationPass(() => this.#current()));
+    withCheckBracket(() => verificationFence(() => withVerificationPass(() => this.#current())));
   }
 
   /** A copied descriptor cannot transfer a proof to another physical Header owner. */
   assertHeader(identity: CapturedHostFingerprintIdentity): void {
-    verificationFence(() =>
-      withVerificationPass(() => {
-        this.assertCurrent();
-        identity.assertCurrent();
-        if (identity.value !== this.#header.value) profileHeld();
-        this.assertCurrent();
-        identity.assertCurrent();
-      })
+    withCheckBracket(() =>
+      verificationFence(() =>
+        withVerificationPass(() => {
+          this.assertCurrent();
+          identity.assertCurrent();
+          if (identity.value !== this.#header.value) profileHeld();
+          this.assertCurrent();
+          identity.assertCurrent();
+        })
+      )
     );
   }
 
   digest(profile: RuntimeMemberProfile): string {
     if (!PreparedRuntimeProfileIdentity.is(this)) profileHeld();
-    return verificationFence(() => withVerificationPass(() => this.#digest(profile)));
+    return withCheckBracket(() =>
+      verificationFence(() => withVerificationPass(() => this.#digest(profile)))
+    );
   }
 
   #digest(profile: RuntimeMemberProfile, observation?: ProfileObservation): string {

@@ -34,7 +34,7 @@ import {
 } from './PreparedRuntimeRecipeTemplates.js';
 import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
 import { runtimeRecipeRawSelection, resolveRuntimeRecipe, runtimeRecipeSelection } from './runtimeRecipe.js';
-import { bracketedCheck } from '../adapters/fs/verificationPass.js';
+import { bracketedCheck, withCheckBracket } from '../adapters/fs/verificationPass.js';
 import { captureRuntimeTemplateIdentity } from './runtimeTemplateIdentity.js';
 import {
   compileRuntimeCapture,
@@ -466,16 +466,18 @@ export async function prepareRuntimeCaptureProfiles(options: {
   };
   /** The caller's own preparation guard: every preparation check runs it first. */
   const preparationGuard = options.assertPreparationCurrent;
-  const preparing = () => {
-    preparationGuard();
-    stable();
-    if (
-      selectionOriginal !== undefined &&
-      !managementValuesEqual(options.readSelectionOriginal?.(), selectionOriginal)
-    )
-      held();
-    for (const row of selected) row.original?.assertCurrent();
-  };
+  // One check bracket: the caller's guard re-runs this stable original; it closes once in full.
+  const preparing = () =>
+    withCheckBracket(() => {
+      preparationGuard();
+      stable();
+      if (
+        selectionOriginal !== undefined &&
+        !managementValuesEqual(options.readSelectionOriginal?.(), selectionOriginal)
+      )
+        held();
+      for (const row of selected) row.original?.assertCurrent();
+    });
   for (const row of selected)
     row.launcherSource = captureRecipeLauncherSourceSelection({
       profile: options.profile,

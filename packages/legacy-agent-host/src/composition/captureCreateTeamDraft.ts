@@ -380,12 +380,12 @@ export function captureCreateTeamDraftOriginal(
       throw error;
     }
   });
-  const preparing = () => withVerificationPass(() => {
+  const preparing = () => withCheckBracket(() => withVerificationPass(() => {
     assertPreparationCurrent?.();
     stable();
     for (const row of selected) row.original?.assertCurrent();
     assertPreparationCurrent?.();
-  });
+  }));
   let qualifiedProfiles:
     | { recipe: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[]
     | undefined;
