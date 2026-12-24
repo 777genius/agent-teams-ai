@@ -282,7 +282,12 @@ jobs:
           $loader = ([System.Uri]((Resolve-Path 'node_modules\tsx\dist\loader.mjs').Path)).AbsoluteUri
           $gate = (Resolve-Path 'tools\owned-process-broker\nativeWindowsAppGate.mjs').Path
           $env:TSX_TSCONFIG_PATH = (Resolve-Path 'tsconfig.json').Path
-          & $controller $node --import $loader $gate $app $broker $query $receipt 2>&1 | Tee-Object -FilePath $controllerLog
+          # Native stderr goes straight to its own file: a 2>&1 merge under pwsh wraps it as CLIXML and hides it.
+          $controllerErrLog = Join-Path $env:RUNNER_TEMP 'windows-same-main-process-ui.controller.err.log'
+          & $controller $node --import $loader $gate $app $broker $query $receipt 2> $controllerErrLog | Tee-Object -FilePath $controllerLog
+          $controllerExit = $LASTEXITCODE
+          if (Test-Path -LiteralPath $controllerErrLog) { Get-Content -LiteralPath $controllerErrLog -Raw | Write-Host }
+          $global:LASTEXITCODE = $controllerExit
           if ($LASTEXITCODE -ne 0) { throw 'Original controller did not confirm finite UI cleanup' }
           if ((Get-FileHash -Algorithm SHA256 $controller).Hash -ne $controllerHash) { throw 'Original controller changed' }
           node --input-type=module -e "import assert from 'node:assert/strict';import fs from 'node:fs';const b=fs.readFileSync(process.argv[1]);assert.ok(b.length>0&&b.length<=65536);const lines=b.toString('utf8').trim().split(/\r?\n/u);const rows=lines.filter(line=>line.startsWith('{')).map(line=>JSON.parse(line)).filter(row=>row.gateController!==undefined);assert.deepEqual(rows,[{gateController:'drained',rootExitCode:0,activeProcesses:0}]);" $controllerLog
@@ -321,6 +326,7 @@ jobs:
             ${{ runner.temp }}/windows-same-main-process-ui.json
             ${{ runner.temp }}/windows-same-main-process-ui.app.log
             ${{ runner.temp }}/windows-same-main-process-ui.controller.log
+            ${{ runner.temp }}/windows-same-main-process-ui.controller.err.log
             ${{ runner.temp }}/windows-same-main-process-ui.*.png
             ${{ runner.temp }}/packaged-app-relaunch.json
             ${{ runner.temp }}/packaged-app-relaunch.app.log
