@@ -9,7 +9,10 @@ export type OpenCodeV2ReadOnlyClient = Pick<OwnedClient,
   'identity' | 'readSession' | 'readCatalog' | 'savedPermissionsEmpty' |
   'builtinPluginsOnly' | 'readMcp' | 'instructions'>;
 interface SnapshotAuthority {
+  /** Physical owner check: snapshot entry, custody brackets and the final result check. */
   assertCurrent(): void;
+  /** In-process lease check between those boundaries. */
+  assertLease(): void;
   assertCustody(signal: AbortSignal): Promise<void>;
   cleanupUnknown(): void;
 }
@@ -101,6 +104,7 @@ export async function readOpenCodeV2Snapshot<T>(
   callback: (client: OpenCodeV2ReadOnlyClient) => Promise<T>,
 ): Promise<T> {
   const config = { ...supplied }, checkOwner = authority.assertCurrent,
+    checkLeaseOwner = authority.assertLease,
     fullCustody = authority.assertCustody, cleanupUnknown = authority.cleanupUnknown;
   if (!Number.isSafeInteger(config.deadline)) return unavailable();
   const deadline = Math.min(config.deadline, Date.now() + 30_000);
@@ -114,7 +118,11 @@ export async function readOpenCodeV2Snapshot<T>(
     signal.throwIfAborted(); checkOwner(); signal.throwIfAborted();
     if (Date.now() >= deadline) unavailable();
   };
-  const checkLease = () => { if (!active) unavailable(); check(); };
+  const checkLease = () => {
+    if (!active) unavailable();
+    signal.throwIfAborted(); checkLeaseOwner(); signal.throwIfAborted();
+    if (Date.now() >= deadline) unavailable();
+  };
   const attest = async () => {
     check();
     await awaitOpenCodeV2OwnerReadback(() => fullCustody(signal), signal);
