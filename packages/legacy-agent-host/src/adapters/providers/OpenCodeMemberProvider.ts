@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import { realpathSync, statSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createOpenCodePollDelay } from './openCodePollDelay.js';
 import {
   OpenCodeClientFactory,
   createOpenCodeV1DriverFactory,
@@ -337,6 +338,7 @@ export function createOpenCodeMemberProvider(
         }
       }
       // Retry only read-only startup qualification; never repeat a session-creation mutation.
+      const startupPause = createOpenCodePollDelay(25);
       for (;;) {
         openingStage = 'startup-authority';
         if (!context.isCurrent() || !context.canAllocate() || sealed)
@@ -350,9 +352,7 @@ export function createOpenCodeMemberProvider(
         if (Date.now() >= deadline || !custody.isRunning())
           throw new Error('OpenCode configuration unavailable');
         openingStage = 'startup-delay';
-        await delay(Math.min(25, Math.max(1, deadline - Date.now())), undefined, {
-          signal: abort.signal,
-        });
+        await delay(startupPause(deadline), undefined, { signal: abort.signal });
       }
     })());
   // Captured submits re-attest before every native handoff. Readers (runtime.read, launch
@@ -380,6 +380,7 @@ export function createOpenCodeMemberProvider(
     const scoped = AbortSignal.any([signal, abort.signal]);
     const api = client(scoped, deadline);
     // Every attempt repeats the whole read-only proof; only a request timeout is retried.
+    const pause = createOpenCodePollDelay(25);
     for (;;) {
       if (!current() || !profileCurrent()) return false;
       try {
@@ -388,7 +389,7 @@ export function createOpenCodeMemberProvider(
         if (!isOpenCodeRequestTimeout(error) || scoped.aborted || Date.now() >= deadline)
           throw error;
       }
-      await delay(Math.min(25, Math.max(1, deadline - Date.now())), undefined, { signal: scoped });
+      await delay(pause(deadline), undefined, { signal: scoped });
     }
   };
   const qualifyNative = async (api: OpenCodeClient, nativeSessionId: string): Promise<boolean> => {

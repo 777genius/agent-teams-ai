@@ -1,6 +1,7 @@
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createOpenCodePollDelay } from './openCodePollDelay.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   createOpenCodeV2OwnedSessionClient,
@@ -476,6 +477,7 @@ export function createOpenCodeV2EmbeddedMemberProvider(
       await start(scoped, deadline);
       nativeImages = false;
       nativeDocuments = false;
+      const pause = createOpenCodePollDelay(50);
       for (;;) {
         if (scoped.aborted || !current() || Date.now() >= deadline) return false;
         const accepted = await withReadOnlyClient(scoped, deadline, async (client) => {
@@ -523,7 +525,7 @@ export function createOpenCodeV2EmbeddedMemberProvider(
           nativeDocuments = accepted.documents;
           return true;
         }
-        await delay(50, undefined, { signal: scoped });
+        await delay(pause(deadline), undefined, { signal: scoped });
       }
     },
     readNativeCustody: (signal) => server?.readNativeCustody(signal) ?? Promise.resolve(undefined),
