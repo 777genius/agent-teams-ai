@@ -133,6 +133,9 @@ jobs:
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
       - name: Build captured Host and ledger prerequisites
         run: pnpm --filter @agent-teams/legacy-agent-host build
+      # A cold Vite dependency cache otherwise re-optimizes mid-test, which reloads the renderer.
+      - name: Pre-bundle Desktop renderer dependencies outside the timed startup
+        run: node ./scripts/ci/prebundle-desktop-renderer-deps.mjs
       - name: Ensure Electron installed before GUI startup
         run: node ./scripts/ensure-electron-install.cjs --strict
       - name: Stage pinned terminal runtime before GUI startup

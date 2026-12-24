@@ -74,6 +74,10 @@ jobs:
       # pnpm install alone does not materialize the workspace dist exports.
       - name: Build isolated Host before Electron startup
         run: pnpm --filter @agent-teams/legacy-agent-host build
+      # A cold Vite dependency cache otherwise re-optimizes mid-test, which reloads the renderer.
+      - name: Pre-bundle Desktop renderer dependencies outside the timed startup
+        if: runner.os == 'Windows'
+        run: node ./scripts/ci/prebundle-desktop-renderer-deps.mjs
       # dev:mcp builds and stages the Windows Host broker before it opens CDP. Inside the
       # app that cold MSVC build leaves mspdbsrv.exe running under the app's process tree,
       # which the owned quit census then reports. Stage it here so startup only reuses it.
