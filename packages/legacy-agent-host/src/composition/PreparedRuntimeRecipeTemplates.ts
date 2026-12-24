@@ -414,8 +414,9 @@ export class PreparedRuntimeProfileIdentity {
     entry: Pick<MemberEntry, 'baseProfile' | 'profile' | 'baseProfileIdentity' | 'profileIdentity'>,
     readMetadata: () => MemberProfilePairs
   ): MemberProfilePairs {
-    // Public reads and original callbacks cannot borrow another read's active observations.
-    // One check bracket: its repeated owner checks (Header, Team guard) close once when it returns.
+    // Public reads and original callbacks never receive this read's pair observation token.
+    // One check bracket: repeated owner checks (Header, Team guard) inside it, including those of
+    // the effect-free metadata callback, are skipped and close once in full when it returns.
     return withCheckBracket(() =>
       verificationFence(() =>
         withVerificationPass(() => PreparedRuntimeProfileIdentity.#readPairs(entry, readMetadata))
@@ -429,6 +430,9 @@ export class PreparedRuntimeProfileIdentity {
    * original. The token is local to this call and dead once it returns. A failed closing read loses
    * every proof it covered, exactly as that proof's own failed read would. `guard` is called without
    * a receiver, so it must be a closure that does not depend on `this` (the Team guard is one).
+   * Inside an enclosing check bracket both reads of `guard` may be skipped repeats and its refusal
+   * then surfaces at the bracket's closing check, after `covered` is gone: `guard` must therefore
+   * latch its own refusal (the Team guard does) so the proofs built on it stay refused.
    */
   static withGuard<T>(
     guard: () => void,
