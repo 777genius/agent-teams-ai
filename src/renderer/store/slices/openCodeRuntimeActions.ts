@@ -343,11 +343,13 @@ export function createOpenCodeRuntimeActions(
                 status.state === 'ready' &&
                 status.version?.startsWith('2.') &&
                 status.v2Support === 'ready';
-              if (!repairReadySource) void startOptionalStatus(status, confirmedRevision, contextEpoch);
+              if (!repairReadySource)
+                void startOptionalStatus(status, confirmedRevision, contextEpoch);
               try {
                 await refreshProviderStatus();
               } finally {
-                if (repairReadySource) void startOptionalStatus(status, confirmedRevision, contextEpoch);
+                if (repairReadySource)
+                  void startOptionalStatus(status, confirmedRevision, contextEpoch);
               }
             } catch (error) {
               // A catalog refresh cannot turn a completed native installation into a failure.
