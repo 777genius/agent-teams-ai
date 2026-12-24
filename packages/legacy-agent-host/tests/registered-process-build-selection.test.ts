@@ -255,6 +255,53 @@ test('native executable observations reuse the original captured child and rejec
   assert.throws(() => api.readRootExecutable(child, executable), /unavailable/);
 });
 
+test('Darwin executable digest is read once per child and again after any file generation change', t => {
+  darwin(t);
+  const { artifact, state } = bridge(t);
+  const binary = join(sandbox(t), 'TEST-bun');
+  const bytes = 'TEST selected executable bytes; never executed';
+  writeFileSync(binary, bytes);
+  const executable = { path: binary, sha256: hash(binary) };
+  state.executablePath = binary;
+  const api = createQualifiedDarwinProcessApi(artifact);
+  const child = new ChildProcess(); Object.defineProperty(child, 'pid', { value: 1000 });
+  api.captureRoot(child, () => true);
+  const originalOpen = fs.openSync;
+  let opens = 0;
+  t.mock.method(fs, 'openSync', ((path, flags, mode) => {
+    if (path === binary) ++opens;
+    return originalOpen(path, flags, mode);
+  }) as typeof fs.openSync);
+  const realNow = Date.now;
+  let skew = 0;
+  t.mock.method(Date, 'now', () => realNow() + skew);
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const first = api.readRootExecutable(child, executable);
+  api.readRootExecutable(child, executable);
+  assert.equal(opens, 2, 'a generation changed moments ago is never trusted for reuse');
+  skew = 10_000;
+  api.readRootExecutable(child, executable);
+  assert.equal(opens, 3);
+  assert.deepEqual(api.readRootExecutable(child, executable), first);
+  assert.equal(opens, 3, 'the settled image is not hashed again for the same child');
+  assert.equal(state.executableReads, 8, 'kernel identity is still measured on every call');
+  fs.utimesSync(binary, 1, 1);
+  skew = 20_000;
+  assert.deepEqual(api.readRootExecutable(child, executable), first);
+  assert.equal(opens, 4, 'a touched file generation is hashed again');
+  assert.deepEqual(api.readRootExecutable(child, executable), first);
+  assert.equal(opens, 4);
+  state.afterExecutableRead = () => { state.executableBirth = '12346'; };
+  assert.throws(() => api.readRootExecutable(child, executable), /unavailable/);
+  state.afterExecutableRead = () => {};
+  state.executableBirth = '12345';
+  assert.deepEqual(api.readRootExecutable(child, executable), first);
+  assert.equal(opens, 5, 'a refused call drops the trusted digest of an unchanged file');
+  writeFileSync(binary, 'TEST changed executable bytes');
+  assert.throws(() => api.readRootExecutable(child, executable), /unavailable/);
+});
+
 for (const boundary of [1, 2]) {
   test(`Darwin executable custody refuses owner revocation during native observation ${boundary}`, t => {
     darwin(t);
