@@ -119,6 +119,46 @@ function setup(overrides: Partial<ElectronAPI['openCodeRuntime']> = {}) {
 }
 
 describe('OpenCode installation without restarting the renderer', () => {
+  it.each(['success', 'failure', 'context', 'progress'] as const)(
+    'finishes the required catalog before starting optional status: %s',
+    async (outcome) => {
+      const confirmed = { ...ready, sourceRevision: 'TEST-source' };
+      const latest = { ...confirmed, latestVersion: '2.6.6', updateAvailable: true };
+      const { store, runtime } = setup({
+        install: vi.fn(async () => confirmed),
+        getStatus: vi.fn(async () => latest),
+      });
+      const catalog = deferred<void>();
+      const refresh = vi.fn(() => catalog.promise);
+      const actions = createOpenCodeRuntimeActions(
+        (patch) => store.setState(patch),
+        store.getState,
+        refresh,
+        () => {}
+      );
+      store.setState({ openCodeRuntimeStatus: confirmed });
+      const installing = actions.installOpenCodeRuntime({ generation: 'v2', supportOnly: true });
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+      expect(runtime.getStatus).not.toHaveBeenCalled();
+      expect(store.getState().openCodeRuntimeStatusLoading).toBe(true);
+      if (outcome === 'context') invalidateContextScopedRequestEpoch();
+      if (outcome === 'progress') actions.applyOpenCodeRuntimeProgress(missing);
+      if (outcome === 'failure') catalog.reject(new Error('TEST catalog failed'));
+      else catalog.resolve();
+      await installing;
+      if (outcome === 'context' || outcome === 'progress') {
+        expect(runtime.getStatus).not.toHaveBeenCalled();
+        expect(store.getState().openCodeRuntimeStatus?.latestVersion).toBeUndefined();
+      } else {
+        await vi.waitFor(() =>
+          expect(store.getState().openCodeRuntimeStatus?.latestVersion).toBe('2.6.6')
+        );
+      }
+      expect(store.getState().openCodeRuntimeStatusLoading).toBe(false);
+      expect(runtime.install).toHaveBeenCalledOnce();
+    }
+  );
+
   it.each([
     'success',
     'no-fetch',

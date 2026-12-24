@@ -330,8 +330,25 @@ export function createOpenCodeRuntimeActions(
                 status.v2Support === 'ready'
               )
                 installEvidence = { install: request, revision, epoch: contextEpoch, status };
-              void startOptionalStatus(status, confirmedRevision, contextEpoch);
-              await refreshProviderStatus();
+              // A verified V2 support repair of the same ready source needs the provider
+              // catalog first; optional registry metadata follows it.
+              const repairReadySource =
+                options?.supportOnly === true &&
+                previous?.state === 'ready' &&
+                previous.installed &&
+                previous.version?.startsWith('2.') &&
+                previous.v2Support === 'ready' &&
+                Boolean(status.sourceRevision) &&
+                previous.sourceRevision === status.sourceRevision &&
+                status.state === 'ready' &&
+                status.version?.startsWith('2.') &&
+                status.v2Support === 'ready';
+              if (!repairReadySource) void startOptionalStatus(status, confirmedRevision, contextEpoch);
+              try {
+                await refreshProviderStatus();
+              } finally {
+                if (repairReadySource) void startOptionalStatus(status, confirmedRevision, contextEpoch);
+              }
             } catch (error) {
               // A catalog refresh cannot turn a completed native installation into a failure.
               logger.warn('OpenCode provider refresh after installation failed:', error);
