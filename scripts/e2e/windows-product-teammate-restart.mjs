@@ -16,7 +16,7 @@ import {readAppLogCensus,readCreateCheckDiagnostics} from './opencode-diagnostic
 import {processes, ownedTree, sameIdentity, powershell} from './opencode-diagnostics/platform.mjs';
 import { windowsNativeToolchainEnvironment } from './opencode-diagnostics/windows-build-environment.mjs';
 import {createWindowsProductHostUi, readWindowsHostMemberGeneration,
-readWindowsHostRestartGeneration} from './windows-product-host-ui.ts';
+readWindowsHostRestartGeneration,isWindowsHostReadNotDispatched} from './windows-product-host-ui.ts';
 import {captureWindowsNativeActor, nativeIdentityCommand,
 readDefaultWindowsHostSelection, readWindowsHostStartupFailure} from './windows-product-native-identity.mjs';
 assert.equal(process.platform,'win32','Native Windows runner required');
@@ -119,13 +119,13 @@ const team=f.teamName;
 const result={schemaVersion:1,kind:'real-windows-product-synthetic-model',
 team,realProductTeammateLaunch:false,realProviderInference:false,success:false,phase:'launch'};
 const save=()=>writeFile(path.join(out,'result.json'),JSON.stringify(result,null,2)+'\n');
-async function until(label,read,timeout=180000){const deadline=Date.now()+timeout;
+async function until(label,read,timeout=180000){const deadline=Date.now()+timeout;let last;
 while(Date.now()<deadline){
 if(protocolFailure)throw new Error(protocolFailure);
 assert(app.exitCode===null&&app.signalCode===null,'Original owned Desktop exited');
 try{const v=await read();if(v)return v;}catch(e){
-if(!/execution context was destroyed|cannot find.*execution context/i.test(String(e)))throw e;
-}await delay(250);}throw new Error('Timeout: '+label);}
+if(!/execution context was destroyed|cannot find.*execution context/i.test(String(e))&&!isWindowsHostReadNotDispatched(e))throw e;
+last=e;}await delay(250);}throw new Error('Timeout: '+label+(last?': '+String(last).slice(0,400):''));}
 async function api(exp){assert(client);return client.evaluate('(async()=>await ('+exp+'))()');}
 async function main(exp){assert(inspector);const r=await inspector.send('Runtime.evaluate',
 {expression:exp,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error('Main inspector error');return r.result.value;}

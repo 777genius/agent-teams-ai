@@ -16,7 +16,7 @@ import { windowsNativeToolchainEnvironment } from './opencode-diagnostics/window
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
 import { proveNativeBudgetStop, seedNativeBudgetStopLedger } from './team-budget-stop-native.mjs';
-import { createWindowsProductHostUi, readWindowsHostMemberGeneration } from './windows-product-host-ui.ts';
+import { createWindowsProductHostUi, isWindowsHostReadNotDispatched, readWindowsHostMemberGeneration } from './windows-product-host-ui.ts';
 import { captureWindowsNativeActor, nativeIdentityCommand, readDefaultWindowsHostSelection,
   sameWindowsExecutable } from './windows-product-native-identity.mjs';
 
@@ -166,7 +166,7 @@ async function wait(label, read, timeoutMs = 180_000) {
       const value = await read();
       if (value) return value;
     } catch (error) {
-      if (!/execution context was destroyed|cannot find.*execution context/i.test(String(error))) throw error;
+      if (!/execution context was destroyed|cannot find.*execution context/i.test(String(error)) && !isWindowsHostReadNotDispatched(error)) throw error;
       last = error;
     }
     await delay(250);

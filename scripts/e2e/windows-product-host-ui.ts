@@ -53,6 +53,11 @@ export function windowsModelStabilityExpression(choice: string, provider?: strin
   })()`;
 }
 
+/** A refused-before-dispatch runtime read only means "not readable yet"; the caller's deadline still bounds the wait. */
+export function isWindowsHostReadNotDispatched(error: unknown): boolean {
+  return /Host team operation runtime-unavailable \(not-dispatched\)/u.test(String(error));
+}
+
 export function readWindowsHostMemberGeneration(value: unknown): string {
   const member = row(value), generation = member.runtimeGeneration;
   assert.equal(member.alive, true, 'Original addressed Host member must be alive');
