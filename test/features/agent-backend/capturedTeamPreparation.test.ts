@@ -559,7 +559,7 @@ describe('waiting on a running captured check', () => {
       });
       expect(prepared).toMatchObject({
         ready: false,
-        message: 'The captured Team model check is unavailable. Its original intent is retained.',
+        message: 'The captured Team model check is unavailable (timed-out). Its original intent is retained.',
       });
       expect(late).toBe(0);
       // The timeout is still decided by a full read that found the original running.

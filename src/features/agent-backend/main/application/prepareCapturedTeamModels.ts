@@ -72,6 +72,16 @@ type ModelView = Pick<BackendLaunchConfigurationView, 'members'> & {
   launch: { launchId: string; rosterRevision: string; projectPath?: string };
 };
 
+/** A refusal with a stable, non-private reason code; the dialog shows the code, never native text. */
+class CapturedModelCheckError extends Error {
+  constructor(
+    message: string,
+    readonly reason: string
+  ) {
+    super(message);
+  }
+}
+
 const unavailable = (message: string): TeamProvisioningPrepareResult => ({
   ready: false,
   message,
@@ -182,7 +192,10 @@ export async function prepareCapturedTeamModels(options: {
     });
     if (!alive()) throw new Error('Team context changed.');
     if (!result.ok || !result.value || !('source' in result.value) || !('members' in result.value))
-      throw new Error('Captured Team launch settings are unavailable.');
+      throw new CapturedModelCheckError(
+        'Captured Team launch settings are unavailable.',
+        `settings-${result.ok ? 'empty' : `${result.code}${result.outcome ? `-${result.outcome}` : ''}`}`
+      );
     const view = result.value;
     return {
       launch: {
@@ -542,7 +555,10 @@ export async function prepareCapturedTeamModels(options: {
         }
         active.set(id, selection);
         if (Date.now() >= deadline) {
-          throw new Error('The original Team model check timed out.');
+          throw new CapturedModelCheckError(
+            'The original Team model check timed out.',
+            'timed-out'
+          );
         }
         // Between full reads only the status is polled, on the same interval. Its end, an
         // unknown answer, every STATUS_POLLS_PER_FULL_READ-th wait or the unchanged deadline
@@ -596,11 +612,12 @@ export async function prepareCapturedTeamModels(options: {
         'Selected member accounts and model options were checked through the captured Host. No team member sessions were started.',
       ],
     };
-  } catch {
-    // Do not expose private descriptor/native errors in the existing dialog.
+  } catch (error) {
+    // Do not expose private descriptor/native errors in the existing dialog; only a stable code.
+    const reason = error instanceof CapturedModelCheckError ? error.reason : 'unexpected';
     return unavailable(
       alive()
-        ? 'The captured Team model check is unavailable. Its original intent is retained.'
+        ? `The captured Team model check is unavailable (${reason}). Its original intent is retained.`
         : 'Team context changed.'
     );
   } finally {
