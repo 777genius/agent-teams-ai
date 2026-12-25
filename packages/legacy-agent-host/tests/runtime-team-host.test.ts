@@ -3534,10 +3534,9 @@ for (const [kind, stop] of [['refused', 'stop'], ['settled', 'restart'], ['add',
     const saved = await f.command(rosterCommandId, { expectedRevision: now.revision, savedSettings: now.savedSettings,
       members: now.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })) },
     { phase: 'capture', remainingMs: 100_000 });
-    if (kind === 'unreleased') { assert.equal(saved.ok, false, JSON.stringify(saved)); return; }
     assert.equal(saved.ok, true, JSON.stringify(saved));
     const relaunch = await live.rpc('team.launch.capture', { rosterCommandId }, { commandId: 'TEST-relaunch' }) as { ok: boolean };
-    assert.equal(relaunch.ok, true, JSON.stringify(relaunch));
+    assert.equal(relaunch.ok, kind !== 'unreleased', JSON.stringify(relaunch));
   });
 
 function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<typeof fixture>>,
