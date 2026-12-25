@@ -4,6 +4,7 @@ import { profileDigestIdentitySchema, sameProfileDigestPair, validProfileDigestP
 import { TeamLaunchError } from './contracts.js';
 import { validateLaunchPreparation } from './launchPreparation.js';
 import { launchWorktreePlanSchema, launchWorktreeReceiptSchema } from './worktreeSchema.js';
+import { restoreChangesRecipe, restorePredecessor } from './restoreRecipe.js';
 import type { JsonValue } from '../contracts.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { ExpectedLaunchMember, LaunchAttempt, TeamLaunchDefinition, TeamLaunchRecord } from './contracts.js';
@@ -102,7 +103,7 @@ export function liveRosterSegment(record: LiveLaunchRecord, initial: RuntimeBind
   const edges = [
     ...(record.memberActions ?? []).filter(row => row.phase === 'selected' && row.input.action === 'restart')
       .map(row => ({ source: row.source.binding, member: row.selected })),
-    ...(record.restorations ?? []).map(row => ({ source: row.member.restore?.sourceBinding, member: row.member })),
+    ...(record.restorations ?? []).map(row => ({ source: restorePredecessor(row), member: row.member })),
   ];
   let value = normalizeBinding(initial);
   const visited = new Set<string>();
@@ -218,8 +219,9 @@ export function validateLiveRosterLaunch(record: LiveLaunchRecord): void {
 function segmentSuccessor(record: LiveLaunchRecord, from: ExpectedLaunchMember, to: ExpectedLaunchMember): boolean {
   const edges = [
     ...(record.memberActions ?? []).filter(row => row.phase === 'selected')
-      .map(row => ({ source: row.source, selected: row.selected })),
-    ...(record.restorations ?? []).map(row => ({ source: { binding: row.member.restore?.sourceBinding }, selected: row.member })),
+      .map(row => ({ source: row.source, selected: row.selected, recipe: false })),
+    ...(record.restorations ?? []).map(row => ({ source: { binding: restorePredecessor(row) }, selected: row.member,
+      recipe: restoreChangesRecipe(row) })),
   ];
   let value = from;
   const used = new Set<object>();
@@ -234,7 +236,8 @@ function segmentSuccessor(record: LiveLaunchRecord, from: ExpectedLaunchMember, 
     if (!validProfileDigestPairs(edge.selected) ||
         !sameProfileDigestPair(edge.selected.baseConfigurationDigest, edge.selected.baseConfigurationIdentity,
           value.baseConfigurationDigest, value.baseConfigurationIdentity) ||
-        edge.selected.contextDigest !== value.contextDigest || edge.selected.configRevision !== value.configRevision ||
+        edge.selected.contextDigest !== value.contextDigest ||
+        !edge.recipe && edge.selected.configRevision !== value.configRevision ||
         edge.selected.timeoutMs !== value.timeoutMs) return false;
     used.add(edge); value = edge.selected;
   }

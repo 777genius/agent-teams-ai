@@ -26,6 +26,7 @@ import {
 } from './launchPreparation.js';
 import type { LaunchPreparationIntent, LaunchOpening } from './launchPreparation.js';
 import { publishRestoreSelection, restoreSelectionFingerprint } from './validateRestoreJournal.js';
+import type { RestoreRecipe } from './restoreRecipe.js';
 import {
   createLiveRosterLaunch,
   liveRosterValidationRecord,
@@ -454,7 +455,7 @@ export class TeamLaunchOwner {
     return this.options.authorized('read', () => {
       const previous = this.load().restorations?.find((item) => item.commandId === commandId);
       if (!previous) return undefined;
-      if (previous.fingerprint !== restoreSelectionFingerprint(memberId, reference, previous.source))
+      if (previous.fingerprint !== restoreSelectionFingerprint(memberId, reference, previous.source, previous))
         throw new TeamLaunchError('conflict', 'restore-command');
       return structuredClone(previous.member);
     });
@@ -517,7 +518,7 @@ export class TeamLaunchOwner {
 
   /** One atomic launch publication also changes Team's active technical binding projection. */
   selectRestore(
-    input: { commandId: string; member: ExpectedLaunchMember },
+    input: { commandId: string; member: ExpectedLaunchMember } & RestoreRecipe,
     verifySource: () => void,
     onPublished?: (created: boolean) => void
   ): ExpectedLaunchMember {

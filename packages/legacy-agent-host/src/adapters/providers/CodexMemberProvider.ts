@@ -82,6 +82,25 @@ export function codexLaunchArguments(context: MemberProviderContext): string[] {
   ];
 }
 
+/**
+ * Everything the native thread cannot see about its own launch: executable, arguments (which name the
+ * API) and environment. The effort is compared separately; the Team URL and token are new every launch.
+ */
+export function codexLaunchBinding(context: MemberProviderContext): string {
+  if (context.profile.provider !== 'codex') throw new Error('Invalid Codex profile');
+  const { reasoningEffort: _effort, ...nativeOptions } = context.profile.nativeOptions;
+  const { [TEAM_TOKEN_ENV]: _token, ...environment } = context.profile.environment;
+  return managementDigest({
+    executable: context.profile.executable,
+    arguments: codexLaunchArguments({
+      ...context,
+      profile: { ...context.profile, nativeOptions },
+      endpoint: { ...context.endpoint, url: 'http://127.0.0.1/' },
+    }),
+    environment,
+  });
+}
+
 /** Selected Codex process custody plus public D; no native protocol implementation. */
 export function createCodexMemberProvider(
   context: MemberProviderContext,
@@ -237,7 +256,9 @@ export function createCodexMemberProvider(
   const mcpSourceCurrent = () =>
     readinessObservation.measure(2, () => capturedMcpSourceCurrent(profile) &&
       capturedRuntimeTransportCurrent(profile, context.runtimeTransport));
-  if (profile.provider !== 'codex') throw new Error('Invalid Codex profile');
+  const restored = context.restored?.profile;
+  if (profile.provider !== 'codex' || (restored && restored.provider !== 'codex'))
+    throw new Error('Invalid Codex profile');
   qualifiedCodexProtocolRevision(profile.protocolRevision);
   if (!mcpSourceCurrent()) throw new Error('Captured MCP source changed');
   const extraArgs = captureCodexExtraArgs(profile.extraArgs);
@@ -349,6 +370,20 @@ export function createCodexMemberProvider(
           generation: profile.generation,
         },
         configRevision: profile.configRevision,
+        // Recorded in every checkpoint, so a later Restore may prove an unchanged launch.
+        launchBinding: codexLaunchBinding({ ...context, profile: captured }),
+        ...(restored
+          ? {
+              restoreSelection: {
+                configRevision: restored.configRevision,
+                model: restored.model,
+                ...(restored.nativeOptions.reasoningEffort === undefined
+                  ? {}
+                  : { effort: restored.nativeOptions.reasoningEffort }),
+                ...(context.attachments ? { attachments: context.restored!.attachments } : {}),
+              },
+            }
+          : {}),
         protocolRevision: profile.protocolRevision,
         ...(evidence ? { capture: evidence } : {}),
         ...(context.attachments ? { attachments: context.attachments } : {}),

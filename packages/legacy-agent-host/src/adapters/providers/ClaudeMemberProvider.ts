@@ -23,7 +23,9 @@ import type { MemberProvider, MemberProviderContext } from './MemberProvider.js'
 /** Outer adapter builds one selected D configuration; all native protocol/SDK logic stays in D. */
 export function createClaudeMemberProvider(context: MemberProviderContext): MemberProvider {
   const { profile } = context;
-  if (profile.provider !== 'claude') throw new Error('Invalid Claude profile');
+  const restored = context.restored?.profile;
+  if (profile.provider !== 'claude' || restored && restored.provider !== 'claude')
+    throw new Error('Invalid Claude profile');
   if (profile.claudeConnection ? !context.claudeConnection?.matches(profile.claudeConnection) : context.claudeConnection)
     throw new Error('Captured Claude connection unavailable');
   const profileCurrent = () => {
@@ -135,6 +137,20 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
       ...new Set([...profile.autoAllowedTools, ...required.map((name) => `mcp__team__${name}`)]),
     ],
     mcpServers: claudeMcpServers(profile, context.endpoint),
+    // Recorded in every checkpoint, so a later Restore may prove the same servers behind a new URL.
+    runtimeMcpServer: 'team',
+    ...(restored
+      ? {
+          restoreSelection: {
+            configRevision: restored.configRevision,
+            model: restored.model,
+            ...(restored.nativeOptions?.effort === undefined
+              ? {}
+              : { effort: restored.nativeOptions.effort }),
+            ...(context.attachments ? { attachments: context.restored!.attachments } : {}),
+          },
+        }
+      : {}),
     requiredTools: { team: required },
     probe: async () => !sealed && context.isCurrent() && profileCurrent(),
     limits: { ...profile.limits },

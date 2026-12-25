@@ -45,6 +45,11 @@ export interface MemberProviderContext {
   claudeConnection?: import('../../management/claudeConnection.js').PreparedClaudeConnection;
   runtimeTransport?: import('../../management/runtimeTransport.js').PreparedRuntimeTransport;
   profile: RuntimeMemberProfile;
+  /** Proven earlier selection of the checkpoint when this Restore changes model or effort. */
+  restored?: {
+    profile: RuntimeMemberProfile;
+    attachments: Pick<NonNullable<ClaudeConfig['attachments']>, 'model' | 'revision' | 'mimeTypes'>;
+  };
   processCustody?: RegisteredProcessRootSource;
   /** Private original Main launch capability for process-backed providers. */
   retainedWindowsLaunch?: HostWindowsLaunch;

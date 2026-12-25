@@ -276,6 +276,9 @@ export class RuntimeOpenPreparation {
       reference: request.reference,
       binding: normalizeBinding(request.binding),
       config: normalizeOpenConfig(request.config),
+      ...(request.sourceConfigRevision === undefined
+        ? {}
+        : { sourceConfigRevision: request.sourceConfigRevision }),
     };
     const config = { ...selected.config, checkpointRef: selected.reference };
     return this.run(

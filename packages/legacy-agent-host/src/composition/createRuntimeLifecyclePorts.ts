@@ -383,6 +383,9 @@ export function createRuntimeLaunchOpeningPorts(
         reference: restore.reference,
         binding: structuredClone(entry.binding),
         config: structuredClone(entry.config),
+        ...(entry.selection!.restoreSource
+          ? { sourceConfigRevision: entry.selection!.restoreSource.configRevision }
+          : {}),
       };
     const sourceBinding = launch.readFreshMemberSource(entry.binding);
     return {

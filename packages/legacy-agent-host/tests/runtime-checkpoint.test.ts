@@ -646,3 +646,31 @@ test(
     assert.equal(owner.readSession(binding()).record?.checkpoints, undefined);
   }
 );
+
+test('a Host-proven earlier revision restores under a new one; every other difference still refuses', async (t) => {
+  const f = await setup(t);
+  const owner = f.make();
+  await owner.openSession({ binding: binding(), config: config() });
+  await complete(owner, f.sessions[0]!);
+  const reference = await captured(owner);
+  await owner.stopSession(binding());
+  const next = { ...restoreRequest(reference), config: { ...config(2), configRevision: 'config-2' } };
+  const conflict = (error: unknown) => error instanceof RuntimeOwnerError && error.code === 'conflict';
+  for (const request of [
+    next,
+    { ...next, sourceConfigRevision: 'config-foreign' },
+    { ...restoreRequest(reference), sourceConfigRevision: 'config-2' },
+    { ...next, sourceConfigRevision: 'config-1', config: { ...next.config, sessionId: 'TEST-other' } },
+    { ...next, sourceConfigRevision: 'config-1', config: { ...next.config, requiredCapabilities: ['other'] } },
+  ]) {
+    assert.throws(() => owner.validateRestoreSource(request), conflict);
+    await assert.rejects(owner.restoreSession(request), conflict);
+  }
+  assert.equal(f.opened.length, 1);
+  const selected = { ...next, sourceConfigRevision: 'config-1' };
+  const restored = await owner.restoreSession(selected);
+  assert.equal(restored.phase, 'allocated');
+  assert.equal(restored.restoredFrom?.sourceConfigRevision, 'config-1');
+  assert.deepEqual(f.sessions[1]!.history, ['TEST A']);
+  await assert.rejects(owner.restoreSession(next), conflict, 'a replay must name the same earlier revision');
+});

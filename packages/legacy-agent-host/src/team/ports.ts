@@ -30,6 +30,14 @@ export interface TeamRuntimeSelection {
   /** Private admitted launch options, without credentials or native process selectors. */
   configuration?: JsonValue;
   restore?: { commandId: string; reference: string; sourceBinding: RuntimeMemberBinding };
+  /** Present only when `restore` selects another model or effort: its exact earlier selection. */
+  restoreSource?: {
+    configuration?: JsonValue;
+    configRevision: string;
+    generation: number;
+    configurationDigest: string;
+    configurationIdentity?: ProfileDigestIdentity;
+  };
   /** Original claimed predecessor of this exact restore; private composition only. */
   checkpointSource?: {
     commandId: string;

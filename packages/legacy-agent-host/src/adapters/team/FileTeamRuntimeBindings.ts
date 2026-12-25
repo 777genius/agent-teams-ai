@@ -16,6 +16,7 @@ import {
   liveRosterMemberBlocked,
   liveRosterValidationRecord,
 } from '../../team-launch/liveRosterMembership.js';
+import { replacedRestoration } from '../../team-launch/restoreRecipe.js';
 import type { RuntimeMemberBinding } from '../../team/contracts.js';
 import type { TeamRuntimeBindings, TeamRuntimeSelection, TeamStore } from '../../team/ports.js';
 import type {
@@ -251,17 +252,17 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
         member.restore.commandId.length > 256)
     )
       throw new TeamOwnerError('hold');
-    const prepared = row.preparation?.members.find(
-      (item) =>
-        item.memberId === member.memberId &&
-        sameProfileDigestPair(
-          item.baseConfigurationDigest,
-          item.baseConfigurationIdentity,
-          member.baseConfigurationDigest,
-          member.baseConfigurationIdentity
-        ) &&
-        item.configRevision === member.configRevision
-    );
+    const configuration = this.configuration(row, member);
+    const changed = member.restore
+      ? row.restorations?.find(
+          (item) =>
+            item.configuration !== undefined &&
+            item.commandId === member.restore!.commandId &&
+            item.member.memberId === member.memberId &&
+            runtimeDigest(item.member.binding) === bindingDigest
+        )?.source
+      : undefined;
+    const earlier = changed && this.configuration(row, changed);
     const selection: TeamRuntimeSelection = structuredClone({
       binding,
       skipped: member.skipped,
@@ -283,8 +284,21 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       ...(member.baseConfigurationIdentity
         ? { baseConfigurationIdentity: member.baseConfigurationIdentity }
         : {}),
-      ...(prepared ? { configuration: prepared.configuration } : {}),
+      ...(configuration === undefined ? {} : { configuration }),
       ...(member.restore ? { restore: member.restore } : {}),
+      ...(changed
+        ? {
+            restoreSource: {
+              ...(earlier === undefined ? {} : { configuration: earlier }),
+              configRevision: changed.configRevision!,
+              generation: changed.runtimeGeneration!,
+              configurationDigest: changed.configurationDigest!,
+              ...(changed.configurationIdentity
+                ? { configurationIdentity: changed.configurationIdentity }
+                : {}),
+            },
+          }
+        : {}),
       ...(checkpointRef === undefined
         ? {}
         : {
@@ -292,6 +306,27 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
           }),
     });
     return { member, record: row, selection };
+  }
+  /** Launch options of this exact base and revision: a later selection, else the preparation. */
+  private configuration(row: TeamLaunchRecord, member: ExpectedLaunchMember) {
+    const matches = (item: {
+      memberId: string;
+      configRevision: string | null;
+      baseConfigurationDigest?: string;
+      baseConfigurationIdentity?: ProfileDigestIdentity;
+    }) =>
+      item.memberId === member.memberId &&
+      sameProfileDigestPair(
+        item.baseConfigurationDigest,
+        item.baseConfigurationIdentity,
+        member.baseConfigurationDigest,
+        member.baseConfigurationIdentity
+      ) &&
+      item.configRevision === member.configRevision;
+    return (
+      row.restorations?.find((item) => item.configuration !== undefined && matches(item.member))
+        ?.configuration ?? row.preparation?.members.find(matches)?.configuration
+    );
   }
   private checkpointSource(
     row: TeamLaunchRecord,
@@ -334,11 +369,22 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
         throw new Error();
       const sourceBinding = normalizeBinding(restore.sourceBinding);
       const attempts = row.members.find((item) => item.memberId === member.memberId)!.attempts;
-      const targetIndex = attempts.findIndex(
-        (item) => item.attemptId === 'restore-' + runtimeDigest(restore.commandId)
-      );
-      if (targetIndex < 1) throw new Error();
-      this.validateHistoricalAttempt(attempts[targetIndex]!);
+      const attemptOf = (commandId: string) => {
+        const index = attempts.findIndex(
+          (item) => item.attemptId === 'restore-' + runtimeDigest(commandId)
+        );
+        if (index < 1) throw new Error();
+        this.validateHistoricalAttempt(attempts[index]!);
+        return index;
+      };
+      let targetIndex = attemptOf(restore.commandId);
+      if (matches[0]!.replaces) {
+        // A return follows the failed change; the checkpoint source is that change's predecessor.
+        const failed = replacedRestoration(row.restorations!, matches[0]!);
+        const failedIndex = failed ? attemptOf(failed.commandId) : targetIndex;
+        if (failedIndex >= targetIndex) throw new Error();
+        targetIndex = failedIndex;
+      }
       // selectRestore appends the target and its row atomically. Its immediate predecessor
       // was the source's current attempt; a shared Host nonce alone is not that proof.
       let sourceIndex = targetIndex - 1;
@@ -381,6 +427,10 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
           item.memberId === member.memberId &&
           runtimeDigest(item.binding) === runtimeDigest(sourceBinding)
       );
+      const revision =
+        matches[0]!.configuration === undefined
+          ? selected.configRevision
+          : matches[0]!.source!.configRevision;
       if (
         selections.some(
           (item) =>
@@ -391,7 +441,7 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
               selected.baseConfigurationDigest,
               selected.baseConfigurationIdentity
             ) ||
-            item.configRevision !== selected.configRevision ||
+            item.configRevision !== revision ||
             !/^[a-f0-9]{64}$/.test(item.configurationDigest ?? '') ||
             !Number.isSafeInteger(item.runtimeGeneration) ||
             item.runtimeGeneration! < 0
@@ -421,7 +471,7 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
             selected.baseConfigurationDigest,
             selected.baseConfigurationIdentity
           ) &&
-          item.configRevision === selected.configRevision
+          item.configRevision === revision
       );
       const effective = selections[0] ?? prepared,
         configurationDigest = effective?.configurationDigest;
@@ -483,6 +533,23 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       attempt.reason.length > 128
     )
       throw new Error();
+  }
+  /** A revision this member left through a recorded model or effort Restore of the same base. */
+  replacedRevision(initial: RuntimeMemberBinding, configRevision: string): boolean {
+    const row = this.read(initial);
+    const current = row?.definition.members.find((item) => item.memberId === initial.memberId);
+    return (row?.restorations ?? []).some(
+      (item) =>
+        item.configuration !== undefined &&
+        item.member.memberId === initial.memberId &&
+        [item.source?.configRevision, item.member.configRevision].includes(configRevision) &&
+        sameProfileDigestPair(
+          item.member.baseConfigurationDigest,
+          item.member.baseConfigurationIdentity,
+          current?.baseConfigurationDigest,
+          current?.baseConfigurationIdentity
+        )
+    );
   }
   retained(initial: RuntimeMemberBinding, binding: RuntimeMemberBinding): boolean {
     if (!this.sameMember(initial, binding)) return false;

@@ -222,6 +222,7 @@ function fixture(
     endpointUrl?: string;
     generation?: number;
     previousTurns?: number;
+    prepare?(context: MemberProviderContext): void;
     codexEvidence?: NonNullable<MemberProviderContext['codexEvidence']>;
     processOrigin?: NonNullable<MemberProviderContext['processOrigin']>;
   } = {}
@@ -345,6 +346,7 @@ function fixture(
       };
     child.mcpConfiguration = rows;
   }
+  options.prepare?.(context);
   const custody: CapturedProcessPort = {
     launch(request) {
       assert.ok(!sealed && allocate);
@@ -735,6 +737,69 @@ test(
     }
   }
 );
+
+test('a Codex thread resumes under another model and effort only from its proven selection and launch', async () => {
+  const source = fixture({ nativeOptions: { reasoningEffort: 'low' } });
+  const opened = await source.provider.factory.open(source.context.request);
+  const checkpoint = await opened.driver.checkpoint();
+  await opened.driver.close();
+  await source.provider.cleanup();
+  assert.ok(checkpoint.ok);
+  const resume = async (change: (context: MemberProviderContext, earlier: CodexMemberProfile) => void) => {
+    const f = fixture({
+      generation: 2,
+      checkpointData: checkpoint.value,
+      endpointUrl: 'http://127.0.0.1:23456/TEST-rotated',
+      nativeOptions: { reasoningEffort: 'high' },
+      prepare(context) {
+        const profile = context.profile as CodexMemberProfile;
+        const earlier = structuredClone(source.profile);
+        profile.model = 'TEST-next-model';
+        profile.configRevision = 'TEST-next-config';
+        context.request = { ...context.request, configRevision: 'TEST-next-config' };
+        context.endpoint = { ...context.endpoint, bearerToken: 'TEST-rotated-bearer' };
+        change(context, earlier);
+      },
+    });
+    try {
+      const next = await f.provider.factory.open(f.context.request);
+      await next.driver.close();
+      return f.child.frames.find((frame) => frame.method === 'thread/resume')?.params;
+    } finally {
+      await f.provider.cleanup();
+    }
+  };
+  const restored = (profile: CodexMemberProfile) => ({
+    profile,
+    attachments: { model: profile.model, revision: 'TEST-policy', mimeTypes: [] },
+  });
+  const params = record(await resume((context, earlier) => { context.restored = restored(earlier); }));
+  assert.equal(params.threadId, 'TEST-thread');
+  assert.equal(params.model, 'TEST-next-model');
+  const refused: ((context: MemberProviderContext, earlier: CodexMemberProfile) => void)[] = [
+    () => {},
+    (context, earlier) => { context.restored = restored({ ...earlier, model: 'TEST-never-selected' }); },
+    (context, earlier) => { context.restored = restored({ ...earlier,
+      nativeOptions: { ...earlier.nativeOptions, reasoningEffort: 'medium' } }); },
+    (context, earlier) => {
+      context.restored = restored(earlier);
+      (context.profile as CodexMemberProfile).environment.TEST_ENV = 'changed';
+    },
+    (context, earlier) => {
+      context.restored = restored(earlier);
+      (context.profile as CodexMemberProfile).executable.path = '/TEST-other-codex';
+    },
+    (context, earlier) => {
+      context.restored = restored(earlier);
+      (context.profile as CodexMemberProfile).cwd = '/TEST-other-workspace';
+    },
+    (context, earlier) => {
+      context.restored = restored(earlier);
+      (context.profile as CodexMemberProfile).accountBinding = 'TEST-other-account';
+    },
+  ];
+  for (const change of refused) await assert.rejects(resume(change), /Codex member unavailable/);
+});
 
 for (const effort of ['none', 'minimal', 'ultra', 'TEST-future-native-effort'])
   test(`captured Codex options preserve ${effort} across each input and true-only Fast config`, async () => {

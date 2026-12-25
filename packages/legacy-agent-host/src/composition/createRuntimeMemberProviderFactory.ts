@@ -1,5 +1,6 @@
 import type { TeamMcpGroupPort } from '../mcp/groupChatTools.js';
-import { createMemberAttachmentPort } from './createMemberAttachmentPort.js';
+import { createMemberAttachmentPort, memberAttachmentPolicy } from './createMemberAttachmentPort.js';
+import { prepareRestoredProfile } from './prepareRestoredProfile.js';
 import { prepareRuntimeOpenCodeMember } from './prepareRuntimeOpenCodeMember.js';
 import type { PreparedRuntimeMemberProvider } from './prepareRuntimeOpenCodeMember.js';
 import type { PreparedRuntimeMemberLaunch } from './prepareRetainedHostLauncher.js';
@@ -450,11 +451,16 @@ export function createRuntimeMemberProviderFactory(options: {
         const processOrigin = launchPreparation
           ? launchPreparation.processOrigin
           : options.captureProcessOrigin?.(entry);
+        const restored = await prepareRestoredProfile(entry, () => {
+          authority.assertCurrent();
+          assertAllocation();
+        });
         const claudeCheckpointSource =
           entry.profile.provider === 'claude' && request.checkpointRef !== undefined
             ? createClaudeCheckpointSource({
                 entry,
                 request,
+                restored,
                 profileId: options.profileId,
                 hostIncarnation: options.hostIncarnation,
                 readRuntime: options.readRuntime,
@@ -479,6 +485,9 @@ export function createRuntimeMemberProviderFactory(options: {
                 : createOpenCodeMemberProvider)
         )({
           profile: entry.profile,
+          ...(restored
+            ? { restored: { profile: restored, attachments: memberAttachmentPolicy(restored) } }
+            : {}),
           ...(claudeConnection ? { claudeConnection } : {}),
           ...(runtimeTransport ? { runtimeTransport } : {}),
           ...(prepared
