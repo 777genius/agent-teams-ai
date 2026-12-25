@@ -164,7 +164,11 @@ export function createHostProjectRuntimeApi(options: {
       try {
         const states = family.targets.map((target) => {
           const selected = observations.get(target.handle.handleId);
-          if (!selected) throw unreadable.get(target.handle.handleId) ?? unavailable();
+          if (!selected) {
+            // Rethrow the original read failure unchanged; its type is unknown by design.
+            const failure: unknown = unreadable.get(target.handle.handleId) ?? unavailable();
+            throw failure;
+          }
           selected.assertCurrent();
           return selected.state;
         });

@@ -15,6 +15,7 @@ import {
   selectedPreferences,
 } from './capturedManagementPreferences';
 import { CapturedModelProbe } from './CapturedModelProbe';
+import { invalidatePendingCatalogReads, readPendingCatalog } from './capturedPendingCatalogReads';
 import {
   CapturedCredentialVerificationRejected,
   CapturedProviderCredentials,
@@ -24,7 +25,6 @@ import {
   describeCapturedProviderFailure,
 } from './capturedProviderFailure';
 import { CapturedProviderOAuth } from './CapturedProviderOAuth';
-import { invalidatePendingCatalogReads, readPendingCatalog } from './capturedPendingCatalogReads';
 import { DIRECTORY_PAGE_BOUNDS, MODEL_PAGE_BOUNDS, pageManagementRows } from './pageManagementRows';
 import { withCapturedClaudeAuthentication } from './withCapturedClaudeAuthentication';
 import { withCapturedOpenCodeAccounts } from './withCapturedOpenCodeAccounts';
