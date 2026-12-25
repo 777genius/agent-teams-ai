@@ -835,8 +835,13 @@ describe('teamSlice actions', () => {
       await store.getState().fetchTeams();
       expect(store.getState().teams).toBe(accepted.teams);
       expect(store.getState().teamsUnavailable).toBe(accepted.teamsUnavailable);
+      // One failed refresh of a loaded list shows no error; a second in a row does.
+      expect(store.getState().teamsError).toBeNull();
+      hoisted.useOriginalTeamListUnwrapOnce = true;
+      hoisted.list.mockRejectedValueOnce(new Error('TEST original registry failed'));
+      await store.getState().fetchTeams();
       expect(store.getState().teamsError).toBe('TEST original registry failed');
-      expect(consoleError).toHaveBeenCalledTimes(1);
+      expect(consoleError).toHaveBeenCalledTimes(2);
       expect(consoleError).toHaveBeenCalledWith('[Renderer:unwrapIpc]', '[team:list] TEST original registry failed');
 
       hoisted.list.mockResolvedValueOnce([b]);
@@ -850,7 +855,7 @@ describe('teamSlice actions', () => {
       for (const publication of publications.filter((row) => row.unavailable.length > 0)) {
         expect(publication.names).toEqual([b.teamName]);
       }
-      expect(hoisted.list).toHaveBeenCalledTimes(5);
+      expect(hoisted.list).toHaveBeenCalledTimes(6);
     } finally { hoisted.useOriginalTeamListUnwrapOnce = false; unsubscribe(); consoleError.mockRestore(); }
   });
 

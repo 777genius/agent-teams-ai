@@ -388,7 +388,8 @@ const inFlightMemberSpawnStatusRequests = new ScopedReadRequests<void>(() => und
 const inFlightTeamAgentRuntimeRequests = new ScopedReadRequests<void>(() => undefined);
 const pendingTeamPendingReplyRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let latestTeamsFetchRequestId = 0,
-  deletedTasksFetchId = 0;
+  deletedTasksFetchId = 0,
+  consecutiveTeamsFetchFailures = 0;
 let inFlightGlobalTasksRefresh: Promise<void> | null = null;
 let inFlightGlobalTasksRefreshScope: ContextRequestScope | null = null;
 let pendingTeamsRefreshScope: ContextRequestScope | null = null;
@@ -2023,6 +2024,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         ) {
           return;
         }
+        consecutiveTeamsFetchFailures = 0;
         // Atomic update: set teams AND clean up provisioning snapshots in one call
         // to prevent any render cycle with duplicate cards.
         set((state) => {
@@ -2100,7 +2102,12 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         ) {
           return;
         }
-        // On refresh failure, keep existing teams visible
+        // A loaded list survives one failed refresh silently; the error shows on the second in a row.
+        consecutiveTeamsFetchFailures += 1;
+        if (get().teams.length > 0 && consecutiveTeamsFetchFailures < 2) {
+          set({ teamsLoading: false });
+          return;
+        }
         set({
           teamsLoading: false,
           teamsError:
