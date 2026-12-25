@@ -241,6 +241,8 @@ export function createCapturedRuntimeProviderManagementClient(
         },
         capturedSelection
       );
+      // A read begun while the write ran must not answer the refresh below.
+      invalidatePendingCatalogReads();
       // Refresh against the same capture, never a new default/current context.
       return {
         schemaVersion: 1,
@@ -479,6 +481,8 @@ export function createCapturedRuntimeProviderManagementClient(
           target: CapturedProviderManagement,
           assertCurrent: () => void
         ): Promise<Dto.RuntimeProviderManagementConnectResponse> => {
+          // The sign-in write has completed; reads begun before it are stale.
+          invalidatePendingCatalogReads();
           assertCurrent();
           const value = await catalog(target, captured.providerId);
           assertCurrent();
