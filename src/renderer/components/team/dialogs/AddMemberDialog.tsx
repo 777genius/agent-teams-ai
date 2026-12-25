@@ -267,7 +267,23 @@ export const AddMemberDialog = ({
         <div className="max-h-[60vh] overflow-y-auto py-2">
           {/* Host refusal behind the error text, read by automated checks. */}
           <div data-host-code={errorRefusal?.code} data-host-outcome={errorRefusal?.outcome}>
-            <MembersEditorSection              members={members}              onChange={setMembers}              teamName={teamName}              gatewayBindings={gatewayBindings}              fieldError={error ?? undefined}              validateMemberName={validateName}              showWorkflow              showJsonEditor={false}              draftKeyPrefix={`addMember:${teamName}`}              projectPath={projectPath}              existingMembers={existingMembers}              showWorktreeIsolationControls              teammateWorktreeDefault={teammateWorktreeDefault}              onTeammateWorktreeDefaultChange={setTeammateWorktreeDefault}              disableGeminiOption={isGeminiUiFrozen()}            />
+            <MembersEditorSection
+              members={members}
+              onChange={setMembers}
+              teamName={teamName}
+              gatewayBindings={gatewayBindings}
+              fieldError={error ?? undefined}
+              validateMemberName={validateName}
+              showWorkflow
+              showJsonEditor={false}
+              draftKeyPrefix={`addMember:${teamName}`}
+              projectPath={projectPath}
+              existingMembers={existingMembers}
+              showWorktreeIsolationControls
+              teammateWorktreeDefault={teammateWorktreeDefault}
+              onTeammateWorktreeDefaultChange={setTeammateWorktreeDefault}
+              disableGeminiOption={isGeminiUiFrozen()}
+            />
           </div>
         </div>
 
