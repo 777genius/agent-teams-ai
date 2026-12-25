@@ -114,6 +114,9 @@ const memberSettings = [
   'fastMode',
   'mcpPolicy',
 ] as const;
+/** A draft saved without a project keeps cwd as ''; that means "choose at launch", not a roster value. */
+const withoutEmptyCwd = (value: Record<string, unknown>) =>
+  value.cwd === '' ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'cwd')) : value;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const hold = (
   reason: LegacyStoppedImportReason,
@@ -406,7 +409,7 @@ export function createLegacyStoppedTeamSource(
               memberId: leadName,
               name: leadName,
               role: 'lead',
-              settings: rosterSettings(pick(lead, memberSettings), true),
+              settings: rosterSettings(withoutEmptyCwd(pick(lead, memberSettings)), true),
             },
             ...draft.members.map((member) => ({
               memberId: member.name,
