@@ -57,6 +57,14 @@ import { buildTeamGraphDefaultLayoutSeed } from '@shared/utils/teamGraphDefaultL
 import { createHostTeamFromDialog } from '../team/createHostTeamFromDialog';
 import { createOpenTeamTabAction } from '../team/openTeamTabNavigation';
 import {
+  addPendingProvisioningRun,
+  beginHostResumeHold,
+  endHostResumeHold,
+  holdFailedResumeProgress,
+  isPendingProvisioningRunId,
+  removePendingProvisioningRun,
+} from '../team/pendingProvisioningRun';
+import {
   holdSelectTeamLoadForProvisioning,
   isSelectedTeamLoadStillCurrent,
   isSelectTeamLoadInFlight,
@@ -820,10 +828,6 @@ function nowIso(): string {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function isPendingProvisioningRunId(runId: string): boolean {
-  return runId.startsWith('pending:');
 }
 
 function isUnknownProvisioningRunError(error: unknown): boolean {
@@ -1639,6 +1643,8 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
   getProvisioningStatus: (runId: string) => Promise<TeamProvisioningProgress>;
   clearMissingProvisioningRun: (runId: string) => void;
   onProvisioningProgress: (progress: TeamProvisioningProgress) => void;
+  /** Shows the launch card at once for a Host resume; the returned settle ends it, keeping the card a while if wanted. */
+  beginHostResume: (teamName: string) => (settleAfterMs?: number) => void;
   subscribeProvisioningProgress: () => void;
   unsubscribeProvisioningProgress: () => void;
   pendingApprovals: ToolApprovalRequest[];
@@ -4337,23 +4343,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     }));
 
     const pendingRunId = `pending:${request.teamName}:${attemptId}`;
-    set((state) => ({
-      provisioningRuns: {
-        ...state.provisioningRuns,
-        [pendingRunId]: {
-          runId: pendingRunId,
-          teamName: request.teamName,
-          state: 'spawning',
-          message: 'Starting agent runtime process...',
-          startedAt: floor,
-          updatedAt: floor,
-        },
-      },
-      currentProvisioningRunIdByTeam: {
-        ...state.currentProvisioningRunIdByTeam,
-        [request.teamName]: pendingRunId,
-      },
-    }));
+    set((state) => addPendingProvisioningRun(state, request.teamName, pendingRunId, floor));
     const previousLaunchParams = get().launchParamsByTeam[request.teamName];
     const optimisticLaunchParams = buildLaunchParamsFromRuntimeRequest(
       request,
@@ -4514,9 +4504,24 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     await unwrapIpc('team:cancelProvisioning', () => api.teams.cancelProvisioning(runId));
   },
 
+  beginHostResume: (teamName: string) => {
+    const pendingRunId = `pending:${teamName}:resume-${Date.now()}`;
+    beginHostResumeHold(teamName);
+    set((state) => addPendingProvisioningRun(state, teamName, pendingRunId, nowIso()));
+    return (keepCardMs = 0) => {
+      const held = endHostResumeHold(teamName);
+      if (held) get().onProvisioningProgress(held);
+      const remove = () =>
+        set((state) => removePendingProvisioningRun(state, teamName, pendingRunId));
+      if (keepCardMs > 0) setTimeout(remove, keepCardMs);
+      else remove();
+    };
+  },
+
   onProvisioningProgress: (progress: TeamProvisioningProgress) => {
     const verifiedOwners = hostProjectProgressOwners(progress);
     if (verifiedOwners === null) return;
+    if (verifiedOwners !== undefined && holdFailedResumeProgress(progress)) return;
     if (isTeamRunIgnored(get().ignoredProvisioningRunIds, progress.runId, progress.teamName)) {
       return;
     }

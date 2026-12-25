@@ -27,6 +27,8 @@ export type HostTeamLaunchPlan = 'pending' | 'blocked' | 'fresh' | 'resume';
 const HOST_CHECKPOINT_WAIT_POLL_MS = 2_000;
 /** After this the stop is treated as stuck; the user may retry it or start with a clean slate. */
 export const HOST_CHECKPOINT_WAIT_LIMIT_MS = 60_000;
+/** How long the launch card of an accepted resume stays until the owner's own progress replaces it. */
+const HOST_RESUME_CARD_KEEP_MS = 15_000;
 /** Consecutive failed re-reads tolerated inside the wait limit before Launch stays blocked. */
 const HOST_CHECKPOINT_WAIT_READ_ATTEMPTS = 3;
 
@@ -348,8 +350,13 @@ export function useHostTeamResume(input: {
           return { ready: false, message: null };
         busy.current = active.controller;
         setLoading(true);
+        // The launch card is there from the click, not from the first owner report seconds later.
+        const settleCard = useStore.getState().beginHostResume(input.teamName);
+        let keepCardMs = 0;
         try {
           const result = await active.controller.submit(active.source);
+          // An accepted restore reports its own progress shortly; the card bridges the gap.
+          if (result.ready || result.accepted) keepCardMs = HOST_RESUME_CARD_KEEP_MS;
           if (!active.current()) return { ready: false, message: null };
           setObservation({
             ...active,
@@ -379,6 +386,7 @@ export function useHostTeamResume(input: {
             setRefusedScope(scope);
           throw error;
         } finally {
+          settleCard(keepCardMs);
           if (busy.current === active.controller) busy.current = null;
           if (active.current()) {
             setLoading(false);
