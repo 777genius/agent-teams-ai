@@ -24,7 +24,7 @@ import {
   describeCapturedProviderFailure,
 } from './capturedProviderFailure';
 import { CapturedProviderOAuth } from './CapturedProviderOAuth';
-import { createPendingCatalogReads } from './capturedPendingCatalogReads';
+import { invalidatePendingCatalogReads, readPendingCatalog } from './capturedPendingCatalogReads';
 import { DIRECTORY_PAGE_BOUNDS, MODEL_PAGE_BOUNDS, pageManagementRows } from './pageManagementRows';
 import { withCapturedClaudeAuthentication } from './withCapturedClaudeAuthentication';
 import { withCapturedOpenCodeAccounts } from './withCapturedOpenCodeAccounts';
@@ -80,7 +80,6 @@ export function createCapturedRuntimeProviderManagementClient(
 ): RuntimeProviderManagementPort {
   const oauth = deps.oauth ? new CapturedProviderOAuth(deps.oauth) : undefined;
   const credentials = new CapturedProviderCredentials();
-  const pendingCatalogReads = createPendingCatalogReads();
   const createProbe = (selectedCapture: CapturedRuntimeProviderManagementDependencies['capture']) =>
     // Ordinary probes consume the Host's immutable selected preferences. Only an
     // explicit limits-editor test sends proposed values before they are saved.
@@ -91,36 +90,13 @@ export function createCapturedRuntimeProviderManagementClient(
     fields: readonly unknown[];
     promise: Promise<Dto.RuntimeProviderManagementDirectoryResponse>;
   }>();
-  const modelCatalogReads = new Map<
-    string,
-    {
-      origin: CapturedProviderManagement;
-      promise: ReturnType<CapturedProviderManagement['request']>;
-    }
-  >();
   const readModelCatalog = async (target: CapturedProviderManagement, providerId: string) => {
     if (!target.isCurrent()) throw new Error('Provider catalog context changed');
     // Separate UI subscribers may share only this still-pending, fully bound native read.
     // Their cancellation, preferences and response projection remain independent.
-    const key = JSON.stringify([
-      target.targetId,
-      target.profileId,
-      target.configRevision,
-      providerId,
-    ]);
-    let pending = modelCatalogReads.get(key);
-    // A descriptor can return after navigation while its original capture remains retired.
-    if (!pending || !pending.origin.isCurrent()) {
-      pending = { origin: target, promise: target.request('catalog', { providerId }) };
-      modelCatalogReads.set(key, pending);
-    }
-    try {
-      const raw = await pending.promise;
-      if (!target.isCurrent()) throw new Error('Provider catalog context changed');
-      return raw;
-    } finally {
-      if (modelCatalogReads.get(key) === pending) modelCatalogReads.delete(key);
-    }
+    const raw = await readPendingCatalog(target, { providerId });
+    if (!target.isCurrent()) throw new Error('Provider catalog context changed');
+    return raw;
   };
   let observedViews = 0;
   const observeView = (projectPath: string | null | undefined): ViewObservation | undefined => {
@@ -147,7 +123,7 @@ export function createCapturedRuntimeProviderManagementClient(
   };
   const catalog = async (target: CapturedProviderManagement, providerId?: string) =>
     parseManagementCatalog(
-      await target.request('catalog', providerId === undefined ? {} : { providerId }),
+      await readPendingCatalog(target, providerId === undefined ? {} : { providerId }),
       target
     );
   const selected = (providers: CatalogProvider[], providerId: string) => {
@@ -157,7 +133,7 @@ export function createCapturedRuntimeProviderManagementClient(
   };
   const readCatalog = async (target: CapturedProviderManagement, observe?: ViewObservation) => {
     observe?.('catalog');
-    const raw = await pendingCatalogReads(target, {});
+    const raw = await readPendingCatalog(target, {});
     return {
       providers: parseManagementCatalog(raw, target),
       nativeDefault: nativeDefaultModel(raw),
@@ -173,8 +149,11 @@ export function createCapturedRuntimeProviderManagementClient(
     let current: Awaited<ReturnType<typeof readCatalog>>;
     let degraded = false;
     try {
-      if (refreshConfiguration && target.refreshConfiguration)
+      if (refreshConfiguration && target.refreshConfiguration) {
+        invalidatePendingCatalogReads();
         target = await target.refreshConfiguration();
+        invalidatePendingCatalogReads();
+      }
       current = await readCatalog(target, observe);
     } catch (error) {
       if (!previous || !target.isCurrent()) throw error;
@@ -765,6 +744,26 @@ export function createCapturedRuntimeProviderManagementClient(
         : Promise.resolve({ ok: false, error: 'Sign-in operation unavailable.' }),
     onOAuthProgress: (listener) => oauth?.subscribe(listener) ?? (() => {}),
   };
+  // A read begun before a write must not be joined by one that follows it (see readPendingCatalog).
+  for (const name of [
+    'connectProvider',
+    'connectWithApiKey',
+    'forgetCredential',
+    'setDefaultModel',
+    'clearProjectDefaultModel',
+    'configureModelLimits',
+    'submitOAuthCode',
+  ] as const) {
+    const write = port[name] as (...args: unknown[]) => Promise<unknown>;
+    (port as unknown as Record<string, unknown>)[name] = async (...args: unknown[]) => {
+      invalidatePendingCatalogReads();
+      try {
+        return await write(...args);
+      } finally {
+        invalidatePendingCatalogReads();
+      }
+    };
+  }
   return withCapturedClaudeAuthentication(
     withCapturedOpenCodeAccounts(port, deps.listAccounts),
     deps.captureClaude,

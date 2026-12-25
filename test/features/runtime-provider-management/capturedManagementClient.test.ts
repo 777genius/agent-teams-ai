@@ -516,7 +516,10 @@ it.each(directorySeparations)('does not join directory calls across changed %s',
   const first = port.loadProviderDirectory(directoryRefreshInput);
   const second = port.loadProviderDirectory({ ...directoryRefreshInput, ...options });
   try {
-    await vi.waitFor(() => expect(f.calls).toHaveLength(2));
+    // Directory projections stay separate; only an identical raw catalog read is shared.
+    const shared = !['targetId', 'profileId', 'configRevision'].includes(name);
+    await vi.waitFor(() => expect(f.calls).toHaveLength(shared ? 1 : 2));
+    await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(2));
     release();
     const [left, right] = await Promise.all([first, second]);
     expect(left.directory).toBeDefined();
@@ -540,7 +543,7 @@ it('does not join a noncanonical raw cursor to an accepted original cursor', asy
   const first = f.port.loadProviderDirectory({ ...directoryRefreshInput, cursor: '0' });
   const second = f.port.loadProviderDirectory({ ...directoryRefreshInput, cursor: ' 0 ' });
   try {
-    await vi.waitFor(() => expect(f.calls).toHaveLength(2));
+    await vi.waitFor(() => expect(f.calls).toHaveLength(1));
     release();
     expect((await first).directory?.cursor).toBe('0');
     const refused = await second;

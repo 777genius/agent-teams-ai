@@ -17,7 +17,7 @@ import {
   parseManagementRuntime,
 } from './capturedManagementCatalog';
 import { nativeDefaultModel, selectedPreferences } from './capturedManagementPreferences';
-import { createPendingCatalogReads } from './capturedPendingCatalogReads';
+import { readPendingCatalog } from './capturedPendingCatalogReads';
 import { createCapturedRuntimeProviderManagementClient } from './CapturedRuntimeProviderManagementClient';
 
 import type { RuntimeProviderStatusPort } from '../../../core/application';
@@ -161,12 +161,11 @@ export function createCapturedRuntimeProviderStatusClient(
   deps: CapturedRuntimeProviderStatusDependencies
 ): RuntimeProviderStatusPort {
   const presentationKey = randomBytes(32);
-  const pendingCatalogReads = createPendingCatalogReads();
   const scopeFor = (target: CapturedProviderManagement) =>
     createHmac('sha256', presentationKey).update(target.targetId).digest('hex');
   const readOpenCode = async (projectPath: string | null) => {
     const target = await deps.capture(projectPath);
-    const raw = await pendingCatalogReads(target, { includeModels: true });
+    const raw = await readPendingCatalog(target, { includeModels: true });
     const rows = parseManagementCatalog(raw, target);
     const preferences = await selectedPreferences(target, nativeDefaultModel(raw));
     if (!target.isCurrent()) throw new Error('Native status context changed');
@@ -194,7 +193,7 @@ export function createCapturedRuntimeProviderStatusClient(
       const selection = await sources?.current();
       // Runtime identity only: the full provider directory is read once, by the model status.
       const runtime = parseManagementRuntime(
-        await pendingCatalogReads(target, { runtimeOnly: true }),
+        await readPendingCatalog(target, { runtimeOnly: true }),
         target
       );
       if (!target.isCurrent() || !current()) throw new Error('Native status context changed');
