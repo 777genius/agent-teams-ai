@@ -1441,16 +1441,16 @@ describe('LaunchTeamDialog', () => {
             await flush();
           });
           await settle();
-          // Prompt editing cannot admit another provider while the unchanged Codex
-          // intent is active: Main would cancel it and retain the cancelled receipt.
+          // The prompt is not part of the provider checks: editing it neither cancels the active
+          // Codex check nor starts another one.
           const startedBeforeOriginalSettled = vi.mocked(runProviderPrepareDiagnostics).mock.calls
             .length;
           await finish();
           expect(effects).toContain('finish:codex');
           expect(startedBeforeOriginalSettled).toBe(2);
           expect(effects.some((effect) => effect.startsWith('superseded:'))).toBe(false);
-          for (let i = 0; i < 3; i++) await finish();
-          expect(effects.some((effect) => effect.startsWith('superseded:'))).toBe(false);
+          expect(pending).toHaveLength(0);
+          expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(2);
           expect(host.querySelector<HTMLTextAreaElement>('#dialog-prompt')!.value).toBe(
             'TEST edited launch prompt'
           );
