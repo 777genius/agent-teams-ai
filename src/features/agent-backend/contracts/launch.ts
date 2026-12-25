@@ -82,7 +82,6 @@ export interface BackendLaunchModelConfigurationView {
   members: BackendLaunchConfigurationView['members'];
 }
 
-/** Application launch identities and progress; native/configuration identities stay private. */
 /** Closed reason codes the Host reports per launch member; the renderer owns their wording. */
 export const HOST_LAUNCH_MEMBER_REASONS = [
   'preparing',
@@ -108,6 +107,7 @@ export const HOST_LAUNCH_MEMBER_REASONS = [
   'not-started',
 ] as const;
 
+/** Application launch identities and progress; native/configuration identities stay private. */
 export interface BackendLaunchSnapshot {
   launchId: string;
   rosterRevision: string;

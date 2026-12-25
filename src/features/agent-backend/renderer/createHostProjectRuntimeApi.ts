@@ -6,7 +6,7 @@ import { observeConnections } from './coalesceConnectionReads';
 import { HostTeamOperationError } from './createHostTeamMutations';
 import { captureHostProjectFamily } from './hostProjectBindings';
 import { readHostLaunchConfiguration } from './readHostLaunchConfiguration';
-import { readHostPagedSnapshot } from './readHostPagedSnapshot';
+import { HostTeamReadUnavailableError, readHostPagedSnapshot } from './readHostPagedSnapshot';
 
 import type { BackendConnectionSnapshot } from '../contracts/connections';
 import type { AgentBackendApi } from '../contracts/operations';
@@ -32,10 +32,10 @@ export function createHostProjectRuntimeApi(options: {
    * that Team's unknown state. Only a refusal or a changed context fails the whole answer.
    */
   const isUnreadableRuntime = (error: unknown) =>
-    !(
-      error instanceof HostTeamOperationError &&
-      (error.code === 'forbidden' || error.code === 'context-changed')
-    );
+    error instanceof HostTeamReadUnavailableError ||
+    (error instanceof HostTeamOperationError &&
+      error.code !== 'forbidden' &&
+      error.code !== 'context-changed');
   const check = (current: () => boolean) => {
     if (!current()) throw new HostTeamOperationError('context-changed', 'not-dispatched');
   };

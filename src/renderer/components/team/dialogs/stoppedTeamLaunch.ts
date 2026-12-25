@@ -27,8 +27,10 @@ interface StoppedTeamLaunchOptions {
   memberSettingsDraft?: MemberSettingsRelaunchDraft;
 }
 
-/** Host mode never launches a legacy team with the legacy runtime; these holds explain the way out. */
-/** Hold texts are read at throw time so they follow the current app language. */
+/**
+ * Host mode never launches a legacy team with the legacy runtime; these holds explain the way out.
+ * Texts are read at throw time so they follow the current app language.
+ */
 const LAUNCH_HOLD = {
   title: () => getAppTranslator('team')('stoppedImport.launchHold.title'),
   close: () => getAppTranslator('team')('stoppedImport.launchHold.close'),

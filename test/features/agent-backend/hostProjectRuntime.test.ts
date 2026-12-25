@@ -486,7 +486,7 @@ describe('logical Host runtime controls retain original physical histories', () 
         unknown: [hostTeamSelectionKey('TEST-other')],
       });
     code = 'forbidden';
-    await expect(f.api.aliveStates()).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(f.api.aliveStates()).rejects.toThrow('forbidden');
   });
 
   it('reads a Host-failed launch with nothing attached as offline instead of failing every team', async () => {
