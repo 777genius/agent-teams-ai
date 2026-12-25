@@ -102,9 +102,14 @@ export const OpenCodeLocalModelLimitsCard = ({
   useEffect(() => {
     setContextValue(suggestion?.contextTokens ? String(suggestion.contextTokens) : '');
     setOutputValue(suggestion?.outputTokens ? String(suggestion.outputTokens) : '');
+  }, [suggestion?.contextTokens, suggestion?.modelId, suggestion?.outputTokens]);
+
+  // A different model starts without the previous result. Applying limits also changes the
+  // suggestion's tokens, so those must not clear the message that reports that very result.
+  useEffect(() => {
     setSuccessMessage(null);
     setErrorMessage(null);
-  }, [suggestion?.contextTokens, suggestion?.modelId, suggestion?.outputTokens]);
+  }, [suggestion?.modelId]);
 
   if (!suggestion) {
     return null;
