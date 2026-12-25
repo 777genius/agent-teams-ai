@@ -185,6 +185,8 @@ export async function startCodexModel(
   let candidateFinalHeld = false;
   let heldFirst: { send(): void; live(): boolean } | undefined;
   let firstFinalReleased = false;
+  // Probes the original Launch dialog sent before the first business request.
+  let launchProbes: number | undefined;
   const server = createServer((request, response) => {
     void (async () => {
       assert.equal(failures.length, 0, 'oracle seals after its first protocol failure');
@@ -248,9 +250,21 @@ export async function startCodexModel(
       ) {
         assert.ok(probes.length < 8, 'bounded original-dialog model probes');
         if (options.sourceSelection) {
-          assert.ok(probes.length < 2, 'only the two original Launch probes');
-          assert.equal(observations.length, probes.length === 0 ? 0 : 8);
-          assert.equal(firstFinalReleased, probes.length === 1);
+          const effort = record(body.reasoning).effort;
+          if (observations.length === 0) {
+            // The dialog probes each selection change: the saved-effort probe may reach the
+            // server before the selected Medium one. Nothing else may probe before Launch.
+            assert.ok(
+              probes.length === 0 ||
+                (probes.length === 1 && probes[0]!.requestedEffort === 'low' && effort === 'medium'),
+              'original Launch probes: at most the saved selection, then the selected Medium one'
+            );
+            assert.equal(firstFinalReleased, false);
+          } else {
+            assert.equal(observations.length, 8);
+            assert.equal(probes.length, launchProbes, 'fresh B adds exactly one probe');
+            assert.equal(firstFinalReleased, true);
+          }
         }
         // Native Codex may advertise built-in read-only tools; the scripted
         // preflight emits text only and never invents a tool outcome.
@@ -368,7 +382,11 @@ export async function startCodexModel(
       assert.ok(turn, 'actual native request retains deliberate TEST input');
       const step = counts.get(turn) ?? 0;
       if (options.sourceSelection) {
-        assert.equal(probes.length, turn === 'CODEX_TEAM_ONE' ? 1 : 2);
+        if (turn === 'CODEX_TEAM_ONE') {
+          assert.ok(probes.length >= 1 && probes.length <= 2, 'original Launch probed before A');
+          launchProbes ??= probes.length;
+          assert.equal(probes.length, launchProbes);
+        } else assert.equal(probes.length, launchProbes! + 1);
         if (turn === 'CODEX_TEAM_TWO') {
           assert.equal(firstFinalReleased, true, 'original A response released before fresh B');
           assert.equal(counts.get('CODEX_TEAM_ONE'), 8);
@@ -751,6 +769,8 @@ export async function startCodexModel(
     },
     ...(options.mixedTaskNotifications ? { notificationObservations } : {}),
     probes,
+    /** Probe count of the original Launch; fresh B adds one more. */
+    launchProbes: () => launchProbes ?? probes.length,
     failures,
     ...(options.requestEvidenceDirectory ? { requests } : {}),
     close: () =>

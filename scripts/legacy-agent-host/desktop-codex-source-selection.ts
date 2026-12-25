@@ -231,7 +231,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
     async beforeTerminal(capture: Row) {
       await alias.verify();
       await poll(async () => model.firstFinalHeld(), Boolean, 'same original A final response held');
-      assert.equal(model.observations.length, 8); assert.equal(model.probes.length, 1);
+      assert.equal(model.observations.length, 8); assert.equal(model.probes.length, model.launchProbes());
       assert.deepEqual(rows(state().runtimeCaptures), [capture]);
       const sessions = (await readDesktopNativeStopSessions(root)).filter(row => record(row.binding).runId === capture.launchId);
       assert.equal(sessions.length, 1); assert.equal(rows(sessions[0]!.inputs).length, 1);
@@ -306,7 +306,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       assert.deepEqual(rows(state().runtimeCaptures), [capture]); assert.deepEqual(capturedSource(root, capture), source);
       const stillA = await captureCodexCodeModeProcess(host().pid, codex.nativeInputs);
       assert.deepEqual(stillA.codex, native.codex); assert.deepEqual(stillA.helper, native.helper);
-      assert.equal(model.firstFinalHeld(), true); assert.equal(model.probes.length, 1); assert.equal(model.observations.length, 8);
+      assert.equal(model.firstFinalHeld(), true); assert.equal(model.probes.length, model.launchProbes()); assert.equal(model.observations.length, 8);
       const pending = (await readDesktopNativeStopSessions(root)).filter(row => record(row.binding).runId === capture.launchId);
       assert.equal(pending.length, 1); assert.equal(pending[0]!.sessionRef, sessions[0]!.sessionRef);
       assert.deepEqual(pending[0]!.binding, sessions[0]!.binding); assert.deepEqual(pending[0]!.config, sessions[0]!.config);
@@ -325,7 +325,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       assert.equal(input.session.phase, 'closed'); assert.equal(input.session.custody, 'released');
       assert.equal(observeCodexCodeModeProcess(first.native).state, 'absent');
       const firstCheckpoint = await checkpoint(root, input.session, 'codex');
-      assert.equal(model.observations.length, 8); assert.equal(model.probes.length, 1);
+      assert.equal(model.observations.length, 8); assert.equal(model.probes.length, model.launchProbes());
       assert.deepEqual(capturedSource(root, first.capture), first.source);
       await ui.clickSidebar(options.seed.subject);
       await ui.scrollTo('button', 'original Launch after A Stop', 'Launch');
@@ -359,7 +359,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       const old = terminal.find(row => record(row.binding).runId === first!.capture.launchId)!;
       const fresh = terminal.find(row => record(row.binding).runId === second.launchId)!;
       assert.deepEqual(old, input.session); assert.equal(fresh.restoredFrom, undefined);
-      assert.equal(model.observations.length, 11); assert.equal(model.probes.length, 2);
+      assert.equal(model.observations.length, 11); assert.equal(model.probes.length, model.launchProbes() + 1);
       const requests = model.observations.filter(row => row.turn === 'CODEX_TEAM_TWO');
       assert.equal(requests.length, 3); assert.deepEqual(requests.map(row => row.step), [0, 1, 2]);
       assert.ok(requests.every(row => !row.priorTurn && row.contextEffective && row.requestedModel === codex.model && row.requestedEffort === 'medium'));
@@ -404,7 +404,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       await coldUi.click('button[aria-label^="alice,"]', 'read retained original A/B product history');
       for (const reply of ['REPLY_CODEX_ONE', 'REPLY_CODEX_TWO'])
         await revealDesktopReply(cold, reply, { assertOwnedRenderer: options.assertOwnedRenderer, step: value => steps.push(value) });
-      assert.equal(model.observations.length, 11); assert.equal(model.probes.length, 2); assert.deepEqual(model.failures, []);
+      assert.equal(model.observations.length, 11); assert.equal(model.probes.length, model.launchProbes() + 1); assert.deepEqual(model.failures, []);
       proof.status = 'PASS';
     },
   };
@@ -437,7 +437,7 @@ async function restartCodexSourceSelection(options: Parameters<Restart>[0], inpu
     }
     for (const pair of input.nativePairs) for (const value of pair) assert.equal(await fileDigest(value.path), value.sha256);
     await input.verifyInstalled();
-    assert.equal(input.model.observations.length, 11); assert.equal(input.model.probes.length, 2); assert.deepEqual(input.model.failures, []);
+    assert.equal(input.model.observations.length, 11); assert.equal(input.model.probes.length, input.model.launchProbes() + 1); assert.deepEqual(input.model.failures, []);
   };
   const before = await readDesktopNativeStopSessions(fixture.root);
   const business = before.filter(row => rows(row.inputs).length > 0);

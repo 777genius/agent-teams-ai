@@ -2356,7 +2356,9 @@ jobs:
           assert.equal(receipt.status, 'PASS', 'INCOMPLETE remains a failed source-selection proof');
           assert.equal(receipt.codexSourceSelectionProof?.status, 'PASS');
           assert.equal(receipt.model.observations.length, 11);
-          assert.equal(receipt.model.probes.length, 2);
+          // Launch probes (the saved-effort one may precede the selected Medium one) plus fresh B.
+          assert.ok([2, 3].includes(receipt.model.probes.length));
+          assert.equal(receipt.model.probes.at(-1).requestedEffort, 'medium');
           assert.deepEqual(receipt.model.failures, []);
           assert.deepEqual(receipt.cleanup.remaining, []);
           assert.equal(receipt.cleanup.appExitCode, 0);

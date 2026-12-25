@@ -138,21 +138,21 @@ export class CapturedHostTeamReads {
   async teamIdentity(selection: string) {
     const binding = this.connection(selection);
     const pending = this.shared(this.identities, selection, async () => {
-        const result = await this.invoke({
-          handle: binding.handle,
-          commandId: randomUUID(),
-          operation: 'team.identity.read',
-          payload: {},
-        });
-        this.assertCurrent();
-        if (
-          !result.ok ||
-          !result.value ||
-          !('kind' in result.value) ||
-          result.value.kind !== 'team_identity'
-        )
-          throw new Error('Host team identity unavailable');
-        return Object.freeze({ ...result.value });
+      const result = await this.invoke({
+        handle: binding.handle,
+        commandId: randomUUID(),
+        operation: 'team.identity.read',
+        payload: {},
+      });
+      this.assertCurrent();
+      if (
+        !result.ok ||
+        !result.value ||
+        !('kind' in result.value) ||
+        result.value.kind !== 'team_identity'
+      )
+        throw new Error('Host team identity unavailable');
+      return Object.freeze({ ...result.value });
     });
     const value = await pending;
     this.assertCurrent();
@@ -261,20 +261,20 @@ export class CapturedHostTeamReads {
   groupNames(selection: string): Promise<Record<string, string>> {
     const connection = this.connection(selection);
     const promise = this.shared(this.groups, selection, async () => {
-        const rows = await readHostGroupCatalog(
-          async (cursor) => {
-            const result = await this.invoke({
-              handle: connection.handle,
-              commandId: randomUUID(),
-              operation: 'group.list',
-              payload: cursor === undefined ? {} : { cursor },
-            });
-            if (!result.ok) throw new Error('Host groups unavailable');
-            return result.value;
-          },
-          () => this.assertCurrent()
-        );
-        return Object.fromEntries(rows.map((group) => [group.id, group.name]));
+      const rows = await readHostGroupCatalog(
+        async (cursor) => {
+          const result = await this.invoke({
+            handle: connection.handle,
+            commandId: randomUUID(),
+            operation: 'group.list',
+            payload: cursor === undefined ? {} : { cursor },
+          });
+          if (!result.ok) throw new Error('Host groups unavailable');
+          return result.value;
+        },
+        () => this.assertCurrent()
+      );
+      return Object.fromEntries(rows.map((group) => [group.id, group.name]));
     });
     return promise.then((value) => {
       this.assertCurrent();
@@ -283,7 +283,11 @@ export class CapturedHostTeamReads {
   }
 
   /** One in-flight read per key is shared; a refusal is never cached, so the next call reads again. */
-  private shared<T>(cache: Map<string, Promise<T>>, key: string, start: () => Promise<T>): Promise<T> {
+  private shared<T>(
+    cache: Map<string, Promise<T>>,
+    key: string,
+    start: () => Promise<T>
+  ): Promise<T> {
     const existing = cache.get(key);
     if (existing) return existing;
     const pending = start();
