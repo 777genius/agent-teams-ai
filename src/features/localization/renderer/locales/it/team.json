@@ -1601,7 +1601,8 @@
       "launchFailed": "Impossibile avviare il team",
       "launchUnconfirmed": "Il team è stato salvato, ma il suo avvio non è stato confermato. Apri il team e controllane lo stato prima di avviarlo di nuovo.",
       "savedSettingsUnavailable": "Impossibile caricare le impostazioni salvate di questo team. Chiudi questa finestra e riapri Avvia.",
-      "stoppedTeamUnavailable": "Impossibile caricare questo team. Prova a selezionarlo di nuovo."
+      "stoppedTeamUnavailable": "Impossibile caricare questo team. Prova a selezionarlo di nuovo.",
+      "openTeam": "Apri team"
     },
     "validation": {
       "openCodeLeadModelRequired": "Il lead OpenCode richiede un modello selezionato.",

@@ -1805,7 +1805,8 @@
       "launchFailed": "啟動團隊失敗",
       "launchUnconfirmed": "團隊已儲存，但無法確認是否已啟動。再次啟動前，請開啟團隊查看狀態。",
       "savedSettingsUnavailable": "無法載入此團隊的已儲存設定。請關閉此視窗後重新開啟啟動畫面。",
-      "stoppedTeamUnavailable": "無法載入此團隊。請嘗試重新選擇。"
+      "stoppedTeamUnavailable": "無法載入此團隊。請嘗試重新選擇。",
+      "openTeam": "開啟團隊"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode 負責人需要選擇模型。",

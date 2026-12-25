@@ -1601,7 +1601,8 @@
       "launchFailed": "Kon team niet starten",
       "launchUnconfirmed": "Het team is opgeslagen, maar de start is niet bevestigd. Open het team en controleer de status voordat je het opnieuw start.",
       "savedSettingsUnavailable": "De opgeslagen instellingen van dit team konden niet worden geladen. Sluit dit venster en open Starten opnieuw.",
-      "stoppedTeamUnavailable": "Dit team kon niet worden geladen. Probeer het opnieuw te selecteren."
+      "stoppedTeamUnavailable": "Dit team kon niet worden geladen. Probeer het opnieuw te selecteren.",
+      "openTeam": "Team openen"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode-lead vereist een geselecteerd model.",

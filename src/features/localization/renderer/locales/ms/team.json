@@ -1601,7 +1601,8 @@
       "launchFailed": "Gagal melancarkan pasukan",
       "launchUnconfirmed": "Pasukan telah disimpan, tetapi pelancarannya tidak disahkan. Buka pasukan dan semak statusnya sebelum melancarkannya semula.",
       "savedSettingsUnavailable": "Tetapan tersimpan pasukan ini tidak dapat dimuatkan. Tutup tetingkap ini dan buka Lancar semula.",
-      "stoppedTeamUnavailable": "Pasukan ini tidak dapat dimuatkan. Cuba pilih sekali lagi."
+      "stoppedTeamUnavailable": "Pasukan ini tidak dapat dimuatkan. Cuba pilih sekali lagi.",
+      "openTeam": "Buka pasukan"
     },
     "validation": {
       "openCodeLeadModelRequired": "Ketua OpenCode memerlukan model yang dipilih.",

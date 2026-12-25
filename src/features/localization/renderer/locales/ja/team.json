@@ -1601,7 +1601,8 @@
       "launchFailed": "チームを立ち上げる失敗",
       "launchUnconfirmed": "チームは保存されましたが、起動を確認できませんでした。再度起動する前に、チームを開いて状態を確認してください。",
       "savedSettingsUnavailable": "このチームの保存済み設定を読み込めませんでした。このウィンドウを閉じて、起動画面をもう一度開いてください。",
-      "stoppedTeamUnavailable": "このチームを読み込めませんでした。もう一度選択してください。"
+      "stoppedTeamUnavailable": "このチームを読み込めませんでした。もう一度選択してください。",
+      "openTeam": "チームを開く"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode リードは、選択したモデルが必要です。",

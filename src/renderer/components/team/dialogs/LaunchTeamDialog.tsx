@@ -26,6 +26,7 @@ import {
 import { api } from '@renderer/api';
 import { ProviderActivityStatusStrip } from '@renderer/components/common/ProviderActivityStatusStrip';
 import { HostTeamLaunchContinuation } from '@renderer/components/team/dialogs/HostTeamLaunchContinuation';
+import { LaunchDialogError } from '@renderer/components/team/dialogs/LaunchDialogError';
 import { SkipPermissionsCheckbox } from '@renderer/components/team/dialogs/SkipPermissionsCheckbox';
 import { useRelaunchWording } from '@renderer/components/team/dialogs/useRelaunchWording';
 import {
@@ -62,7 +63,6 @@ import {
 } from '@renderer/store/slices/teamSlice';
 import { resolveAnthropicProviderRuntimeSelection } from '@renderer/utils/anthropicRuntimeSelection';
 import { isGeminiUiFrozen } from '@renderer/utils/geminiUiFreeze';
-import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
 import { normalizePath } from '@renderer/utils/pathNormalize';
 import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { getAvailableTeamEffortValue } from '@renderer/utils/teamEffortOptions';
@@ -3078,10 +3078,13 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
           ) : null}
           {/* Error display */}
           {activeError ? (
-            <div className="flex items-start gap-2 rounded border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-              <span>{describeMemberLaunchFailureReason(activeError, t)}</span>
-            </div>
+            <LaunchDialogError
+              error={activeError}
+              onOpenTeam={() => {
+                openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
+                closeDialog();
+              }}
+            />
           ) : null}
           <DialogFooter
             className={

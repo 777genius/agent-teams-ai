@@ -1601,7 +1601,8 @@
       "launchFailed": "팀 출시 실패",
       "launchUnconfirmed": "팀은 저장되었지만 시작이 확인되지 않았습니다. 다시 실행하기 전에 팀을 열어 상태를 확인하세요.",
       "savedSettingsUnavailable": "이 팀의 저장된 설정을 불러오지 못했습니다. 이 창을 닫고 실행 화면을 다시 여세요.",
-      "stoppedTeamUnavailable": "이 팀을 불러오지 못했습니다. 다시 선택해 보세요."
+      "stoppedTeamUnavailable": "이 팀을 불러오지 못했습니다. 다시 선택해 보세요.",
+      "openTeam": "팀 열기"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode 리드는 선택한 모델이 필요합니다.",

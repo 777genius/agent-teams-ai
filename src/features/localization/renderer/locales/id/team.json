@@ -1601,7 +1601,8 @@
       "launchFailed": "Gagal meluncurkan tim",
       "launchUnconfirmed": "Tim sudah disimpan, tetapi peluncurannya tidak terkonfirmasi. Buka tim dan periksa statusnya sebelum meluncurkannya lagi.",
       "savedSettingsUnavailable": "Pengaturan tersimpan tim ini tidak dapat dimuat. Tutup jendela ini lalu buka Luncurkan lagi.",
-      "stoppedTeamUnavailable": "Tim ini tidak dapat dimuat. Coba pilih lagi."
+      "stoppedTeamUnavailable": "Tim ini tidak dapat dimuat. Coba pilih lagi.",
+      "openTeam": "Buka tim"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode memimpin membutuhkan model yang dipilih.",

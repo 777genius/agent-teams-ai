@@ -1814,7 +1814,8 @@
       "launchFailed": "Failed to launch team",
       "launchUnconfirmed": "The team was saved, but its start wasn't confirmed. Open the team to check its status before launching it again.",
       "savedSettingsUnavailable": "Couldn't load this team's saved settings. Close this window and open Launch again.",
-      "stoppedTeamUnavailable": "Couldn't load this team. Try selecting it again."
+      "stoppedTeamUnavailable": "Couldn't load this team. Try selecting it again.",
+      "openTeam": "Open team"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode lead requires a selected model.",

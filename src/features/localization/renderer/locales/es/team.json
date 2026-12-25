@@ -1601,7 +1601,8 @@
       "launchFailed": "Failed to launch team",
       "launchUnconfirmed": "El equipo se guardó, pero no se confirmó su inicio. Abre el equipo y revisa su estado antes de iniciarlo de nuevo.",
       "savedSettingsUnavailable": "No se pudo cargar la configuración guardada de este equipo. Cierra esta ventana y vuelve a abrir Iniciar.",
-      "stoppedTeamUnavailable": "No se pudo cargar este equipo. Intenta seleccionarlo de nuevo."
+      "stoppedTeamUnavailable": "No se pudo cargar este equipo. Intenta seleccionarlo de nuevo.",
+      "openTeam": "Abrir equipo"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode plomo requiere un modelo seleccionado.",

@@ -5146,6 +5146,7 @@ export default interface Resources {
         "launchFailed": "Failed to launch team",
         "launchUnconfirmed": "The team was saved, but its start wasn't confirmed. Open the team to check its status before launching it again.",
         "loadProjectsFailed": "Failed to load projects",
+        "openTeam": "Open team",
         "relaunchFailed": "Failed to relaunch team",
         "saveScheduleFailed": "Failed to save schedule",
         "savedSettingsUnavailable": "Couldn't load this team's saved settings. Close this window and open Launch again.",
