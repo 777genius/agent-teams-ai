@@ -1773,6 +1773,11 @@
       "emptyTasks": "Hakuna kazi iliyopakiwa inayolingana na mwonekano huu.",
       "openTeam": "Fungua {{name}}",
       "refresh": "Onyesha upya"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3497,10 +3502,10 @@
       "unsupported": "Timu hii haiwezi kuhamishiwa Host kwa sababu baadhi ya data zake bado hazitumiki. Faili za timu hazibadiliki.",
       "invalid": "Timu hii haiwezi kuhamishiwa Host kwa sababu baadhi ya faili zake zimeharibika au hazijakamilika. Faili za timu hazibadiliki.",
       "sourceChanged": "Faili za timu zilibadilika wakati ikihamishiwa Host. Fungua Zindua tena ili kujaribu tena.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host bado inakamilisha operesheni nyingine kwa timu hii. Subiri kidogo, kisha ufungue Zindua tena.",
+      "commandUnknown": "Host haikupata uhamisho wa awali wa timu hii. Fungua Zindua tena ili kuangalia hali yake.",
       "sourceUnreadable": "Faili za timu hazikuweza kusomwa. Hakikisha zinafikika, kisha ufungue Zindua tena.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "Kuhamisha timu hii kwenda Host kumesitishwa. Fungua Zindua tena ili kuangalia hali yake.",
       "unknown": "Hitilafu fulani imetokea wakati wa kuhamisha timu hii kwenda Host. Faili za timu hazibadiliki. Fungua Zindua tena ili kujaribu tena."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

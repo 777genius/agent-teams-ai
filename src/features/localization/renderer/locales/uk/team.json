@@ -1840,6 +1840,11 @@
       "emptyTasks": "Немає завантажених завдань для цього вигляду.",
       "openTeam": "Відкрити {{name}}",
       "refresh": "Оновити"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3648,10 +3653,10 @@
       "unsupported": "Цю команду не можна перенести в Host, бо частина її даних поки не підтримується. Файли команди залишаються без змін.",
       "invalid": "Цю команду не можна перенести в Host, бо деякі її файли пошкоджені або неповні. Файли команди залишаються без змін.",
       "sourceChanged": "Файли команди змінилися під час перенесення в Host. Відкрийте вікно запуску знову, щоб повторити.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host ще завершує іншу операцію для цієї команди. Зачекайте трохи й знову відкрийте вікно запуску.",
+      "commandUnknown": "Host не знайшов попереднє перенесення цієї команди. Відкрийте вікно запуску знову, щоб перевірити її стан.",
       "sourceUnreadable": "Не вдалося прочитати файли команди. Переконайтеся, що вони доступні, і знову відкрийте вікно запуску.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "Перенесення цієї команди в Host призупинено. Відкрийте вікно запуску знову, щоб перевірити її стан.",
       "unknown": "Під час перенесення цієї команди в Host щось пішло не так. Файли команди залишаються без змін. Відкрийте вікно запуску знову, щоб повторити."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

@@ -1771,6 +1771,11 @@
       "emptyTasks": "ไม่มีงานที่โหลดแล้วตรงกับมุมมองนี้",
       "openTeam": "เปิด {{name}}",
       "refresh": "รีเฟรช"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "ไม่สามารถย้ายทีมนี้ไปยัง Host ได้ เนื่องจากข้อมูลบางส่วนยังไม่รองรับ ไฟล์ของทีมยังคงไม่เปลี่ยนแปลง",
       "invalid": "ไม่สามารถย้ายทีมนี้ไปยัง Host ได้ เนื่องจากไฟล์บางไฟล์เสียหายหรือไม่สมบูรณ์ ไฟล์ของทีมยังคงไม่เปลี่ยนแปลง",
       "sourceChanged": "ไฟล์ของทีมเปลี่ยนแปลงระหว่างการย้ายไปยัง Host เปิดหน้าเริ่มอีกครั้งเพื่อลองใหม่",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host ยังทำงานอื่นของทีมนี้ไม่เสร็จ รอสักครู่ แล้วเปิดหน้าเริ่มอีกครั้ง",
+      "commandUnknown": "Host ไม่พบการย้ายทีมนี้ครั้งก่อน เปิดหน้าเริ่มอีกครั้งเพื่อตรวจสอบสถานะ",
       "sourceUnreadable": "ไม่สามารถอ่านไฟล์ของทีมได้ ตรวจสอบให้แน่ใจว่าเข้าถึงไฟล์ได้ แล้วเปิดหน้าเริ่มอีกครั้ง",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "การย้ายทีมนี้ไปยัง Host ถูกหยุดชั่วคราว เปิดหน้าเริ่มอีกครั้งเพื่อตรวจสอบสถานะ",
       "unknown": "เกิดปัญหาขณะย้ายทีมนี้ไปยัง Host ไฟล์ของทีมยังคงไม่เปลี่ยนแปลง เปิดหน้าเริ่มอีกครั้งเพื่อลองใหม่"
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

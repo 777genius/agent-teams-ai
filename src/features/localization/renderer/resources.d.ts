@@ -5290,6 +5290,11 @@ export default interface Resources {
         "unknown": "Unknown",
         "unknownTasks": "Tasks not loaded"
       },
+      "copyFailed": {
+        "close": "Close",
+        "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+        "title": "Couldn't copy the team"
+      },
       "deleteDraft": {
         "cancelLabel": "Cancel",
         "confirmLabel": "Delete",

@@ -1771,6 +1771,11 @@
       "emptyTasks": "اس منظر سے مطابقت رکھنے والا کوئی لوڈ شدہ ٹاسک نہیں۔",
       "openTeam": "{{name}} کھولیں",
       "refresh": "تازہ کریں"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "اس ٹیم کو Host پر منتقل نہیں کیا جا سکتا کیونکہ اس کا کچھ ڈیٹا ابھی سپورٹ نہیں ہوتا۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔",
       "invalid": "اس ٹیم کو Host پر منتقل نہیں کیا جا سکتا کیونکہ اس کی کچھ فائلیں خراب یا نامکمل ہیں۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔",
       "sourceChanged": "Host پر منتقلی کے دوران ٹیم کی فائلیں تبدیل ہو گئیں۔ دوبارہ کوشش کرنے کے لیے لانچ دوبارہ کھولیں۔",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host ابھی اس ٹیم کا کوئی اور عمل مکمل کر رہا ہے۔ تھوڑا انتظار کریں، پھر لانچ دوبارہ کھولیں۔",
+      "commandUnknown": "Host کو اس ٹیم کی پچھلی منتقلی نہیں ملی۔ اس کی حالت جانچنے کے لیے لانچ دوبارہ کھولیں۔",
       "sourceUnreadable": "ٹیم کی فائلیں پڑھی نہیں جا سکیں۔ یقینی بنائیں کہ وہ قابل رسائی ہیں، پھر لانچ دوبارہ کھولیں۔",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "اس ٹیم کو Host پر منتقل کرنے کا عمل موقوف ہے۔ اس کی حالت جانچنے کے لیے لانچ دوبارہ کھولیں۔",
       "unknown": "اس ٹیم کو Host پر منتقل کرتے وقت کچھ غلط ہو گیا۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔ دوبارہ کوشش کرنے کے لیے لانچ دوبارہ کھولیں۔"
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

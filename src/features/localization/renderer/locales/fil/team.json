@@ -1771,6 +1771,11 @@
       "emptyTasks": "Walang na-load na task na tugma sa view na ito.",
       "openTeam": "Buksan ang {{name}}",
       "refresh": "I-refresh"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "Hindi maililipat sa Host ang team na ito dahil may bahagi ng data nito na hindi pa suportado. Hindi nagbabago ang mga file ng team.",
       "invalid": "Hindi maililipat sa Host ang team na ito dahil may mga file nito na sira o kulang. Hindi nagbabago ang mga file ng team.",
       "sourceChanged": "Nagbago ang mga file ng team habang inililipat ito sa Host. Buksan muli ang Ilunsad para subukan ulit.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Tinatapos pa ng Host ang ibang operasyon para sa team na ito. Maghintay sandali, at saka buksan muli ang Ilunsad.",
+      "commandUnknown": "Hindi mahanap ng Host ang naunang paglipat ng team na ito. Buksan muli ang Ilunsad para tingnan ang estado nito.",
       "sourceUnreadable": "Hindi mabasa ang mga file ng team. Tiyaking naa-access ang mga ito, at saka buksan muli ang Ilunsad.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "Naka-pause ang paglipat ng team na ito sa Host. Buksan muli ang Ilunsad para tingnan ang estado nito.",
       "unknown": "Nagkaproblema habang inililipat ang team na ito sa Host. Hindi nagbabago ang mga file ng team. Buksan muli ang Ilunsad para subukan ulit."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

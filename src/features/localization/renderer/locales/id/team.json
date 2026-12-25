@@ -1771,6 +1771,11 @@
       "emptyTasks": "Tidak ada tugas yang dimuat yang cocok dengan tampilan ini.",
       "openTeam": "Buka {{name}}",
       "refresh": "Segarkan"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "Tim ini tidak dapat dipindahkan ke Host karena sebagian datanya belum didukung. File tim tidak berubah.",
       "invalid": "Tim ini tidak dapat dipindahkan ke Host karena beberapa filenya rusak atau tidak lengkap. File tim tidak berubah.",
       "sourceChanged": "File tim berubah saat sedang dipindahkan ke Host. Buka Luncurkan lagi untuk mencoba ulang.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host masih menyelesaikan operasi lain untuk tim ini. Tunggu sebentar, lalu buka Luncurkan lagi.",
+      "commandUnknown": "Host tidak dapat menemukan pemindahan tim ini sebelumnya. Buka Luncurkan lagi untuk memeriksa statusnya.",
       "sourceUnreadable": "File tim tidak dapat dibaca. Pastikan file dapat diakses, lalu buka Luncurkan lagi.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "Pemindahan tim ini ke Host dijeda. Buka Luncurkan lagi untuk memeriksa statusnya.",
       "unknown": "Terjadi masalah saat memindahkan tim ini ke Host. File tim tidak berubah. Buka Luncurkan lagi untuk mencoba ulang."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

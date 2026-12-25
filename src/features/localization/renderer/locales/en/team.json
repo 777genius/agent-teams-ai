@@ -1990,6 +1990,11 @@
       "title": "Failed to delete team",
       "fallbackMessage": "An unexpected error occurred",
       "confirmLabel": "OK"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {

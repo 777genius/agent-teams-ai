@@ -83,7 +83,6 @@ const LIVE_PROCESS_KEYS = {
 } as const;
 /** Refusals that retrying cannot fix; the team can only be created again with the same settings. */
 const PERMANENT_HOLD_REASONS: ReadonlySet<StoppedImportHoldReason> = new Set([
-  'unsupported',
   'invalid',
   'source-unreadable',
 ]);
@@ -309,7 +308,7 @@ export async function stoppedTeamLaunchSelection(
   if (!result.ok)
     throw new StoppedTeamLaunchHold(
       stoppedImportHoldMessage(result.reason, result.detail),
-      PERMANENT_HOLD_REASONS.has(result.reason)
+      result.outcome === 'not-dispatched' && PERMANENT_HOLD_REASONS.has(result.reason)
     );
   try {
     parseHostTeamSelectionKey(result.selection);

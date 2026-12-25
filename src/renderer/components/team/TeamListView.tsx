@@ -798,7 +798,13 @@ export const TeamListView = memo(function TeamListView({
             members: buildCopiedTeamMembers(data.config.members, data.members),
           });
         } catch {
-          // silently ignore — team data may be unavailable
+          // The settings may be unreadable; say so instead of doing nothing.
+          void confirm({
+            title: t('list.copyFailed.title'),
+            message: t('list.copyFailed.message'),
+            confirmLabel: t('list.copyFailed.close'),
+            variant: 'danger',
+          });
         }
       })();
     },
@@ -845,6 +851,7 @@ export const TeamListView = memo(function TeamListView({
     launchDialogDefaultPath,
     launchDialogProjectPermissionTeamName,
     handleLaunchTeam,
+    preparingTeamName,
   } = useExistingTeamLaunchDialog(fetchTeams, copyTeam);
 
   const handleLaunchSubmit = useCallback(
@@ -1292,7 +1299,7 @@ export const TeamListView = memo(function TeamListView({
                             globalTasksError !== null ||
                             isTeamReadUnavailable(globalTasksUnavailable, team)
                           }
-                          launchingTeamName={launchingTeamName}
+                          launchingTeamName={launchingTeamName ?? preparingTeamName}
                           isStopping={teamStopControl.isStopping(team.teamName)}
                           onOpenTeam={openTeamTab}
                           onLaunchTeam={handleLaunchTeam}

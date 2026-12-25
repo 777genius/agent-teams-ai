@@ -1771,6 +1771,11 @@
       "emptyTasks": "この表示に一致する読み込み済みのタスクはありません。",
       "openTeam": "{{name}} を開く",
       "refresh": "更新"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "一部のデータがまだサポートされていないため、このチームを Host に移行できません。チームのファイルは変更されません。",
       "invalid": "一部のファイルが破損しているか不完全なため、このチームを Host に移行できません。チームのファイルは変更されません。",
       "sourceChanged": "Host への移行中にチームのファイルが変更されました。再試行するには「起動」をもう一度開いてください。",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host はこのチームの別の操作をまだ完了していません。少し待ってから「起動」をもう一度開いてください。",
+      "commandUnknown": "Host はこのチームの以前の移行を見つけられませんでした。状態を確認するには「起動」をもう一度開いてください。",
       "sourceUnreadable": "チームのファイルを読み取れませんでした。アクセスできることを確認してから「起動」をもう一度開いてください。",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "このチームの Host への移行は一時停止中です。状態を確認するには「起動」をもう一度開いてください。",
       "unknown": "このチームを Host に移行する際に問題が発生しました。チームのファイルは変更されません。再試行するには「起動」をもう一度開いてください。"
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

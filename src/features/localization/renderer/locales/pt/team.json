@@ -1771,6 +1771,11 @@
       "emptyTasks": "Nenhuma tarefa carregada corresponde a esta visualização.",
       "openTeam": "Abrir {{name}}",
       "refresh": "Atualizar"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "Esta equipa não pode ser transferida para o Host porque alguns dos seus dados ainda não são suportados. Os ficheiros da equipa permanecem inalterados.",
       "invalid": "Esta equipa não pode ser transferida para o Host porque alguns dos seus ficheiros estão danificados ou incompletos. Os ficheiros da equipa permanecem inalterados.",
       "sourceChanged": "Os ficheiros da equipa mudaram durante a transferência para o Host. Abra Iniciar novamente para tentar de novo.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "O Host ainda está a concluir outra operação para esta equipa. Aguarde um momento e abra Iniciar novamente.",
+      "commandUnknown": "O Host não encontrou a transferência anterior desta equipa. Abra Iniciar novamente para verificar o estado.",
       "sourceUnreadable": "Não foi possível ler os ficheiros da equipa. Certifique-se de que estão acessíveis e abra Iniciar novamente.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "A transferência desta equipa para o Host está em pausa. Abra Iniciar novamente para verificar o estado.",
       "unknown": "Ocorreu um problema ao transferir esta equipa para o Host. Os ficheiros da equipa permanecem inalterados. Abra Iniciar novamente para tentar de novo."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

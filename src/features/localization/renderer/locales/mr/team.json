@@ -1771,6 +1771,11 @@
       "emptyTasks": "या दृश्याशी जुळणारा कोणताही लोड झालेला टास्क नाही.",
       "openTeam": "{{name}} उघडा",
       "refresh": "रिफ्रेश करा"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "या टीमचा काही डेटा अजून समर्थित नसल्यामुळे ती Host वर हलवता येत नाही. टीमच्या फाइल्स बदलत नाहीत.",
       "invalid": "या टीमच्या काही फाइल्स खराब किंवा अपूर्ण असल्यामुळे ती Host वर हलवता येत नाही. टीमच्या फाइल्स बदलत नाहीत.",
       "sourceChanged": "Host वर हलवताना टीमच्या फाइल्स बदलल्या. पुन्हा प्रयत्न करण्यासाठी सुरू करा पुन्हा उघडा.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host अजूनही या टीमसाठी दुसरे काम पूर्ण करत आहे. थोडा वेळ थांबा, मग सुरू करा पुन्हा उघडा.",
+      "commandUnknown": "Host ला या टीमचे आधीचे हलवणे सापडले नाही. तिची स्थिती तपासण्यासाठी सुरू करा पुन्हा उघडा.",
       "sourceUnreadable": "टीमच्या फाइल्स वाचता आल्या नाहीत. त्या उपलब्ध असल्याची खात्री करा, मग सुरू करा पुन्हा उघडा.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "ही टीम Host वर हलवण्याची प्रक्रिया थांबवली आहे. तिची स्थिती तपासण्यासाठी सुरू करा पुन्हा उघडा.",
       "unknown": "ही टीम Host वर हलवताना काहीतरी चूक झाली. टीमच्या फाइल्स बदलत नाहीत. पुन्हा प्रयत्न करण्यासाठी सुरू करा पुन्हा उघडा."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

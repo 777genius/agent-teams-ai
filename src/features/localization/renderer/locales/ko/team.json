@@ -1771,6 +1771,11 @@
       "emptyTasks": "이 보기와 일치하는 불러온 작업이 없습니다.",
       "openTeam": "{{name}} 열기",
       "refresh": "새로고침"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "일부 데이터가 아직 지원되지 않아 이 팀을 Host로 옮길 수 없습니다. 팀 파일은 변경되지 않습니다.",
       "invalid": "일부 파일이 손상되었거나 불완전하여 이 팀을 Host로 옮길 수 없습니다. 팀 파일은 변경되지 않습니다.",
       "sourceChanged": "Host로 옮기는 동안 팀 파일이 변경되었습니다. 다시 시도하려면 시작을 다시 여세요.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host가 아직 이 팀의 다른 작업을 마무리하는 중입니다. 잠시 기다린 후 시작을 다시 여세요.",
+      "commandUnknown": "Host가 이 팀의 이전 이동 작업을 찾을 수 없습니다. 상태를 확인하려면 시작을 다시 여세요.",
       "sourceUnreadable": "팀 파일을 읽을 수 없습니다. 파일에 접근할 수 있는지 확인한 후 시작을 다시 여세요.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "이 팀을 Host로 옮기는 작업이 일시 중지되었습니다. 상태를 확인하려면 시작을 다시 여세요.",
       "unknown": "이 팀을 Host로 옮기는 중 문제가 발생했습니다. 팀 파일은 변경되지 않습니다. 다시 시도하려면 시작을 다시 여세요."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

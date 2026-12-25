@@ -1771,6 +1771,11 @@
       "emptyTasks": "Nicio sarcină încărcată nu se potrivește cu această vizualizare.",
       "openTeam": "Deschide {{name}}",
       "refresh": "Reîmprospătează"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "Această echipă nu poate fi mutată în Host deoarece unele dintre datele ei nu sunt încă acceptate. Fișierele echipei rămân neschimbate.",
       "invalid": "Această echipă nu poate fi mutată în Host deoarece unele dintre fișierele ei sunt deteriorate sau incomplete. Fișierele echipei rămân neschimbate.",
       "sourceChanged": "Fișierele echipei s-au schimbat în timpul mutării în Host. Deschide din nou Lansare pentru a reîncerca.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host încă finalizează o altă operațiune pentru această echipă. Așteaptă puțin, apoi deschide din nou Lansare.",
+      "commandUnknown": "Host nu a găsit mutarea anterioară a acestei echipe. Deschide din nou Lansare pentru a-i verifica starea.",
       "sourceUnreadable": "Fișierele echipei nu au putut fi citite. Asigură-te că sunt accesibile, apoi deschide din nou Lansare.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "Mutarea acestei echipe în Host este întreruptă temporar. Deschide din nou Lansare pentru a-i verifica starea.",
       "unknown": "A apărut o problemă la mutarea acestei echipe în Host. Fișierele echipei rămân neschimbate. Deschide din nou Lansare pentru a reîncerca."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

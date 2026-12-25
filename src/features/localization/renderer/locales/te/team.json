@@ -1771,6 +1771,11 @@
       "emptyTasks": "ఈ వీక్షణకు సరిపోయే లోడ్ అయిన టాస్క్ ఏదీ లేదు.",
       "openTeam": "{{name}} తెరవండి",
       "refresh": "రిఫ్రెష్ చేయి"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "ఈ టీమ్ డేటాలో కొంత ఇంకా మద్దతు లేనందున దీన్ని Host కు తరలించలేము. టీమ్ ఫైల్‌లు మారకుండా ఉంటాయి.",
       "invalid": "ఈ టీమ్ ఫైల్‌లలో కొన్ని పాడైనందున లేదా అసంపూర్ణంగా ఉన్నందున దీన్ని Host కు తరలించలేము. టీమ్ ఫైల్‌లు మారకుండా ఉంటాయి.",
       "sourceChanged": "Host కు తరలిస్తున్నప్పుడు టీమ్ ఫైల్‌లు మారాయి. మళ్లీ ప్రయత్నించడానికి లాంచ్‌ను మళ్లీ తెరవండి.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host ఇంకా ఈ టీమ్ కోసం మరో ఆపరేషన్‌ను పూర్తి చేస్తోంది. కాసేపు వేచి ఉండి, ఆపై లాంచ్‌ను మళ్లీ తెరవండి.",
+      "commandUnknown": "ఈ టీమ్ మునుపటి తరలింపును Host కనుగొనలేకపోయింది. దాని స్థితిని తనిఖీ చేయడానికి లాంచ్‌ను మళ్లీ తెరవండి.",
       "sourceUnreadable": "టీమ్ ఫైల్‌లను చదవలేకపోయాము. అవి అందుబాటులో ఉన్నాయని నిర్ధారించుకుని, ఆపై లాంచ్‌ను మళ్లీ తెరవండి.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "ఈ టీమ్‌ను Host కు తరలించడం పాజ్ చేయబడింది. దాని స్థితిని తనిఖీ చేయడానికి లాంచ్‌ను మళ్లీ తెరవండి.",
       "unknown": "ఈ టీమ్‌ను Host కు తరలిస్తున్నప్పుడు ఏదో తప్పు జరిగింది. టీమ్ ఫైల్‌లు మారకుండా ఉంటాయి. మళ్లీ ప్రయత్నించడానికి లాంచ్‌ను మళ్లీ తెరవండి."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

@@ -1771,6 +1771,11 @@
       "emptyTasks": "Żadne wczytane zadanie nie pasuje do tego widoku.",
       "openTeam": "Otwórz {{name}}",
       "refresh": "Odśwież"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "Tego zespołu nie można przenieść do Host, ponieważ część jego danych nie jest jeszcze obsługiwana. Pliki zespołu pozostają bez zmian.",
       "invalid": "Tego zespołu nie można przenieść do Host, ponieważ niektóre jego pliki są uszkodzone lub niekompletne. Pliki zespołu pozostają bez zmian.",
       "sourceChanged": "Pliki zespołu zmieniły się podczas przenoszenia do Host. Otwórz ponownie okno uruchamiania, aby spróbować jeszcze raz.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host wciąż kończy inną operację dla tego zespołu. Poczekaj chwilę, a następnie ponownie otwórz okno uruchamiania.",
+      "commandUnknown": "Host nie znalazł wcześniejszego przenoszenia tego zespołu. Otwórz ponownie okno uruchamiania, aby sprawdzić jego stan.",
       "sourceUnreadable": "Nie udało się odczytać plików zespołu. Upewnij się, że są dostępne, a następnie ponownie otwórz okno uruchamiania.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "Przenoszenie tego zespołu do Host jest wstrzymane. Otwórz ponownie okno uruchamiania, aby sprawdzić jego stan.",
       "unknown": "Podczas przenoszenia tego zespołu do Host coś poszło nie tak. Pliki zespołu pozostają bez zmian. Otwórz ponownie okno uruchamiania, aby spróbować jeszcze raz."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

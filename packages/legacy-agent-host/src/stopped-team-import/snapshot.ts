@@ -481,7 +481,9 @@ export async function exportStoppedTeam(source: StoppedTeamSource): Promise<Stop
       const product = validateProduct(body, source);
       const after = snapshotHeaderSchema.parse(await source.describe()),
         second = captureFiles(source);
-      if (digest(header) !== digest(after) || digest(first) !== digest(second)) hold();
+      // The source changed while it was read: a short race, named so the caller can ask again.
+      if (digest(header) !== digest(after) || digest(first) !== digest(second))
+        throw new TeamOwnerError('hold', 'source-changed');
       const complete = { ...body, ...product };
       return { ...complete, digest: digest(complete) };
     });

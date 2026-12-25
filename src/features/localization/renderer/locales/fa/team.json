@@ -1771,6 +1771,11 @@
       "emptyTasks": "هیچ کار بارگیری‌شده‌ای با این نما مطابقت ندارد.",
       "openTeam": "باز کردن {{name}}",
       "refresh": "تازه‌سازی"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "این تیم قابل انتقال به Host نیست، زیرا بخشی از داده‌های آن هنوز پشتیبانی نمی‌شود. فایل‌های تیم بدون تغییر می‌مانند.",
       "invalid": "این تیم قابل انتقال به Host نیست، زیرا برخی از فایل‌های آن آسیب‌دیده یا ناقص هستند. فایل‌های تیم بدون تغییر می‌مانند.",
       "sourceChanged": "فایل‌های تیم هنگام انتقال به Host تغییر کردند. برای تلاش دوباره، پنجره راه‌اندازی را دوباره باز کنید.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host هنوز در حال تکمیل عملیات دیگری برای این تیم است. کمی صبر کنید و سپس پنجره راه‌اندازی را دوباره باز کنید.",
+      "commandUnknown": "Host انتقال قبلی این تیم را پیدا نکرد. برای بررسی وضعیت آن، پنجره راه‌اندازی را دوباره باز کنید.",
       "sourceUnreadable": "فایل‌های تیم خوانده نشدند. مطمئن شوید که در دسترس هستند و سپس پنجره راه‌اندازی را دوباره باز کنید.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "انتقال این تیم به Host موقتاً متوقف شده است. برای بررسی وضعیت آن، پنجره راه‌اندازی را دوباره باز کنید.",
       "unknown": "هنگام انتقال این تیم به Host مشکلی پیش آمد. فایل‌های تیم بدون تغییر می‌مانند. برای تلاش دوباره، پنجره راه‌اندازی را دوباره باز کنید."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

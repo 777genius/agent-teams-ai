@@ -1771,6 +1771,11 @@
       "emptyTasks": "Ninguna tarea cargada coincide con esta vista.",
       "openTeam": "Abrir {{name}}",
       "refresh": "Actualizar"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3495,10 +3500,10 @@
       "unsupported": "Este equipo no se puede trasladar a Host porque algunos de sus datos aún no son compatibles. Los archivos del equipo no cambian.",
       "invalid": "Este equipo no se puede trasladar a Host porque algunos de sus archivos están dañados o incompletos. Los archivos del equipo no cambian.",
       "sourceChanged": "Los archivos del equipo cambiaron mientras se trasladaba a Host. Abre Iniciar de nuevo para reintentarlo.",
-      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
-      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
+      "ownerActive": "Host todavía está terminando otra operación para este equipo. Espera un momento y vuelve a abrir Iniciar.",
+      "commandUnknown": "Host no encontró el traslado anterior de este equipo. Abre Iniciar de nuevo para comprobar su estado.",
       "sourceUnreadable": "No se pudieron leer los archivos del equipo. Asegúrate de que estén accesibles y vuelve a abrir Iniciar.",
-      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
+      "paused": "El traslado de este equipo a Host está en pausa. Abre Iniciar de nuevo para comprobar su estado.",
       "unknown": "Algo salió mal al trasladar este equipo a Host. Los archivos del equipo no cambian. Abre Iniciar de nuevo para reintentarlo."
     },
     "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",

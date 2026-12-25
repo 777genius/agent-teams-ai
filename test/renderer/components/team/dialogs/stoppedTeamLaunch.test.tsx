@@ -271,6 +271,45 @@ describe('existing stopped Team Launch dialog handoff', () => {
       vi.useRealTimers();
     }
   });
+  it('stops after five quiet retries and when the launch is cancelled during the pause', async () => {
+    vi.useFakeTimers();
+    try {
+      f.stoppedImport.mockResolvedValue({
+        ok: false,
+        reason: 'owner-active',
+        outcome: 'not-dispatched',
+      });
+      const exhausted = stoppedTeamLaunchSelection('TEST-legacy', false).catch((error) => error);
+      await vi.advanceTimersByTimeAsync(20_000);
+      const error = await exhausted;
+      expect(f.stoppedImport).toHaveBeenCalledTimes(6);
+      expect(error.message).toBe(stoppedImportHoldMessage('owner-active'));
+      expect(error.recreatable).toBe(false);
+
+      f.stoppedImport.mockClear();
+      const controller = new AbortController();
+      const cancelled = stoppedTeamLaunchSelection('TEST-legacy', false, controller.signal).catch(
+        (caught) => caught
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await cancelled;
+      expect(f.stoppedImport).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('offers to recreate only a permanent refusal that sent nothing', async () => {
+    const refuse = async (reason: string, outcome: string) => {
+      f.stoppedImport.mockResolvedValueOnce({ ok: false, reason, outcome });
+      return stoppedTeamLaunchSelection('TEST-legacy', false).catch((error) => error);
+    };
+    expect((await refuse('source-unreadable', 'not-dispatched')).recreatable).toBe(true);
+    expect((await refuse('invalid', 'not-dispatched')).recreatable).toBe(true);
+    expect((await refuse('unsupported', 'not-dispatched')).recreatable).toBe(false);
+    expect((await refuse('source-unreadable', 'unknown')).recreatable).toBe(false);
+  });
   it('explains a live-process refusal by its cause and offers to recreate only permanent refusals', async () => {
     f.stoppedImport.mockResolvedValueOnce({
       ok: false,
