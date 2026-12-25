@@ -3359,10 +3359,6 @@ test('members stay editable and restartable after the lead changed model, and ne
   await bobReady();
   assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-bob-next');
 });
-  assert.ok(owners.entries().some(entry => entry.profile.memberId === 'bob-id'));
-  for (const { team, profile } of owners.entries())
-    assert.doesNotThrow(() => assertCapturedRosterCurrent(team), profile.memberId);
-});
 
 interface InboxNotice { from: string; text: string }
 for (const mode of ['settings edit', 'Restart'] as const)
