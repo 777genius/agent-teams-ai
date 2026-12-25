@@ -3355,7 +3355,10 @@ test('members stay editable and restartable after the lead changed model, and ne
   assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-lead-last');
   assert.equal(live.sessions[0]!.closeCalls, 0);
   await live.restart();
-  await live.rpc('runtime.read', { memberId: 'alice-id' });
+  await f.restartBob('TEST-bob-cold-restart');
+  await bobReady();
+  assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-bob-next');
+});
   assert.ok(owners.entries().some(entry => entry.profile.memberId === 'bob-id'));
   for (const { team, profile } of owners.entries())
     assert.doesNotThrow(() => assertCapturedRosterCurrent(team), profile.memberId);
