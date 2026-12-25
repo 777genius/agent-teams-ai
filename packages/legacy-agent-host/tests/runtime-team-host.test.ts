@@ -3576,8 +3576,9 @@ test('a running team admits exactly the live add and remove, and says whether a 
   assert.equal(admission([...peers, { name: 'carol' }]), 'stop-required', 'an OpenCode lead');
   live.contexts[0]!.profile.provider = 'anthropic' as never;
   assert.equal(admission([...peers, { name: 'carol' }]), 'admit');
-  const pending = await f.capture('TEST-admission-pending', { expectedRevision: current.revision, members: [...peers, { name: 'dave' }] });
-  assert.ok(pending.captureDigest);
+  // Whatever state the first change ends in (captured or held), its journal row blocks a second one until it settles.
+  await f.command('TEST-admission-pending', { expectedRevision: current.revision, members: [...peers, { name: 'dave' }] },
+    { phase: 'capture', remainingMs: 100_000 });
   assert.equal(admission([...peers, { name: 'carol' }], 'TEST-admission-other'), 'hold', 'another change in flight passes with time');
 });
 
