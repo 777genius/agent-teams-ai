@@ -75,7 +75,10 @@ export class HostProjectDefinitionEdits {
       const { name: _name, ...settings } = input.members.find(value => value.name === row.name)!;
       return { ...row, settings };
     });
-    if (!input.memberSettingsRelaunch && isAuthoredRosterChange(kept, next, roster.savedSettings, savedSettings)) return false;
+    // An added or removed teammate is never an authored text change: a running copy cannot take it in place.
+    const present = new Set(roster.members.filter(row => row.role !== 'lead').map(row => row.name));
+    const membershipChanged = input.members.length !== present.size || input.members.some(next => !present.has(next.name));
+    if (!input.memberSettingsRelaunch && !membershipChanged && isAuthoredRosterChange(kept, next, roster.savedSettings, savedSettings)) return false;
     try { this.options.assertStopped(child); return false; } catch { return true; }
   }
 

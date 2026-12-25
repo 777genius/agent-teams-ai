@@ -3542,6 +3542,21 @@ test('a full launch history refuses a live settings edit before the Team journal
   assert.ok(role.ok && 'value' in role, JSON.stringify(role));
 });
 
+test('a live Add to a running OpenCode-led team is refused as not applied before any Team write', async t => {
+  const f = await liveMemberEditFixture(t), { live } = f, before = await f.roster();
+  const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+  const receipts = () => store.fenced(() => store.read<OwnerState>('state.json')!.rosterCommands?.length ?? 0);
+  live.contexts[0]!.profile.provider = 'opencode' as never; // the lead of the running team
+  const opens = live.opens(), written = receipts();
+  const add = await f.command('TEST-add-opencode-led', { expectedRevision: before.revision,
+    members: [...before.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })),
+      { name: 'carol', role: 'Reviewer' }] }, { phase: 'capture', remainingMs: 100_000 });
+  assert.deepEqual(add, { ok: false, code: 'hold', outcome: 'rejected' });
+  assert.equal(receipts(), written, 'the refusal leaves no Team receipt');
+  assert.equal(live.opens(), opens);
+  assert.deepEqual(await f.roster(), before, 'the Team stays editable and unchanged');
+});
+
 for (const phase of ['published', 'held', 'preparing'] as const)
   test(`a live settings edit interrupted while ${phase} is settled by the next Host`, async t => {
     const f = await liveMemberEditFixture(t), id = 'TEST-interrupted', before = (await f.bob()).settings.model;

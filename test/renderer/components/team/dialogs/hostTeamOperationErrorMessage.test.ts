@@ -36,6 +36,7 @@ describe('describeHostTeamOperationError', () => {
     expect(ok('hold', 'unknown')).toContain('editTeam.hostErrors.outcomeUnknown');
     expect(ok('hold', 'not-dispatched')).toContain('editTeam.hostErrors.notApplied');
     expect(ok('hold', 'rejected')).toContain('editTeam.hostErrors.notApplied');
+    expect(ok('hold', 'rejected')).toContain('editTeam.hostErrors.holdRejected');
   });
 
   it('lets one flow replace the text of a code and still closes with the outcome', () => {

@@ -294,6 +294,7 @@
       "forbidden": "You don't have permission to change this team.",
       "generic": "The team could not apply this change. Try again, or stop the team first.",
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "holdRejected": "团队运行时无法应用此更改。请先停止团队，修改后再重新启动。",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
       "notApplied": "Nothing was changed.",
