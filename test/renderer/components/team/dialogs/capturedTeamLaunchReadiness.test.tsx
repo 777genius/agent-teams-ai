@@ -66,6 +66,16 @@ describe('captured Team readiness in the original launch guard', () => {
     f.input.teamName = 'host-team:TEST-handle'; f.input.preparationId = 'other'; f.render();
     expect(guard().blocked(true)).toBe(true);
   });
+  it('requires the Host proof, and so forbids skipping the check, only for an OpenCode model', () => {
+    const f = mount();
+    expect(f.output().allowsSkip(true)).toBe(true);
+    f.input.selectedModelChecks = [{ providerId: 'opencode', model: 'opencode/TEST' } as never];
+    f.render();
+    expect(f.output().allowsSkip(true)).toBe(false);
+    expect(f.output().allowsSkip(false)).toBe(false);
+    f.input.teamName = 'TEST-plain-team'; f.render();
+    expect(f.output().allowsSkip(true)).toBe(true);
+  });
   it('rejects a late successful response after draft/context edits and clears authority on progress/failure', async () => {
     const f = mount(); f.run.mockReturnValueOnce(f.pending);
     const result = f.output().runPreflight({ cacheKey: 'TEST', requestSignature: 'TEST' }, {} as never);

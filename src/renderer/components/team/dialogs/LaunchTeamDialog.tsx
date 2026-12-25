@@ -25,7 +25,9 @@ import {
 } from '@features/workspace-trust/renderer';
 import { api } from '@renderer/api';
 import { ProviderActivityStatusStrip } from '@renderer/components/common/ProviderActivityStatusStrip';
+import { HostTeamLaunchContinuation } from '@renderer/components/team/dialogs/HostTeamLaunchContinuation';
 import { SkipPermissionsCheckbox } from '@renderer/components/team/dialogs/SkipPermissionsCheckbox';
+import { useRelaunchWording } from '@renderer/components/team/dialogs/useRelaunchWording';
 import {
   buildMemberDraftColorMap,
   buildMemberDraftSuggestions,
@@ -234,7 +236,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const cliStatusLoading = useStore((s) => s.cliStatusLoading);
   const cliProviderStatusLoading = useStore((s) => s.cliProviderStatusLoading);
   const isLaunchMode = props.mode === 'launch' || props.mode === 'relaunch';
-  const isRelaunch = props.mode === 'relaunch';
+  const isRelaunch = useRelaunchWording(props);
   const loadingCliStatus = useMemo(
     () =>
       !cliStatus && cliStatusLoading && multimodelEnabled
@@ -1436,7 +1438,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       selectedFastMode,
       skipPermissions,
       relaunchInheritedSync,
-      promptDraft.value,
       worktreeEnabled,
       worktreeName,
       customArgs,
@@ -1462,12 +1463,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
 
   useEffect(() => {
     if (submissionFence.busy) return;
-    if (
-      !open ||
-      !isLaunchMode ||
-      !resumeSource.canFreshPreflight ||
-      !launchPreflightSelectionReady
-    ) {
+    if (!open || !isLaunchMode || !resumeSource.canPreflight || !launchPreflightSelectionReady) {
       prepareRequestSeqRef.current += 1;
       lastPrepareProviderSignatureByIdRef.current.clear();
       prepareProviderRequestSeqByIdRef.current.clear();
@@ -1718,7 +1714,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   }, [
     open,
     isLaunchMode,
-    resumeSource.canFreshPreflight,
+    resumeSource.canPreflight,
     prepareState,
     launchPreflightSelectionReady,
     isSubmitting,
@@ -2046,14 +2042,16 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     isLaunchMode && effectivePrepare.state === 'failed' && !experimentalLocalModelOverrideEnabled;
   const canSkipPreflight = () =>
     isLaunchMode &&
-    optionalPreflight.canSkipProviderPreflight(
-      prepareState,
-      selectedMemberProviders,
-      runtimeProviderStatusById,
-      runtimeProviderLoadingById,
-      prepareChecksRef.current,
-      Date.now(),
-      loadingCliStatus?.providers
+    capturedReadiness.allowsSkip(
+      optionalPreflight.canSkipProviderPreflight(
+        prepareState,
+        selectedMemberProviders,
+        runtimeProviderStatusById,
+        runtimeProviderLoadingById,
+        prepareChecksRef.current,
+        Date.now(),
+        loadingCliStatus?.providers
+      )
     );
   const rejectProviderLaunch = () => setLocalError(t('launch.prepare.failed'));
   const showCodexReconnectPrompt = shouldShowCodexReconnectPrompt({
@@ -2119,7 +2117,10 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     onReady: closeDialog,
   });
   const commitHostLaunchPlan = resumeSource.commitPlan;
-  useEffect(() => commitHostLaunchPlan(resume.plan), [commitHostLaunchPlan, resume.plan]);
+  useEffect(
+    () => commitHostLaunchPlan(resume.plan, resume.admitted),
+    [commitHostLaunchPlan, resume.plan, resume.admitted]
+  );
 
   const handleSubmit = (): void => {
     if (gatewayBindings.error) {
@@ -2128,7 +2129,12 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     }
     if (gatewayBindings.pending) return;
     if (ownerHydrationPending || scheduleSelectionPending) return;
+    if (resume.waiting) return;
     if (resume.selected) {
+      if (prepareBlocksLaunch) {
+        setLocalError(effectivePrepare.message ?? t('launch.prepare.failed'));
+        return;
+      }
       setLocalError(null);
       void resume
         .submit()
@@ -2396,31 +2402,34 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
     (resume.selected
-      ? resume.disabled
-      : isLaunchMode
-        ? !resumeSource.canFreshPreflight ||
-          !launchPreflightSelectionReady ||
-          isSubmitting ||
-          launchInFlight ||
-          (prepareState === 'loading' && !canSkipPreflight()) ||
-          validationErrors.length > 0 ||
-          (!!modelValidationError && !hostVerifiedSelection) ||
-          (prepareState !== 'idle' && !canSkipPreflight() && launchGuard.blocked(isLaunchMode)) ||
-          hasInvalidLaunchMemberNames ||
-          hasDuplicateLaunchMemberNames ||
-          prepareBlocksLaunch ||
-          teammateRuntimeCompatibility.blocksSubmission
-        : isSubmitting ||
-          ((isEditing || scheduleFormTouched) && validationErrors.length > 0) ||
-          (!usesSavedTeamRuntime && !!modelValidationError));
+      ? resume.disabled || prepareBlocksLaunch
+      : resume.waiting
+        ? false
+        : isLaunchMode
+          ? !resumeSource.canFreshPreflight ||
+            !launchPreflightSelectionReady ||
+            isSubmitting ||
+            launchInFlight ||
+            (prepareState === 'loading' && !canSkipPreflight()) ||
+            validationErrors.length > 0 ||
+            (!!modelValidationError && !hostVerifiedSelection) ||
+            (prepareState !== 'idle' && !canSkipPreflight() && launchGuard.blocked(isLaunchMode)) ||
+            hasInvalidLaunchMemberNames ||
+            hasDuplicateLaunchMemberNames ||
+            prepareBlocksLaunch ||
+            teammateRuntimeCompatibility.blocksSubmission
+          : isSubmitting ||
+            ((isEditing || scheduleFormTouched) && validationErrors.length > 0) ||
+            (!usesSavedTeamRuntime && !!modelValidationError));
   const { dialogTitle, submitLabel, submittingLabel } = getLaunchDialogActionLabels(
     props.mode,
     isEditing,
-    t
+    t,
+    isRelaunch
   );
   // Same disabled condition as before, split into "only checks are still running" (a click queues the
   // launch for this exact draft) and a definitive block (a click is not possible).
-  const launchQueueable = isLaunchMode && !resume.selected;
+  const launchQueueable = isLaunchMode;
   // No project to launch in is a definitive block, not something a queued click could wait out.
   const launchProjectMissing = isLaunchProjectMissing({
     effectiveCwd,
@@ -2435,7 +2444,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     !!gatewayBindings.error ||
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
-    !resumeSource.canFreshPreflight ||
+    (!resumeSource.canFreshPreflight && resume.plan !== 'fresh') ||
     isSubmitting ||
     launchInFlight ||
     validationErrors.length > 0 ||
@@ -2444,15 +2453,20 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     hasDuplicateLaunchMemberNames ||
     prepareBlocksLaunch ||
     teammateRuntimeCompatibility.blocksSubmission;
-  const launchSubmitState: QueuedSubmitState = !launchQueueable
-    ? isDisabled
-      ? 'blocked'
-      : 'ready'
-    : launchDefinitelyBlocked
-      ? 'blocked'
-      : !isDisabled && prepareState !== 'idle'
-        ? 'ready'
-        : 'pending';
+  const launchSubmitState: QueuedSubmitState =
+    !launchQueueable || resume.selected
+      ? isDisabled
+        ? 'blocked'
+        : resume.awaitsChecks(prepareState, launchPreflightSelectionReady)
+          ? 'pending'
+          : 'ready'
+      : resume.waiting
+        ? 'pending'
+        : launchDefinitelyBlocked
+          ? 'blocked'
+          : !isDisabled && prepareState !== 'idle'
+            ? 'ready'
+            : 'pending';
   const queuedLaunch = useQueuedSubmit({
     enabled: open && launchQueueable,
     draftKey: JSON.stringify([
@@ -2470,6 +2484,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       worktreeName,
       customArgs,
       allowExperimentalLocalModels,
+      resume.continues,
     ]),
     state: launchSubmitState,
     submit: handleSubmit,
@@ -2477,11 +2492,12 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     timeoutMs: queuedLaunchTimeoutMs(1 + membersDrafts.length),
     onCancel: (reason) =>
       setLocalError(
-        reason === 'blocked'
-          ? (effectivePrepare.message ?? t('launch.prepare.failed'))
-          : reason === 'timeout'
-            ? t('queuedSubmit.timeout')
-            : t('queuedSubmit.draftChanged')
+        resume.dropMessage(reason) ??
+          (reason === 'blocked'
+            ? (effectivePrepare.message ?? t('launch.prepare.failed'))
+            : reason === 'timeout'
+              ? t('queuedSubmit.timeout')
+              : t('queuedSubmit.draftChanged'))
       ),
   });
   const handleSubmitClick = (): void => {
@@ -2494,12 +2510,12 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       return;
     }
     setLocalError(null);
+    capturedReadiness.renewIfExhausted();
     queuedLaunch.request();
   };
-  const queuedLaunchLabel =
-    props.mode === 'relaunch'
-      ? t('launch.actions.queuedRelaunch')
-      : t('launch.actions.queuedLaunch');
+  const queuedLaunchLabel = isRelaunch
+    ? t('launch.actions.queuedRelaunch')
+    : t('launch.actions.queuedLaunch');
 
   const dialogDescription = isLaunchMode ? (
     isRelaunch ? (
@@ -2548,10 +2564,22 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
             <DialogDescription className="text-xs">{dialogDescription}</DialogDescription>
           </DialogHeader>
           {isRelaunch ? <TeamRelaunchNotice /> : null}
-          {isLaunchMode && resume.notice ? (
-            <p role="status" className="text-xs text-[var(--color-text-muted)]">
-              {t(resume.notice)}
-            </p>
+          {isLaunchMode ? (
+            <HostTeamLaunchContinuation
+              plan={resume.plan}
+              notice={resume.notice}
+              continuable={resume.continuable}
+              startFresh={resume.startFresh}
+              onStartFreshChange={resume.setStartFresh}
+              retrying={resume.retrying}
+              onRetryStop={() =>
+                void resume
+                  .retryStop()
+                  .catch((error: unknown) =>
+                    setLocalError(error instanceof Error ? error.message : 'Team stop failed.')
+                  )
+              }
+            />
           ) : null}
 
           {/* Launch-only: Conflict warning */}
@@ -3065,41 +3093,37 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
             {/* Launch-only: CLI warm-up status */}
             {isLaunchMode ? (
               <div className="min-w-0">
-                {/* A Host resume runs no fresh preflight, so a provider chip here would only say "needs
-                    attention" without any check behind it; the Host verifies the providers on launch. */}
-                {resume.selected ? null : (
-                  <ProviderActivityStatusStrip
-                    cliStatus={effectiveCliStatus}
-                    providerStatusOverride={effectiveCwd ? projectScopedOpenCodeStatus : null}
-                    sourceCliStatus={loadingCliStatus}
-                    cliStatusLoading={cliStatusLoading}
-                    cliProviderStatusLoading={cliProviderStatusLoading}
-                    multimodelEnabled={multimodelEnabled}
-                    codexSnapshotPending={codexSnapshotPending}
-                    hasCapturedTeamReadiness={capturedReadiness.permits}
-                    openCodePreparationEvidence={openCodePreparationEvidence}
-                    providerIds={selectedMemberProviders}
-                    label={t('create.prepare.selectedProvidersLabel')}
-                    layout="stacked"
-                    // A pending owner read or form hydration precedes the preflight; until it
-                    // settles, and while a ready check is re-verified, a provider is "checking".
-                    forceLoadingProviderIds={[
-                      ...optionalPreflight.getPendingProviderPreflightIds(
-                        prepareState,
-                        selectedMemberProviders,
-                        prepareChecks,
-                        (resumeSource.canFreshPreflight || resume.plan === 'pending') &&
-                          (launchPreflightSelectionReady || ownerHydrationPending)
-                      ),
-                      ...prepareChecks.flatMap((check) =>
-                        check.refreshing ? [check.providerId] : []
-                      ),
-                    ]}
-                    showReadyProviders
-                    readyStatusText={t('create.prepare.readyStatus')}
-                    className="mb-2"
-                  />
-                )}
+                <ProviderActivityStatusStrip
+                  cliStatus={effectiveCliStatus}
+                  providerStatusOverride={effectiveCwd ? projectScopedOpenCodeStatus : null}
+                  sourceCliStatus={loadingCliStatus}
+                  cliStatusLoading={cliStatusLoading}
+                  cliProviderStatusLoading={cliProviderStatusLoading}
+                  multimodelEnabled={multimodelEnabled}
+                  codexSnapshotPending={codexSnapshotPending}
+                  hasCapturedTeamReadiness={capturedReadiness.permits}
+                  openCodePreparationEvidence={openCodePreparationEvidence}
+                  providerIds={selectedMemberProviders}
+                  label={t('create.prepare.selectedProvidersLabel')}
+                  layout="stacked"
+                  // A pending owner read or form hydration precedes the preflight; until it
+                  // settles, and while a ready check is re-verified, a provider is "checking".
+                  forceLoadingProviderIds={[
+                    ...optionalPreflight.getPendingProviderPreflightIds(
+                      prepareState,
+                      selectedMemberProviders,
+                      prepareChecks,
+                      (resumeSource.canPreflight || resume.plan === 'pending') &&
+                        (launchPreflightSelectionReady || ownerHydrationPending)
+                    ),
+                    ...prepareChecks.flatMap((check) =>
+                      check.refreshing ? [check.providerId] : []
+                    ),
+                  ]}
+                  showReadyProviders
+                  readyStatusText={t('create.prepare.readyStatus')}
+                  className="mb-2"
+                />
                 <LaunchTeamPreparationStatus
                   t={t}
                   presentedPrepareState={presentedPrepareState}
@@ -3146,7 +3170,13 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
                 queuedLaunch.queued ||
                 (resume.selected ? resume.loading : launchInFlight)
               }
-              submittingLabel={queuedLaunch.queued ? queuedLaunchLabel : submittingLabel}
+              submittingLabel={
+                queuedLaunch.queued
+                  ? resume.waiting
+                    ? t(resume.queuedLabel)
+                    : queuedLaunchLabel
+                  : submittingLabel
+              }
               submitLabel={
                 !resume.selected && canSkipPreflight()
                   ? t('launch.actions.skipPreflightAndLaunch')

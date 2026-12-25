@@ -1620,12 +1620,20 @@
       "description": "Giữ luồng khởi chạy tập trung vào đường dẫn dự án và chỉ mở rộng phần này khi bạn muốn kiểm soát thêm."
     },
     "hostResume": {
-      "waiting": "Một thành viên vẫn đang dừng. Bạn có thể khởi chạy sau vài giây.",
-      "stuck": "Một thành viên dừng quá lâu. Nhóm sẽ bắt đầu lại từ đầu, không có cuộc trò chuyện trước đó.",
+      "waiting": "Một thành viên vẫn đang dừng. Hãy chạy ngay, nhóm sẽ tiếp tục ngay khi thành viên đó dừng xong.",
+      "stuck": "Việc dừng chưa hoàn tất. Hãy thử dừng lại, hoặc bắt đầu lại từ đầu.",
       "unavailable": "Không có cuộc trò chuyện trước đó của nhóm. Nhóm sẽ bắt đầu lại từ đầu.",
       "edited": "Bạn đã thay đổi cài đặt, nên nhóm sẽ bắt đầu lại từ đầu, không có cuộc trò chuyện trước đó.",
       "membersFailed": "Một số thành viên nhóm không khởi động được. Hãy xem chẩn đoán khởi chạy nhóm.",
-      "stillStarting": "Nhóm vẫn đang khởi động. Hãy khởi chạy lại để kiểm tra trạng thái."
+      "stillStarting": "Nhóm vẫn đang khởi động. Hãy khởi chạy lại để kiểm tra trạng thái.",
+      "continuing": "Cuộc trò chuyện trước sẽ được tiếp tục.",
+      "startFresh": "Bắt đầu lại từ đầu",
+      "queued": "Chờ dừng xong rồi tiếp tục",
+      "retryStop": "Thử dừng lại",
+      "waitingEdited": "Một thành viên vẫn đang dừng. Bạn đã đổi cài đặt, nên sau khi dừng nhóm sẽ bắt đầu lại, không có cuộc trò chuyện trước.",
+      "waitingFresh": "Một thành viên vẫn đang dừng. Hãy chạy ngay, nhóm sẽ bắt đầu lại ngay khi thành viên đó dừng xong.",
+      "queuedFresh": "Chờ dừng xong rồi bắt đầu lại",
+      "queueDropped": "Chưa có gì được chạy: việc chạy đã đổi từ tiếp tục cuộc trò chuyện sang bắt đầu lại. Xem ghi chú ở trên và chạy lại."
     }
   },
   "teamImport": {

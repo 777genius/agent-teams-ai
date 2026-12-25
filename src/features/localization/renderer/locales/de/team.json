@@ -1620,12 +1620,20 @@
       "description": "Halten Sie den Startfluss auf den Projektpfad konzentriert und erweitern Sie diese nur, wenn Sie zusätzliche Kontrolle wünschen."
     },
     "hostResume": {
-      "waiting": "Ein Teammitglied wird noch gestoppt. Sie können in wenigen Sekunden starten.",
-      "stuck": "Ein Teammitglied braucht zu lange zum Stoppen. Das Team startet neu, ohne seine bisherige Unterhaltung.",
+      "waiting": "Ein Teammitglied wird noch gestoppt. Starten Sie jetzt, das Team macht weiter, sobald es angehalten ist.",
+      "stuck": "Das Stoppen wurde nicht abgeschlossen. Wiederholen Sie es oder beginnen Sie mit einem leeren Blatt.",
       "unavailable": "Es gibt keine bisherige Unterhaltung des Teams. Das Team startet neu.",
       "edited": "Sie haben die Einstellungen geändert, daher startet das Team neu, ohne seine bisherige Unterhaltung.",
       "membersFailed": "Einige Teammitglieder konnten nicht gestartet werden. Prüfe die Startdiagnose des Teams.",
-      "stillStarting": "Das Team startet noch. Starte erneut, um seinen Status zu prüfen."
+      "stillStarting": "Das Team startet noch. Starte erneut, um seinen Status zu prüfen.",
+      "continuing": "Das bisherige Gespräch wird fortgesetzt.",
+      "startFresh": "Mit leerem Blatt beginnen",
+      "queued": "Warte auf das Stoppen, dann geht es weiter",
+      "retryStop": "Stoppen wiederholen",
+      "waitingEdited": "Ein Teammitglied wird noch gestoppt. Sie haben die Einstellungen geändert, daher startet das Team danach neu, ohne das bisherige Gespräch.",
+      "waitingFresh": "Ein Teammitglied wird noch gestoppt. Starten Sie jetzt, das Team beginnt neu, sobald es angehalten ist.",
+      "queuedFresh": "Warte auf das Stoppen, dann Neustart",
+      "queueDropped": "Es wurde nichts gestartet: Aus dem Fortsetzen des Gesprächs wurde ein Neustart. Lesen Sie den Hinweis oben und starten Sie erneut."
     }
   },
   "teamImport": {

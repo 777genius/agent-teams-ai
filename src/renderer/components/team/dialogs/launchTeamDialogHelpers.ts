@@ -53,10 +53,12 @@ export function getProviderLabel(providerId: TeamProviderId): string {
 }
 
 export function getLaunchDialogActionLabels(
-  mode: 'launch' | 'relaunch' | 'schedule',
+  requestedMode: 'launch' | 'relaunch' | 'schedule',
   editing: boolean,
-  t: ReturnType<typeof useAppTranslation>['t']
+  t: ReturnType<typeof useAppTranslation>['t'],
+  relaunchWording = requestedMode === 'relaunch'
 ) {
+  const mode = requestedMode === 'relaunch' && !relaunchWording ? 'launch' : requestedMode;
   return {
     dialogTitle:
       mode === 'relaunch'

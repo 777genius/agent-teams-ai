@@ -88,7 +88,7 @@ export function useCapturedTeamLaunchReadiness(input: {
     );
     return () => clearTimeout(timer);
   }, [expiry, observedAt]);
-  const renewal = useHostProofRenewal({
+  const { count: renewal, renewIfExhausted } = useHostProofRenewal({
     active: Boolean(draftSignature) && input.open,
     expiresAt: expiry,
     resetKey: draftSignature,
@@ -164,6 +164,11 @@ export function useCapturedTeamLaunchReadiness(input: {
     draftSignature,
     qualifyPlan,
     runPreflight,
+    renewIfExhausted,
+    /** A Host proof of the OpenCode model check is mandatory: the check cannot be skipped. */
+    allowsSkip: (skippable: boolean) =>
+      skippable &&
+      !(capturedTeam && input.selectedModelChecks.some((check) => check.providerId === 'opencode')),
     permits,
     captureForSubmit(request: TeamLaunchRequest): TeamLaunchRequest {
       if (

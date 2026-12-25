@@ -1620,12 +1620,20 @@
       "description": "Başlatma akışını proje yoluna odaklı tutun ve yalnızca ekstra kontrol istediğinizde bunu genişletin."
     },
     "hostResume": {
-      "waiting": "Bir ekip üyesi hâlâ duruyor. Birkaç saniye içinde başlatabilirsiniz.",
-      "stuck": "Bir ekip üyesinin durması çok uzun sürüyor. Ekip önceki konuşması olmadan baştan başlayacak.",
+      "waiting": "Bir üye hâlâ duruyor. Şimdi başlatın, durur durmaz ekip devam edecek.",
+      "stuck": "Durdurma tamamlanmadı. Durdurmayı yeniden deneyin veya temiz bir sayfayla başlayın.",
       "unavailable": "Ekibin önceki konuşması yok. Ekip baştan başlayacak.",
       "edited": "Ayarları değiştirdiniz, bu yüzden ekip önceki konuşması olmadan baştan başlayacak.",
       "membersFailed": "Bazı ekip üyeleri başlatılamadı. Ekip başlatma tanılamasını inceleyin.",
-      "stillStarting": "Ekip hâlâ başlatılıyor. Durumunu kontrol etmek için yeniden başlatın."
+      "stillStarting": "Ekip hâlâ başlatılıyor. Durumunu kontrol etmek için yeniden başlatın.",
+      "continuing": "Önceki konuşmaya devam edilecek.",
+      "startFresh": "Temiz bir sayfayla başla",
+      "queued": "Durmasını bekleyip devam edeceğiz",
+      "retryStop": "Durdurmayı yeniden dene",
+      "waitingEdited": "Bir üye hâlâ duruyor. Ayarları değiştirdiniz, bu yüzden durduktan sonra ekip önceki konuşma olmadan baştan başlayacak.",
+      "waitingFresh": "Bir üye hâlâ duruyor. Şimdi başlatın, durur durmaz ekip baştan başlayacak.",
+      "queuedFresh": "Durmasını bekleyip baştan başlayacağız",
+      "queueDropped": "Hiçbir şey başlatılmadı: başlatma, konuşmaya devam etmekten temiz bir başlangıca dönüştü. Yukarıdaki nota bakıp yeniden başlatın."
     }
   },
   "teamImport": {

@@ -1620,12 +1620,20 @@
       "description": "Menjaga aliran peluncuran fokus pada jalur projek dan hanya memperluas ini ketika Anda ingin ekstra kontrol."
     },
     "hostResume": {
-      "waiting": "Seorang anggota tim masih berhenti. Anda bisa memulai dalam beberapa detik.",
-      "stuck": "Seorang anggota tim terlalu lama berhenti. Tim akan mulai dari awal, tanpa percakapan sebelumnya.",
+      "waiting": "Seorang anggota masih berhenti. Luncurkan sekarang, tim akan lanjut begitu ia berhenti.",
+      "stuck": "Penghentian belum selesai. Coba hentikan lagi, atau mulai dari awal.",
       "unavailable": "Tidak ada percakapan tim sebelumnya. Tim akan mulai dari awal.",
       "edited": "Anda mengubah pengaturan, jadi tim akan mulai dari awal, tanpa percakapan sebelumnya.",
       "membersFailed": "Beberapa anggota tim gagal dimulai. Tinjau diagnostik peluncuran tim.",
-      "stillStarting": "Tim masih dimulai. Luncurkan lagi untuk memeriksa statusnya."
+      "stillStarting": "Tim masih dimulai. Luncurkan lagi untuk memeriksa statusnya.",
+      "continuing": "Percakapan sebelumnya akan dilanjutkan.",
+      "startFresh": "Mulai dari awal",
+      "queued": "Menunggu berhenti, lalu lanjut",
+      "retryStop": "Coba hentikan lagi",
+      "waitingEdited": "Seorang anggota masih berhenti. Anda mengubah pengaturan, jadi setelah berhenti tim akan mulai dari awal tanpa percakapan sebelumnya.",
+      "waitingFresh": "Seorang anggota masih berhenti. Luncurkan sekarang, tim akan mulai dari awal begitu ia berhenti.",
+      "queuedFresh": "Menunggu berhenti, lalu mulai dari awal",
+      "queueDropped": "Tidak ada yang dimulai: peluncuran berubah dari melanjutkan percakapan menjadi mulai dari awal. Baca catatan di atas lalu luncurkan lagi."
     }
   },
   "teamImport": {

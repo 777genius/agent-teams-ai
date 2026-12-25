@@ -1620,12 +1620,20 @@
       "description": "Panatilihing nakatuon ang launch flow sa project path at i-expand lang ito kapag gusto mo ng karagdagang kontrol."
     },
     "hostResume": {
-      "waiting": "Humihinto pa ang isang kasapi ng team. Maaari kang maglunsad sa loob ng ilang segundo.",
-      "stuck": "Masyadong matagal huminto ang isang kasapi ng team. Magsisimula ulit ang team, nang wala ang dating usapan nito.",
+      "waiting": "May miyembrong humihinto pa. I-launch na, magpapatuloy ang team kapag huminto na ito.",
+      "stuck": "Hindi natapos ang paghinto. Subukan ulit ang paghinto, o magsimula sa malinis na pahina.",
       "unavailable": "Walang dating usapan ang team. Magsisimula ulit ang team.",
       "edited": "Binago mo ang mga setting, kaya magsisimula ulit ang team, nang wala ang dating usapan nito.",
       "membersFailed": "May ilang kasapi ng team na hindi nakapagsimula. Suriin ang diagnostics ng paglulunsad ng team.",
-      "stillStarting": "Nagsisimula pa ang team. Ilunsad muli para tingnan ang status nito."
+      "stillStarting": "Nagsisimula pa ang team. Ilunsad muli para tingnan ang status nito.",
+      "continuing": "Ipagpapatuloy ang nakaraang usapan.",
+      "startFresh": "Magsimula sa malinis na pahina",
+      "queued": "Hinihintay ang paghinto, saka magpapatuloy",
+      "retryStop": "Subukan ulit ang paghinto",
+      "waitingEdited": "May miyembrong humihinto pa. Binago mo ang settings, kaya pagkahinto nito ay magsisimula ang team nang bago, nang wala ang dating usapan.",
+      "waitingFresh": "May miyembrong humihinto pa. I-launch na, magsisimula nang bago ang team kapag huminto na ito.",
+      "queuedFresh": "Hinihintay ang paghinto, saka magsisimula nang bago",
+      "queueDropped": "Walang nasimulan: nagbago ang launch mula sa pagpapatuloy ng usapan tungo sa bagong simula. Basahin ang tala sa itaas at i-launch ulit."
     }
   },
   "teamImport": {

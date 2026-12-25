@@ -1620,12 +1620,20 @@
       "description": "Mantieni il flusso di avvio focalizzato sul percorso del progetto ed espandi questo solo quando vuoi un controllo aggiuntivo."
     },
     "hostResume": {
-      "waiting": "Un membro del team si sta ancora fermando. Potrai avviare tra pochi secondi.",
-      "stuck": "Un membro del team impiega troppo a fermarsi. Il team ripartirà da zero, senza la conversazione precedente.",
+      "waiting": "Un membro si sta ancora fermando. Avvia ora e il team proseguirà appena si sarà fermato.",
+      "stuck": "L’arresto non è terminato. Riprova ad arrestare o inizia da zero.",
       "unavailable": "Non c'è una conversazione precedente del team. Il team ripartirà da zero.",
       "edited": "Hai modificato le impostazioni, quindi il team ripartirà da zero, senza la conversazione precedente.",
       "membersFailed": "Alcuni membri del team non sono stati avviati. Controlla la diagnostica di avvio del team.",
-      "stillStarting": "Il team si sta ancora avviando. Avvia di nuovo per controllarne lo stato."
+      "stillStarting": "Il team si sta ancora avviando. Avvia di nuovo per controllarne lo stato.",
+      "continuing": "Continueremo la conversazione precedente.",
+      "startFresh": "Inizia da zero",
+      "queued": "Attendo l’arresto, poi proseguo",
+      "retryStop": "Riprova arresto",
+      "waitingEdited": "Un membro si sta ancora fermando. Hai cambiato le impostazioni: dopo l’arresto il team ripartirà da zero, senza la conversazione precedente.",
+      "waitingFresh": "Un membro si sta ancora fermando. Avvia ora e il team ripartirà da zero appena si sarà fermato.",
+      "queuedFresh": "Attendo l’arresto, poi riparto da zero",
+      "queueDropped": "Non è stato avviato nulla: l’avvio è passato dalla ripresa della conversazione a una partenza da zero. Leggi la nota sopra e riavvia."
     }
   },
   "teamImport": {
