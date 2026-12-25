@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { api } from '@renderer/api';
@@ -146,7 +146,12 @@ export function useHostTeamResume(input: {
   const baseline = useRef<{ scope: string; signature: string } | null>(null);
   const busy = useRef<ReturnType<typeof createHostTeamResume> | null>(null);
   // The plan derives from the form in render; fresh preflight follows its committed value.
-  const [committedPlan, setCommittedPlan] = useState<HostTeamLaunchPlan>('pending');
+  const [committedPlan, setCommittedPlan] = useState<HostTeamLaunchPlan | 'admitted'>('pending');
+  const commitPlan = useCallback(
+    (plan: HostTeamLaunchPlan, admitted: boolean) =>
+      setCommittedPlan(plan === 'resume' && admitted ? 'admitted' : plan),
+    []
+  );
   const waitSince = useRef<{ scope: string; at: number } | null>(null);
   const waitFailures = useRef(0);
   const [waitTick, setWaitTick] = useState(0);
@@ -255,8 +260,10 @@ export function useHostTeamResume(input: {
 
   return {
     canFreshPreflight: !visible || committedPlan === 'fresh',
-    /** Stable: the dialog commits each rendered plan so fresh preflight follows it. */
-    commitPlan: setCommittedPlan,
+    /** Providers are checked for a fresh launch and for a resume that is not admitted yet. */
+    canPreflight: !visible || committedPlan === 'fresh' || committedPlan === 'resume',
+    /** Stable: the dialog commits each rendered plan so preflight follows it. */
+    commitPlan,
     error: visible && settled ? readError : null,
     qualify(form: {
       hydrated: boolean;

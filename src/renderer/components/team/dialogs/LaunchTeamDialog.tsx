@@ -1462,12 +1462,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
 
   useEffect(() => {
     if (submissionFence.busy) return;
-    if (
-      !open ||
-      !isLaunchMode ||
-      !resumeSource.canFreshPreflight ||
-      !launchPreflightSelectionReady
-    ) {
+    if (!open || !isLaunchMode || !resumeSource.canPreflight || !launchPreflightSelectionReady) {
       prepareRequestSeqRef.current += 1;
       lastPrepareProviderSignatureByIdRef.current.clear();
       prepareProviderRequestSeqByIdRef.current.clear();
@@ -1718,7 +1713,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   }, [
     open,
     isLaunchMode,
-    resumeSource.canFreshPreflight,
+    resumeSource.canPreflight,
     prepareState,
     launchPreflightSelectionReady,
     isSubmitting,
@@ -2119,7 +2114,10 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     onReady: closeDialog,
   });
   const commitHostLaunchPlan = resumeSource.commitPlan;
-  useEffect(() => commitHostLaunchPlan(resume.plan), [commitHostLaunchPlan, resume.plan]);
+  useEffect(
+    () => commitHostLaunchPlan(resume.plan, resume.admitted),
+    [commitHostLaunchPlan, resume.plan, resume.admitted]
+  );
 
   const handleSubmit = (): void => {
     if (gatewayBindings.error) {
@@ -2129,6 +2127,11 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     if (gatewayBindings.pending) return;
     if (ownerHydrationPending || scheduleSelectionPending) return;
     if (resume.selected) {
+      // A definite provider failure blocks the resume with its reason; a check still running does not.
+      if (prepareBlocksLaunch) {
+        setLocalError(effectivePrepare.message ?? t('launch.prepare.failed'));
+        return;
+      }
       setLocalError(null);
       void resume
         .submit()
@@ -2396,7 +2399,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
     (resume.selected
-      ? resume.disabled
+      ? resume.disabled || prepareBlocksLaunch
       : isLaunchMode
         ? !resumeSource.canFreshPreflight ||
           !launchPreflightSelectionReady ||
@@ -3069,41 +3072,37 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
             {/* Launch-only: CLI warm-up status */}
             {isLaunchMode ? (
               <div className="min-w-0">
-                {/* A Host resume runs no fresh preflight, so a provider chip here would only say "needs
-                    attention" without any check behind it; the Host verifies the providers on launch. */}
-                {resume.selected ? null : (
-                  <ProviderActivityStatusStrip
-                    cliStatus={effectiveCliStatus}
-                    providerStatusOverride={effectiveCwd ? projectScopedOpenCodeStatus : null}
-                    sourceCliStatus={loadingCliStatus}
-                    cliStatusLoading={cliStatusLoading}
-                    cliProviderStatusLoading={cliProviderStatusLoading}
-                    multimodelEnabled={multimodelEnabled}
-                    codexSnapshotPending={codexSnapshotPending}
-                    hasCapturedTeamReadiness={capturedReadiness.permits}
-                    openCodePreparationEvidence={openCodePreparationEvidence}
-                    providerIds={selectedMemberProviders}
-                    label={t('create.prepare.selectedProvidersLabel')}
-                    layout="stacked"
-                    // A pending owner read or form hydration precedes the preflight; until it
-                    // settles, and while a ready check is re-verified, a provider is "checking".
-                    forceLoadingProviderIds={[
-                      ...optionalPreflight.getPendingProviderPreflightIds(
-                        prepareState,
-                        selectedMemberProviders,
-                        prepareChecks,
-                        (resumeSource.canFreshPreflight || resume.plan === 'pending') &&
-                          (launchPreflightSelectionReady || ownerHydrationPending)
-                      ),
-                      ...prepareChecks.flatMap((check) =>
-                        check.refreshing ? [check.providerId] : []
-                      ),
-                    ]}
-                    showReadyProviders
-                    readyStatusText={t('create.prepare.readyStatus')}
-                    className="mb-2"
-                  />
-                )}
+                <ProviderActivityStatusStrip
+                  cliStatus={effectiveCliStatus}
+                  providerStatusOverride={effectiveCwd ? projectScopedOpenCodeStatus : null}
+                  sourceCliStatus={loadingCliStatus}
+                  cliStatusLoading={cliStatusLoading}
+                  cliProviderStatusLoading={cliProviderStatusLoading}
+                  multimodelEnabled={multimodelEnabled}
+                  codexSnapshotPending={codexSnapshotPending}
+                  hasCapturedTeamReadiness={capturedReadiness.permits}
+                  openCodePreparationEvidence={openCodePreparationEvidence}
+                  providerIds={selectedMemberProviders}
+                  label={t('create.prepare.selectedProvidersLabel')}
+                  layout="stacked"
+                  // A pending owner read or form hydration precedes the preflight; until it
+                  // settles, and while a ready check is re-verified, a provider is "checking".
+                  forceLoadingProviderIds={[
+                    ...optionalPreflight.getPendingProviderPreflightIds(
+                      prepareState,
+                      selectedMemberProviders,
+                      prepareChecks,
+                      (resumeSource.canPreflight || resume.plan === 'pending') &&
+                        (launchPreflightSelectionReady || ownerHydrationPending)
+                    ),
+                    ...prepareChecks.flatMap((check) =>
+                      check.refreshing ? [check.providerId] : []
+                    ),
+                  ]}
+                  showReadyProviders
+                  readyStatusText={t('create.prepare.readyStatus')}
+                  className="mb-2"
+                />
                 <LaunchTeamPreparationStatus
                   t={t}
                   presentedPrepareState={presentedPrepareState}
