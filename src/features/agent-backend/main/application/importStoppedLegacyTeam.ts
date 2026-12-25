@@ -242,6 +242,9 @@ export async function importStoppedLegacyTeam(options: {
               ? 'unknown'
               : 'held',
       outcome: effect ? 'unknown' : 'not-dispatched',
+      ...(error instanceof LegacyStoppedImportHold && error.detail
+        ? { detail: error.detail }
+        : {}),
     };
   }
 }

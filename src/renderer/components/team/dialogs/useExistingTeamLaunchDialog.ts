@@ -7,7 +7,10 @@ import type { TeamLaunchDialogMode } from './LaunchTeamDialog.types';
 import type { ResolvedTeamMember } from '@shared/types';
 import type { MouseEvent } from 'react';
 
-export function useExistingTeamLaunchDialog(fetchTeams: () => Promise<void>) {
+export function useExistingTeamLaunchDialog(
+  fetchTeams: () => Promise<void>,
+  recreateTeam?: (teamName: string) => void
+) {
   const owner = useLaunchIntentOwner();
   const [launchDialogOpen, setOpen] = useState(false);
   const [launchDialogMode, setMode] = useState<TeamLaunchDialogMode>('launch');
@@ -34,7 +37,13 @@ export function useExistingTeamLaunchDialog(fetchTeams: () => Promise<void>) {
       event.stopPropagation();
       if (!projectPath) return;
       const intent = owner.begin();
-      const target = await loadExistingTeamLaunchDialog(teamName, projectPath, mode, intent.signal);
+      const target = await loadExistingTeamLaunchDialog(
+        teamName,
+        projectPath,
+        mode,
+        intent.signal,
+        recreateTeam && (() => recreateTeam(teamName))
+      );
       if (!owner.current(intent) || !target) return;
       if (target.teamName !== teamName) void fetchTeams();
       setMode(target.mode);
@@ -44,7 +53,7 @@ export function useExistingTeamLaunchDialog(fetchTeams: () => Promise<void>) {
       setPermissionTeam(target.projectPermissionTeamName);
       setOpen(true);
     },
-    [fetchTeams, owner]
+    [fetchTeams, owner, recreateTeam]
   );
   return {
     launchDialogOpen,

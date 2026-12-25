@@ -3485,16 +3485,23 @@
     "retryConfirm": "Spróbuj ponownie",
     "retryCancel": "Zamknij",
     "outcomeUnknown": "Nie udało się potwierdzić, czy zespół został przeniesiony do Host. Nic nie zostało uruchomione. Otwórz ponownie okno uruchamiania, aby sprawdzić.",
-    "liveProcess": "Tego zespołu nie można jeszcze przenieść do Host: poprzednie uruchomienie może być nadal aktywne, może być otwarte inne okno Agent Teams albo nie udało się sprawdzić działających procesów. Poczekaj, aż zespół zakończy pracę, zamknij inne okna aplikacji i uruchom go ponownie.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Tego zespołu nie można jeszcze przenieść do Host: poprzednie uruchomienie może być nadal aktywne, może być otwarte inne okno Agent Teams albo nie udało się sprawdzić działających procesów. Poczekaj, aż zespół zakończy pracę, zamknij inne okna aplikacji i uruchom go ponownie.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Tego zespołu nie można przenieść do Host, ponieważ część jego danych nie jest jeszcze obsługiwana. Pliki zespołu pozostają bez zmian.",
       "invalid": "Tego zespołu nie można przenieść do Host, ponieważ niektóre jego pliki są uszkodzone lub niekompletne. Pliki zespołu pozostają bez zmian.",
       "sourceChanged": "Pliki zespołu zmieniły się podczas przenoszenia do Host. Otwórz ponownie okno uruchamiania, aby spróbować jeszcze raz.",
-      "ownerActive": "Host wciąż kończy inną operację dla tego zespołu. Poczekaj chwilę, a następnie ponownie otwórz okno uruchamiania.",
-      "commandUnknown": "Host nie znalazł wcześniejszego przenoszenia tego zespołu. Otwórz ponownie okno uruchamiania, aby sprawdzić jego stan.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "Nie udało się odczytać plików zespołu. Upewnij się, że są dostępne, a następnie ponownie otwórz okno uruchamiania.",
-      "paused": "Przenoszenie tego zespołu do Host jest wstrzymane. Otwórz ponownie okno uruchamiania, aby sprawdzić jego stan.",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "Podczas przenoszenia tego zespołu do Host coś poszło nie tak. Pliki zespołu pozostają bez zmian. Otwórz ponownie okno uruchamiania, aby spróbować jeszcze raz."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

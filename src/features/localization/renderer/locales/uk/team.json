@@ -3638,16 +3638,23 @@
     "retryConfirm": "Спробувати ще раз",
     "retryCancel": "Закрити",
     "outcomeUnknown": "Не вдалося підтвердити, чи перенесено команду в Host. Нічого не запущено. Відкрийте вікно запуску знову, щоб перевірити.",
-    "liveProcess": "Цю команду поки не можна перенести в Host: можливо, її попередній запуск ще активний, відкрито інше вікно Agent Teams або не вдалося перевірити запущені процеси. Дочекайтеся завершення роботи команди, закрийте інші вікна застосунку й запустіть її знову.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Цю команду поки не можна перенести в Host: можливо, її попередній запуск ще активний, відкрито інше вікно Agent Teams або не вдалося перевірити запущені процеси. Дочекайтеся завершення роботи команди, закрийте інші вікна застосунку й запустіть її знову.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Цю команду не можна перенести в Host, бо частина її даних поки не підтримується. Файли команди залишаються без змін.",
       "invalid": "Цю команду не можна перенести в Host, бо деякі її файли пошкоджені або неповні. Файли команди залишаються без змін.",
       "sourceChanged": "Файли команди змінилися під час перенесення в Host. Відкрийте вікно запуску знову, щоб повторити.",
-      "ownerActive": "Host ще завершує іншу операцію для цієї команди. Зачекайте трохи й знову відкрийте вікно запуску.",
-      "commandUnknown": "Host не знайшов попереднє перенесення цієї команди. Відкрийте вікно запуску знову, щоб перевірити її стан.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "Не вдалося прочитати файли команди. Переконайтеся, що вони доступні, і знову відкрийте вікно запуску.",
-      "paused": "Перенесення цієї команди в Host призупинено. Відкрийте вікно запуску знову, щоб перевірити її стан.",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "Під час перенесення цієї команди в Host щось пішло не так. Файли команди залишаються без змін. Відкрийте вікно запуску знову, щоб повторити."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

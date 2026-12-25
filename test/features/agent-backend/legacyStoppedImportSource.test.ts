@@ -1082,6 +1082,7 @@ describe('actual legacy source owners and existing fences', () => {
       await once(child, 'spawn');
       await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({
         reason: 'native-custody-unverified',
+        detail: 'team-process',
       });
     } finally {
       child.kill('SIGKILL');

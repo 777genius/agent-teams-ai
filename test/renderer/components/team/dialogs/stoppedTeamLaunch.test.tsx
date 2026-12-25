@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   loadExistingTeamLaunchDialog,
+  showStoppedTeamLaunchHold,
+  StoppedTeamLaunchHold,
   stoppedImportHoldMessage,
   stoppedTeamLaunchSelection,
   stoppedTeamScheduleSelection,
@@ -268,6 +270,32 @@ describe('existing stopped Team Launch dialog handoff', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+  it('explains a live-process refusal by its cause and offers to recreate only permanent refusals', async () => {
+    f.stoppedImport.mockResolvedValueOnce({
+      ok: false,
+      reason: 'native-custody-unverified',
+      outcome: 'not-dispatched',
+      detail: 'app-instance',
+    });
+    const live = await stoppedTeamLaunchSelection('TEST-legacy', false).catch((error) => error);
+    expect(live.message).toBe(stoppedImportHoldMessage('native-custody-unverified', 'app-instance'));
+    expect(live.message).not.toBe(stoppedImportHoldMessage('native-custody-unverified'));
+    expect(live.recreatable).toBe(false);
+
+    f.stoppedImport.mockResolvedValueOnce({ ok: false, reason: 'invalid', outcome: 'not-dispatched' });
+    const damaged = await stoppedTeamLaunchSelection('TEST-legacy', false).catch((error) => error);
+    expect(damaged).toBeInstanceOf(StoppedTeamLaunchHold);
+    expect(damaged.recreatable).toBe(true);
+
+    const recreate = vi.fn();
+    f.confirm.mockResolvedValueOnce(true);
+    showStoppedTeamLaunchHold(damaged, recreate);
+    await vi.waitFor(() => expect(recreate).toHaveBeenCalledOnce());
+    f.confirm.mockResolvedValueOnce(true);
+    showStoppedTeamLaunchHold(live, recreate);
+    await Promise.resolve();
+    expect(recreate).toHaveBeenCalledOnce();
   });
   it('unconfigured legacy and already Host selections keep their existing dialog flow', async () => {
     f.getConnections.mockResolvedValueOnce({ state: 'unconfigured', bindings: [] });

@@ -3485,16 +3485,23 @@
     "retryConfirm": "إعادة المحاولة",
     "retryCancel": "إغلاق",
     "outcomeUnknown": "تعذر التأكد مما إذا كان الفريق قد نُقل إلى Host. لم يتم تشغيل أي شيء. افتح نافذة الإطلاق مرة أخرى للتحقق.",
-    "liveProcess": "لا يمكن نقل هذا الفريق إلى Host بعد: قد يكون تشغيله السابق لا يزال نشطًا، أو قد تكون نافذة أخرى من Agent Teams مفتوحة، أو تعذر التحقق من العمليات قيد التشغيل. انتظر حتى ينتهي الفريق وأغلق نوافذ التطبيق الأخرى، ثم أطلقه مرة أخرى.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "لا يمكن نقل هذا الفريق إلى Host بعد: قد يكون تشغيله السابق لا يزال نشطًا، أو قد تكون نافذة أخرى من Agent Teams مفتوحة، أو تعذر التحقق من العمليات قيد التشغيل. انتظر حتى ينتهي الفريق وأغلق نوافذ التطبيق الأخرى، ثم أطلقه مرة أخرى.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "لا يمكن نقل هذا الفريق إلى Host لأن بعض بياناته غير مدعومة بعد. تبقى ملفات الفريق دون تغيير.",
       "invalid": "لا يمكن نقل هذا الفريق إلى Host لأن بعض ملفاته تالفة أو غير مكتملة. تبقى ملفات الفريق دون تغيير.",
       "sourceChanged": "تغيرت ملفات الفريق أثناء نقله إلى Host. افتح نافذة الإطلاق مرة أخرى لإعادة المحاولة.",
-      "ownerActive": "لا يزال Host ينهي عملية أخرى لهذا الفريق. انتظر قليلًا، ثم افتح نافذة الإطلاق مرة أخرى.",
-      "commandUnknown": "لم يتمكن Host من العثور على عملية النقل السابقة لهذا الفريق. افتح نافذة الإطلاق مرة أخرى للتحقق من حالته.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "تعذرت قراءة ملفات الفريق. تأكد من إمكانية الوصول إليها، ثم افتح نافذة الإطلاق مرة أخرى.",
-      "paused": "نقل هذا الفريق إلى Host متوقف مؤقتًا. افتح نافذة الإطلاق مرة أخرى للتحقق من حالته.",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "حدث خطأ أثناء نقل هذا الفريق إلى Host. تبقى ملفات الفريق دون تغيير. افتح نافذة الإطلاق مرة أخرى لإعادة المحاولة."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

@@ -3487,16 +3487,23 @@
     "retryConfirm": "Jaribu tena",
     "retryCancel": "Funga",
     "outcomeUnknown": "Haikuweza kuthibitisha kama timu imehamishiwa Host. Hakuna kilichozinduliwa. Fungua Zindua tena ili kuangalia.",
-    "liveProcess": "Timu hii bado haiwezi kuhamishiwa Host: huenda uendeshaji wake wa awali bado unaendelea, dirisha lingine la Agent Teams huenda liko wazi, au michakato inayoendelea haikuweza kukaguliwa. Subiri timu imalize, funga madirisha mengine ya programu, kisha uizindue tena.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Timu hii bado haiwezi kuhamishiwa Host: huenda uendeshaji wake wa awali bado unaendelea, dirisha lingine la Agent Teams huenda liko wazi, au michakato inayoendelea haikuweza kukaguliwa. Subiri timu imalize, funga madirisha mengine ya programu, kisha uizindue tena.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Timu hii haiwezi kuhamishiwa Host kwa sababu baadhi ya data zake bado hazitumiki. Faili za timu hazibadiliki.",
       "invalid": "Timu hii haiwezi kuhamishiwa Host kwa sababu baadhi ya faili zake zimeharibika au hazijakamilika. Faili za timu hazibadiliki.",
       "sourceChanged": "Faili za timu zilibadilika wakati ikihamishiwa Host. Fungua Zindua tena ili kujaribu tena.",
-      "ownerActive": "Host bado inakamilisha operesheni nyingine kwa timu hii. Subiri kidogo, kisha ufungue Zindua tena.",
-      "commandUnknown": "Host haikupata uhamisho wa awali wa timu hii. Fungua Zindua tena ili kuangalia hali yake.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "Faili za timu hazikuweza kusomwa. Hakikisha zinafikika, kisha ufungue Zindua tena.",
-      "paused": "Kuhamisha timu hii kwenda Host kumesitishwa. Fungua Zindua tena ili kuangalia hali yake.",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "Hitilafu fulani imetokea wakati wa kuhamisha timu hii kwenda Host. Faili za timu hazibadiliki. Fungua Zindua tena ili kujaribu tena."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

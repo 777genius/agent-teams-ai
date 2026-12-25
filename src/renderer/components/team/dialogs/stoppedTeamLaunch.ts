@@ -67,8 +67,8 @@ const HELD_MESSAGE_KEYS = {
   'source-changed': 'stoppedImport.held.sourceChanged',
   'owner-active': 'stoppedImport.held.ownerActive',
   'command-unknown': 'stoppedImport.held.commandUnknown',
-  // One text for a running team process, another app window, or an unreadable process table.
-  'native-custody-unverified': 'stoppedImport.liveProcess',
+  // The specific text by detail is chosen in stoppedImportHoldMessage; this is the generic one.
+  'native-custody-unverified': 'stoppedImport.liveProcess.generic',
   'source-unreadable': 'stoppedImport.held.sourceUnreadable',
   // Pending comment notifications settle on their own; the move is retried later.
   'delivery-unknown': 'stoppedImport.held.paused',
@@ -76,9 +76,28 @@ const HELD_MESSAGE_KEYS = {
   unknown: 'stoppedImport.held.unknown',
 } as const satisfies Record<StoppedImportHoldReason, string>;
 
+const LIVE_PROCESS_KEYS = {
+  'team-process': 'stoppedImport.liveProcess.teamProcess',
+  'app-instance': 'stoppedImport.liveProcess.appInstance',
+  'process-table': 'stoppedImport.liveProcess.processTable',
+} as const;
+/** Refusals that retrying cannot fix; the team can only be created again with the same settings. */
+const PERMANENT_HOLD_REASONS: ReadonlySet<StoppedImportHoldReason> = new Set([
+  'unsupported',
+  'invalid',
+  'source-unreadable',
+]);
+
 /** Plain-language reason a legacy team was not moved to Host; internal codes stay in diagnostics. */
-export function stoppedImportHoldMessage(reason: StoppedImportHoldReason): string {
-  return getAppTranslator('team')(HELD_MESSAGE_KEYS[reason] ?? HELD_MESSAGE_KEYS.unknown);
+export function stoppedImportHoldMessage(
+  reason: StoppedImportHoldReason,
+  detail?: keyof typeof LIVE_PROCESS_KEYS
+): string {
+  const key =
+    reason === 'native-custody-unverified' && detail
+      ? LIVE_PROCESS_KEYS[detail]
+      : (HELD_MESSAGE_KEYS[reason] ?? HELD_MESSAGE_KEYS.unknown);
+  return getAppTranslator('team')(key);
 }
 
 export function resolveLaunchDialogMembers(
@@ -92,7 +111,15 @@ export function resolveLaunchDialogMembers(
   }));
 }
 
-export class StoppedTeamLaunchHold extends Error {}
+export class StoppedTeamLaunchHold extends Error {
+  constructor(
+    message: string,
+    /** Retrying cannot help; the team can be created again with the same settings. */
+    readonly recreatable = false
+  ) {
+    super(message);
+  }
+}
 
 /** A short race with a timer or a file change settles on its own; ask again before bothering the user. */
 const QUIET_RETRY_REASONS: ReadonlySet<StoppedImportHoldReason> = new Set([
@@ -143,7 +170,8 @@ export async function loadExistingTeamLaunchDialog(
   teamName: string,
   projectPath: string,
   mode: TeamLaunchDialogMode,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  recreate?: () => void
 ) {
   const epoch = captureContextScopedRequestEpoch();
   const current = () => !signal?.aborted && isContextScopedRequestEpochCurrent(epoch);
@@ -226,7 +254,7 @@ export async function loadExistingTeamLaunchDialog(
       projectPath: data.config.projectPath ?? projectPath,
     });
   } catch (error) {
-    if (!signal?.aborted) showStoppedTeamLaunchHold(error);
+    if (!signal?.aborted) showStoppedTeamLaunchHold(error, recreate);
     return null;
   }
 }
@@ -278,7 +306,11 @@ export async function stoppedTeamLaunchSelection(
     throw new StoppedTeamLaunchHold(getAppTranslator('team')('stoppedImport.outcomeUnknown'));
   }
   if (!current()) throw new StoppedTeamLaunchHold(launchHoldText('contextChangedRecover'));
-  if (!result.ok) throw new StoppedTeamLaunchHold(stoppedImportHoldMessage(result.reason));
+  if (!result.ok)
+    throw new StoppedTeamLaunchHold(
+      stoppedImportHoldMessage(result.reason, result.detail),
+      PERMANENT_HOLD_REASONS.has(result.reason)
+    );
   try {
     parseHostTeamSelectionKey(result.selection);
   } catch {
@@ -286,10 +318,28 @@ export async function stoppedTeamLaunchSelection(
   }
   return result.selection;
 }
-export function showStoppedTeamLaunchHold(error: unknown): void {
+/**
+ * Explains why the team was not moved. With `recreate` a permanent refusal also offers to create the
+ * team again with the same settings (tasks and messages stay in the old team).
+ */
+export function showStoppedTeamLaunchHold(error: unknown, recreate?: () => void): void {
+  const message = error instanceof Error ? error.message : launchHoldText('importUnavailable');
+  if (error instanceof StoppedTeamLaunchHold && error.recreatable && recreate) {
+    const t = getAppTranslator('team');
+    void confirm({
+      title: launchHoldText('title'),
+      message: `${message} ${t('stoppedImport.recreateNote')}`,
+      confirmLabel: t('stoppedImport.recreateConfirm'),
+      cancelLabel: launchHoldText('close'),
+      variant: 'danger',
+    }).then((accepted) => {
+      if (accepted) recreate();
+    });
+    return;
+  }
   void confirm({
     title: launchHoldText('title'),
-    message: error instanceof Error ? error.message : launchHoldText('importUnavailable'),
+    message,
     confirmLabel: launchHoldText('close'),
     variant: 'danger',
   });

@@ -3485,16 +3485,23 @@
     "retryConfirm": "Erneut versuchen",
     "retryCancel": "Schließen",
     "outcomeUnknown": "Es konnte nicht bestätigt werden, ob das Team zu Host verschoben wurde. Es wurde nichts gestartet. Öffne den Start-Dialog erneut, um es zu prüfen.",
-    "liveProcess": "Dieses Team kann noch nicht zu Host verschoben werden: Der vorherige Lauf ist möglicherweise noch aktiv, ein anderes Agent Teams-Fenster ist geöffnet oder laufende Prozesse konnten nicht geprüft werden. Warte, bis das Team fertig ist, schließe andere App-Fenster und starte es dann erneut.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Dieses Team kann noch nicht zu Host verschoben werden: Der vorherige Lauf ist möglicherweise noch aktiv, ein anderes Agent Teams-Fenster ist geöffnet oder laufende Prozesse konnten nicht geprüft werden. Warte, bis das Team fertig ist, schließe andere App-Fenster und starte es dann erneut.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Dieses Team kann nicht zu Host verschoben werden, da einige seiner Daten noch nicht unterstützt werden. Die Dateien des Teams bleiben unverändert.",
       "invalid": "Dieses Team kann nicht zu Host verschoben werden, da einige seiner Dateien beschädigt oder unvollständig sind. Die Dateien des Teams bleiben unverändert.",
       "sourceChanged": "Die Dateien des Teams haben sich während des Verschiebens zu Host geändert. Öffne den Start-Dialog erneut, um es noch einmal zu versuchen.",
-      "ownerActive": "Host schließt noch einen anderen Vorgang für dieses Team ab. Warte einen Moment und öffne dann den Start-Dialog erneut.",
-      "commandUnknown": "Host konnte das frühere Verschieben dieses Teams nicht finden. Öffne den Start-Dialog erneut, um den Status zu prüfen.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "Die Dateien des Teams konnten nicht gelesen werden. Stelle sicher, dass sie zugänglich sind, und öffne dann den Start-Dialog erneut.",
-      "paused": "Das Verschieben dieses Teams zu Host ist pausiert. Öffne den Start-Dialog erneut, um den Status zu prüfen.",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "Beim Verschieben dieses Teams zu Host ist ein Fehler aufgetreten. Die Dateien des Teams bleiben unverändert. Öffne den Start-Dialog erneut, um es noch einmal zu versuchen."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

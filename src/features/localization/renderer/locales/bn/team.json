@@ -3485,16 +3485,23 @@
     "retryConfirm": "আবার চেষ্টা করুন",
     "retryCancel": "বন্ধ করুন",
     "outcomeUnknown": "টিমটি Host-এ সরানো হয়েছে কি না তা নিশ্চিত করা যায়নি। কিছুই চালু করা হয়নি। যাচাই করতে আবার চালু করুন খুলুন।",
-    "liveProcess": "এই টিমকে এখনও Host-এ সরানো যাচ্ছে না: এর আগের রান হয়তো এখনও সক্রিয়, Agent Teams-এর অন্য কোনো উইন্ডো খোলা থাকতে পারে, অথবা চলমান প্রসেসগুলো যাচাই করা যায়নি। টিমের কাজ শেষ হওয়া পর্যন্ত অপেক্ষা করুন, অ্যাপের অন্য উইন্ডোগুলো বন্ধ করুন, তারপর আবার চালু করুন।",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "এই টিমকে এখনও Host-এ সরানো যাচ্ছে না: এর আগের রান হয়তো এখনও সক্রিয়, Agent Teams-এর অন্য কোনো উইন্ডো খোলা থাকতে পারে, অথবা চলমান প্রসেসগুলো যাচাই করা যায়নি। টিমের কাজ শেষ হওয়া পর্যন্ত অপেক্ষা করুন, অ্যাপের অন্য উইন্ডোগুলো বন্ধ করুন, তারপর আবার চালু করুন।",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "এই টিমের কিছু ডেটা এখনও সমর্থিত নয়, তাই একে Host-এ সরানো যাচ্ছে না। টিমের ফাইলগুলো অপরিবর্তিত থাকে।",
       "invalid": "এই টিমের কিছু ফাইল ক্ষতিগ্রস্ত বা অসম্পূর্ণ, তাই একে Host-এ সরানো যাচ্ছে না। টিমের ফাইলগুলো অপরিবর্তিত থাকে।",
       "sourceChanged": "Host-এ সরানোর সময় টিমের ফাইলগুলো বদলে গেছে। আবার চেষ্টা করতে আবার চালু করুন খুলুন।",
-      "ownerActive": "Host এখনও এই টিমের জন্য অন্য একটি কাজ শেষ করছে। একটু অপেক্ষা করুন, তারপর আবার চালু করুন খুলুন।",
-      "commandUnknown": "Host এই টিমকে আগে সরানোর প্রক্রিয়াটি খুঁজে পায়নি। এর অবস্থা যাচাই করতে আবার চালু করুন খুলুন।",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "টিমের ফাইলগুলো পড়া যায়নি। সেগুলো অ্যাক্সেসযোগ্য কি না নিশ্চিত করুন, তারপর আবার চালু করুন খুলুন।",
-      "paused": "এই টিমকে Host-এ সরানোর প্রক্রিয়া বিরতিতে আছে। এর অবস্থা যাচাই করতে আবার চালু করুন খুলুন।",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "এই টিমকে Host-এ সরানোর সময় কিছু ভুল হয়েছে। টিমের ফাইলগুলো অপরিবর্তিত থাকে। আবার চেষ্টা করতে আবার চালু করুন খুলুন।"
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

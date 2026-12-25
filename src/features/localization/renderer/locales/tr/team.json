@@ -3485,16 +3485,23 @@
     "retryConfirm": "Tekrar dene",
     "retryCancel": "Kapat",
     "outcomeUnknown": "Ekibin Host'a taşınıp taşınmadığı doğrulanamadı. Hiçbir şey başlatılmadı. Kontrol etmek için Başlat'ı yeniden açın.",
-    "liveProcess": "Bu ekip henüz Host'a taşınamıyor: önceki çalışması hâlâ etkin olabilir, başka bir Agent Teams penceresi açık olabilir veya çalışan işlemler kontrol edilemedi. Ekibin bitirmesini bekleyin, diğer uygulama pencerelerini kapatın ve ardından ekibi yeniden başlatın.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Bu ekip henüz Host'a taşınamıyor: önceki çalışması hâlâ etkin olabilir, başka bir Agent Teams penceresi açık olabilir veya çalışan işlemler kontrol edilemedi. Ekibin bitirmesini bekleyin, diğer uygulama pencerelerini kapatın ve ardından ekibi yeniden başlatın.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Bu ekip Host'a taşınamıyor çünkü bazı verileri henüz desteklenmiyor. Ekibin dosyaları değişmeden kalır.",
       "invalid": "Bu ekip Host'a taşınamıyor çünkü bazı dosyaları hasarlı veya eksik. Ekibin dosyaları değişmeden kalır.",
       "sourceChanged": "Ekibin dosyaları Host'a taşınırken değişti. Yeniden denemek için Başlat'ı tekrar açın.",
-      "ownerActive": "Host bu ekip için hâlâ başka bir işlemi tamamlıyor. Biraz bekleyin, ardından Başlat'ı yeniden açın.",
-      "commandUnknown": "Host bu ekibin önceki taşınmasını bulamadı. Durumunu kontrol etmek için Başlat'ı yeniden açın.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "Ekibin dosyaları okunamadı. Erişilebilir olduklarından emin olun, ardından Başlat'ı yeniden açın.",
-      "paused": "Bu ekibin Host'a taşınması duraklatıldı. Durumunu kontrol etmek için Başlat'ı yeniden açın.",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "Bu ekip Host'a taşınırken bir sorun oluştu. Ekibin dosyaları değişmeden kalır. Yeniden denemek için Başlat'ı tekrar açın."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

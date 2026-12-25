@@ -3485,16 +3485,23 @@
     "retryConfirm": "Thử lại",
     "retryCancel": "Đóng",
     "outcomeUnknown": "Không thể xác nhận đội ngũ đã được chuyển sang Host hay chưa. Chưa có gì được khởi chạy. Hãy mở lại Khởi chạy để kiểm tra.",
-    "liveProcess": "Chưa thể chuyển đội ngũ này sang Host: lần chạy trước có thể vẫn đang hoạt động, có thể đang mở một cửa sổ Agent Teams khác, hoặc không thể kiểm tra các tiến trình đang chạy. Hãy đợi đội ngũ hoàn tất, đóng các cửa sổ ứng dụng khác rồi khởi chạy lại.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Chưa thể chuyển đội ngũ này sang Host: lần chạy trước có thể vẫn đang hoạt động, có thể đang mở một cửa sổ Agent Teams khác, hoặc không thể kiểm tra các tiến trình đang chạy. Hãy đợi đội ngũ hoàn tất, đóng các cửa sổ ứng dụng khác rồi khởi chạy lại.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Không thể chuyển đội ngũ này sang Host vì một số dữ liệu của nó chưa được hỗ trợ. Các tệp của đội ngũ vẫn giữ nguyên.",
       "invalid": "Không thể chuyển đội ngũ này sang Host vì một số tệp của nó bị hỏng hoặc không đầy đủ. Các tệp của đội ngũ vẫn giữ nguyên.",
       "sourceChanged": "Các tệp của đội ngũ đã thay đổi trong khi đang chuyển sang Host. Hãy mở lại Khởi chạy để thử lại.",
-      "ownerActive": "Host vẫn đang hoàn tất một thao tác khác cho đội ngũ này. Hãy đợi một chút rồi mở lại Khởi chạy.",
-      "commandUnknown": "Host không tìm thấy lần chuyển trước đó của đội ngũ này. Hãy mở lại Khởi chạy để kiểm tra trạng thái.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "Không thể đọc các tệp của đội ngũ. Hãy đảm bảo có thể truy cập chúng rồi mở lại Khởi chạy.",
-      "paused": "Việc chuyển đội ngũ này sang Host đang tạm dừng. Hãy mở lại Khởi chạy để kiểm tra trạng thái.",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "Đã xảy ra sự cố khi chuyển đội ngũ này sang Host. Các tệp của đội ngũ vẫn giữ nguyên. Hãy mở lại Khởi chạy để thử lại."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

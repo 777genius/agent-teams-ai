@@ -752,9 +752,8 @@ export const TeamListView = memo(function TeamListView({
     [openTeamsCreationPage, t]
   );
 
-  const handleCopyTeam = useCallback(
-    (teamName: string, e: React.MouseEvent) => {
-      e.stopPropagation();
+  const copyTeam = useCallback(
+    (teamName: string) => {
       void (async () => {
         try {
           const uniqueName = generateCopiedTeamName(teamName, teams);
@@ -805,6 +804,13 @@ export const TeamListView = memo(function TeamListView({
     },
     [teams, openCopiedTeam]
   );
+  const handleCopyTeam = useCallback(
+    (teamName: string, e: React.MouseEvent) => {
+      e.stopPropagation();
+      copyTeam(teamName);
+    },
+    [copyTeam]
+  );
 
   const handleStopTeam = useCallback(
     async (teamName: string, e: React.MouseEvent) => {
@@ -839,7 +845,7 @@ export const TeamListView = memo(function TeamListView({
     launchDialogDefaultPath,
     launchDialogProjectPermissionTeamName,
     handleLaunchTeam,
-  } = useExistingTeamLaunchDialog(fetchTeams);
+  } = useExistingTeamLaunchDialog(fetchTeams, copyTeam);
 
   const handleLaunchSubmit = useCallback(
     async (request: TeamLaunchRequest) => {

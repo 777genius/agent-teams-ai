@@ -3485,16 +3485,23 @@
     "retryConfirm": "Tentar novamente",
     "retryCancel": "Fechar",
     "outcomeUnknown": "Não foi possível confirmar se a equipa foi transferida para o Host. Nada foi iniciado. Abra Iniciar novamente para verificar.",
-    "liveProcess": "Esta equipa ainda não pode ser transferida para o Host: a execução anterior pode ainda estar ativa, outra janela do Agent Teams pode estar aberta ou não foi possível verificar os processos em execução. Aguarde que a equipa termine, feche as outras janelas da aplicação e inicie-a novamente.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Esta equipa ainda não pode ser transferida para o Host: a execução anterior pode ainda estar ativa, outra janela do Agent Teams pode estar aberta ou não foi possível verificar os processos em execução. Aguarde que a equipa termine, feche as outras janelas da aplicação e inicie-a novamente.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Esta equipa não pode ser transferida para o Host porque alguns dos seus dados ainda não são suportados. Os ficheiros da equipa permanecem inalterados.",
       "invalid": "Esta equipa não pode ser transferida para o Host porque alguns dos seus ficheiros estão danificados ou incompletos. Os ficheiros da equipa permanecem inalterados.",
       "sourceChanged": "Os ficheiros da equipa mudaram durante a transferência para o Host. Abra Iniciar novamente para tentar de novo.",
-      "ownerActive": "O Host ainda está a concluir outra operação para esta equipa. Aguarde um momento e abra Iniciar novamente.",
-      "commandUnknown": "O Host não encontrou a transferência anterior desta equipa. Abra Iniciar novamente para verificar o estado.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "Não foi possível ler os ficheiros da equipa. Certifique-se de que estão acessíveis e abra Iniciar novamente.",
-      "paused": "A transferência desta equipa para o Host está em pausa. Abra Iniciar novamente para verificar o estado.",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "Ocorreu um problema ao transferir esta equipa para o Host. Os ficheiros da equipa permanecem inalterados. Abra Iniciar novamente para tentar de novo."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

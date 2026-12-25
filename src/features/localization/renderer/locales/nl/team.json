@@ -3485,16 +3485,23 @@
     "retryConfirm": "Opnieuw proberen",
     "retryCancel": "Sluiten",
     "outcomeUnknown": "Kon niet bevestigen of het team naar Host is verplaatst. Er is niets gestart. Open Starten opnieuw om dit te controleren.",
-    "liveProcess": "Dit team kan nog niet naar Host worden verplaatst: de vorige run is mogelijk nog actief, er is mogelijk een ander Agent Teams-venster open, of lopende processen konden niet worden gecontroleerd. Wacht tot het team klaar is, sluit andere app-vensters en start het daarna opnieuw.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Dit team kan nog niet naar Host worden verplaatst: de vorige run is mogelijk nog actief, er is mogelijk een ander Agent Teams-venster open, of lopende processen konden niet worden gecontroleerd. Wacht tot het team klaar is, sluit andere app-vensters en start het daarna opnieuw.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Dit team kan niet naar Host worden verplaatst omdat sommige gegevens nog niet worden ondersteund. De bestanden van het team blijven ongewijzigd.",
       "invalid": "Dit team kan niet naar Host worden verplaatst omdat sommige bestanden beschadigd of onvolledig zijn. De bestanden van het team blijven ongewijzigd.",
       "sourceChanged": "De bestanden van het team zijn gewijzigd tijdens het verplaatsen naar Host. Open Starten opnieuw om het nog eens te proberen.",
-      "ownerActive": "Host rondt nog een andere bewerking voor dit team af. Wacht even en open Starten daarna opnieuw.",
-      "commandUnknown": "Host kon de eerdere verplaatsing van dit team niet vinden. Open Starten opnieuw om de status te controleren.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "De bestanden van het team konden niet worden gelezen. Zorg dat ze toegankelijk zijn en open Starten daarna opnieuw.",
-      "paused": "Het verplaatsen van dit team naar Host is gepauzeerd. Open Starten opnieuw om de status te controleren.",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "Er ging iets mis bij het verplaatsen van dit team naar Host. De bestanden van het team blijven ongewijzigd. Open Starten opnieuw om het nog eens te proberen."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

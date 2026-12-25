@@ -3485,16 +3485,23 @@
     "retryConfirm": "మళ్లీ ప్రయత్నించు",
     "retryCancel": "మూసివేయి",
     "outcomeUnknown": "టీమ్ Host కు తరలించబడిందో లేదో నిర్ధారించలేకపోయాము. ఏదీ లాంచ్ కాలేదు. తనిఖీ చేయడానికి లాంచ్‌ను మళ్లీ తెరవండి.",
-    "liveProcess": "ఈ టీమ్‌ను ఇంకా Host కు తరలించలేము: దాని మునుపటి రన్ ఇంకా యాక్టివ్‌గా ఉండవచ్చు, మరో Agent Teams విండో తెరిచి ఉండవచ్చు, లేదా నడుస్తున్న ప్రాసెస్‌లను తనిఖీ చేయలేకపోయాము. టీమ్ పూర్తయ్యే వరకు వేచి ఉండి, ఇతర యాప్ విండోలను మూసివేసి, ఆపై దాన్ని మళ్లీ లాంచ్ చేయండి.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "ఈ టీమ్‌ను ఇంకా Host కు తరలించలేము: దాని మునుపటి రన్ ఇంకా యాక్టివ్‌గా ఉండవచ్చు, మరో Agent Teams విండో తెరిచి ఉండవచ్చు, లేదా నడుస్తున్న ప్రాసెస్‌లను తనిఖీ చేయలేకపోయాము. టీమ్ పూర్తయ్యే వరకు వేచి ఉండి, ఇతర యాప్ విండోలను మూసివేసి, ఆపై దాన్ని మళ్లీ లాంచ్ చేయండి.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "ఈ టీమ్ డేటాలో కొంత ఇంకా మద్దతు లేనందున దీన్ని Host కు తరలించలేము. టీమ్ ఫైల్‌లు మారకుండా ఉంటాయి.",
       "invalid": "ఈ టీమ్ ఫైల్‌లలో కొన్ని పాడైనందున లేదా అసంపూర్ణంగా ఉన్నందున దీన్ని Host కు తరలించలేము. టీమ్ ఫైల్‌లు మారకుండా ఉంటాయి.",
       "sourceChanged": "Host కు తరలిస్తున్నప్పుడు టీమ్ ఫైల్‌లు మారాయి. మళ్లీ ప్రయత్నించడానికి లాంచ్‌ను మళ్లీ తెరవండి.",
-      "ownerActive": "Host ఇంకా ఈ టీమ్ కోసం మరో ఆపరేషన్‌ను పూర్తి చేస్తోంది. కాసేపు వేచి ఉండి, ఆపై లాంచ్‌ను మళ్లీ తెరవండి.",
-      "commandUnknown": "ఈ టీమ్ మునుపటి తరలింపును Host కనుగొనలేకపోయింది. దాని స్థితిని తనిఖీ చేయడానికి లాంచ్‌ను మళ్లీ తెరవండి.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "టీమ్ ఫైల్‌లను చదవలేకపోయాము. అవి అందుబాటులో ఉన్నాయని నిర్ధారించుకుని, ఆపై లాంచ్‌ను మళ్లీ తెరవండి.",
-      "paused": "ఈ టీమ్‌ను Host కు తరలించడం పాజ్ చేయబడింది. దాని స్థితిని తనిఖీ చేయడానికి లాంచ్‌ను మళ్లీ తెరవండి.",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "ఈ టీమ్‌ను Host కు తరలిస్తున్నప్పుడు ఏదో తప్పు జరిగింది. టీమ్ ఫైల్‌లు మారకుండా ఉంటాయి. మళ్లీ ప్రయత్నించడానికి లాంచ్‌ను మళ్లీ తెరవండి."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

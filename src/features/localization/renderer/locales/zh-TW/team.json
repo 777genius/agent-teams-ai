@@ -3937,16 +3937,23 @@
     "retryConfirm": "重試",
     "retryCancel": "關閉",
     "outcomeUnknown": "無法確認團隊是否已移轉到 Host。未啟動任何內容。請重新開啟「啟動」進行檢查。",
-    "liveProcess": "此團隊暫時無法移轉到 Host：它先前的執行可能仍在進行，可能還開著另一個 Agent Teams 視窗，或無法檢查正在執行的處理程序。請等待團隊完成並關閉其他應用程式視窗，然後重新啟動它。",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "此團隊暫時無法移轉到 Host：它先前的執行可能仍在進行，可能還開著另一個 Agent Teams 視窗，或無法檢查正在執行的處理程序。請等待團隊完成並關閉其他應用程式視窗，然後重新啟動它。",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "此團隊無法移轉到 Host，因為它的部分資料尚不受支援。團隊檔案保持不變。",
       "invalid": "此團隊無法移轉到 Host，因為它的部分檔案已損壞或不完整。團隊檔案保持不變。",
       "sourceChanged": "團隊檔案在移轉到 Host 期間發生變更。請重新開啟「啟動」以重試。",
-      "ownerActive": "Host 仍在完成此團隊的另一項操作。請稍候，然後重新開啟「啟動」。",
-      "commandUnknown": "Host 找不到此團隊先前的移轉紀錄。請重新開啟「啟動」檢查其狀態。",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "無法讀取團隊檔案。請確認檔案可以存取，然後重新開啟「啟動」。",
-      "paused": "此團隊移轉到 Host 的過程已暫停。請重新開啟「啟動」檢查其狀態。",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "移轉此團隊到 Host 時發生問題。團隊檔案保持不變。請重新開啟「啟動」以重試。"
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

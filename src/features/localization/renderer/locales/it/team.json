@@ -3485,16 +3485,23 @@
     "retryConfirm": "Riprova",
     "retryCancel": "Chiudi",
     "outcomeUnknown": "Impossibile confermare se il team è stato spostato su Host. Non è stato avviato nulla. Apri di nuovo Avvia per verificare.",
-    "liveProcess": "Questo team non può ancora essere spostato su Host: l'esecuzione precedente potrebbe essere ancora attiva, potrebbe esserci un'altra finestra di Agent Teams aperta oppure non è stato possibile controllare i processi in esecuzione. Attendi che il team finisca, chiudi le altre finestre dell'app e avvialo di nuovo.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Questo team non può ancora essere spostato su Host: l'esecuzione precedente potrebbe essere ancora attiva, potrebbe esserci un'altra finestra di Agent Teams aperta oppure non è stato possibile controllare i processi in esecuzione. Attendi che il team finisca, chiudi le altre finestre dell'app e avvialo di nuovo.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Questo team non può essere spostato su Host perché alcuni dei suoi dati non sono ancora supportati. I file del team restano invariati.",
       "invalid": "Questo team non può essere spostato su Host perché alcuni dei suoi file sono danneggiati o incompleti. I file del team restano invariati.",
       "sourceChanged": "I file del team sono cambiati durante lo spostamento su Host. Apri di nuovo Avvia per riprovare.",
-      "ownerActive": "Host sta ancora completando un'altra operazione per questo team. Attendi un momento, poi apri di nuovo Avvia.",
-      "commandUnknown": "Host non ha trovato lo spostamento precedente di questo team. Apri di nuovo Avvia per verificarne lo stato.",
+      "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+      "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
       "sourceUnreadable": "Impossibile leggere i file del team. Assicurati che siano accessibili, poi apri di nuovo Avvia.",
-      "paused": "Lo spostamento di questo team su Host è in pausa. Apri di nuovo Avvia per verificarne lo stato.",
+      "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
       "unknown": "Si è verificato un problema durante lo spostamento di questo team su Host. I file del team restano invariati. Apri di nuovo Avvia per riprovare."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }
