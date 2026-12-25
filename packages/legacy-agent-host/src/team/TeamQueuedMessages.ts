@@ -38,7 +38,7 @@ export class TeamQueuedMessages {
       if (!intents.length) return []; // Imported/history-only rows have no proven Host queue admission and cannot be discarded here.
       if (intents.length !== 1) throw new TeamOwnerError('hold');
       const intent = intents[0]!, receipt = receipts.find(entry => entry.commandId === intent.commandId);
-      if (!receipt || receipt.phase !== 'completed' ||
+      if (receipt?.phase !== 'completed' ||
         intent.inputId !== intent.deliveryId || intent.binding.backendId !== this.options.binding.backendId ||
         intent.binding.teamId !== this.options.binding.teamId || intent.binding.teamName !== this.options.binding.teamName) throw new TeamOwnerError('hold');
       const original = receipt.result && typeof receipt.result === 'object' && !Array.isArray(receipt.result) ? receipt.result.message : undefined;
