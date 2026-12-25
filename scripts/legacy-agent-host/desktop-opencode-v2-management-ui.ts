@@ -94,7 +94,8 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
       assert.ok(current.length <= 1, 'one original command per Settings intent');
       const selected = current[0];
       if (selected && !selected.resourceHeld && (selected.phase === 'completed' ||
-          selected.kind === 'credential.set' && selected.phase === 'held' && selected.terminalRejection === true)) {
+          selected.kind === 'credential.set' && selected.phase === 'held' &&
+            (selected.terminalRejection === true || selected.failure !== undefined))) {
         let intentComplete = true;
         if (step === 'global-default' || step === 'project-default') {
           assert.ok(Date.now() < deadline, 'original default intent remains within its deadline');
@@ -130,7 +131,10 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
     if (step === 'reject-key') {
       assert.equal(receipt.kind, 'credential.set'); assert.equal(receipt.phase, 'held');
       if (receipt.kind !== 'credential.set') throw new Error('Original credential receipt unavailable');
-      assert.equal(receipt.terminalRejection, true);
+      // A first rejected key is final and removed again: its cause and the earlier key's fate are recorded.
+      assert.equal(receipt.terminalRejection, undefined);
+      assert.equal(receipt.failure, 'verification-rejected');
+      assert.equal(receipt.previousKey, 'none');
       assert.equal(receipt.openCodeV2?.phase, 'probe-completed');
       assert.equal(receipt.openCodeV2.verification?.ok, false);
     } else {
@@ -228,7 +232,7 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
     const error = document.querySelector('[data-testid="runtime-provider-setup-submit-error"]');
     return Boolean(error) && !/The new credential was not kept|the new credential is removed|the previous connection is restored/i.test(error.textContent ?? '');
   })()`, 'original key rejection visible');
-  assert.deepEqual(await privateJson(fixture.v2Management.authPath), { [desktopV2ProviderId]: { type: 'api', key: desktopV2RejectedKey } });
+  assert.deepEqual(await privateJson(fixture.v2Management.authPath), {});
   proof.rejectionScreenshot = await screenshot('ui-v2-management-rejected-key.png');
   await replace(cdp, ui, input, desktopV2SelectedKey, 'replacement TEST key');
   await originalStep('connect-key', `${directoryRow} form button[type="submit"]`, 'submit replacement TEST key once');
@@ -302,7 +306,7 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
   proof.modelRequests = model.requests;
   proof.preferences = finalPreferences.map((value, index) => ({ scope: ['global', 'project', 'other'][index], sha256: value?.sha256 ?? null,
     defaultModelId: value?.value.defaultModelId ?? null }));
-  proof.credentials = { authSha256, rejectedKeyRetainedUntilExplicitReplacement: true, successfulReplacementVerified: true };
+  proof.credentials = { authSha256, rejectedKeyRemoved: true, successfulReplacementVerified: true };
   proof.reloadedScreenshot = await screenshot('ui-v2-management-reloaded.png');
   await options.observeNative();
   proof.visualReview = 'original screenshots retained for independent inspection';

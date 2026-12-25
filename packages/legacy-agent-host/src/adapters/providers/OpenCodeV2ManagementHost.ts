@@ -419,6 +419,9 @@ export class OpenCodeV2ManagementHost {
     });
   }
 
+  /** The native server answered; a later failure is not a failure to start. */
+  get started(): boolean { return this.ready !== undefined; }
+
   /**
    * Removes the retained key namespaces once the server is confirmed stopped. Only the exact
    * directories this host created are removed; any identity mismatch leaves everything in place.
