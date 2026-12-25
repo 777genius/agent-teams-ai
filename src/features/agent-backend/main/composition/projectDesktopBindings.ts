@@ -1,5 +1,7 @@
 import { crossTeamTeamResourceRef } from '@agent-teams/legacy-agent-host/cross-team';
 
+import { legacyStoppedSourceOwnerId } from '../infrastructure/stopped-import/captureLegacyStoppedSource';
+
 import type { BackendConnectionSnapshot } from '../../contracts/connections';
 import type { BackendOwnerRouter } from '../application/BackendOwnerRouter';
 import type { DesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
@@ -15,9 +17,20 @@ export function projectDesktopBindings(input: {
   retired: ReadonlySet<string>;
 }): BackendConnectionSnapshot {
   const { contextId, state, sealed, unavailableReason, router } = input;
+  const imported =
+    state !== 'ready' || sealed || !router
+      ? []
+      : input.definitions.flatMap((entry) =>
+          entry.contextId === contextId && entry.importedFrom ? [entry.importedFrom] : []
+        );
+  const sourceOwnerId = imported.length ? legacyStoppedSourceOwnerId(contextId) : undefined;
+  const importedTeamNames = imported
+    .filter((source) => source.sourceOwnerId === sourceOwnerId)
+    .map((source) => source.teamName);
   return {
     state: sealed ? 'shutting-down' : state,
     ...(!sealed && state === 'hold' && unavailableReason ? { unavailableReason } : {}),
+    ...(importedTeamNames.length ? { importedTeamNames } : {}),
     bindings:
       state !== 'ready' || sealed || !router
         ? []

@@ -9,6 +9,14 @@ function row(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/** Legacy rows a list may show: reserved Host keys and Teams already copied to Host are left out. */
+export function visibleLegacyRows<T extends { teamName: string }>(
+  rows: T[],
+  imported: ReadonlySet<string>
+): T[] {
+  return rows.filter((row) => !isHostTeamSelectionKey(row.teamName) && !imported.has(row.teamName));
+}
+
 /** Existing TeamsAPI has both positional and request-shaped Team destinations. */
 export function hasHostTeamDestination(method: PropertyKey, argument: unknown): boolean {
   if (isHostTeamSelectionKey(argument) || isHostTeamRunId(argument)) return true;

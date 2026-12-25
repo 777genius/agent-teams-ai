@@ -81,6 +81,8 @@ export const teamRegistryRecordSchema = z
       .max(64 * 1024)
       .optional(),
     color: z.string().max(256).optional(),
+    /** The legacy Team this record was copied from; its original files stay in place. */
+    importedFrom: z.object({ sourceOwnerId: id, teamName: segment }).strict().optional(),
     members: z.array(z.object({ memberId: segment, label: segment }).strict()).max(256),
     binding: z
       .object({

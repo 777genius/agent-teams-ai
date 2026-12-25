@@ -9,6 +9,9 @@ import { LegacyStoppedImportHold } from './createLegacyStoppedTeamSource';
 import type { CapturedLegacyStoppedSource } from './createLegacyStoppedTeamSource';
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+/** Names the legacy roots in use now; Teams of another root never match it. */
+export const legacyStoppedSourceOwnerId = (contextId: string): string =>
+  hash([contextId, getTeamsBasePath(), getTasksBasePath(), getAppDataPath()]);
 /** Existing local service roots only; capture immutable directory identity before the first await. */
 export function captureLegacyStoppedSource(
   teamName: string,
@@ -26,7 +29,7 @@ export function captureLegacyStoppedSource(
     return [stat.dev, stat.ino, stat.birthtimeMs];
   };
   const original = identity(),
-    sourceOwnerId = hash([contextId, teams, tasks, app]);
+    sourceOwnerId = legacyStoppedSourceOwnerId(contextId);
   return {
     sourceOwnerId,
     sourceId: hash([sourceOwnerId, teamName, original]),

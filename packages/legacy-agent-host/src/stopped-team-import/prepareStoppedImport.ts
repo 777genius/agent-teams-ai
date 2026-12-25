@@ -35,6 +35,13 @@ export interface ImportIntent {
   children?: ImportIntent[];
   familyCommandId?: string;
 }
+/** The published record names its legacy original, so Desktop can show the two as one Team. */
+export function importedRecord(
+  intent: Pick<ImportIntent, 'record'> & { snapshot: Pick<StoppedTeamSnapshot, 'header'> }
+): TeamRegistryRecord {
+  const { sourceOwnerId, sourceTeamName } = intent.snapshot.header;
+  return { ...intent.record, importedFrom: { sourceOwnerId, teamName: sourceTeamName } };
+}
 /** Pure construction of the existing immutable publication; no new writer or authority. */
 export function prepareStoppedImport(
   options: Pick<StoppedImportOptions, 'ownerId' | 'profileId' | 'principalId' | 'root'>,

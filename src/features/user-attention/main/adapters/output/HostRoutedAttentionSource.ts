@@ -87,7 +87,8 @@ export class HostRoutedAttentionSource implements AttentionSourcePort {
       rows.delete(child);
     }
     this.host.assertCurrent();
-    return [...legacy, ...rows.values()];
+    const { importedTeamNames } = this.host;
+    return [...legacy.filter((row) => !importedTeamNames.has(row.teamName)), ...rows.values()];
   }
 
   private selected(selection: string): CapturedHostTeamReads {
