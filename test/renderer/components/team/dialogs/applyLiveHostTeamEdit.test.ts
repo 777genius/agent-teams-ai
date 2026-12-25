@@ -127,9 +127,9 @@ describe('applyLiveHostTeamEdit races and interruptions', () => {
       return { name: memberName, configuredSettingsFingerprint: 'f'.repeat(64) };
     });
     const saved = f.teams.getSavedRequest.getMockImplementation()!;
-    f.teams.getSavedRequest.mockImplementation(async (team: string) => {
+    f.teams.getSavedRequest.mockImplementation(async () => {
       order.push('saved');
-      return saved(team);
+      return saved();
     });
     await f.run();
     const update = order.lastIndexOf('target');
