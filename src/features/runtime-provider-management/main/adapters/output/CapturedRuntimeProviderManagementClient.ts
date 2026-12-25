@@ -19,11 +19,11 @@ import {
   CapturedCredentialVerificationRejected,
   CapturedProviderCredentials,
 } from './CapturedProviderCredentials';
-import { CapturedProviderOAuth } from './CapturedProviderOAuth';
 import {
   CapturedCredentialInputInvalid,
   describeCapturedProviderFailure,
 } from './capturedProviderFailure';
+import { CapturedProviderOAuth } from './CapturedProviderOAuth';
 import { DIRECTORY_PAGE_BOUNDS, MODEL_PAGE_BOUNDS, pageManagementRows } from './pageManagementRows';
 import { withCapturedClaudeAuthentication } from './withCapturedClaudeAuthentication';
 import { withCapturedOpenCodeAccounts } from './withCapturedOpenCodeAccounts';
