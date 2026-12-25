@@ -239,7 +239,9 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
             runtimeDigest(a.selected.binding) === initialDigest)
       ) ||
       row.restorations?.some(
-        (r) => runtimeDigest(r.member.restore?.sourceBinding) === initialDigest
+        (r) =>
+          runtimeDigest(r.member.restore?.sourceBinding) === initialDigest ||
+          (r.replaces !== undefined && runtimeDigest(r.replaces) === initialDigest)
       );
     if (!originalKnown || (!member.restore && !selectedAction && bindingDigest !== initialDigest))
       throw new TeamOwnerError('hold');

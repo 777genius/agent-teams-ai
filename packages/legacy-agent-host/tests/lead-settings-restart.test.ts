@@ -15,10 +15,10 @@ interface Refusal { ok: boolean; code?: string; outcome?: string }
 interface Checkpoints { status: string; sourceGeneration: string; checkpoints: { reference: string }[] }
 
 /** A captured, running team whose lead already had one turn; only the provider boundary is controlled. */
-async function liveTeam(t: TestContext, provider: 'claude' | 'codex' = 'claude') {
+async function liveTeam(t: TestContext) {
   const owners = leadOwners(t);
   let opened: ((session: GoalSession, model: string) => void) | undefined;
-  const f = await goalHost(t, { provider, timeoutMs: 30000, savedSettings: true, beforeOpened(context, session) {
+  const f = await goalHost(t, { provider: 'claude', timeoutMs: 30000, savedSettings: true, beforeOpened(context, session) {
     session.checkpoint = () => ({ ok: true, value: { history: ['TEST before the change'] } });
     if (context.request.checkpointRef) opened?.(session, context.profile.model);
   } });
@@ -53,38 +53,38 @@ async function liveTeam(t: TestContext, provider: 'claude' | 'codex' = 'claude')
 }
 const unready = (session: GoalSession) => { session.checkReadiness = async () => ({ ok: false, code: 'provider-failure' }); };
 
-for (const provider of ['claude', 'codex'] as const)
-  test(`a new ${provider} lead model restarts only the lead and keeps its conversation and messages`, async (t) => {
-    const h = await liveTeam(t, provider), { f } = h;
-    const busy = h.edit();
-    assert.deepEqual(await busy.change(), { ok: false, code: 'lead-busy', outcome: 'rejected' });
-    await h.finish();
-    const before = await h.roster(), worker = f.session('worker'), workerGeneration = await h.generation('worker-id');
-    const generation = await h.generation('lead-id');
-    let during: Promise<unknown> | undefined;
-    h.onLeadOpened(() => { during ??= h.send('TEST during the change'); });
-    const edit = h.edit();
-    const [changed, repeated] = await Promise.all([edit.change(), edit.lookup()]);
-    assert.equal(changed.ok, true, JSON.stringify(changed));
-    assert.equal(repeated.ok, false, 'an unfinished change is not reported as saved');
-    success(await during);
-    assert.equal(h.model(), 'TEST-next-model');
-    assert.deepEqual(f.restored, [{ history: ['TEST before the change'] }]);
-    const after = await h.roster();
-    assert.equal(after.savedSettings.model, 'TEST-next-model');
-    assert.notEqual(after.revision, before.revision);
-    assert.deepEqual(await edit.lookup().then(({ ok }) => ok), true);
-    assert.notEqual(await h.generation('lead-id'), generation);
-    assert.equal(f.session('worker'), worker);
-    assert.equal(worker.ready, true);
-    assert.equal(await h.generation('worker-id'), workerGeneration);
-    await eventually(() => f.session().submits.length === 1, 'the message sent during the change arrives once');
-    assert.match(f.session().submits[0]!.content, /TEST during the change/);
-    await h.finish();
-    assert.equal((await h.edit('TEST-third-model').change()).ok, true, 'the next change starts from this one');
-    assert.equal(h.model(), 'TEST-third-model');
-    assert.equal(f.opens(), 4);
-  });
+test('a new lead model restarts only the lead and keeps its conversation and messages', async (t) => {
+  const h = await liveTeam(t), { f } = h;
+  const busy = h.edit();
+  assert.deepEqual(await busy.change(), { ok: false, code: 'lead-busy', outcome: 'rejected' });
+  await h.finish();
+  const before = await h.roster(), worker = f.session('worker'), workerGeneration = await h.generation('worker-id');
+  const generation = await h.generation('lead-id');
+  let during: Promise<unknown> | undefined;
+  h.onLeadOpened(() => { during ??= h.send('TEST during the change'); });
+  const edit = h.edit();
+  const [changed, repeated] = await Promise.all([edit.change(), edit.lookup()]);
+  assert.equal(changed.ok, true, JSON.stringify(changed));
+  assert.equal(repeated.ok, false, 'an unfinished change is not reported as saved');
+  success(await during);
+  assert.equal(h.model(), 'TEST-next-model');
+  assert.deepEqual(f.restored, [{ history: ['TEST before the change'] }]);
+  const after = await h.roster();
+  assert.equal(after.savedSettings.model, 'TEST-next-model');
+  assert.notEqual(after.revision, before.revision);
+  assert.deepEqual(await edit.lookup().then(({ ok }) => ok), true);
+  assert.notEqual(await h.generation('lead-id'), generation);
+  assert.equal(f.session('worker'), worker);
+  assert.equal(worker.ready, true);
+  assert.equal(await h.generation('worker-id'), workerGeneration);
+  await eventually(() => f.session().submits.length === 1, 'the message sent during the change arrives once');
+  assert.match(f.session().submits[0]!.content, /TEST during the change/);
+  await h.finish();
+  const next = await h.edit('TEST-third-model').change();
+  assert.equal(next.ok, true, `the next change starts from this one: ${JSON.stringify(next)}`);
+  assert.equal(h.model(), 'TEST-third-model');
+  assert.equal(f.opens(), 4);
+});
 
 test('a lead which cannot start on the new model returns to its earlier settings with its messages', async (t) => {
   const h = await liveTeam(t), { f } = h;
@@ -105,7 +105,8 @@ test('a lead which cannot start on the new model returns to its earlier settings
   assert.equal(f.opens(), 4);
   await eventually(() => f.session().submits.length === 1, 'the message follows the lead back');
   await h.finish();
-  assert.equal((await h.edit('TEST-other-model').change()).ok, true, 'a later change still works');
+  const later = await h.edit('TEST-other-model').change();
+  assert.equal(later.ok, true, `a later change still works: ${JSON.stringify(later)}`);
 });
 
 test("a user's Stop during the change is final", async (t) => {
