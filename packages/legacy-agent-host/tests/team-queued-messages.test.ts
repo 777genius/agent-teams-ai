@@ -212,3 +212,12 @@ test('a claimed task input holds its discard and keeps the notice in the inbox',
   await assert.rejects(f.queue.discard({ commandId: 'TEST-discard-claimed', member: 'alice', messageIds: [taskIntent.messageId] }));
   assert.equal(f.inbox().length, 2);
 });
+
+test('a member whose only queued row is unproven gets hold, not an empty list that reads as delivered', async t => {
+  const f = fixture(t);
+  f.owner.connect('human').execute({ commandId: 'TEST-assign', operation: 'task.create', payload: { subject: 'TEST assigned task', owner: 'alice' } });
+  await f.queue.discard(f.input);
+  const obligationsName = `task-obligations/${digest('TEST-assign')}.json`;
+  f.store.write(obligationsName, { ...f.store.read<{ deliveries: unknown[] }>(obligationsName)!, deliveries: [] });
+  await assert.rejects(f.queue.list('alice'), /hold/);
+});

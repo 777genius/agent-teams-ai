@@ -83,6 +83,8 @@ export class TeamQueuedMessages {
     const rows = await this.visible(member, runtime);
     return this.options.store.fenced(() => {
       this.options.authorize(principalId, 'read'); this.options.authorize(principalId, 'admin');
+      // Only rows that cannot be proven Host-owned: an empty list would read as "already delivered".
+      if (!rows.length && this.scan(member).unproven.length) throw new TeamOwnerError('hold');
       return { member, messages: rows.map(value => value.row) };
     });
   }
