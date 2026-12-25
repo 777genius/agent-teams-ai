@@ -55,6 +55,21 @@ export function isRuntimeInstalling(
   );
 }
 
+/**
+ * Background status refreshes keep a confirmed ready runtime actionable; only an
+ * install in flight, an installing state or an unconfirmed status blocks it.
+ */
+export function isOpenCodeRuntimeActionBusy(
+  status: OpenCodeRuntimeStatus | null,
+  loading: boolean,
+  installInFlight: boolean
+): boolean {
+  if (installInFlight || isRuntimeInstalling(status, false)) return true;
+  const confirmedReady =
+    status?.state === 'ready' && status.installed && Boolean(status.sourceRevision);
+  return loading && !confirmedReady;
+}
+
 export function getRuntimeInstallLabel(
   status: OpenCodeRuntimeStatus | CodexRuntimeStatus | null,
   t: ReturnType<typeof useAppTranslation>['t']

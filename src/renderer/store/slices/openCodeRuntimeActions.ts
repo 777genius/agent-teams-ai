@@ -18,6 +18,10 @@ import { beginOpenCodeRuntimeReplacement } from './openCodeMetadataPublication';
 import type { CliInstallerSlice } from './cliInstallerSlice';
 import type { OpenCodeRuntimeStatus } from '@shared/types';
 
+/** True while one UI-owned install/repair and its follow-up refresh run; background reads never set it. */
+export interface OpenCodeInstallFlag {
+  openCodeRuntimeInstallInFlight?: boolean;
+}
 type RuntimeState = Pick<
   CliInstallerSlice,
   | 'openCodeRuntimeStatus'
@@ -27,7 +31,8 @@ type RuntimeState = Pick<
   | 'cliProviderStatusByScope'
   | 'cliProviderStatusScopeRevision'
   | 'cliProviderStatusLoading'
->;
+> &
+  OpenCodeInstallFlag;
 type RuntimeActions = Pick<
   CliInstallerSlice,
   | 'fetchOpenCodeRuntimeStatus'
@@ -106,6 +111,7 @@ export function createOpenCodeRuntimeActions(
       openCodeRuntimeStatus: status,
       openCodeRuntimeError: status.error ?? null,
       openCodeRuntimeStatusLoading: isInstalling(status) || installInFlight !== null,
+      openCodeRuntimeInstallInFlight: isInstalling(status) || installInFlight !== null,
     });
   };
   const sameIdentity = (
@@ -365,7 +371,10 @@ export function createOpenCodeRuntimeActions(
           // Notify once after the bounded follow-up settles, including failure,
           // so selected projects read the installed runtime after all retries.
           invalidateProjectScopes(true);
-          set({ openCodeRuntimeStatusLoading: isInstalling(get().openCodeRuntimeStatus) });
+          set({
+            openCodeRuntimeStatusLoading: isInstalling(get().openCodeRuntimeStatus),
+            openCodeRuntimeInstallInFlight: isInstalling(get().openCodeRuntimeStatus),
+          });
         });
       installInFlight = request;
       return request;

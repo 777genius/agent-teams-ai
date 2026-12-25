@@ -36,7 +36,7 @@ import {
 } from './cliProviderStatusScope';
 import { createCodexRuntimeStatusActions } from './codexRuntimeStatusActions';
 import { captureOpenCodeMetadataRead } from './openCodeMetadataPublication';
-import { createOpenCodeRuntimeActions } from './openCodeRuntimeActions';
+import { createOpenCodeRuntimeActions, type OpenCodeInstallFlag } from './openCodeRuntimeActions';
 
 import type { AppState } from '../types';
 import type { CodexRuntimeStatus } from '@features/codex-runtime-installer/contracts';
@@ -836,7 +836,7 @@ function getProviderStatusErrorCode(error: unknown): CliProviderStatusCheckError
 
 // Slice Interface
 
-export interface CliInstallerSlice {
+export interface CliInstallerSlice extends OpenCodeInstallFlag {
   // State
   cliStatus: CliInstallationStatus | null;
   cliStatusLoading: boolean;

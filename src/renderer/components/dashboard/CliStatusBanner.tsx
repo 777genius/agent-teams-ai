@@ -122,6 +122,7 @@ import {
 } from './providerDashboardRateLimits';
 import {
   getRuntimeInstallLabel,
+  isOpenCodeRuntimeActionBusy,
   isRuntimeInstalling,
   shouldShowOpenCodeInstallAction,
   shouldShowOpenCodeRuntimeError,
@@ -895,6 +896,12 @@ const InstalledBanner = ({
   );
   const showCollapseControl = !inline && visibleProviders.length > 0;
   const showExpandedContent = inline || !providersCollapsed;
+  const openCodeInstallInFlight = useStore((s) => s.openCodeRuntimeInstallInFlight === true);
+  const openCodeRuntimeActionBusy = isOpenCodeRuntimeActionBusy(
+    openCodeRuntimeStatus,
+    openCodeRuntimeStatusLoading,
+    openCodeInstallInFlight
+  );
   const openCodeRuntimeInstalling = isRuntimeInstalling(
     openCodeRuntimeStatus,
     openCodeRuntimeStatusLoading
@@ -1413,7 +1420,7 @@ const InstalledBanner = ({
                     {provider.providerId === 'opencode' ? (
                       <OpenCodeV2InstallAction
                         status={openCodeRuntimeStatus}
-                        busy={openCodeRuntimeInstalling}
+                        busy={openCodeRuntimeActionBusy}
                         onInstall={onOpenCodeInstall}
                       />
                     ) : null}
