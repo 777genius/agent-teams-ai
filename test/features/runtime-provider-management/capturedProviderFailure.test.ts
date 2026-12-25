@@ -11,34 +11,74 @@ import {
   describeCapturedProviderFailure,
 } from '../../../src/features/runtime-provider-management/main/adapters/output/capturedProviderFailure';
 
+const GENERIC =
+  'Unable to confirm provider state. Refresh provider settings before repeating this action.';
+
 describe('describeCapturedProviderFailure', () => {
-  it('names the V2 forget limitation honestly', () => {
-    const forget = describeCapturedProviderFailure(new CapturedCredentialActionUnsupported(true));
-    expect(forget.code).toBe('unsupported-action');
-    expect(forget.message).toMatch(/Forgetting a saved key/);
-    expect(
-      describeCapturedProviderFailure(new CapturedCredentialActionUnsupported(false)).message
-    ).not.toMatch(/Forgetting/);
-  });
-
-  it('distinguishes timeout, closed transport, busy runtime and invalid input', () => {
-    const texts = [
-      describeCapturedProviderFailure(new HostClientError('request-timeout', 'unknown')),
-      describeCapturedProviderFailure(new HostClientError('transport-closed', 'unknown')),
-      describeCapturedProviderFailure(new HostClientError('capacity-exceeded', 'not-dispatched')),
-      describeCapturedProviderFailure(new CapturedCredentialInputInvalid('TEST-secret-key')),
-    ].map((failure) => failure.message);
-    expect(new Set(texts).size).toBe(4);
-  });
-
-  it('keeps configuration reasons and never echoes raw error text', () => {
-    expect(
-      describeCapturedProviderFailure(new CapturedRuntimeSourceError('configuration-invalid')).code
-    ).toBe('runtime-misconfigured');
-    const raw = describeCapturedProviderFailure(new Error('/Users/TEST/secret sk-TEST-123'));
-    expect(raw.message).not.toMatch(/Users|sk-TEST/);
-    expect(describeCapturedProviderFailure(new BackendRoutingError('forbidden')).code).toBe(
-      'unsupported-action'
-    );
+  it.each([
+    [
+      new CapturedCredentialActionUnsupported(true),
+      'unsupported-action',
+      'Forgetting a saved key is not available yet for OpenCode V2 providers.',
+    ],
+    [
+      new CapturedCredentialActionUnsupported(false),
+      'unsupported-action',
+      'This credential action is not available yet for OpenCode V2 providers.',
+    ],
+    [
+      new CapturedCredentialInputInvalid('TEST-secret-key'),
+      'auth-required',
+      'Enter a valid API key and try again.',
+    ],
+    [
+      new CapturedRuntimeSourceError('configuration-invalid'),
+      'runtime-misconfigured',
+      'OpenCode configuration could not be applied. Check the selected provider and model settings, then refresh.',
+    ],
+    [
+      new CapturedRuntimeSourceError('configuration-changed'),
+      'runtime-misconfigured',
+      'OpenCode configuration changed during this action. Refresh provider settings and try again.',
+    ],
+    [
+      new CapturedRuntimeSourceError('source-changed'),
+      'runtime-unhealthy',
+      'The OpenCode runtime is not ready for this action. Refresh provider settings and try again.',
+    ],
+    [
+      new HostClientError('request-timeout', 'unknown'),
+      'runtime-unhealthy',
+      'The provider request timed out. Check your connection, then refresh provider settings and try again.',
+    ],
+    [
+      new HostClientError('transport-closed', 'unknown'),
+      'runtime-unhealthy',
+      'The OpenCode runtime stopped responding. Refresh provider settings and try again.',
+    ],
+    [
+      new HostClientError('capacity-exceeded', 'not-dispatched'),
+      'runtime-unhealthy',
+      'The OpenCode runtime is busy. Wait a moment and try again.',
+    ],
+    [
+      new HostClientError('shutting-down', 'not-dispatched'),
+      'runtime-unhealthy',
+      'The OpenCode runtime is shutting down. Try again after it restarts.',
+    ],
+    [
+      new BackendRoutingError('shutting-down'),
+      'runtime-unhealthy',
+      'The OpenCode runtime is shutting down. Try again after it restarts.',
+    ],
+    // A plain context switch is `forbidden`; it must never become a remembered "unsupported".
+    [
+      new BackendRoutingError('forbidden'),
+      'runtime-unhealthy',
+      'The provider context changed during this action. Refresh provider settings and try again.',
+    ],
+    [new Error('/Users/TEST/secret sk-TEST-123'), 'runtime-unhealthy', GENERIC],
+  ])('maps %s to one exact code and phrase', (error, code, message) => {
+    expect(describeCapturedProviderFailure(error)).toEqual({ code, message });
   });
 });

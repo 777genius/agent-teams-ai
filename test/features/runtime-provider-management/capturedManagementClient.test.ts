@@ -384,7 +384,10 @@ it('V2 preserves native plain-key setup and its announced model verification wit
     runtimeId: 'opencode',
     providerId: 'TEST-provider',
   });
-  expect(forgotten.error).toBeDefined();
+  expect(forgotten.error).toMatchObject({
+    code: 'unsupported-action',
+    message: 'Forgetting a saved key is not available yet for OpenCode V2 providers.',
+  });
   expect(f.calls.filter((call) => call.operation === 'credential')).toHaveLength(1);
   const nativeRequest = f.target.request.bind(f.target);
   f.target.request = async (operation, payload): Promise<JsonValue> => {

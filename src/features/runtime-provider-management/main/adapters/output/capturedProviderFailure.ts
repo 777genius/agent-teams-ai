@@ -70,11 +70,12 @@ export function describeCapturedProviderFailure(error: unknown): Failure {
   }
   if (error instanceof BackendRoutingError) {
     if (error.code === 'shutting-down') return unhealthy(SHUTTING_DOWN);
+    // A context switch also surfaces as `forbidden`; it must stay a retryable failure, never a
+    // permanent "unsupported" verdict that the renderer would remember.
     if (error.code === 'forbidden')
-      return {
-        code: 'unsupported-action',
-        message: 'This provider action is not allowed in the current context.',
-      };
+      return unhealthy(
+        'The provider context changed during this action. Refresh provider settings and try again.'
+      );
   }
   return unhealthy(
     'Unable to confirm provider state. Refresh provider settings before repeating this action.'
