@@ -1,4 +1,8 @@
-import { isHostUnavailableBinding, isHostUnavailableError } from '../contracts/connections';
+import {
+  isHostLaunchStartingError,
+  isHostUnavailableBinding,
+  isHostUnavailableError,
+} from '../contracts/connections';
 import { hostLaunchRunId } from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../contracts/teamSelection';
 
@@ -199,17 +203,28 @@ export function createHostProjectRuntimeApi(options: {
       for (const { connection } of original.observations)
         options.readOrder.invalidateReads(connection.handle.handleId);
       try {
+        // Every project passes once before any project waits for a starting member.
+        const phases: { settle(): Promise<void> }[] = [];
         for (const { connection, state } of original.observations) {
           if (!state) continue;
           try {
             original.family.assertSame(await catalog(original.current));
             effectStarted ||= state.launch.members.some((member) => member.generation !== null);
-            await options.lifecycle.stopCaptured(
+            const stop = options.lifecycle.captureStopPhases(
               connection,
               structuredClone(state.launch),
               original.current,
               { waitForStart: true, deadlineMs }
             );
+            phases.push(stop);
+            await stop.pass();
+          } catch (error) {
+            failures.push(error);
+          }
+        }
+        for (const stop of phases) {
+          try {
+            await stop.settle();
           } catch (error) {
             failures.push(error);
           }
@@ -218,12 +233,15 @@ export function createHostProjectRuntimeApi(options: {
         if (failures.length) throw failures[0];
       } catch (error) {
         if (!effectStarted) throw error;
-        const code = error instanceof HostTeamOperationError ? error.code : 'stop-unconfirmed';
+        // A launch still starting outranks every other failure, including a changed catalog.
+        const reported = failures.find(isHostLaunchStartingError) ?? error;
+        const code =
+          reported instanceof HostTeamOperationError ? reported.code : 'stop-unconfirmed';
         throw withLaunchStartingText(
           new HostTeamOperationError(
             code,
             'unknown',
-            error instanceof HostTeamOperationError ? error.commandId : undefined
+            reported instanceof HostTeamOperationError ? reported.commandId : undefined
           )
         );
       } finally {

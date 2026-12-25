@@ -1,3 +1,4 @@
+import { isHostLaunchStartingError } from '../../contracts/connections';
 import { HostTeamOperationError } from '../../contracts/taskSubmission';
 
 import type { BackendConnectionSnapshot } from '../../contracts/connections';
@@ -138,12 +139,16 @@ export function createHostTeamLifecycle(
     if (!launch) throw new HostTeamOperationError('unsupported', 'not-dispatched');
     await stopCaptured(connection, launch, check, options);
   }
-  function captureStop(
+  /**
+   * `pass` sends every Stop once; `settle` replays members that are still starting, then reports.
+   * A multi-project Stop passes every project before it settles any of them.
+   */
+  function captureStopPhases(
     connection: Connection,
     launch: BackendLaunchSnapshot,
     check: CurrentScope,
     options: StopOptions = {}
-  ): () => Promise<void> {
+  ): { pass(): Promise<void>; settle(): Promise<void> } {
     current(check);
     // Capture every destination and command identity before the first effect. A retained
     // uncertain Stop replays these exact requests; it never allocates new command identities
@@ -189,53 +194,75 @@ export function createHostTeamLifecycle(
       if (mayRetry) return 'again';
       throw new HostTeamOperationError('hold', 'unknown', request.commandId);
     };
-    return async () => {
-      const deadline = options.deadlineMs ?? Date.now() + START_WAIT_MS;
-      // Failures keep capture order so the reported one does not depend on timing.
-      const failures: unknown[] = unboundAllocation
-        ? [new HostTeamOperationError('hold', 'unknown')]
-        : [];
-      const outcomes: unknown[] = new Array(requests.length);
-      const pool = async (
-        indexes: number[],
-        onDone: (index: number, state: 'done' | 'again') => void
-      ) => {
-        let next = 0;
-        await Promise.all(
-          Array.from({ length: Math.min(STOP_CONCURRENCY, indexes.length) }, async () => {
-            while (next < indexes.length) {
-              const index = indexes[next++];
-              try {
-                onDone(index, await attempt(requests[index]));
-              } catch (error) {
-                outcomes[index] = error;
-              }
+    let deadline = 0;
+    // Failures keep capture order so the reported one does not depend on timing.
+    const outcomes: unknown[] = new Array(requests.length);
+    let waiting: number[] = [];
+    const pool = async (
+      indexes: number[],
+      onDone: (index: number, state: 'done' | 'again') => void
+    ) => {
+      let next = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(STOP_CONCURRENCY, indexes.length) }, async () => {
+          while (next < indexes.length) {
+            const index = indexes[next++];
+            try {
+              onDone(index, await attempt(requests[index]));
+            } catch (error) {
+              outcomes[index] = error;
             }
-          })
-        );
-      };
-      // Everyone gets one pass first, so starting members never delay the running ones.
-      let waiting: number[] = [];
-      await pool(
-        requests.map((_request, index) => index),
-        (index, state) => state === 'again' && waiting.push(index)
+          }
+        })
       );
-      while (waiting.length && Date.now() < deadline) {
-        await timing.sleep(timing.startPollMs);
-        const retry = waiting.sort((x, y) => x - y);
+    };
+    return {
+      async pass() {
+        // A retained Stop replays the same requests from a clean slate.
+        outcomes.fill(undefined);
         waiting = [];
-        await pool(retry, (index, state) => state === 'again' && waiting.push(index));
-      }
-      // The wait expired with the launch still starting: the Team is not proven stopped.
-      for (const index of waiting)
-        outcomes[index] = new HostTeamOperationError(
-          'launch-starting',
-          'unknown',
-          requests[index].request.commandId
+        deadline = options.deadlineMs ?? Date.now() + START_WAIT_MS;
+        // Everyone gets one pass first, so starting members never delay the running ones.
+        await pool(
+          requests.map((_request, index) => index),
+          (index, state) => state === 'again' && waiting.push(index)
         );
-      for (const error of outcomes) if (error !== undefined) failures.push(error);
-      current(check, requests.length ? 'unknown' : 'not-dispatched');
-      if (failures.length) throw failures[0];
+      },
+      async settle() {
+        while (waiting.length && Date.now() < deadline) {
+          await timing.sleep(timing.startPollMs);
+          const retry = waiting.sort((x, y) => x - y);
+          waiting = [];
+          await pool(retry, (index, state) => state === 'again' && waiting.push(index));
+        }
+        // The wait expired with the launch still starting: the Team is not proven stopped.
+        for (const index of waiting)
+          outcomes[index] = new HostTeamOperationError(
+            'launch-starting',
+            'unknown',
+            requests[index].request.commandId
+          );
+        waiting = [];
+        const failures: unknown[] = unboundAllocation
+          ? [new HostTeamOperationError('hold', 'unknown')]
+          : [];
+        for (const error of outcomes) if (error !== undefined) failures.push(error);
+        current(check, requests.length ? 'unknown' : 'not-dispatched');
+        // Still starting outranks any other refusal: it must never read as stopped.
+        if (failures.length) throw failures.find(isHostLaunchStartingError) ?? failures[0];
+      },
+    };
+  }
+  function captureStop(
+    connection: Connection,
+    launch: BackendLaunchSnapshot,
+    check: CurrentScope,
+    options?: StopOptions
+  ): () => Promise<void> {
+    const phases = captureStopPhases(connection, launch, check, options);
+    return async () => {
+      await phases.pass();
+      await phases.settle();
     };
   }
   async function stopCaptured(
@@ -246,5 +273,5 @@ export function createHostTeamLifecycle(
   ): Promise<void> {
     await captureStop(connection, launch, check, options)();
   }
-  return { read, readReleasedAbsence, stop, stopCaptured, captureStop };
+  return { read, readReleasedAbsence, stop, stopCaptured, captureStop, captureStopPhases };
 }

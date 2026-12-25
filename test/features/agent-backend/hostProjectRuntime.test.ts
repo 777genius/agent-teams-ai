@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { hostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection';
 import { createHostProjectRuntimeApi } from '../../../src/features/agent-backend/renderer/createHostProjectRuntimeApi';
-import { createHostTeamLifecycle } from '../../../src/features/agent-backend/renderer/createHostTeamLifecycle';
+import {
+  createHostTeamLifecycle,
+  START_WAIT_MS,
+} from '../../../src/features/agent-backend/renderer/createHostTeamLifecycle';
 import { TeamProductReadOrder } from '../../../src/features/agent-backend/renderer/TeamProductReadOrder';
 
 import type { BackendConnectionSnapshot } from '../../../src/features/agent-backend/contracts/connections';
@@ -17,7 +20,7 @@ import type {
 } from '../../../src/features/agent-backend/contracts/operations';
 import type { BackendTeamSnapshot } from '../../../src/features/agent-backend/contracts/teamSnapshot';
 
-function fixture() {
+function fixture(timing?: Parameters<typeof createHostTeamLifecycle>[1]) {
   const logical = 'TEST-logical',
     children = ['TEST-project-A', 'TEST-project-B'];
   const bindings: BackendConnectionSnapshot['bindings'] = [
@@ -160,7 +163,7 @@ function fixture() {
     backend,
     captureScope: () => () => current,
     readOrder: new TeamProductReadOrder(),
-    lifecycle: createHostTeamLifecycle(backend),
+    lifecycle: createHostTeamLifecycle(backend, timing),
   });
   return {
     logical,
@@ -356,6 +359,58 @@ describe('logical Host runtime controls retain original physical histories', () 
     ]);
     expect(f.sessions.get(f.children[0])!.custody).toBe('released');
     expect(f.sessions.get(f.children[1])!.custody).toBe('owned');
+  });
+
+  describe('a user Stop while members are still starting', () => {
+    const starting = (f: ReturnType<typeof fixture>, holdFor: (attempt: number) => boolean) => {
+      for (const id of f.children) f.launches.get(id)!.members[0].status = 'not-started';
+      const original = vi.mocked(f.backend.invoke).getMockImplementation()!;
+      const attempts = new Map<string, number>();
+      vi.mocked(f.backend.invoke).mockImplementation(async (request) => {
+        if (request.operation !== 'runtime.stop') return original(request);
+        const attempt = (attempts.get(request.handle.handleId) ?? 0) + 1;
+        attempts.set(request.handle.handleId, attempt);
+        return holdFor(attempt)
+          ? { ok: false, code: 'hold', outcome: 'unknown' }
+          : original(request);
+      });
+    };
+    const instant = { startPollMs: 1, sleep: () => Promise.resolve() };
+
+    it('replays the same Stop for every project until its members are open', async () => {
+      const f = fixture(instant);
+      starting(f, (attempt) => attempt < 3);
+      await f.api.stop(f.key);
+      const stops = vi
+        .mocked(f.backend.invoke)
+        .mock.calls.map(([r]) => r)
+        .filter((r) => r.operation === 'runtime.stop');
+      expect(stops).toHaveLength(6);
+      for (const id of f.children)
+        expect(
+          new Set(stops.filter((r) => r.handle.handleId === id).map((r) => r.commandId)).size
+        ).toBe(1);
+    });
+
+    it('spends one shared wait budget and tells the user to Stop again instead of reporting a stop', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const start = Date.now();
+        const f = fixture({
+          startPollMs: 500,
+          sleep: async (ms) => void vi.setSystemTime(Date.now() + ms),
+        });
+        starting(f, () => true);
+        await expect(f.api.stop(f.key)).rejects.toMatchObject({
+          code: 'launch-starting',
+          outcome: 'unknown',
+          message: expect.stringMatching(/still starting/),
+        });
+        expect(Date.now() - start).toBeLessThan(START_WAIT_MS + 1_000);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('keeps the child alias Stop narrow and retains unknown outcome if original context changes after an effect', async () => {

@@ -1,6 +1,7 @@
 import { getAppTranslator } from '@features/localization/renderer';
 
 import { isHostLaunchStartingError } from '../contracts/connections';
+
 import { HostTeamOperationError } from './createHostTeamMutations';
 
 /** The Stop that ran out of wait while a member was still starting tells the user to Stop again. */

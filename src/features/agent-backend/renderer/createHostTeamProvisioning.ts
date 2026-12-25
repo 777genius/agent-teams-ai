@@ -10,10 +10,10 @@ import { projectHostProjectProgress } from './hostProjectProvisioningOwner';
 import { hostTeamSelectionKey } from './hostTeamRouting';
 import { projectHostProvisioningProgress } from './projectHostProvisioningProgress';
 import { readHostLaunchConfiguration } from './readHostLaunchConfiguration';
+import { withLaunchStartingText } from './withLaunchStartingText';
 
 import type { AgentBackendApi } from '../contracts/operations';
 import type { TeamProductReadOrder } from './TeamProductReadOrder';
-import { withLaunchStartingText } from './withLaunchStartingText';
 
 /** Existing store polling supplies cadence; this adapter starts no parallel polling loop. */
 export function createHostTeamProvisioning(

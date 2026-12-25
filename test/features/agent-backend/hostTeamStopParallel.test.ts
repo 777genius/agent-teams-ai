@@ -172,6 +172,21 @@ describe('parallel Team Stop', () => {
     expect(spent.stops).toHaveLength(1);
   });
 
+  it('reports a still-starting member over any other failure of the same Stop', async () => {
+    const launch = snapshot([member('lead', '1'), early('b')]);
+    const f = host(
+      () => launch,
+      'lead',
+      (id) => (id === 'b' ? 'not-opened' : undefined)
+    );
+    await expect(
+      f.lifecycle.stopCaptured(connection, launch, () => true, {
+        waitForStart: true,
+        deadlineMs: Date.now() + 30,
+      })
+    ).rejects.toMatchObject({ code: 'launch-starting' });
+  });
+
   it('does not replay for a budgeted Stop or a member that is already open', async () => {
     const launch = snapshot([early('b')]);
     const budget = host(
