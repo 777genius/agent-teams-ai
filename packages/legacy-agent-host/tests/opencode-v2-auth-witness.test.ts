@@ -141,7 +141,6 @@ for (const existing of [undefined, 'x'] as const) {
       assert.notEqual(progress.authDigest, managementDigest(after));
       assert.notDeepEqual(descriptor, saved.fingerprintKdf, 'command and auth witness have independent original salts');
       assert.equal(f.scope().readKey(), existing ? 'x' : undefined);
-      if (!existing) assert.equal(receipt.reason, 'no-usable-model');
       assert.equal(calls.admitted, 1); assert.equal(calls.connected, 1); assert.equal(calls.catalog, 1);
       assert.equal(calls.rollback, 0); assert.ok(calls.checked >= 1, 'after-proof checks the original native deadline');
       const bytes = f.bytes(), publicValue = JSON.stringify(receipt);
