@@ -12,6 +12,11 @@ on:
       # through PR #252's merge CI).
       - refactor/team-provisioning-round2-reapply
       - refactor/hosted-web-feature-boundaries
+      # Trusted same-repository lanes: heavy Linux jobs may run on the owned
+      # Hetzner pool when CI_SELFHOSTED_LINUX_RUNNER is set. Pull requests,
+      # merge groups and manual runs always stay on GitHub-hosted runners.
+      - 'ci/**'
+      - 'integration/**'
   pull_request:
     types:
       [
@@ -45,7 +50,7 @@ env:
 jobs:
   plan:
     name: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base && (github.event.changes.title || github.event.changes.body) && 'Metadata CI plan' || 'plan' }}
-    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/integration/')) && vars.CI_SELFHOSTED_LINUX_RUNNER) || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     outputs:
       scope: ${{ steps.plan.outputs.scope }}
       full: ${{ steps.plan.outputs.full }}
@@ -84,7 +89,7 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     needs: plan
     if: needs.plan.outputs.full == 'false' && needs.plan.outputs.metadata == 'false'
-    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/integration/')) && vars.CI_SELFHOSTED_LINUX_RUNNER) || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -118,7 +123,7 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     needs: plan
     if: needs.plan.outputs.full == 'true' && needs.plan.outputs.scope == 'full'
-    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/integration/')) && vars.CI_SELFHOSTED_LINUX_RUNNER) || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
 
     steps:
       - name: Checkout
@@ -180,7 +185,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && (needs.plan.result != 'success' || needs.plan.outputs.metadata != 'false') && 'Metadata test' || 'test' }} (${{ matrix.shard }}/4)
     needs: plan
     if: needs.plan.outputs.full == 'true' && (needs.plan.outputs.scope == 'full' || needs.plan.outputs.scope == 'source') && needs.plan.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/integration/')) && vars.CI_SELFHOSTED_LINUX_RUNNER) || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -269,7 +274,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && (needs.plan.result != 'success' || needs.plan.outputs.metadata != 'false') && 'Metadata lint' || 'lint' }} (${{ matrix.scope }})
     needs: plan
     if: needs.plan.outputs.full == 'true' && needs.plan.outputs.scope == 'full' && needs.plan.outputs.reuse != 'true'
-    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/integration/')) && vars.CI_SELFHOSTED_LINUX_RUNNER) || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -441,7 +446,7 @@ jobs:
     name: Focused documentation and asset validation
     needs: plan
     if: needs.plan.outputs.full == 'true' && (needs.plan.outputs.scope == 'docs' || needs.plan.outputs.scope == 'assets' || needs.plan.outputs.scope == 'dmg')
-    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/integration/')) && vars.CI_SELFHOSTED_LINUX_RUNNER) || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -466,7 +471,7 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     needs: plan
     if: needs.plan.outputs.full == 'true' && needs.plan.outputs.scope == 'source'
-    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/integration/')) && vars.CI_SELFHOSTED_LINUX_RUNNER) || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
