@@ -248,12 +248,14 @@
   "editTeam": {
     "actions": {
       "cancel": "रद्द करना",
-      "save": "सहेजें"
+      "save": "सहेजें",
+      "savingProgress": "सहेजा जा रहा है {{current}}/{{total}}..."
     },
     "addMemberLockReason": "समर्पित का प्रयोग करें नए टीममेट जोड़ने के लिए सदस्य संवाद जोड़ें जबकि टीम लाइव है।",
     "description": "टीम का नाम, विवरण और रंग बदलें",
     "errors": {
       "changesSavedRefreshFailed": "टीम परिवर्तन बचाया गया था, लेकिन नवीनतम दृष्टिकोण को ताज़ा करने में विफल रहा: {{message}}",
+      "liveRelaunchRequired": "{{names}} को बदलने के लिए पूरी टीम को फिर से शुरू करना होगा। टीम को रोकें और दोबारा सहेजें।",
       "liveRenameBlocked": "मौजूदा टीममेट्स का नाम बदल नहीं जा सकता जबकि टीम लाइव है। नाम: {{names}}",
       "memberNameEmpty": "सदस्य का नाम खाली नहीं हो सकता",
       "memberNameInvalid": "सदस्य का नाम अल्फ़ान्यूमेरिक से शुरू होना चाहिए, केवल [a-zA-Z0-9. -] का उपयोग करें, अधिकतम 128 अक्षर",
@@ -372,7 +374,8 @@
       "description": "नया सदस्य {{teamName}} में जोड़ें",
       "errorEmpty": "कम से कम एक सदस्य जोड़ें",
       "submitOne": "सदस्य जोड़ें",
-      "submitMany": "{{count}} सदस्य जोड़ें"
+      "submitMany": "{{count}} सदस्य जोड़ें",
+      "progress": "जोड़ा जा रहा है {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "सदस्य नाम",

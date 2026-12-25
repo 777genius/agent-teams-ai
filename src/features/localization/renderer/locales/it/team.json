@@ -248,12 +248,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Annulla",
-      "save": "Salva"
+      "save": "Salva",
+      "savingProgress": "Salvataggio {{current}} di {{total}}..."
     },
     "addMemberLockReason": "Usa la finestra dedicata Aggiungi membro per aggiungere nuovi membri del team mentre il team è attivo.",
     "description": "Modifica nome, descrizione e colore del team",
     "errors": {
       "changesSavedRefreshFailed": "Le modifiche al team sono state salvate, ma impossibile aggiornare la vista più recente: {{message}}",
+      "liveRelaunchRequired": "Modificare {{names}} richiede il riavvio dell'intero team. Ferma il team e salva di nuovo.",
       "liveRenameBlocked": "I membri del team esistenti non possono essere rinominati mentre il team è attivo. rinominati: {{names}}",
       "memberNameEmpty": "Il nome del membro non può essere vuoto",
       "memberNameInvalid": "Il nome del membro deve iniziare con un carattere alfanumerico, usare solo [a-zA-Z0-9._-], max 128 caratteri",
@@ -372,7 +374,8 @@
       "description": "Aggiungi nuovi membri a {{teamName}}",
       "errorEmpty": "Aggiungi almeno un membro",
       "submitOne": "Aggiungi membro",
-      "submitMany": "Aggiungi {{count}} membri"
+      "submitMany": "Aggiungi {{count}} membri",
+      "progress": "Aggiunta {{current}} di {{count}}..."
     },
     "placeholders": {
       "name": "nome-membro",

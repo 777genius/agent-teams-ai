@@ -4690,13 +4690,15 @@ export default interface Resources {
     "editTeam": {
       "actions": {
         "cancel": "Cancel",
-        "save": "Save"
+        "save": "Save",
+        "savingProgress": "Saving {{current}} of {{total}}..."
       },
       "addMemberLockReason": "Use the dedicated Add member dialog to add new teammates while the team is live.",
       "description": "Change team name, description and color",
       "displayedRuntimeHint": "Member card: {{runtime}}. This differs from saved settings.",
       "errors": {
         "changesSavedRefreshFailed": "Team changes were saved, but failed to refresh the latest view: {{message}}",
+        "liveRelaunchRequired": "Changing {{names}} needs a full team relaunch. Stop the team and save again.",
         "liveRenameBlocked": "Existing teammates cannot be renamed while the team is live. renamed: {{names}}",
         "memberNameEmpty": "Member name cannot be empty",
         "memberNameInvalid": "Member name must start with alphanumeric, use only [a-zA-Z0-9._-], max 128 chars",
@@ -5392,6 +5394,7 @@ export default interface Resources {
       "addMembers": {
         "description": "Add new members to {{teamName}}",
         "errorEmpty": "Add at least one member",
+        "progress": "Adding {{current}} of {{count}}...",
         "submitMany": "Add {{count}} members",
         "submitOne": "Add member",
         "title": "Add Members"

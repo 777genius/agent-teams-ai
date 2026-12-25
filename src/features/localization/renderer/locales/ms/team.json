@@ -248,12 +248,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Batal",
-      "save": "Simpan"
+      "save": "Simpan",
+      "savingProgress": "Menyimpan {{current}} daripada {{total}}..."
     },
     "addMemberLockReason": "Gunakan dialog Tambah ahli khusus untuk menambah rakan pasukan baharu semasa pasukan langsung.",
     "description": "Tukar nama, penerangan dan warna pasukan",
     "errors": {
       "changesSavedRefreshFailed": "Perubahan pasukan disimpan, tetapi gagal menyegarkan paparan terkini: {{message}}",
+      "liveRelaunchRequired": "Menukar {{names}} memerlukan pelancaran semula seluruh pasukan. Hentikan pasukan dan simpan semula.",
       "liveRenameBlocked": "Rakan pasukan sedia ada tidak boleh dinamakan semula semasa pasukan langsung. dinamakan semula: {{names}}",
       "memberNameEmpty": "Nama ahli tidak boleh kosong",
       "memberNameInvalid": "Nama ahli mesti bermula dengan alfanumerik, gunakan hanya [a-zA-Z0-9._-], maksimum 128 aksara",
@@ -372,7 +374,8 @@
       "description": "Tambah ahli baharu ke {{teamName}}",
       "errorEmpty": "Tambah sekurang-kurangnya seorang ahli",
       "submitOne": "Tambah ahli",
-      "submitMany": "Tambah {{count}} ahli"
+      "submitMany": "Tambah {{count}} ahli",
+      "progress": "Menambah {{current}} daripada {{count}}..."
     },
     "placeholders": {
       "name": "member-name",

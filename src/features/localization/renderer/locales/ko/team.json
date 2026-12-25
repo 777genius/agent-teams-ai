@@ -248,12 +248,14 @@
   "editTeam": {
     "actions": {
       "cancel": "이름 *",
-      "save": "제품 정보"
+      "save": "제품 정보",
+      "savingProgress": "저장 중 {{current}}/{{total}}..."
     },
     "addMemberLockReason": "전용 Add member 대화 상자를 사용하여 팀이 살고있는 동안 새로운 팀메이트를 추가하십시오.",
     "description": "팀 이름, 설명 및 색상 변경",
     "errors": {
       "changesSavedRefreshFailed": "팀 변경이 저장되었지만 최신보기를 새로 고침하지 못했습니다. {{message}}",
+      "liveRelaunchRequired": "{{names}} 변경은 팀 전체를 다시 시작해야 적용됩니다. 팀을 중지한 뒤 다시 저장하세요.",
       "liveRenameBlocked": "팀메이트는 팀이 살고있는 동안 이름을 변경할 수 없습니다. 이름: {{names}}",
       "memberNameEmpty": "회원 이름은 비어있을 수 없습니다.",
       "memberNameInvalid": "회원 이름은 알파벳으로 시작해야합니다, 만 사용 [a-zA-Z0-9. -], 최대 128 숯",
@@ -372,7 +374,8 @@
       "description": "{{teamName}}에 새로운 회원 추가",
       "errorEmpty": "멤버를 한 명 이상 추가하세요",
       "submitOne": "회원가입",
-      "submitMany": "멤버 {{count}}명 추가"
+      "submitMany": "멤버 {{count}}명 추가",
+      "progress": "추가 중 {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "회원 이름",

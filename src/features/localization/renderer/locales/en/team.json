@@ -294,12 +294,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Cancel",
-      "save": "Save"
+      "save": "Save",
+      "savingProgress": "Saving {{current}} of {{total}}..."
     },
     "addMemberLockReason": "Use the dedicated Add member dialog to add new teammates while the team is live.",
     "description": "Change team name, description and color",
     "errors": {
       "changesSavedRefreshFailed": "Team changes were saved, but failed to refresh the latest view: {{message}}",
+      "liveRelaunchRequired": "Changing {{names}} needs a full team relaunch. Stop the team and save again.",
       "liveRenameBlocked": "Existing teammates cannot be renamed while the team is live. renamed: {{names}}",
       "memberNameEmpty": "Member name cannot be empty",
       "memberNameInvalid": "Member name must start with alphanumeric, use only [a-zA-Z0-9._-], max 128 chars",
@@ -422,7 +424,8 @@
       "description": "Add new members to {{teamName}}",
       "errorEmpty": "Add at least one member",
       "submitOne": "Add member",
-      "submitMany": "Add {{count}} members"
+      "submitMany": "Add {{count}} members",
+      "progress": "Adding {{current}} of {{count}}..."
     },
     "placeholders": {
       "name": "member-name",

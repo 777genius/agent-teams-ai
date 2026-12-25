@@ -248,12 +248,14 @@
   "editTeam": {
     "actions": {
       "cancel": "لغو",
-      "save": "ذخیره"
+      "save": "ذخیره",
+      "savingProgress": "در حال ذخیره {{current}} از {{total}}..."
     },
     "addMemberLockReason": "برای افزودن هم‌تیمی‌های جدید در حالی که تیم زنده است، از گفت‌وگوی اختصاصی افزودن عضو استفاده کنید.",
     "description": "تغییر نام، توضیح و رنگ تیم",
     "errors": {
       "changesSavedRefreshFailed": "تغییرات تیم ذخیره شد، اما تازه‌سازی آخرین نما ناموفق بود: {{message}}",
+      "liveRelaunchRequired": "تغییر {{names}} نیاز به راه‌اندازی مجدد کل تیم دارد. تیم را متوقف کنید و دوباره ذخیره کنید.",
       "liveRenameBlocked": "هم‌تیمی‌های موجود را نمی‌توان در حالی که تیم زنده است تغییر نام داد. تغییر نام داده شده: {{names}}",
       "memberNameEmpty": "نام عضو نمی‌تواند خالی باشد",
       "memberNameInvalid": "نام عضو باید با حرف یا عدد شروع شود، فقط از [a-zA-Z0-9._-] استفاده کند، حداکثر ۱۲۸ نویسه",
@@ -372,7 +374,8 @@
       "description": "افزودن اعضای جدید به {{teamName}}",
       "errorEmpty": "دست‌کم یک عضو اضافه کنید",
       "submitOne": "افزودن عضو",
-      "submitMany": "افزودن {{count}} عضو"
+      "submitMany": "افزودن {{count}} عضو",
+      "progress": "در حال افزودن {{current}} از {{count}}..."
     },
     "placeholders": {
       "name": "member-name",

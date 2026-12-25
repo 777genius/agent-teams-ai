@@ -248,12 +248,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Kanselahin",
-      "save": "I-save"
+      "save": "I-save",
+      "savingProgress": "Sine-save ang {{current}} sa {{total}}..."
     },
     "addMemberLockReason": "Gamitin ang dedikadong Add member dialog para magdagdag ng mga bagong teammate habang live ang team.",
     "description": "Baguhin ang pangalan, paglalarawan at kulay ng team",
     "errors": {
       "changesSavedRefreshFailed": "Na-save ang mga pagbabago sa team, ngunit nabigong i-refresh ang pinakabagong view: {{message}}",
+      "liveRelaunchRequired": "Kailangan i-relaunch ang buong team para mabago si {{names}}. Itigil ang team at i-save ulit.",
       "liveRenameBlocked": "Hindi maaaring palitan ang pangalan ng mga umiiral na teammate habang live ang team. pinalitan ng pangalan: {{names}}",
       "memberNameEmpty": "Hindi maaaring blangko ang pangalan ng miyembro",
       "memberNameInvalid": "Ang pangalan ng miyembro ay dapat magsimula sa alphanumeric, gumamit lang ng [a-zA-Z0-9._-], max 128 chars",
@@ -372,7 +374,8 @@
       "description": "Magdagdag ng mga bagong miyembro sa {{teamName}}",
       "errorEmpty": "Magdagdag ng kahit isang miyembro",
       "submitOne": "Magdagdag ng miyembro",
-      "submitMany": "Magdagdag ng {{count}} miyembro"
+      "submitMany": "Magdagdag ng {{count}} miyembro",
+      "progress": "Dinadagdag ang {{current}} sa {{count}}..."
     },
     "placeholders": {
       "name": "member-name",

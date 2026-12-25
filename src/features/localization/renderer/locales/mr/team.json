@@ -248,12 +248,14 @@
   "editTeam": {
     "actions": {
       "cancel": "रद्द करा",
-      "save": "जतन करा"
+      "save": "जतन करा",
+      "savingProgress": "जतन करत आहे {{current}}/{{total}}..."
     },
     "addMemberLockReason": "टीम लाइव्ह असताना नवीन सहकारी जोडण्यासाठी समर्पित सदस्य जोडा डायलॉग वापरा.",
     "description": "टीम नाव, वर्णन आणि रंग बदला",
     "errors": {
       "changesSavedRefreshFailed": "टीम बदल जतन केले गेले, पण नवीनतम दृश्य रिफ्रेश करणे अयशस्वी: {{message}}",
+      "liveRelaunchRequired": "{{names}} बदलण्यासाठी संपूर्ण टीम पुन्हा सुरू करावी लागेल. टीम थांबवा आणि पुन्हा जतन करा.",
       "liveRenameBlocked": "टीम लाइव्ह असताना विद्यमान सहकाऱ्यांचे नाव बदलता येत नाही. नाव बदललेले: {{names}}",
       "memberNameEmpty": "सदस्य नाव रिकामे असू शकत नाही",
       "memberNameInvalid": "सदस्य नाव अल्फान्यूमेरिकने सुरू झाले पाहिजे, फक्त [a-zA-Z0-9._-] वापरा, कमाल 128 अक्षरे",
@@ -372,7 +374,8 @@
       "description": "{{teamName}} मध्ये नवीन सदस्य जोडा",
       "errorEmpty": "किमान एक सदस्य जोडा",
       "submitOne": "सदस्य जोडा",
-      "submitMany": "{{count}} सदस्य जोडा"
+      "submitMany": "{{count}} सदस्य जोडा",
+      "progress": "जोडत आहे {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "member-name",

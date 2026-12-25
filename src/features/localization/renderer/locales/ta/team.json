@@ -248,12 +248,14 @@
   "editTeam": {
     "actions": {
       "cancel": "ரத்துசெய்",
-      "save": "சேமி"
+      "save": "சேமி",
+      "savingProgress": "சேமிக்கிறது {{current}}/{{total}}..."
     },
     "addMemberLockReason": "team live ஆக இருக்கும்போது புதிய teammates ஐச் சேர்க்க அர்ப்பணிக்கப்பட்ட Add member dialog ஐப் பயன்படுத்தவும்.",
     "description": "Team பெயர், விளக்கம் மற்றும் நிறத்தை மாற்று",
     "errors": {
       "changesSavedRefreshFailed": "Team மாற்றங்கள் சேமிக்கப்பட்டன, ஆனால் சமீபத்திய காட்சியைப் புதுப்பிக்க முடியவில்லை: {{message}}",
+      "liveRelaunchRequired": "{{names}} மாற்ற முழு குழுவையும் மீண்டும் தொடங்க வேண்டும். குழுவை நிறுத்தி மீண்டும் சேமிக்கவும்.",
       "liveRenameBlocked": "team live ஆக இருக்கும்போது தற்போதுள்ள teammates ஐ மறுபெயரிட முடியாது. மறுபெயரிடப்பட்டது: {{names}}",
       "memberNameEmpty": "உறுப்பினர் பெயர் காலியாக இருக்க முடியாது",
       "memberNameInvalid": "உறுப்பினர் பெயர் alphanumeric உடன் தொடங்க வேண்டும், [a-zA-Z0-9._-] மட்டுமே பயன்படுத்தவும், அதிகபட்சம் 128 எழுத்துகள்",
@@ -372,7 +374,8 @@
       "description": "{{teamName}} க்கு புதிய உறுப்பினர்களைச் சேர்",
       "errorEmpty": "குறைந்தது ஒரு உறுப்பினரைச் சேர்க்கவும்",
       "submitOne": "உறுப்பினரைச் சேர்",
-      "submitMany": "{{count}} உறுப்பினர்களைச் சேர்"
+      "submitMany": "{{count}} உறுப்பினர்களைச் சேர்",
+      "progress": "சேர்க்கிறது {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "member-name",

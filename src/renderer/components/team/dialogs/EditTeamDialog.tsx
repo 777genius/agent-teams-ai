@@ -37,18 +37,22 @@ import {
 import { MAX_TEAM_DEFINITION_TEXT_LENGTH } from '@shared/constants/teamLimits';
 import { Loader2 } from 'lucide-react';
 
+import {
+  applyLiveHostTeamEdit,
+  describeLiveHostTeamEditFailure,
+  getLiveRelaunchOnlyMemberNames,
+  LiveHostTeamEditError,
+} from './applyLiveHostTeamEdit';
 import { createEditTeamHostSubmission } from './editTeamHostSubmission';
 import {
   applyRemovedMembersToSnapshot,
-  buildEditTeamMemberRosterSnapshot,
   buildEditTeamSourceSnapshot,
   buildEditTeamSubmittedSourceSnapshot,
   deriveTeammateWorktreeDefault,
-  getLiveRosterIdentityChanges,
-  getMembersRequiringRuntimeRestart,
   membersToDrafts,
 } from './editTeamRuntimeChanges';
 import { getInvalidMemberNamesError } from './editTeamValidation';
+import { useEditTeamLiveChanges } from './useEditTeamLiveChanges';
 
 import type { ResolvedTeamMember } from '@shared/types';
 
@@ -129,6 +133,7 @@ export const EditTeamDialog = ({
     mode: 'roster',
   });
   const [saving, setSaving] = useState(false);
+  const [liveProgress, setLiveProgress] = useState<{ done: number; total: number } | null>(null);
   const [pendingSave, setPendingSave] = useState<{
     phase: 'funding' | 'refresh';
     rosterChanged: boolean;
@@ -273,111 +278,25 @@ export const EditTeamDialog = ({
       .filter(Boolean);
     return new Set(names).size !== names.length;
   }, [members]);
-  const membersToRestart = useMemo(
-    () =>
-      isTeamAlive
-        ? getMembersRequiringRuntimeRestart({
-            previousMembers: currentMembers,
-            nextMembers: builtMembers,
-          })
-        : [],
-    [builtMembers, currentMembers, isTeamAlive]
-  );
-  const builtMembersByName = useMemo(
-    () =>
-      new Map(builtMembers.map((member) => [member.name.trim().toLowerCase(), member] as const)),
-    [builtMembers]
-  );
-  const currentMemberRosterSnapshot = useMemo(
-    () => buildEditTeamMemberRosterSnapshot(currentMembers),
-    [currentMembers]
-  );
-  const nextMemberRosterSnapshot = useMemo(
-    () => buildEditTeamMemberRosterSnapshot(builtMembers),
-    [builtMembers]
-  );
-  const hasMemberRosterChanges = currentMemberRosterSnapshot !== nextMemberRosterSnapshot;
-  const currentMembersByName = useMemo(
-    () =>
-      new Map(currentMembers.map((member) => [member.name.trim().toLowerCase(), member] as const)),
-    [currentMembers]
-  );
-  const isLiveMixedOpenCodeSideLaneTeam = useMemo(
-    () =>
-      isTeamAlive &&
-      leadMember?.providerId !== 'opencode' &&
-      currentMembers.some((member) => !member.removedAt && member.providerId === 'opencode'),
-    [currentMembers, isTeamAlive, leadMember?.providerId]
-  );
-  const liveRuntimeRefreshMemberNames = useMemo(
-    () =>
-      Array.from(new Set(membersToRestart.map((memberName) => memberName.trim()).filter(Boolean))),
-    [membersToRestart]
-  );
-  const liveIdentityChanges = useMemo(
-    () =>
-      isTeamAlive
-        ? getLiveRosterIdentityChanges({
-            previousMembers: currentMembers,
-            nextDrafts: members,
-          })
-        : { renamed: [], removed: [] },
-    [currentMembers, isTeamAlive, members]
-  );
-  const hasBlockedLiveIdentityChanges = liveIdentityChanges.renamed.length > 0;
-  const liveRemovedExistingMembers = useMemo(
-    () => (isTeamAlive ? liveIdentityChanges.removed : []),
-    [isTeamAlive, liveIdentityChanges.removed]
-  );
-  const unsupportedLiveMixedPrimaryRuntimeChangeNames = useMemo(() => {
-    if (!isLiveMixedOpenCodeSideLaneTeam) {
-      return [];
-    }
-    return membersToRestart.filter((memberName) => {
-      const nextMember = builtMembersByName.get(memberName.trim().toLowerCase());
-      return nextMember?.providerId !== 'opencode';
-    });
-  }, [builtMembersByName, isLiveMixedOpenCodeSideLaneTeam, membersToRestart]);
-  const unsupportedLiveMixedPrimaryRemovalNames = useMemo(() => {
-    if (!isLiveMixedOpenCodeSideLaneTeam) {
-      return [];
-    }
-    return liveRemovedExistingMembers.filter((memberName) => {
-      const currentMember = currentMembersByName.get(memberName.trim().toLowerCase());
-      return currentMember?.providerId !== 'opencode';
-    });
-  }, [currentMembersByName, isLiveMixedOpenCodeSideLaneTeam, liveRemovedExistingMembers]);
-  const unsupportedLiveMixedPrimaryMutationNames = useMemo(
-    () =>
-      Array.from(
-        new Set([
-          ...unsupportedLiveMixedPrimaryRuntimeChangeNames,
-          ...unsupportedLiveMixedPrimaryRemovalNames,
-        ])
-      ),
-    [unsupportedLiveMixedPrimaryRemovalNames, unsupportedLiveMixedPrimaryRuntimeChangeNames]
-  );
-  const hasNewLiveTeammates = useMemo(
-    () =>
-      isTeamAlive && members.some((member) => !member.removedAt && !member.originalName?.trim()),
-    [isTeamAlive, members]
-  );
-  const memberWarningById = useMemo(() => {
-    const restartNames = new Set(
-      liveRuntimeRefreshMemberNames.map((memberName) => memberName.trim().toLowerCase())
-    );
-    if (restartNames.size === 0) {
-      return undefined;
-    }
-    return Object.fromEntries(
-      members.map((member) => [
-        member.id,
-        restartNames.has(member.name.trim().toLowerCase())
-          ? t('editTeam.memberRestartWarning')
-          : null,
-      ])
-    );
-  }, [liveRuntimeRefreshMemberNames, members, t]);
+  const {
+    hasMemberRosterChanges,
+    liveRuntimeRefreshMemberNames,
+    liveIdentityChanges,
+    hasBlockedLiveIdentityChanges,
+    liveRemovedExistingMembers,
+    unsupportedLiveMixedPrimaryMutationNames,
+    hasNewLiveTeammates,
+    memberWarningById,
+    liveHostCompound,
+  } = useEditTeamLiveChanges({
+    teamName,
+    isTeamAlive,
+    leadProviderId: leadMember?.providerId,
+    currentMembers,
+    builtMembers,
+    members,
+    memberRestartWarning: t('editTeam.memberRestartWarning'),
+  });
 
   const handleSave = (): void => {
     if (saving || gatewayBindings.pending) return;
@@ -430,6 +349,20 @@ export const EditTeamDialog = ({
         setError(t('editTeam.errors.provisioning'));
         return;
       }
+      const relaunchOnlyNames = liveHostCompound
+        ? getLiveRelaunchOnlyMemberNames({
+            previousMembers: currentMembers,
+            nextMembers: builtMembers,
+            changedNames: liveRuntimeRefreshMemberNames,
+            leadProviderId: leadMember?.providerId,
+          })
+        : [];
+      if (relaunchOnlyNames.length > 0) {
+        setError(
+          t('editTeam.errors.liveRelaunchRequired', { names: relaunchOnlyNames.join(', ') })
+        );
+        return;
+      }
       if (hasNewLiveTeammates) {
         setError(t('editTeam.errors.newLiveTeammates'));
         return;
@@ -462,8 +395,30 @@ export const EditTeamDialog = ({
           // Retain the accepted write checkpoint if its final funding reconciliation fails.
           await gatewayBindings.run(async () => {
             if (committed) return;
-            if (submission) {
-              const prompt = currentLeadPrompt !== undefined ? leadPrompt.trim() : undefined;
+            const prompt = currentLeadPrompt !== undefined ? leadPrompt.trim() : undefined;
+            if (submission && liveHostCompound) {
+              await applyLiveHostTeamEdit({
+                teams: api.teams,
+                teamName,
+                baseline: {
+                  name: currentName,
+                  description: currentDescription,
+                  color: currentColor,
+                  prompt: currentLeadPrompt,
+                  members: currentMembers,
+                },
+                next: { name, description, color, prompt, members: builtMembers },
+                removed: liveRemovedExistingMembers,
+                changed: liveRuntimeRefreshMemberNames,
+                isCurrent: ownsDialog,
+                onProgress: (done, total) => setLiveProgress({ done, total }),
+                onStepSaved: (_step, saved) => {
+                  configSaved = true;
+                  committedMembersForSnapshot = saved as ResolvedTeamMember[];
+                },
+              });
+              membersSaved = true;
+            } else if (submission) {
               await submission.submit({ name, description, color, members: builtMembers, prompt });
               configSaved = true;
               membersSaved = true;
@@ -506,7 +461,13 @@ export const EditTeamDialog = ({
       } catch (e) {
         if (!ownsDialog()) return;
         setProjectContextRefused(isProjectContextRecoveryError(e));
-        const message = e instanceof Error ? e.message : t('editTeam.errors.saveFailed');
+        const live =
+          e instanceof LiveHostTeamEditError ? describeLiveHostTeamEditFailure(e.failure) : null;
+        const message = live
+          ? t(live.key, live.values)
+          : e instanceof Error
+            ? e.message
+            : t('editTeam.errors.saveFailed');
         if (committed) {
           setSaveOutcomeError(
             t(
@@ -542,7 +503,10 @@ export const EditTeamDialog = ({
           setError(message);
         }
       } finally {
-        if (ownsDialog()) setSaving(false);
+        if (ownsDialog()) {
+          setSaving(false);
+          setLiveProgress(null);
+        }
       }
     };
     void completeSave();
@@ -785,7 +749,12 @@ export const EditTeamDialog = ({
             }
           >
             {saving && <Loader2 size={14} className="mr-1.5 animate-spin" />}
-            {t('editTeam.actions.save')}
+            {liveProgress && liveProgress.total > 1
+              ? t('editTeam.actions.savingProgress', {
+                  current: Math.min(liveProgress.done + 1, liveProgress.total),
+                  total: liveProgress.total,
+                })
+              : t('editTeam.actions.save')}
           </Button>
         </DialogFooter>
       </DialogContent>

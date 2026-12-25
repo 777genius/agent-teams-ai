@@ -248,12 +248,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Batal",
-      "save": "Simpan"
+      "save": "Simpan",
+      "savingProgress": "Menyimpan {{current}} dari {{total}}..."
     },
     "addMemberLockReason": "Gunakan dedikasi Tambahkan dialog anggota untuk menambahkan rekan tim baru sementara tim hidup.",
     "description": "Ubah nama tim, deskripsi, dan warna",
     "errors": {
       "changesSavedRefreshFailed": "Perubahan tim disimpan, tapi gagal untuk menyegarkan tampilan terbaru: {{message}}",
+      "liveRelaunchRequired": "Mengubah {{names}} memerlukan peluncuran ulang seluruh tim. Hentikan tim lalu simpan lagi.",
       "liveRenameBlocked": "Existing rekan tim tidak dapat diganti nama sementara tim masih hidup. ganti nama: {{names}}",
       "memberNameEmpty": "Nama anggota tidak dapat kosong",
       "memberNameInvalid": "Nama anggota harus dimulai dengan alfanumerik, hanya gunakan [a-zA-Z0-9.], maksimal 128 chars",
@@ -372,7 +374,8 @@
       "description": "Tambahkan anggota baru ke {{teamName}}",
       "errorEmpty": "Tambahkan setidaknya satu anggota",
       "submitOne": "Tambah anggota",
-      "submitMany": "Tambah {{count}} anggota"
+      "submitMany": "Tambah {{count}} anggota",
+      "progress": "Menambahkan {{current}} dari {{count}}..."
     },
     "placeholders": {
       "name": "Nama anggota",
