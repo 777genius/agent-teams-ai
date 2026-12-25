@@ -231,11 +231,8 @@ const stays: Record<string, { send?: 'task' | 'nudge'; phase?: string;
       .discard({ commandId: 'TEST-discard', member: 'alice', messageIds: [f.outbox().messageId] });
   } },
   'its task is deleted during the transfer': { send: 'task', during(f) {
-    // The deletion stays open until Runtime proves the notification cancelled.
-    try {
-      f.human.execute({ commandId: 'TEST-delete', operation: 'task.lifecycle',
-        payload: { taskId: f.taskId!, status: 'deleted' } });
-    } catch { /* held */ }
+    assert.throws(() => f.human.execute({ commandId: 'TEST-delete', operation: 'task.lifecycle',
+      payload: { taskId: f.taskId!, action: 'delete' } }), { code: 'hold' }, 'open until Runtime proves the cancellation');
   } },
   'the new generation cannot take its size': { before(f) { f.state.fits = false; } },
   'it is a self-nudge': { send: 'nudge', before(f) { mark(f, { workSyncNudge: true }); } },
