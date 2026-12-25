@@ -258,9 +258,9 @@ describe('OpenCodeLocalModelLimitsCard', () => {
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     await act(async () => {
       setValue.call(context, '65536');
-      context!.dispatchEvent(new Event('input', { bubbles: true }));
+      context.dispatchEvent(new Event('input', { bubbles: true }));
       setValue.call(output, '1536');
-      output!.dispatchEvent(new Event('input', { bubbles: true }));
+      output.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
     await act(async () => {
