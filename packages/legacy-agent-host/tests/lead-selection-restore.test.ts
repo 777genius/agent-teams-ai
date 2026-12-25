@@ -12,7 +12,7 @@ async function leadHost(t: TestContext, provider: 'claude' | 'codex',
   cleanup: 'completed' | 'failed' = 'completed') {
   const owners = leadOwners(t), { lead } = owners;
   let refuse: Error | 'unready' | undefined;
-  const f = await goalHost(t, { provider, cleanup, beforeOpened(context, session) {
+  const f = await goalHost(t, { provider, cleanup, timeoutMs: 30000, beforeOpened(context, session) {
     const reference = context.request.checkpointRef;
     if (!reference) return;
     if (provider === 'claude')

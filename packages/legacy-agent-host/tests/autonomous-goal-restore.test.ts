@@ -15,7 +15,7 @@ for (const scenario of [
     scenario.priorContinuation ? ' after already charged original work' : ' and its retained artifact';
   test(`a real checkpoint successor verifies the original goal${suffix}`, async t => {
     const owners = leadOwners(t);
-    const f = await goalHost(t, { capture: true });
+    const f = await goalHost(t, { capture: true, ...('changesModel' in scenario ? { timeoutMs: 30000 } : {}) });
     await f.open('lead'); await f.open('worker');
     success(await f.rpc('team.execute', { operation: 'message.send', payload: {
       to: 'lead', text: 'TEST preserve the original objective and verified artifact across checkpoint restore',

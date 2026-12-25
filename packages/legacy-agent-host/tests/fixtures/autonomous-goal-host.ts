@@ -152,6 +152,8 @@ export async function goalHost(t: TestContext, options: {
   solo?: boolean;
   review?: boolean;
   provider?: 'claude' | 'codex';
+  /** Opening budget of each member; the default is one second. */
+  timeoutMs?: number;
   /** Runs after the checkpoint is read and before the native session is returned. */
   beforeOpened?(context: MemberProviderContext, session: GoalSession): void;
   /** A test that loses a retained original leaves its release unproven, so disposal fails. */
@@ -171,6 +173,7 @@ export async function goalHost(t: TestContext, options: {
     });
   }
   const selected = profile(root, workspace, workerWorkspace, options.review === true, options.provider);
+  if (options.timeoutMs) for (const member of selected.runtime!.members) member.limits.timeoutMs = options.timeoutMs;
   if (options.solo) {
     selected.teams[0]!.members = selected.teams[0]!.members.filter(member => member.role === 'lead');
     selected.teams[0]!.grants = selected.teams[0]!.grants.filter(grant => grant.memberName !== 'worker');
