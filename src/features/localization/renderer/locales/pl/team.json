@@ -1608,7 +1608,9 @@
       "startFresh": "Zacznij od czystej karty",
       "queued": "Czekamy na zatrzymanie i kontynuujemy",
       "retryStop": "Ponów zatrzymanie",
-      "waitingEdited": "Członek zespołu jeszcze się zatrzymuje. Zmieniono ustawienia, więc po zatrzymaniu zespół ruszy od nowa, bez poprzedniej rozmowy."
+      "waitingEdited": "Członek zespołu jeszcze się zatrzymuje. Zmieniono ustawienia, więc po zatrzymaniu zespół ruszy od nowa, bez poprzedniej rozmowy.",
+      "waitingFresh": "Członek zespołu jeszcze się zatrzymuje. Uruchom teraz, a zespół zacznie od nowa, gdy tylko się zatrzyma.",
+      "queuedFresh": "Czekamy na zatrzymanie i zaczynamy od nowa"
     }
   },
   "teamImport": {

@@ -1589,6 +1589,7 @@ describe('LaunchTeamDialog', () => {
     'provider-failed',
     'stuck-stop',
     'fresh-while-stopping',
+    'gone-while-stopping',
   ] as const)(
     'Launch continues the latest saved checkpoint without a checkpoint choice (%s)',
     async (outcome) => {
@@ -1598,10 +1599,13 @@ describe('LaunchTeamDialog', () => {
       const key = 'host-team:TEST-resume-dialog';
       const older = `cp1-${'b'.repeat(64)}`;
       const reference = `cp1-${'c'.repeat(64)}`;
-      const eligible = outcome !== 'no-checkpoint';
+      let eligible = outcome !== 'no-checkpoint';
       // A member that is still stopping has not released its newest checkpoint yet.
       let stopping =
-        outcome === 'stopping' || outcome === 'stuck-stop' || outcome === 'fresh-while-stopping';
+        outcome === 'stopping' ||
+        outcome === 'stuck-stop' ||
+        outcome === 'fresh-while-stopping' ||
+        outcome === 'gone-while-stopping';
       const saved: TeamCreateRequest = {
         teamName: key,
         savedSettingsFingerprint: 'a'.repeat(64),
@@ -1882,15 +1886,31 @@ describe('LaunchTeamDialog', () => {
           expect(operations('team.launch.resume.prepare')).toHaveLength(0);
           return;
         }
-        if (outcome === 'fresh-while-stopping') {
-          // The clean-slate choice does not skip the wait: the Host refuses a launch before the release.
+        if (outcome === 'fresh-while-stopping' || outcome === 'gone-while-stopping') {
+          // A click waits for the release only for what it promised. A change of the promise (a clean
+          // slate chosen, or no history left to continue) drops the click: never a silent other launch.
           expect(plan()).toBe('pending');
           await act(async () => {
-            freshCheckbox()!.click();
+            launchButton().click();
             await flush();
           });
-          expect(plan()).toBe('pending');
-          expect(host.textContent).toContain(HOST_LAUNCH_NOTICE_TEXT.waiting);
+          if (outcome === 'fresh-while-stopping') {
+            await act(async () => {
+              freshCheckbox()!.click();
+              await flush();
+            });
+            expect(plan()).toBe('pending');
+            expect(host.textContent).toContain(
+              'Launch now and the team will start fresh as soon as it has stopped.'
+            );
+          } else eligible = false;
+          stopping = false;
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 2_200));
+            await flush();
+          });
+          await settle();
+          expect(operations('team.launch.resume.prepare')).toHaveLength(0);
           expect(onLaunch).not.toHaveBeenCalled();
           return;
         }

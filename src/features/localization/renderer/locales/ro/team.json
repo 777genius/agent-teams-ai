@@ -1608,7 +1608,9 @@
       "startFresh": "Începe de la zero",
       "queued": "Așteptăm oprirea, apoi continuăm",
       "retryStop": "Reîncearcă oprirea",
-      "waitingEdited": "Un membru încă se oprește. Ai schimbat setările, așa că după oprire echipa va porni de la zero, fără conversația anterioară."
+      "waitingEdited": "Un membru încă se oprește. Ai schimbat setările, așa că după oprire echipa va porni de la zero, fără conversația anterioară.",
+      "waitingFresh": "Un membru încă se oprește. Lansează acum, iar echipa va porni de la zero imediat ce se oprește.",
+      "queuedFresh": "Așteptăm oprirea, apoi pornim de la zero"
     }
   },
   "teamImport": {

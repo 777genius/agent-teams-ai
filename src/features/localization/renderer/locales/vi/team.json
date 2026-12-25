@@ -1608,7 +1608,9 @@
       "startFresh": "Bắt đầu lại từ đầu",
       "queued": "Chờ dừng xong rồi tiếp tục",
       "retryStop": "Thử dừng lại",
-      "waitingEdited": "Một thành viên vẫn đang dừng. Bạn đã đổi cài đặt, nên sau khi dừng nhóm sẽ bắt đầu lại, không có cuộc trò chuyện trước."
+      "waitingEdited": "Một thành viên vẫn đang dừng. Bạn đã đổi cài đặt, nên sau khi dừng nhóm sẽ bắt đầu lại, không có cuộc trò chuyện trước.",
+      "waitingFresh": "Một thành viên vẫn đang dừng. Hãy chạy ngay, nhóm sẽ bắt đầu lại ngay khi thành viên đó dừng xong.",
+      "queuedFresh": "Chờ dừng xong rồi bắt đầu lại"
     }
   },
   "teamImport": {

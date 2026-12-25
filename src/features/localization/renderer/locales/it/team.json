@@ -1608,7 +1608,9 @@
       "startFresh": "Inizia da zero",
       "queued": "Attendo l’arresto, poi proseguo",
       "retryStop": "Riprova arresto",
-      "waitingEdited": "Un membro si sta ancora fermando. Hai cambiato le impostazioni: dopo l’arresto il team ripartirà da zero, senza la conversazione precedente."
+      "waitingEdited": "Un membro si sta ancora fermando. Hai cambiato le impostazioni: dopo l’arresto il team ripartirà da zero, senza la conversazione precedente.",
+      "waitingFresh": "Un membro si sta ancora fermando. Avvia ora e il team ripartirà da zero appena si sarà fermato.",
+      "queuedFresh": "Attendo l’arresto, poi riparto da zero"
     }
   },
   "teamImport": {

@@ -49,6 +49,7 @@ export const HOST_LAUNCH_NOTICES = {
   stuck: 'launch.hostResume.stuck',
   unavailable: 'launch.hostResume.unavailable',
   waitingEdited: 'launch.hostResume.waitingEdited',
+  waitingFresh: 'launch.hostResume.waitingFresh',
   edited: 'launch.hostResume.edited',
 } as const;
 
@@ -99,9 +100,11 @@ export function decideHostTeamLaunchPlan(input: {
     if (!input.waitExpired)
       return decide(
         'pending',
-        input.changed && !input.startFresh && input.hydrated
-          ? HOST_LAUNCH_NOTICES.waitingEdited
-          : HOST_LAUNCH_NOTICES.waiting
+        input.startFresh
+          ? HOST_LAUNCH_NOTICES.waitingFresh
+          : input.changed && input.hydrated
+            ? HOST_LAUNCH_NOTICES.waitingEdited
+            : HOST_LAUNCH_NOTICES.waiting
       );
     if (!input.startFresh) return decide('blocked', HOST_LAUNCH_NOTICES.stuck);
   }
@@ -269,20 +272,26 @@ export function useHostTeamResume(input: {
   }, [waiting, active, scope, waitTick]);
 
   /** Stops the team again, then waits for the release from the start. */
-  const [retrying, setRetrying] = useState(false);
+  const [retryingScope, setRetryingScope] = useState<string | null>(null);
+  const retrying = retryingScope === scope;
   const retryStop = useCallback(async () => {
-    if (retrying) return;
-    setRetrying(true);
+    if (retryingScope === scope) return;
+    setRetryingScope(scope);
+    let failure: unknown;
     try {
       await api.teams.stop(input.teamName);
-    } finally {
-      // A failed Stop is reported, and the wait still starts over: the team may be stopping anyway.
-      waitSince.current = null;
-      waitFailures.current = 0;
-      setWaitOutcome(null);
-      setRetrying(false);
+    } catch (error) {
+      failure = error;
     }
-  }, [input.teamName, retrying]);
+    // Another team or dialog session took over meanwhile: nothing of this retry belongs to it.
+    if (latestScope.current !== scope) return;
+    // A failed Stop is reported, and the wait still starts over: the team may be stopping anyway.
+    waitSince.current = null;
+    waitFailures.current = 0;
+    setWaitOutcome(null);
+    setRetryingScope(null);
+    if (failure !== undefined) throw failure;
+  }, [input.teamName, retryingScope, scope]);
 
   return {
     retryStop,
@@ -380,7 +389,24 @@ export function useHostTeamResume(input: {
         /** A stopping teammate has not released its checkpoint yet; a click waits for it. */
         waiting:
           plan === 'pending' &&
-          (notice === HOST_LAUNCH_NOTICES.waiting || notice === HOST_LAUNCH_NOTICES.waitingEdited),
+          (notice === HOST_LAUNCH_NOTICES.waiting ||
+            notice === HOST_LAUNCH_NOTICES.waitingEdited ||
+            notice === HOST_LAUNCH_NOTICES.waitingFresh),
+        /**
+         * A queued resume passes the same provider block as a click: only after its checks ended,
+         * never before them. An admitted restore is just queried and has no checks of its own.
+         */
+        awaitsChecks: (prepareState: string, selectionReady: boolean) =>
+          plan === 'resume' &&
+          !committed &&
+          selectionReady &&
+          (prepareState === 'idle' || prepareState === 'loading'),
+        /** What a click made now will do once the wait is over; a queued click is kept only while it holds. */
+        continues: plan === 'resume' || notice === HOST_LAUNCH_NOTICES.waiting,
+        queuedLabel:
+          notice === HOST_LAUNCH_NOTICES.waiting
+            ? ('launch.hostResume.queued' as const)
+            : ('launch.hostResume.queuedFresh' as const),
         retryStop,
         retrying,
         /** There is a previous conversation the user may leave behind. */

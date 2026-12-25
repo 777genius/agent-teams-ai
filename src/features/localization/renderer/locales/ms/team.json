@@ -1608,7 +1608,9 @@
       "startFresh": "Mula dari awal",
       "queued": "Menunggu berhenti, kemudian sambung",
       "retryStop": "Cuba henti semula",
-      "waitingEdited": "Seorang ahli masih sedang berhenti. Anda menukar tetapan, jadi selepas berhenti pasukan akan bermula semula tanpa perbualan sebelumnya."
+      "waitingEdited": "Seorang ahli masih sedang berhenti. Anda menukar tetapan, jadi selepas berhenti pasukan akan bermula semula tanpa perbualan sebelumnya.",
+      "waitingFresh": "Seorang ahli masih sedang berhenti. Lancarkan sekarang, pasukan akan bermula semula sebaik ia berhenti.",
+      "queuedFresh": "Menunggu berhenti, kemudian mula semula"
     }
   },
   "teamImport": {

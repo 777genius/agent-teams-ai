@@ -1608,7 +1608,9 @@
       "startFresh": "Repartir de zéro",
       "queued": "On attend l’arrêt, puis on continue",
       "retryStop": "Réessayer l’arrêt",
-      "waitingEdited": "Un membre est encore en cours d’arrêt. Vous avez modifié les réglages : une fois arrêté, l’équipe repartira de zéro, sans sa conversation précédente."
+      "waitingEdited": "Un membre est encore en cours d’arrêt. Vous avez modifié les réglages : une fois arrêté, l’équipe repartira de zéro, sans sa conversation précédente.",
+      "waitingFresh": "Un membre est encore en cours d’arrêt. Lancez maintenant, l’équipe repartira de zéro dès qu’il sera arrêté.",
+      "queuedFresh": "On attend l’arrêt, puis on repart de zéro"
     }
   },
   "teamImport": {

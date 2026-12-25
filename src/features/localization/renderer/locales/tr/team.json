@@ -1608,7 +1608,9 @@
       "startFresh": "Temiz bir sayfayla başla",
       "queued": "Durmasını bekleyip devam edeceğiz",
       "retryStop": "Durdurmayı yeniden dene",
-      "waitingEdited": "Bir üye hâlâ duruyor. Ayarları değiştirdiniz, bu yüzden durduktan sonra ekip önceki konuşma olmadan baştan başlayacak."
+      "waitingEdited": "Bir üye hâlâ duruyor. Ayarları değiştirdiniz, bu yüzden durduktan sonra ekip önceki konuşma olmadan baştan başlayacak.",
+      "waitingFresh": "Bir üye hâlâ duruyor. Şimdi başlatın, durur durmaz ekip baştan başlayacak.",
+      "queuedFresh": "Durmasını bekleyip baştan başlayacağız"
     }
   },
   "teamImport": {

@@ -30,7 +30,7 @@ export function useHostProofRenewal(input: {
   // renewal's own check is still running there is nothing to renew.
   const generation = `${resetKey}:${count}`;
   const granted = useRef('');
-  if (Number.isFinite(expiresAt)) granted.current = generation;
+  if (Number.isFinite(expiresAt) && expiresAt > Date.now()) granted.current = generation;
   const exhausted =
     count >= HOST_PROOF_MAX_RENEWALS &&
     !Number.isFinite(expiresAt) &&

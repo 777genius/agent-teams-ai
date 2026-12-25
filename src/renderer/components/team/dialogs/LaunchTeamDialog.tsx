@@ -26,8 +26,8 @@ import {
 import { api } from '@renderer/api';
 import { ProviderActivityStatusStrip } from '@renderer/components/common/ProviderActivityStatusStrip';
 import { HostTeamLaunchContinuation } from '@renderer/components/team/dialogs/HostTeamLaunchContinuation';
-import { useRelaunchWording } from '@renderer/components/team/dialogs/useRelaunchWording';
 import { SkipPermissionsCheckbox } from '@renderer/components/team/dialogs/SkipPermissionsCheckbox';
+import { useRelaunchWording } from '@renderer/components/team/dialogs/useRelaunchWording';
 import {
   buildMemberDraftColorMap,
   buildMemberDraftSuggestions,
@@ -2128,10 +2128,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     }
     if (gatewayBindings.pending) return;
     if (ownerHydrationPending || scheduleSelectionPending) return;
-    // Waiting for a stopping teammate is only ever a queued click, never an ordinary launch.
     if (resume.waiting) return;
     if (resume.selected) {
-      // A definite provider failure blocks the resume with its reason; a check still running does not.
       if (prepareBlocksLaunch) {
         setLocalError(effectivePrepare.message ?? t('launch.prepare.failed'));
         return;
@@ -2430,7 +2428,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   );
   // Same disabled condition as before, split into "only checks are still running" (a click queues the
   // launch for this exact draft) and a definitive block (a click is not possible).
-  // A click on a stopping team also waits: the queue outlives the switch to the resume plan.
   const launchQueueable = isLaunchMode;
   // No project to launch in is a definitive block, not something a queued click could wait out.
   const launchProjectMissing = isLaunchProjectMissing({
@@ -2446,7 +2443,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     !!gatewayBindings.error ||
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
-    // The committed plan trails the rendered one by a render; that is not a block.
     (!resumeSource.canFreshPreflight && resume.plan !== 'fresh') ||
     isSubmitting ||
     launchInFlight ||
@@ -2460,7 +2456,9 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     !launchQueueable || resume.selected
       ? isDisabled
         ? 'blocked'
-        : 'ready'
+        : resume.awaitsChecks(prepareState, launchPreflightSelectionReady)
+          ? 'pending'
+          : 'ready'
       : resume.waiting
         ? 'pending'
         : launchDefinitelyBlocked
@@ -2485,7 +2483,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       worktreeName,
       customArgs,
       allowExperimentalLocalModels,
-      resume.startFresh,
+      resume.continues,
     ]),
     state: launchSubmitState,
     submit: handleSubmit,
@@ -3175,7 +3173,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
               submittingLabel={
                 queuedLaunch.queued
                   ? resume.waiting
-                    ? t('launch.hostResume.queued')
+                    ? t(resume.queuedLabel)
                     : queuedLaunchLabel
                   : submittingLabel
               }
