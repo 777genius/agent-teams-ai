@@ -969,6 +969,44 @@ describe('actual legacy source owners and existing fences', () => {
     );
   });
 
+  describe('config-only Team without projectPath', () => {
+    const configOnly = (config: Record<string, unknown>) => {
+      const f = fixture();
+      rmSync(join(f.team, 'team.meta.json'));
+      rmSync(join(f.team, 'members.meta.json'));
+      writeFileSync(
+        join(f.team, 'config.json'),
+        JSON.stringify({
+          name: f.teamName,
+          members: [
+            { name: 'team-lead', agentType: 'team-lead', model: 'TEST-model', ...config },
+            { name: 'alice', agentType: 'teammate', model: 'TEST-model' },
+          ],
+          ...(config.name === undefined ? {} : { name: config.name }),
+        })
+      );
+      return f;
+    };
+
+    it('takes the project path from the lead, as the legacy runtime does', async () => {
+      const f = configOnly({ cwd: '/TEST/lead-workspace' });
+      const snapshot = await exportStoppedTeam(f.source);
+      expect(snapshot.header.savedSettings.cwd).toBe('/TEST/lead-workspace');
+    });
+
+    it('leaves the project to be chosen when no path is recorded anywhere', async () => {
+      const f = configOnly({});
+      const snapshot = await exportStoppedTeam(f.source);
+      expect(snapshot.header.savedSettings.cwd).toBe('');
+    });
+
+    it('keeps a configuration name that differs from the directory as a display label', async () => {
+      const f = configOnly({ cwd: '/TEST/lead-workspace', name: 'TEST Display Label' });
+      const snapshot = await exportStoppedTeam(f.source);
+      expect(snapshot.header.savedSettings.displayName).toBe('TEST Display Label');
+    });
+  });
+
   it('imports task attachments the controller stored inside the team directory', async () => {
     const f = fixture();
     const stored = join(f.team, 'task-attachments', 'TEST-task', 'TEST-att--notes.txt');

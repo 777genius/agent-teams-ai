@@ -13,6 +13,7 @@ import {
 } from '@main/services/team/LegacySavedTeamNativeIdentity';
 import { findLiveLegacyTeamProcess } from '@main/services/team/provisioning/LegacyTeamLiveProcess';
 import { withTeamLaunchStatePublicationLock } from '@main/services/team/TeamLaunchStateStore';
+import { resolveProjectPathFromConfig } from '@main/services/team/TeamConfigReader';
 import { createLogger } from '@shared/utils/logger';
 
 import { rosterSettings } from '../../adapters/rosterValues';
@@ -198,7 +199,16 @@ export function createLegacyStoppedTeamSource(
         boundary = 'team-meta-read';
         const meta = readOrFromConfig('team.meta.json', (value) => ({
           version: 1,
-          ...(typeof value.projectPath === 'string' ? { cwd: value.projectPath } : {}),
+          // Same lookup as the legacy runtime (lead path when projectPath is absent); an
+          // empty path leaves the project to be chosen at launch.
+          cwd: resolveProjectPathFromConfig(value as Parameters<typeof resolveProjectPathFromConfig>[0]) ?? '',
+          // Without team.meta.json the configuration name is only a display label.
+          ...(typeof value.name === 'string' &&
+          value.name.length > 0 &&
+          value.name === value.name.trim() &&
+          value.name !== binding.teamName
+            ? { displayName: value.name }
+            : {}),
         }));
         boundary = 'members-meta-read';
         const roster = readOrFromConfig('members.meta.json', (value) => ({
