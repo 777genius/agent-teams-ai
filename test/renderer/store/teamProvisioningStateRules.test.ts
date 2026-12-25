@@ -91,6 +91,17 @@ describe('a retried Host run that keeps its id', () => {
     expect(shouldIgnoreProgressRegression(progress('ready', 5), progress('failed', 6))).toBe(true);
   });
 
+  it('lets newer progress leave disconnected, but not older progress', () => {
+    const ignores = shouldIgnoreProgressRegression;
+    expect(ignores(progress('disconnected', 5), progress('ready', 6))).toBe(false);
+    expect(ignores(progress('disconnected', 5), progress('failed', 6))).toBe(false);
+    expect(ignores(progress('disconnected', 5), progress('ready', 5))).toBe(true);
+    // failed -> disconnected -> ready, and ready -> disconnected -> an older failure
+    expect(ignores(progress('failed', 5), progress('disconnected', 6))).toBe(false);
+    expect(ignores(progress('ready', 5), progress('disconnected', 6))).toBe(false);
+    expect(ignores(progress('disconnected', 6), progress('failed', 4))).toBe(true);
+  });
+
   it('keeps the legacy rule for non-Host runs', () => {
     expect(
       shouldIgnoreProgressRegression(
