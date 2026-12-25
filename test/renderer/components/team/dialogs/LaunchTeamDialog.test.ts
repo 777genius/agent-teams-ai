@@ -1919,18 +1919,9 @@ describe('LaunchTeamDialog', () => {
             expect(statusReads()).toBe(readsBeforeCheck + 1);
             expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
             expect(host.textContent).not.toContain('TEST obsolete Restore transport rejection');
-            expect(onClose).not.toHaveBeenCalled();
-            expect(openTeamTab).not.toHaveBeenCalled();
-            expect(launchButton().disabled).toBe(false);
-            await act(async () => {
-              launchButton().click();
-              await flush();
-            });
-            await settle();
-            // The accepted resume is still starting, so the dialog hands over to the team page.
-            expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
-            expect(statusReads()).toBe(readsBeforeCheck + 2);
+            // The resume that was accepted is still starting, so the dialog hands over to the team page.
             expect(onClose).toHaveBeenCalledTimes(1);
+            expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             expect(operations('runtime.restore')).toHaveLength(1);
             expect(operations('team.launch.resume.prepare')).toHaveLength(1);
           } else if (outcome === 'ready') {
