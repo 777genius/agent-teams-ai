@@ -56,6 +56,7 @@ import { buildTeamGraphDefaultLayoutSeed } from '@shared/utils/teamGraphDefaultL
 
 import { createHostTeamFromDialog } from '../team/createHostTeamFromDialog';
 import { createOpenTeamTabAction } from '../team/openTeamTabNavigation';
+import { removeTeamMember } from '../team/removeTeamMember';
 import {
   holdSelectTeamLoadForProvisioning,
   isSelectedTeamLoadStillCurrent,
@@ -3964,8 +3965,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
   },
 
   removeMember: async (teamName: string, memberName: string) => {
-    await unwrapIpc('team:removeMember', () => api.teams.removeMember(teamName, memberName));
-    await get().refreshTeamData(teamName);
+    await removeTeamMember(get, teamName, memberName);
   },
 
   restoreMember: async (teamName: string, memberName: string) => {
