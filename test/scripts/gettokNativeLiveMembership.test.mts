@@ -484,7 +484,13 @@ await test('native Add dialog evidence projects only finite state and exact Host
     [[privateValue], []],
     [[privateValue], [[privateValue, 'unknown']]],
     [[privateValue], [['hold', privateValue]]],
-    [[privateValue], [['hold', 'unknown'], ['hold', 'unknown']]],
+    [
+      [privateValue],
+      [
+        ['hold', 'unknown'],
+        ['hold', 'unknown'],
+      ],
+    ],
     [['Translated refusal text', privateValue], [['hold', 'unknown']]],
     [[privateValue.repeat(20)], []],
   ] as [string[], [string, string][]][]) {
