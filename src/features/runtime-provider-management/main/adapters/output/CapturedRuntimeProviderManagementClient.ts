@@ -1,4 +1,3 @@
-import { CapturedRuntimeSourceError } from '@features/agent-backend/main';
 import { createLogger } from '@shared/utils/logger';
 
 import { validManagedModelLimits } from '../../../core/domain/managedProviderPreferences';
@@ -21,6 +20,10 @@ import {
   CapturedProviderCredentials,
 } from './CapturedProviderCredentials';
 import { CapturedProviderOAuth } from './CapturedProviderOAuth';
+import {
+  CapturedCredentialInputInvalid,
+  describeCapturedProviderFailure,
+} from './capturedProviderFailure';
 import { DIRECTORY_PAGE_BOUNDS, MODEL_PAGE_BOUNDS, pageManagementRows } from './pageManagementRows';
 import { withCapturedClaudeAuthentication } from './withCapturedClaudeAuthentication';
 import { withCapturedOpenCodeAccounts } from './withCapturedOpenCodeAccounts';
@@ -58,20 +61,7 @@ type ViewObservation = (stage: ViewStage) => void;
 const unavailable = (error?: unknown) => ({
   schemaVersion: 1 as const,
   runtimeId: 'opencode' as const,
-  error: {
-    code:
-      error instanceof CapturedRuntimeSourceError &&
-      ['configuration-invalid', 'configuration-changed'].includes(error.reason)
-        ? ('runtime-misconfigured' as const)
-        : ('runtime-unhealthy' as const),
-    message:
-      error instanceof CapturedRuntimeSourceError && error.reason === 'configuration-invalid'
-        ? 'OpenCode configuration could not be applied. Check the selected provider and model settings, then refresh.'
-        : error instanceof CapturedRuntimeSourceError && error.reason === 'configuration-changed'
-          ? 'OpenCode configuration changed during this action. Refresh provider settings and try again.'
-          : 'Unable to confirm provider state. Refresh provider settings before repeating this action.',
-    recoverable: true,
-  },
+  error: { ...describeCapturedProviderFailure(error), recoverable: true },
 });
 const unsupported = async () => ({
   schemaVersion: 1 as const,
@@ -258,7 +248,7 @@ export function createCapturedRuntimeProviderManagementClient(
         captured.providerId.length > 256 ||
         (key !== undefined && (!key.trim() || key.length > 8192 || /[\0\r\n]/.test(key)))
       )
-        throw new Error('Invalid credential');
+        throw new CapturedCredentialInputInvalid('Invalid credential');
       const target = await capture(captured);
       await credentials.execute(
         target,
