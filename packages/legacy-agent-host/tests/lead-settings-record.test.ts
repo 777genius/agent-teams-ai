@@ -8,7 +8,11 @@ interface Launch { launchId: string; rosterRevision: string }
 
 test('a launch whose lead changed model stays the current launch of a new Host', async t => {
   const owners = leadOwners(t), f = await goalHost(t, { timeoutMs: 30000, savedSettings: true });
-  success(await f.rpc('team.launch.capture', { initial: true }, 'TEST-lead-record-capture'));
+  const saved = success<{ revision: string; members: { name: string; role: string; settings: object }[] }>(
+    await f.rpc('team.roster.read', {}));
+  success(await f.rpc('team.roster.replace', { expectedRevision: saved.revision, members: saved.members
+    .filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })) }, 'TEST-lead-record-roster'));
+  success(await f.rpc('team.launch.capture', { rosterCommandId: 'TEST-lead-record-roster' }, 'TEST-lead-record-capture'));
   const launch = success<Launch>(await f.rpc('team.launch.read', {}));
   success(await f.rpc('team.launch.start', { launchId: launch.launchId, rosterRevision: launch.rosterRevision },
     'TEST-lead-record-start'));
