@@ -1,7 +1,7 @@
 import { managementValuesEqual } from '../management/identity.js';
 import { runtimeCaptureCwd } from './runtimeCaptureSource.js';
 import type { RuntimeCaptureSource } from './runtimeCaptureSource.js';
-import type { RuntimeRecipeSources } from './runtimeRecipe.js';
+import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
 
 /**
  * A restore asks whether each retained reference is still usable. The selected originals were just
