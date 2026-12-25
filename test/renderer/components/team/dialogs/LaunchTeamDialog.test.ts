@@ -150,6 +150,7 @@ const storeState = {
   openDashboard,
   openTeamTab,
   refreshTeamData: vi.fn(async () => {}),
+  beginHostResume: vi.fn(() => vi.fn()),
 };
 
 vi.mock('@renderer/api', () => ({

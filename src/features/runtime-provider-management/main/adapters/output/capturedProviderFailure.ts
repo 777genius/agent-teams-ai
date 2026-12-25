@@ -4,6 +4,8 @@ import {
   HostClientError,
 } from '@features/agent-backend/main';
 
+import { CapturedManagementOutcomeError } from './capturedManagementCatalog';
+
 import type * as Dto from '../../../contracts';
 
 /** Credential action that the OpenCode V2 generation does not offer yet. */
@@ -38,6 +40,22 @@ export function describeCapturedProviderFailure(error: unknown): Failure {
     };
   if (error instanceof CapturedCredentialInputInvalid)
     return { code: 'auth-required', message: 'Enter a valid API key and try again.' };
+  if (error instanceof CapturedManagementOutcomeError) {
+    if (error.code === 'busy')
+      return unhealthy('Another provider action is in progress. Wait a moment and try again.');
+    if (error.code === 'held')
+      return unhealthy(
+        'The previous provider action has not finished yet. Wait a moment, refresh provider settings and try again.'
+      );
+    if (error.code === 'conflict')
+      return unhealthy(
+        'Provider settings changed during this action. Refresh provider settings and try again.'
+      );
+    if (error.code === 'invalid')
+      return unhealthy(
+        'The provider could not accept this request. Refresh provider settings and check the selection.'
+      );
+  }
   if (error instanceof CapturedRuntimeSourceError) {
     if (error.reason === 'configuration-invalid')
       return {

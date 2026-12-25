@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "لغو",
-      "save": "ذخیره"
+      "save": "ذخیره",
+      "savingProgress": "در حال ذخیره {{current}} از {{total}}..."
     },
     "addMemberLockReason": "برای افزودن هم‌تیمی‌های جدید در حالی که تیم زنده است، از گفت‌وگوی اختصاصی افزودن عضو استفاده کنید.",
     "description": "تغییر نام، توضیح و رنگ تیم",
     "errors": {
       "changesSavedRefreshFailed": "تغییرات تیم ذخیره شد، اما تازه‌سازی آخرین نما ناموفق بود: {{message}}",
+      "liveRelaunchRequired": "تغییر {{names}} نیاز به راه‌اندازی مجدد کل تیم دارد. تیم را متوقف کنید و دوباره ذخیره کنید.",
       "liveRenameBlocked": "هم‌تیمی‌های موجود را نمی‌توان در حالی که تیم زنده است تغییر نام داد. تغییر نام داده شده: {{names}}",
       "memberNameEmpty": "نام عضو نمی‌تواند خالی باشد",
       "memberNameInvalid": "نام عضو باید با حرف یا عدد شروع شود، فقط از [a-zA-Z0-9._-] استفاده کند، حداکثر ۱۲۸ نویسه",
@@ -284,6 +286,7 @@
       "name": "نام"
     },
     "leadTeamRelaunchWarning": "با ذخیره کردن، کل تیم متوقف و دوباره راه‌اندازی می‌شود تا مدل یا effort جدید سرپرست اعمال شود. همه عامل‌ها گفت‌وگوی جدیدی را شروع می‌کنند. وظایف و پیام‌های روی برد حفظ می‌شوند.",
+    "memberTeamRelaunchWarning": "با ذخیره کردن، کل تیم متوقف و دوباره راه‌اندازی می‌شود تا تنظیمات جدید این عضو اعمال شود. همه عامل‌ها گفت‌وگوی جدیدی را شروع می‌کنند. وظایف و پیام‌های روی برد حفظ می‌شوند.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "تیم تا زمانی که در حال اجراست نمی‌تواند این تغییر را بپذیرد. تیم را متوقف کنید، تغییر را انجام دهید و دوباره اجرا کنید.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "افزودن اعضای جدید به {{teamName}}",
       "errorEmpty": "دست‌کم یک عضو اضافه کنید",
       "submitOne": "افزودن عضو",
-      "submitMany": "افزودن {{count}} عضو"
+      "submitMany": "افزودن {{count}} عضو",
+      "progress": "در حال افزودن {{current}} از {{count}}..."
     },
     "placeholders": {
       "name": "member-name",
@@ -1604,7 +1609,8 @@
       "launchFailed": "راه‌اندازی تیم ناموفق بود",
       "launchUnconfirmed": "تیم ذخیره شد، اما شروع آن تأیید نشد. پیش از اجرای دوباره، تیم را باز کنید و وضعیتش را بررسی کنید.",
       "savedSettingsUnavailable": "تنظیمات ذخیره‌شده این تیم بارگیری نشد. این پنجره را ببندید و صفحه اجرا را دوباره باز کنید.",
-      "stoppedTeamUnavailable": "این تیم بارگیری نشد. دوباره آن را انتخاب کنید."
+      "stoppedTeamUnavailable": "این تیم بارگیری نشد. دوباره آن را انتخاب کنید.",
+      "openTeam": "باز کردن تیم"
     },
     "validation": {
       "openCodeLeadModelRequired": "سرتیم OpenCode به یک مدل انتخاب‌شده نیاز دارد.",

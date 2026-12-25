@@ -19,6 +19,7 @@ import type { TeamRegistry } from '../team-registry/TeamRegistry.js';
 import type { TeamStore } from '../team/ports.js';
 import type { OwnerState } from '../team/ownerState.js';
 
+export type LiveMembershipAdmission = 'admit' | 'stop-required' | 'hold';
 const held = (): LiveRosterResponse => ({ ok: false, code: 'hold', outcome: 'unknown' });
 /** Definition fanout is a continuation of one original Team CAS; no cold replay can issue another child effect. */
 export class HostProjectDefinitionEdits {
@@ -29,6 +30,8 @@ export class HostProjectDefinitionEdits {
     teams: ReadonlyMap<string, HostedTeam>; stores: ReadonlyMap<string, TeamStore>;
     assertCurrent(): void; assertNotLaunching(target: HostProjectTarget): void; assertStopped(team: HostedTeam): void;
     executeLive(input: LiveRosterOperation): Promise<unknown>;
+    /** What a running copy does with this add/remove; reads only. */
+    liveMembershipAdmission(teamId: string, commandId: string, payload: unknown, remainingMs: number): LiveMembershipAdmission;
   }) {}
 
   private current(team: HostedTeam, control = false) {
@@ -67,7 +70,8 @@ export class HostProjectDefinitionEdits {
 
   /** A running copy publishes authored text in place; changed member settings would need its restart. */
   private requiresLiveRestart(child: HostedTeam, roster: ReturnType<HostedTeam['connection']['readRoster']>,
-    input: ProjectDefinitionPlan['payload'], savedSettings: TeamSavedSettings): boolean {
+    input: ProjectDefinitionPlan['payload'], savedSettings: TeamSavedSettings,
+    live: { commandId: string; payload: unknown; remainingMs: number }): 'none' | 'stop-required' | 'hold' {
     const kept = roster.members.filter(row => row.role === 'lead' || input.members.some(next => next.name === row.name))
       .map(row => ({ memberId: row.memberId, name: row.name, role: row.role, settings: row.settings }));
     const next = kept.map(row => {
@@ -75,8 +79,18 @@ export class HostProjectDefinitionEdits {
       const { name: _name, ...settings } = input.members.find(value => value.name === row.name)!;
       return { ...row, settings };
     });
-    if (!input.memberSettingsRelaunch && isAuthoredRosterChange(kept, next, roster.savedSettings, savedSettings)) return false;
-    try { this.options.assertStopped(child); return false; } catch { return true; }
+    // An added or removed teammate is never an authored text change: a running copy cannot take it in place.
+    const present = new Set(roster.members.filter(row => row.role !== 'lead').map(row => row.name));
+    const membershipChanged = input.members.length !== present.size || input.members.some(next => !present.has(next.name));
+    if (!input.memberSettingsRelaunch && !membershipChanged && isAuthoredRosterChange(kept, next, roster.savedSettings, savedSettings)) return 'none';
+    try { this.options.assertStopped(child); return 'none'; } catch {
+      // A running copy keeps the change only when it takes the add/remove in place; that is read before any write.
+      try { this.options.assertCurrent(); } catch { return 'hold'; } // A closing Host is a wait, not a reason to stop.
+      if (!membershipChanged) return 'stop-required'; // A settings change needs the copy's restart.
+      const admission = this.options.liveMembershipAdmission(
+        child.definition.binding.teamId, live.commandId, live.payload, live.remainingMs);
+      return admission === 'admit' ? 'none' : admission;
+    }
   }
 
   private child(target: HostProjectTarget, plan: ProjectDefinitionPlan, captured: ProjectDefinitionPlan['children'][number]) {
@@ -112,23 +126,26 @@ export class HostProjectDefinitionEdits {
     let plan = readProjectDefinitionPlan(source.store, input.commandId);
     if (!plan) {
       if (input.conversation.phase !== 'capture') return held();
+      const remainingMs = input.conversation.remainingMs;
       this.options.assertNotLaunching(target);
       if (activeProjectDefinitionPlan(source.store) || source.roster.revision !== original.expectedRevision) throw new TeamOwnerError('conflict');
       if (original.savedSettings && original.savedSettings.projectContextMode !== 'per_project') throw new TeamOwnerError('invalid');
-      let restart = false;
+      let restart: 'none' | 'stop-required' | 'hold' = 'none';
       const children = source.children.map(row => {
         const child = this.options.teams.get(row.record.teamId);
         if (!child || digest(child.definition.scope) !== digest(row.record.binding.scope)) throw new TeamOwnerError('hold');
         const current = this.current(child, true);
         const savedSettings = projectDefinitionSettings(original.savedSettings ?? source.roster.savedSettings,
           current.roster.savedSettings, row.record.projectContext!.projectPath);
-        restart ||= this.requiresLiveRestart(child, current.roster, original, savedSettings);
-        return { record: structuredClone(row.record), authorityRevision: current.authorityRevision,
-          commandId: effectId('project-definition-child', target.team.definition.binding.teamId, input.commandId, row.record.teamId),
-          payload: { expectedRevision: current.roster.revision, members: original.members, savedSettings } };
+        const commandId = effectId('project-definition-child', target.team.definition.binding.teamId, input.commandId, row.record.teamId);
+        const payload = { expectedRevision: current.roster.revision, members: original.members, savedSettings };
+        const refused = this.requiresLiveRestart(child, current.roster, original, savedSettings,
+          { commandId, payload, remainingMs });
+        if (restart !== 'stop-required') restart = refused === 'none' ? restart : refused;
+        return { record: structuredClone(row.record), authorityRevision: current.authorityRevision, commandId, payload };
       });
       // Nothing is written yet: the definition must not outrun a running copy that needs a restart.
-      if (restart) return parseLiveRosterResponse({ ok: false, code: 'hold', outcome: 'rejected' });
+      if (restart !== 'none') return parseLiveRosterResponse({ ok: false, code: restart, outcome: 'rejected' });
       const intent = { schemaVersion: 1 as const, commandId: input.commandId, principalId: this.options.principalId,
         logicalHandleId: target.handleId, logicalScopeDigest: digest(target.team.definition.scope),
         authorityRevision: this.current(target.team, true).authorityRevision, payload: original, children,

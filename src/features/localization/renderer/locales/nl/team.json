@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Annuleren",
-      "save": "Opslaan"
+      "save": "Opslaan",
+      "savingProgress": "Opslaan {{current}} van {{total}}..."
     },
     "addMemberLockReason": "Gebruik het speciale dialoogvenster Lid toevoegen om nieuwe teamleden toe te voegen terwijl het team live is.",
     "description": "Wijzig teamnaam, beschrijving en kleur",
     "errors": {
       "changesSavedRefreshFailed": "Teamwijzigingen zijn opgeslagen, maar het vernieuwen van de nieuwste weergave is mislukt: {{message}}",
+      "liveRelaunchRequired": "Voor het wijzigen van {{names}} moet het hele team opnieuw worden gestart. Stop het team en sla opnieuw op.",
       "liveRenameBlocked": "Bestaande teamleden kunnen niet worden hernoemd terwijl het team live is. Hernoemd: {{names}}",
       "memberNameEmpty": "Ledennaam mag niet leeg zijn",
       "memberNameInvalid": "Ledennaam moet beginnen met een alfanumeriek teken, gebruik alleen [a-zA-Z0-9._-], max. 128 tekens",
@@ -284,6 +286,7 @@
       "name": "Naam"
     },
     "leadTeamRelaunchWarning": "Opslaan stopt en herstart het hele team om het nieuwe model of de nieuwe effort van de lead toe te passen. Elke agent begint een nieuw gesprek. Taken en berichten op het bord blijven behouden.",
+    "memberTeamRelaunchWarning": "Opslaan stopt en herstart het hele team om de nieuwe instellingen van dit teamlid toe te passen. Elke agent begint een nieuw gesprek. Taken en berichten op het bord blijven behouden.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Het team kan deze wijziging niet verwerken terwijl het draait. Stop het team, voer de wijziging door en start het opnieuw.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "Voeg nieuwe leden toe aan {{teamName}}",
       "errorEmpty": "Voeg minstens één lid toe",
       "submitOne": "Lid toevoegen",
-      "submitMany": "{{count}} leden toevoegen"
+      "submitMany": "{{count}} leden toevoegen",
+      "progress": "Toevoegen {{current}} van {{count}}..."
     },
     "placeholders": {
       "name": "ledennaam",
@@ -1604,7 +1609,8 @@
       "launchFailed": "Kon team niet starten",
       "launchUnconfirmed": "Het team is opgeslagen, maar de start is niet bevestigd. Open het team en controleer de status voordat je het opnieuw start.",
       "savedSettingsUnavailable": "De opgeslagen instellingen van dit team konden niet worden geladen. Sluit dit venster en open Starten opnieuw.",
-      "stoppedTeamUnavailable": "Dit team kon niet worden geladen. Probeer het opnieuw te selecteren."
+      "stoppedTeamUnavailable": "Dit team kon niet worden geladen. Probeer het opnieuw te selecteren.",
+      "openTeam": "Team openen"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode-lead vereist een geselecteerd model.",

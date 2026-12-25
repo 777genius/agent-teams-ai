@@ -4699,13 +4699,15 @@ export default interface Resources {
     "editTeam": {
       "actions": {
         "cancel": "Cancel",
-        "save": "Save"
+        "save": "Save",
+        "savingProgress": "Saving {{current}} of {{total}}..."
       },
       "addMemberLockReason": "Use the dedicated Add member dialog to add new teammates while the team is live.",
       "description": "Change team name, description and color",
       "displayedRuntimeHint": "Member card: {{runtime}}. This differs from saved settings.",
       "errors": {
         "changesSavedRefreshFailed": "Team changes were saved, but failed to refresh the latest view: {{message}}",
+        "liveRelaunchRequired": "Changing {{names}} needs a full team relaunch. Stop the team and save again.",
         "liveRenameBlocked": "Existing teammates cannot be renamed while the team is live. renamed: {{names}}",
         "memberNameEmpty": "Member name cannot be empty",
         "memberNameInvalid": "Member name must start with alphanumeric, use only [a-zA-Z0-9._-], max 128 chars",
@@ -4750,12 +4752,14 @@ export default interface Resources {
         "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
         "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
         "shuttingDown": "The app is shutting down.",
+        "stopRequired": "The team can't take this change while it is running. Stop the team, make the change, then launch it again.",
         "unavailable": "The team service is not available right now. Try again in a moment.",
         "unsupported": "This change is not supported for this team yet."
       },
       "leadPromptHint": "Used the next time the team starts in any project. A prompt typed in the launch dialog applies to that start only; afterwards the team goes back to these saved instructions (or to none, if this field is empty).",
       "leadRestartWarning": "Saving will restart the lead to apply model or effort changes. Teammate processes will keep running.",
       "leadTeamRelaunchWarning": "Saving will stop and relaunch the whole team to apply the lead's new model or effort. Every agent starts a new conversation. Tasks and messages on the board are kept.",
+      "memberTeamRelaunchWarning": "Saving will stop and relaunch the whole team to apply this teammate's new settings. Every agent starts a new conversation. Tasks and messages on the board are kept.",
       "memberRestartWarning": "Saving will restart this teammate to apply role, workflow, worktree isolation, provider, model, effort, or MCP access changes.",
       "notices": {
         "liveRenameBlocked": "Live save is blocked because existing teammates were renamed. Revert those identity changes or stop the team first.",
@@ -5156,6 +5160,7 @@ export default interface Resources {
         "launchFailed": "Failed to launch team",
         "launchUnconfirmed": "The team was saved, but its start wasn't confirmed. Open the team to check its status before launching it again.",
         "loadProjectsFailed": "Failed to load projects",
+        "openTeam": "Open team",
         "relaunchFailed": "Failed to relaunch team",
         "saveScheduleFailed": "Failed to save schedule",
         "savedSettingsUnavailable": "Couldn't load this team's saved settings. Close this window and open Launch again.",
@@ -5433,6 +5438,7 @@ export default interface Resources {
       "addMembers": {
         "description": "Add new members to {{teamName}}",
         "errorEmpty": "Add at least one member",
+        "progress": "Adding {{current}} of {{count}}...",
         "submitMany": "Add {{count}} members",
         "submitOne": "Add member",
         "title": "Add Members"

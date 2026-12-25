@@ -2,6 +2,7 @@ import { TextDecoder } from 'node:util';
 
 import { HOST_CUSTODY_METHOD } from '@agent-teams/legacy-agent-host/owned-process';
 
+import { observeCapturedHostRpcRefused } from './createCapturedHostDiagnostics';
 import { HostClientError } from './selectedHostProfile';
 
 import type { PendingRequest } from './CapturedHostClientState';
@@ -53,6 +54,7 @@ export function acceptCapturedHostFrame(
         // A handler exception may follow a partial effect and must remain unknown.
         const code = (message.error as { code: number }).code;
         const rejected = [-32001, -32002, -32601, -32602].includes(code);
+        if (rejected) observeCapturedHostRpcRefused(code, options.pending.size);
         pending.reject(
           new HostClientError(
             rejected ? 'remote-rejected' : 'remote-error',

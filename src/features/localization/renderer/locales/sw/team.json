@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Ghairi",
-      "save": "Hifadhi"
+      "save": "Hifadhi",
+      "savingProgress": "Inahifadhi {{current}} kati ya {{total}}..."
     },
     "addMemberLockReason": "Tumia kidirisha maalum cha Ongeza mwanachama ili kuongeza wenzako wapya wa timu wakati timu iko hai.",
     "description": "Badilisha jina la timu, maelezo na rangi",
     "errors": {
       "changesSavedRefreshFailed": "Mabadiliko ya timu yalihifadhiwa, lakini imeshindwa kuonyesha upya mwonekano wa hivi karibuni: {{message}}",
+      "liveRelaunchRequired": "Kubadilisha {{names}} kunahitaji kuanzisha upya timu nzima. Simamisha timu kisha uhifadhi tena.",
       "liveRenameBlocked": "Wenzako waliopo wa timu hawawezi kubadilishwa jina wakati timu iko hai. waliobadilishwa jina: {{names}}",
       "memberNameEmpty": "Jina la mwanachama haliwezi kuwa tupu",
       "memberNameInvalid": "Jina la mwanachama lazima lianze na alfanumeriki, litumie [a-zA-Z0-9._-] pekee, kiwango cha juu herufi 128",
@@ -284,6 +286,7 @@
       "name": "Jina"
     },
     "leadTeamRelaunchWarning": "Kuhifadhi kutasimamisha na kuzindua upya timu nzima ili kutumia modeli au effort mpya ya kiongozi. Kila wakala ataanza mazungumzo mapya. Kazi na ujumbe kwenye ubao zitabaki.",
+    "memberTeamRelaunchWarning": "Kuhifadhi kutasimamisha na kuzindua upya timu nzima ili kutumia mipangilio mipya ya mwanachama huyu. Kila wakala ataanza mazungumzo mapya. Kazi na ujumbe kwenye ubao zitabaki.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Timu haiwezi kupokea mabadiliko haya wakati inaendeshwa. Isimamishe timu, fanya mabadiliko, kisha ianzishe tena.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "Ongeza wanachama wapya kwa {{teamName}}",
       "errorEmpty": "Ongeza angalau mwanachama mmoja",
       "submitOne": "Ongeza mwanachama",
-      "submitMany": "Ongeza wanachama {{count}}"
+      "submitMany": "Ongeza wanachama {{count}}",
+      "progress": "Inaongeza {{current}} kati ya {{count}}..."
     },
     "placeholders": {
       "name": "member-name",
@@ -1606,7 +1611,8 @@
       "launchFailed": "Imeshindwa kuzindua timu",
       "launchUnconfirmed": "Timu imehifadhiwa, lakini kuanza kwake hakukuthibitishwa. Fungua timu na uangalie hali yake kabla ya kuizindua tena.",
       "savedSettingsUnavailable": "Imeshindwa kupakia mipangilio iliyohifadhiwa ya timu hii. Funga dirisha hili kisha ufungue Zindua tena.",
-      "stoppedTeamUnavailable": "Imeshindwa kupakia timu hii. Jaribu kuichagua tena."
+      "stoppedTeamUnavailable": "Imeshindwa kupakia timu hii. Jaribu kuichagua tena.",
+      "openTeam": "Fungua timu"
     },
     "validation": {
       "openCodeLeadModelRequired": "Kiongozi wa OpenCode anahitaji modeli iliyochaguliwa.",

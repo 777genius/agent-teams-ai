@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Hủy",
-      "save": "Lưu"
+      "save": "Lưu",
+      "savingProgress": "Đang lưu {{current}}/{{total}}..."
     },
     "addMemberLockReason": "Hãy dùng hộp thoại Thêm thành viên riêng để thêm thành viên mới khi đội ngũ đang hoạt động.",
     "description": "Thay đổi tên, mô tả và màu của đội ngũ",
     "errors": {
       "changesSavedRefreshFailed": "Các thay đổi của đội ngũ đã được lưu, nhưng không thể làm mới chế độ xem mới nhất: {{message}}",
+      "liveRelaunchRequired": "Thay đổi {{names}} cần khởi chạy lại toàn bộ nhóm. Hãy dừng nhóm rồi lưu lại.",
       "liveRenameBlocked": "Không thể đổi tên các thành viên hiện có khi đội ngũ đang hoạt động. Đã đổi tên: {{names}}",
       "memberNameEmpty": "Tên thành viên không được để trống",
       "memberNameInvalid": "Tên thành viên phải bắt đầu bằng ký tự chữ và số, chỉ dùng [a-zA-Z0-9._-], tối đa 128 ký tự",
@@ -284,6 +286,7 @@
       "name": "Tên"
     },
     "leadTeamRelaunchWarning": "Khi lưu, toàn bộ nhóm sẽ dừng và khởi chạy lại để áp dụng mô hình hoặc effort mới của trưởng nhóm. Mỗi tác nhân sẽ bắt đầu cuộc trò chuyện mới. Nhiệm vụ và tin nhắn trên bảng được giữ nguyên.",
+    "memberTeamRelaunchWarning": "Khi lưu, toàn bộ nhóm sẽ dừng và khởi chạy lại để áp dụng cài đặt mới của thành viên này. Mỗi tác nhân sẽ bắt đầu cuộc trò chuyện mới. Nhiệm vụ và tin nhắn trên bảng được giữ nguyên.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Nhóm không thể nhận thay đổi này khi đang chạy. Hãy dừng nhóm, thực hiện thay đổi rồi khởi chạy lại.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "Thêm thành viên mới vào {{teamName}}",
       "errorEmpty": "Hãy thêm ít nhất một thành viên",
       "submitOne": "Thêm thành viên",
-      "submitMany": "Thêm {{count}} thành viên"
+      "submitMany": "Thêm {{count}} thành viên",
+      "progress": "Đang thêm {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "ten-thanh-vien",
@@ -1604,7 +1609,8 @@
       "launchFailed": "Không thể khởi chạy đội ngũ",
       "launchUnconfirmed": "Nhóm đã được lưu, nhưng chưa xác nhận được việc khởi chạy. Mở nhóm và kiểm tra trạng thái trước khi khởi chạy lại.",
       "savedSettingsUnavailable": "Không tải được cài đặt đã lưu của nhóm này. Đóng cửa sổ này rồi mở lại Khởi chạy.",
-      "stoppedTeamUnavailable": "Không tải được nhóm này. Hãy thử chọn lại."
+      "stoppedTeamUnavailable": "Không tải được nhóm này. Hãy thử chọn lại.",
+      "openTeam": "Mở nhóm"
     },
     "validation": {
       "openCodeLeadModelRequired": "Trưởng nhóm OpenCode yêu cầu một mô hình được chọn.",

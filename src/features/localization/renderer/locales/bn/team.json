@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "বাতিল",
-      "save": "সংরক্ষণ"
+      "save": "সংরক্ষণ",
+      "savingProgress": "সংরক্ষণ হচ্ছে {{current}}/{{total}}..."
     },
     "addMemberLockReason": "দলটি যেখানে বেঁচে আছে সেখানে নতুন দলের সদস্যদের যোগ দিতে নিবেদিত সদস্য ডায়ালগ ব্যবহার করুন।",
     "description": "দলের নাম, বর্ণনা এবং রং পরিবর্তন করুন",
     "errors": {
       "changesSavedRefreshFailed": "দল পরিবর্তন সংরক্ষণ করা হয়েছে, কিন্তু সর্বশেষ দেখতে ব্যর্থ হয়েছে: {{message}}",
+      "liveRelaunchRequired": "{{names}} পরিবর্তন করতে পুরো টিম আবার চালু করতে হবে। টিম বন্ধ করে আবার সংরক্ষণ করুন।",
       "liveRenameBlocked": "সেখানে উপস্থিত দলের সদস্যদের নাম পরিবর্তন করা সম্ভব নয়। নাম পরিবর্তন: {{names}}",
       "memberNameEmpty": "সদস্যের নাম ফাঁকা রাখা যাবে না",
       "memberNameInvalid": "সদস্য নাম শুধুমাত্র [A-Z0-9] ব্যবহার করা আবশ্যক। সর্বোচ্চ ১২৮ অক্ষর",
@@ -284,6 +286,7 @@
       "name": "নাম"
     },
     "leadTeamRelaunchWarning": "লিডের নতুন মডেল বা effort প্রয়োগ করতে সংরক্ষণ করলে পুরো দল বন্ধ হয়ে আবার চালু হবে। প্রতিটি এজেন্ট নতুন কথোপকথন শুরু করবে। বোর্ডের কাজ ও বার্তা থেকে যাবে।",
+    "memberTeamRelaunchWarning": "এই সদস্যের নতুন সেটিংস প্রয়োগ করতে সংরক্ষণ করলে পুরো দল বন্ধ হয়ে আবার চালু হবে। প্রতিটি এজেন্ট নতুন কথোপকথন শুরু করবে। বোর্ডের কাজ ও বার্তা থেকে যাবে।",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "টিম চলাকালীন এই পরিবর্তন নেওয়া যায় না। টিম বন্ধ করুন, পরিবর্তন করুন, তারপর আবার চালু করুন।",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "নতুন সদস্য যোগ করুন {{teamName}}",
       "errorEmpty": "কমপক্ষে একজন সদস্য যোগ করুন",
       "submitOne": "সদস্য যোগ করুন",
-      "submitMany": "{{count}} জন সদস্য যোগ করুন"
+      "submitMany": "{{count}} জন সদস্য যোগ করুন",
+      "progress": "যোগ করা হচ্ছে {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "দলের নাম",
@@ -1604,7 +1609,8 @@
       "launchFailed": "দল আরম্ভ করতে ব্যর্থ",
       "launchUnconfirmed": "টিম সেভ হয়েছে, কিন্তু এটি চালু হয়েছে কিনা নিশ্চিত হয়নি। আবার চালু করার আগে টিমটি খুলে স্ট্যাটাস দেখুন।",
       "savedSettingsUnavailable": "এই টিমের সেভ করা সেটিংস লোড করা যায়নি। এই উইন্ডো বন্ধ করে লঞ্চ আবার খুলুন।",
-      "stoppedTeamUnavailable": "এই টিমটি লোড করা যায়নি। আবার বেছে নিয়ে দেখুন।"
+      "stoppedTeamUnavailable": "এই টিমটি লোড করা যায়নি। আবার বেছে নিয়ে দেখুন।",
+      "openTeam": "টিম খুলুন"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenChod এর নেতৃত্বের জন্য একটি নির্বাচিত মডেল প্রয়োজন ।",

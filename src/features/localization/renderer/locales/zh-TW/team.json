@@ -296,12 +296,14 @@
   "editTeam": {
     "actions": {
       "cancel": "取消",
-      "save": "儲存"
+      "save": "儲存",
+      "savingProgress": "正在儲存 {{current}}/{{total}}..."
     },
     "addMemberLockReason": "在團隊上線時，使用專用的「新增成員」對話方塊新增新的隊友。",
     "description": "變更團隊名稱、描述和顏色",
     "errors": {
       "changesSavedRefreshFailed": "團隊變更已儲存，但無法重新整理最新檢視：{{message}}",
+      "liveRelaunchRequired": "變更 {{names}} 需要重新啟動整個團隊。請先停止團隊，再儲存一次。",
       "liveRenameBlocked": "當團隊上線時，現有隊友無法重新命名。更名：{{names}}",
       "memberNameEmpty": "成員名不能為空",
       "memberNameInvalid": "成員名稱必須以字母數字開頭，僅使用 [a-zA-Z0-9._-]，最多 128 個字元",
@@ -346,11 +348,13 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "團隊執行時無法套用此變更。請先停止團隊，修改後再重新啟動。",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
     "leadRestartWarning": "儲存後會重新啟動負責人，以套用模型或推理強度的變更。隊友處理程序會繼續執行。",
     "leadTeamRelaunchWarning": "儲存後，整個團隊將停止並重新啟動，以套用負責人的新模型或推理強度。每個代理都會開始新的對話。看板上的任務和訊息會保留。",
+    "memberTeamRelaunchWarning": "儲存後，整個團隊將停止並重新啟動，以套用該成員的新設定。每個代理都會開始新的對話。看板上的任務和訊息會保留。",
     "memberRestartWarning": "儲存將重新啟動該隊友以套用角色、工作流程、worktree 隔離、供應商、模型、推理強度或 MCP 存取變更。",
     "displayedRuntimeHint": "成員卡片：{{runtime}}。已儲存的設定與此不同。",
     "useDisplayedRuntime": "使用卡片中的設定",
@@ -443,7 +447,8 @@
       "description": "新增新成員至 {{teamName}}",
       "errorEmpty": "請至少新增一位成員",
       "submitOne": "新增成員",
-      "submitMany": "新增 {{count}} 位成員"
+      "submitMany": "新增 {{count}} 位成員",
+      "progress": "正在新增 {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "成員名稱",
@@ -1814,7 +1819,8 @@
       "launchFailed": "啟動團隊失敗",
       "launchUnconfirmed": "團隊已儲存，但無法確認是否已啟動。再次啟動前，請開啟團隊查看狀態。",
       "savedSettingsUnavailable": "無法載入此團隊的已儲存設定。請關閉此視窗後重新開啟啟動畫面。",
-      "stoppedTeamUnavailable": "無法載入此團隊。請嘗試重新選擇。"
+      "stoppedTeamUnavailable": "無法載入此團隊。請嘗試重新選擇。",
+      "openTeam": "開啟團隊"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode 負責人需要選擇模型。",

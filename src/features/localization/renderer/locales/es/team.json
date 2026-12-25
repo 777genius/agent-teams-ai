@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Cancelar",
-      "save": "Guardar"
+      "save": "Guardar",
+      "savingProgress": "Guardando {{current}} de {{total}}..."
     },
     "addMemberLockReason": "Utilice el diálogo dedicado Agregar miembro para agregar nuevos compañeros de equipo mientras el equipo está en vivo.",
     "description": "Cambiar el nombre del equipo, descripción y color",
     "errors": {
       "changesSavedRefreshFailed": "Los cambios de equipo se guardaron, pero no refrescaron la última vista: {{message}}",
+      "liveRelaunchRequired": "Cambiar a {{names}} requiere reiniciar todo el equipo. Detén el equipo y guarda de nuevo.",
       "liveRenameBlocked": "Los compañeros de equipo existentes no pueden ser renombrados mientras el equipo está en vivo. renombrado: {{names}}",
       "memberNameEmpty": "Nombre de miembro no puede estar vacío",
       "memberNameInvalid": "El nombre de miembro debe comenzar con alfanumérico, utilizar sólo [a-zA-Z0-9. -], max 128 chars",
@@ -284,6 +286,7 @@
       "name": "Nombre"
     },
     "leadTeamRelaunchWarning": "Al guardar, todo el equipo se detendrá y se volverá a iniciar para aplicar el nuevo modelo o esfuerzo del líder. Cada agente empezará una conversación nueva. Las tareas y los mensajes del tablero se conservan.",
+    "memberTeamRelaunchWarning": "Al guardar, todo el equipo se detendrá y se volverá a iniciar para aplicar la nueva configuración de este miembro. Cada agente empezará una conversación nueva. Las tareas y los mensajes del tablero se conservan.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "El equipo no puede aplicar este cambio mientras está en ejecución. Detén el equipo, haz el cambio y vuelve a iniciarlo.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "Añadir nuevos miembros a {{teamName}}",
       "errorEmpty": "Añade al menos un miembro",
       "submitOne": "Añadir miembro",
-      "submitMany": "Añadir {{count}} miembros"
+      "submitMany": "Añadir {{count}} miembros",
+      "progress": "Añadiendo {{current}} de {{count}}..."
     },
     "placeholders": {
       "name": "nombre de miembro",
@@ -1604,7 +1609,8 @@
       "launchFailed": "Failed to launch team",
       "launchUnconfirmed": "El equipo se guardó, pero no se confirmó su inicio. Abre el equipo y revisa su estado antes de iniciarlo de nuevo.",
       "savedSettingsUnavailable": "No se pudo cargar la configuración guardada de este equipo. Cierra esta ventana y vuelve a abrir Iniciar.",
-      "stoppedTeamUnavailable": "No se pudo cargar este equipo. Intenta seleccionarlo de nuevo."
+      "stoppedTeamUnavailable": "No se pudo cargar este equipo. Intenta seleccionarlo de nuevo.",
+      "openTeam": "Abrir equipo"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode plomo requiere un modelo seleccionado.",

@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "إلغاء",
-      "save": "أنقذ"
+      "save": "أنقذ",
+      "savingProgress": "جارٍ الحفظ {{current}} من {{total}}..."
     },
     "addMemberLockReason": "استخدمي جهاز الاتصال المخصص لإضافة أعضاء جدد بينما الفريق على الهواء",
     "description": "تغيير اسم الفريق ووصفه ولونه",
     "errors": {
       "changesSavedRefreshFailed": "وأُنقذت تغييرات الأفرقة، لكنها لم تُنعش آخر وجهات النظر: {{message}}",
+      "liveRelaunchRequired": "تغيير {{names}} يتطلب إعادة تشغيل الفريق بالكامل. أوقف الفريق ثم احفظ مرة أخرى.",
       "liveRenameBlocked": "لا يمكن إعادة تسمية أعضاء الفريق الحاليين بينما الفريق على الهواء أعيدت تسميته: {{names}}",
       "memberNameEmpty": "اسم العضو لا يمكن أن يكون فارغا",
       "memberNameInvalid": "يجب أن يبدأ اسم العضو بالألبانوميريك، ويستخدم فقط [A-zA-Z0-9.]",
@@ -284,6 +286,7 @@
       "name": "الاسم"
     },
     "leadTeamRelaunchWarning": "سيؤدي الحفظ إلى إيقاف الفريق بالكامل وإعادة تشغيله لتطبيق النموذج أو مستوى الجهد الجديد للقائد. سيبدأ كل وكيل محادثة جديدة. ستبقى المهام والرسائل على اللوحة محفوظة.",
+    "memberTeamRelaunchWarning": "سيؤدي الحفظ إلى إيقاف الفريق بالكامل وإعادة تشغيله لتطبيق الإعدادات الجديدة لهذا العضو. سيبدأ كل وكيل محادثة جديدة. ستبقى المهام والرسائل على اللوحة محفوظة.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "لا يمكن للفريق قبول هذا التغيير أثناء تشغيله. أوقف الفريق وأجرِ التغيير ثم شغّله مرة أخرى.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "إضافة أعضاء جدد إلى {{teamName}}",
       "errorEmpty": "أضف عضوًا واحدًا على الأقل",
       "submitOne": "العضو",
-      "submitMany": "إضافة {{count}} أعضاء"
+      "submitMany": "إضافة {{count}} أعضاء",
+      "progress": "جارٍ الإضافة {{current}} من {{count}}..."
     },
     "placeholders": {
       "name": "اسم العضو",
@@ -1604,7 +1609,8 @@
       "launchFailed": "فشل في فريق الإطلاق",
       "launchUnconfirmed": "تم حفظ الفريق، لكن لم يتم تأكيد تشغيله. افتح الفريق وتحقق من حالته قبل تشغيله مرة أخرى.",
       "savedSettingsUnavailable": "تعذّر تحميل الإعدادات المحفوظة لهذا الفريق. أغلق هذه النافذة وافتح التشغيل مرة أخرى.",
-      "stoppedTeamUnavailable": "تعذّر تحميل هذا الفريق. حاول اختياره مرة أخرى."
+      "stoppedTeamUnavailable": "تعذّر تحميل هذا الفريق. حاول اختياره مرة أخرى.",
+      "openTeam": "فتح الفريق"
     },
     "validation": {
       "openCodeLeadModelRequired": "-الخيار المفتوح يتطلب نموذجاً مختاراً",

@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Batal",
-      "save": "Simpan"
+      "save": "Simpan",
+      "savingProgress": "Menyimpan {{current}} daripada {{total}}..."
     },
     "addMemberLockReason": "Gunakan dialog Tambah ahli khusus untuk menambah rakan pasukan baharu semasa pasukan langsung.",
     "description": "Tukar nama, penerangan dan warna pasukan",
     "errors": {
       "changesSavedRefreshFailed": "Perubahan pasukan disimpan, tetapi gagal menyegarkan paparan terkini: {{message}}",
+      "liveRelaunchRequired": "Menukar {{names}} memerlukan pelancaran semula seluruh pasukan. Hentikan pasukan dan simpan semula.",
       "liveRenameBlocked": "Rakan pasukan sedia ada tidak boleh dinamakan semula semasa pasukan langsung. dinamakan semula: {{names}}",
       "memberNameEmpty": "Nama ahli tidak boleh kosong",
       "memberNameInvalid": "Nama ahli mesti bermula dengan alfanumerik, gunakan hanya [a-zA-Z0-9._-], maksimum 128 aksara",
@@ -284,6 +286,7 @@
       "name": "Nama"
     },
     "leadTeamRelaunchWarning": "Menyimpan akan menghentikan dan melancarkan semula seluruh pasukan untuk menggunakan model atau effort baharu ketua. Setiap ejen memulakan perbualan baharu. Tugasan dan mesej pada papan dikekalkan.",
+    "memberTeamRelaunchWarning": "Menyimpan akan menghentikan dan melancarkan semula seluruh pasukan untuk menggunakan tetapan baharu ahli ini. Setiap ejen memulakan perbualan baharu. Tugasan dan mesej pada papan dikekalkan.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Pasukan tidak boleh menerima perubahan ini semasa sedang berjalan. Hentikan pasukan, buat perubahan, kemudian jalankan semula.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "Tambah ahli baharu ke {{teamName}}",
       "errorEmpty": "Tambah sekurang-kurangnya seorang ahli",
       "submitOne": "Tambah ahli",
-      "submitMany": "Tambah {{count}} ahli"
+      "submitMany": "Tambah {{count}} ahli",
+      "progress": "Menambah {{current}} daripada {{count}}..."
     },
     "placeholders": {
       "name": "member-name",
@@ -1604,7 +1609,8 @@
       "launchFailed": "Gagal melancarkan pasukan",
       "launchUnconfirmed": "Pasukan telah disimpan, tetapi pelancarannya tidak disahkan. Buka pasukan dan semak statusnya sebelum melancarkannya semula.",
       "savedSettingsUnavailable": "Tetapan tersimpan pasukan ini tidak dapat dimuatkan. Tutup tetingkap ini dan buka Lancar semula.",
-      "stoppedTeamUnavailable": "Pasukan ini tidak dapat dimuatkan. Cuba pilih sekali lagi."
+      "stoppedTeamUnavailable": "Pasukan ini tidak dapat dimuatkan. Cuba pilih sekali lagi.",
+      "openTeam": "Buka pasukan"
     },
     "validation": {
       "openCodeLeadModelRequired": "Ketua OpenCode memerlukan model yang dipilih.",

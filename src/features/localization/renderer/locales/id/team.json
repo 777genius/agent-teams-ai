@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Batal",
-      "save": "Simpan"
+      "save": "Simpan",
+      "savingProgress": "Menyimpan {{current}} dari {{total}}..."
     },
     "addMemberLockReason": "Gunakan dedikasi Tambahkan dialog anggota untuk menambahkan rekan tim baru sementara tim hidup.",
     "description": "Ubah nama tim, deskripsi, dan warna",
     "errors": {
       "changesSavedRefreshFailed": "Perubahan tim disimpan, tapi gagal untuk menyegarkan tampilan terbaru: {{message}}",
+      "liveRelaunchRequired": "Mengubah {{names}} memerlukan peluncuran ulang seluruh tim. Hentikan tim lalu simpan lagi.",
       "liveRenameBlocked": "Existing rekan tim tidak dapat diganti nama sementara tim masih hidup. ganti nama: {{names}}",
       "memberNameEmpty": "Nama anggota tidak dapat kosong",
       "memberNameInvalid": "Nama anggota harus dimulai dengan alfanumerik, hanya gunakan [a-zA-Z0-9.], maksimal 128 chars",
@@ -284,6 +286,7 @@
       "name": "Nama"
     },
     "leadTeamRelaunchWarning": "Menyimpan akan menghentikan dan meluncurkan ulang seluruh tim untuk menerapkan model atau effort baru lead. Setiap agen memulai percakapan baru. Tugas dan pesan di papan tetap tersimpan.",
+    "memberTeamRelaunchWarning": "Menyimpan akan menghentikan dan meluncurkan ulang seluruh tim untuk menerapkan pengaturan baru anggota ini. Setiap agen memulai percakapan baru. Tugas dan pesan di papan tetap tersimpan.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Tim tidak dapat menerima perubahan ini saat sedang berjalan. Hentikan tim, lakukan perubahan, lalu jalankan lagi.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "Tambahkan anggota baru ke {{teamName}}",
       "errorEmpty": "Tambahkan setidaknya satu anggota",
       "submitOne": "Tambah anggota",
-      "submitMany": "Tambah {{count}} anggota"
+      "submitMany": "Tambah {{count}} anggota",
+      "progress": "Menambahkan {{current}} dari {{count}}..."
     },
     "placeholders": {
       "name": "Nama anggota",
@@ -1604,7 +1609,8 @@
       "launchFailed": "Gagal meluncurkan tim",
       "launchUnconfirmed": "Tim sudah disimpan, tetapi peluncurannya tidak terkonfirmasi. Buka tim dan periksa statusnya sebelum meluncurkannya lagi.",
       "savedSettingsUnavailable": "Pengaturan tersimpan tim ini tidak dapat dimuat. Tutup jendela ini lalu buka Luncurkan lagi.",
-      "stoppedTeamUnavailable": "Tim ini tidak dapat dimuat. Coba pilih lagi."
+      "stoppedTeamUnavailable": "Tim ini tidak dapat dimuat. Coba pilih lagi.",
+      "openTeam": "Buka tim"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode memimpin membutuhkan model yang dipilih.",

@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "İptal",
-      "save": "Kaydet"
+      "save": "Kaydet",
+      "savingProgress": "Kaydediliyor {{current}}/{{total}}..."
     },
     "addMemberLockReason": "Ekip canlıyken yeni takım arkadaşları eklemek için özel Üye ekle iletişim kutusunu kullanın.",
     "description": "Ekip adını, açıklamasını ve rengini değiştir",
     "errors": {
       "changesSavedRefreshFailed": "Ekip değişiklikleri kaydedildi, ancak en son görünüm yenilenemedi: {{message}}",
+      "liveRelaunchRequired": "{{names}} değişikliği için tüm ekibin yeniden başlatılması gerekir. Ekibi durdurup tekrar kaydedin.",
       "liveRenameBlocked": "Mevcut takım arkadaşları ekip canlıyken yeniden adlandırılamaz. yeniden adlandırılan: {{names}}",
       "memberNameEmpty": "Üye adı boş olamaz",
       "memberNameInvalid": "Üye adı alfasayısal ile başlamalı, yalnızca [a-zA-Z0-9._-] kullanmalı, en fazla 128 karakter olmalıdır",
@@ -284,6 +286,7 @@
       "name": "Ad"
     },
     "leadTeamRelaunchWarning": "Kaydetmek, liderin yeni modelini veya effort ayarını uygulamak için tüm ekibi durdurup yeniden başlatır. Her ajan yeni bir konuşma başlatır. Panodaki görevler ve mesajlar korunur.",
+    "memberTeamRelaunchWarning": "Kaydetmek, bu üyenin yeni ayarlarını uygulamak için tüm ekibi durdurup yeniden başlatır. Her ajan yeni bir konuşma başlatır. Panodaki görevler ve mesajlar korunur.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Takım çalışırken bu değişiklik uygulanamaz. Takımı durdurun, değişikliği yapın ve yeniden başlatın.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "{{teamName}} ekibine yeni üyeler ekle",
       "errorEmpty": "En az bir üye ekleyin",
       "submitOne": "Üye ekle",
-      "submitMany": "{{count}} üye ekle"
+      "submitMany": "{{count}} üye ekle",
+      "progress": "Ekleniyor {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "uye-adi",
@@ -1604,7 +1609,8 @@
       "launchFailed": "Ekip başlatılamadı",
       "launchUnconfirmed": "Ekip kaydedildi ancak başlatıldığı doğrulanamadı. Yeniden başlatmadan önce ekibi açın ve durumunu kontrol edin.",
       "savedSettingsUnavailable": "Bu ekibin kayıtlı ayarları yüklenemedi. Bu pencereyi kapatın ve Başlat’ı yeniden açın.",
-      "stoppedTeamUnavailable": "Bu ekip yüklenemedi. Yeniden seçmeyi deneyin."
+      "stoppedTeamUnavailable": "Bu ekip yüklenemedi. Yeniden seçmeyi deneyin.",
+      "openTeam": "Ekibi aç"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode lideri seçili bir model gerektirir.",

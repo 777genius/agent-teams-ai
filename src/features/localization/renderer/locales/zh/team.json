@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "取消",
-      "save": "保存"
+      "save": "保存",
+      "savingProgress": "正在保存 {{current}}/{{total}}..."
     },
     "addMemberLockReason": "在团队上线时，使用专用的“添加成员”对话框添加新的队友。",
     "description": "更改团团队名称称、描述和颜色",
     "errors": {
       "changesSavedRefreshFailed": "团队更改已保存，但无法刷新最新视图：{{message}}",
+      "liveRelaunchRequired": "更改 {{names}} 需要重新启动整个团队。请先停止团队，然后再次保存。",
       "liveRenameBlocked": "当团队上线时，现有队友无法重命名。更名：{{names}}",
       "memberNameEmpty": "成员名不能为空",
       "memberNameInvalid": "成员名称必须以字母数字开头，仅使用 [a-zA-Z0-9._-]，最多 128 个字符",
@@ -284,6 +286,7 @@
       "name": "姓名"
     },
     "leadTeamRelaunchWarning": "保存后，整个团队将停止并重新启动，以应用负责人的新模型或推理强度。每个智能体都会开始新的对话。看板上的任务和消息会保留。",
+    "memberTeamRelaunchWarning": "保存后，整个团队将停止并重新启动，以应用该成员的新设置。每个智能体都会开始新的对话。看板上的任务和消息会保留。",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "团队运行时无法应用此更改。请先停止团队，修改后再重新启动。",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "添加新成员至 {{teamName}}",
       "errorEmpty": "请至少添加一名成员",
       "submitOne": "添加成员",
-      "submitMany": "添加 {{count}} 名成员"
+      "submitMany": "添加 {{count}} 名成员",
+      "progress": "正在添加 {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "成员名称",
@@ -1604,7 +1609,8 @@
       "launchFailed": "启动团队失败",
       "launchUnconfirmed": "团队已保存，但未能确认其已启动。再次启动前，请打开团队查看状态。",
       "savedSettingsUnavailable": "无法加载此团队的已保存设置。请关闭此窗口后重新打开启动界面。",
-      "stoppedTeamUnavailable": "无法加载此团队。请尝试重新选择。"
+      "stoppedTeamUnavailable": "无法加载此团队。请尝试重新选择。",
+      "openTeam": "打开团队"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode 引线需要选定的模型。",

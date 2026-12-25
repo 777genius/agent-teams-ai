@@ -277,12 +277,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Скасувати",
-      "save": "Зберегти"
+      "save": "Зберегти",
+      "savingProgress": "Збереження {{current}} з {{total}}..."
     },
     "addMemberLockReason": "Використовуйте окремий діалог «Додати учасника», щоб додавати нових учасників, поки команда активна.",
     "description": "Змінити назву, опис і колір команди",
     "errors": {
       "changesSavedRefreshFailed": "Зміни команди збережено, але не вдалося оновити найновіший вигляд: {{message}}",
+      "liveRelaunchRequired": "Щоб змінити {{names}}, потрібно перезапустити всю команду. Зупиніть команду та збережіть ще раз.",
       "liveRenameBlocked": "Наявних учасників не можна перейменувати, поки команда активна. перейменовано: {{names}}",
       "memberNameEmpty": "Ім'я учасника не може бути порожнім",
       "memberNameInvalid": "Ім'я учасника має починатися з літери чи цифри, використовувати лише [a-zA-Z0-9._-], макс. 128 симв.",
@@ -312,6 +314,7 @@
       "name": "Назва"
     },
     "leadTeamRelaunchWarning": "Щоб застосувати нову модель або effort ліда, всю команду буде зупинено й запущено заново. Усі агенти почнуть нову розмову. Завдання та повідомлення на дошці збережуться.",
+    "memberTeamRelaunchWarning": "Щоб застосувати нові налаштування цього учасника, всю команду буде зупинено й запущено заново. Усі агенти почнуть нову розмову. Завдання та повідомлення на дошці збережуться.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -328,6 +331,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Команда не може прийняти цю зміну, поки працює. Зупиніть команду, внесіть зміну й запустіть її знову.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -423,7 +427,8 @@
       "description": "Додати нових учасників до {{teamName}}",
       "errorEmpty": "Додайте хоча б одного учасника",
       "submitOne": "Додати учасника",
-      "submitMany": "Додати учасників: {{count}}"
+      "submitMany": "Додати учасників: {{count}}",
+      "progress": "Додавання {{current}} з {{count}}..."
     },
     "placeholders": {
       "name": "member-name",
@@ -1673,7 +1678,8 @@
       "launchFailed": "Не вдалося запустити команду",
       "launchUnconfirmed": "Команду збережено, але її запуск не підтвердився. Відкрийте команду й перевірте її статус, перш ніж запускати знову.",
       "savedSettingsUnavailable": "Не вдалося завантажити збережені налаштування команди. Закрийте це вікно й знову відкрийте запуск.",
-      "stoppedTeamUnavailable": "Не вдалося завантажити цю команду. Спробуйте вибрати її ще раз."
+      "stoppedTeamUnavailable": "Не вдалося завантажити цю команду. Спробуйте вибрати її ще раз.",
+      "openTeam": "Відкрити команду"
     },
     "validation": {
       "openCodeLeadModelRequired": "Лідер OpenCode вимагає вибраної моделі.",

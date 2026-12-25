@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Abbrechen",
-      "save": "Speichern"
+      "save": "Speichern",
+      "savingProgress": "Speichern {{current}} von {{total}}..."
     },
     "addMemberLockReason": "Verwenden Sie den dedizierten Mitgliedsdialog, um neue Teamkollegen hinzuzufügen, während das Team live ist.",
     "description": "Teamname, Beschreibung und Farbe ändern",
     "errors": {
       "changesSavedRefreshFailed": "Team-Änderungen wurden gespeichert, aber nicht die neueste Ansicht aktualisieren: {{message}}",
+      "liveRelaunchRequired": "Für die Änderung von {{names}} muss das ganze Team neu gestartet werden. Stoppe das Team und speichere erneut.",
       "liveRenameBlocked": "Vorhandene Teamkollegen können nicht umbenannt werden, während das Team live ist. umbenannt: {{names}}",
       "memberNameEmpty": "Mitgliedsname kann nicht leer sein",
       "memberNameInvalid": "Mitgliedsname muss mit alphanumerisch beginnen, nur [a-zA-Z0-9. -], max 128 Zeichen",
@@ -284,6 +286,7 @@
       "name": "Name"
     },
     "leadTeamRelaunchWarning": "Beim Speichern wird das gesamte Team gestoppt und neu gestartet, um das neue Modell oder den neuen Effort des Leads anzuwenden. Jeder Agent beginnt eine neue Unterhaltung. Aufgaben und Nachrichten auf dem Board bleiben erhalten.",
+    "memberTeamRelaunchWarning": "Beim Speichern wird das gesamte Team gestoppt und neu gestartet, um die neuen Einstellungen dieses Teammitglieds anzuwenden. Jeder Agent beginnt eine neue Unterhaltung. Aufgaben und Nachrichten auf dem Board bleiben erhalten.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Das Team kann diese Änderung nicht übernehmen, solange es läuft. Stoppe das Team, nimm die Änderung vor und starte es erneut.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "Neue Mitglieder hinzufügen {{teamName}}",
       "errorEmpty": "Füge mindestens ein Mitglied hinzu",
       "submitOne": "Mitglied hinzufügen",
-      "submitMany": "{{count}} Mitglieder hinzufügen"
+      "submitMany": "{{count}} Mitglieder hinzufügen",
+      "progress": "Hinzufügen {{current}} von {{count}}..."
     },
     "placeholders": {
       "name": "Mitgliedsname",
@@ -1604,7 +1609,8 @@
       "launchFailed": "Versäumt, Team zu starten",
       "launchUnconfirmed": "Das Team wurde gespeichert, aber sein Start wurde nicht bestätigt. Öffnen Sie das Team und prüfen Sie den Status, bevor Sie es erneut starten.",
       "savedSettingsUnavailable": "Die gespeicherten Einstellungen dieses Teams konnten nicht geladen werden. Schließen Sie dieses Fenster und öffnen Sie „Starten“ erneut.",
-      "stoppedTeamUnavailable": "Dieses Team konnte nicht geladen werden. Wählen Sie es erneut aus."
+      "stoppedTeamUnavailable": "Dieses Team konnte nicht geladen werden. Wählen Sie es erneut aus.",
+      "openTeam": "Team öffnen"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode Blei erfordert ein ausgewähltes Modell.",

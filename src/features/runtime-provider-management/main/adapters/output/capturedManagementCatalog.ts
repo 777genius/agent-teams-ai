@@ -107,6 +107,15 @@ function authOptions(value: unknown): ProviderAuthenticationMethod[] | undefined
     };
   });
 }
+export type ManagementOutcomeCode = 'invalid' | 'conflict' | 'busy' | 'held' | 'unavailable';
+
+/** A refused Host management outcome. Only the finite code survives; no Host text reaches the UI. */
+export class CapturedManagementOutcomeError extends Error {
+  constructor(readonly code: ManagementOutcomeCode) {
+    super('Provider management outcome unavailable');
+  }
+}
+
 export function managementValue(
   value: unknown,
   operation: 'management' | 'catalog' = 'management'
@@ -132,7 +141,12 @@ export function managementValue(
     }
     if (result.reason === 'configuration-invalid' || result.reason === 'configuration-changed')
       throw new CapturedRuntimeSourceError(result.reason);
-    throw new Error('Provider management outcome unavailable');
+    const outcome = Object.getOwnPropertyDescriptor(result, 'code')?.value;
+    throw new CapturedManagementOutcomeError(
+      outcome === 'invalid' || outcome === 'conflict' || outcome === 'busy' || outcome === 'held'
+        ? outcome
+        : 'unavailable'
+    );
   }
   return result.value;
 }

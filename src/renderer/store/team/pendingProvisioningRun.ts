@@ -1,0 +1,178 @@
+import {
+  getProvisioningProgressError,
+  isTerminalProvisioningState,
+} from './teamProvisioningStateRules';
+
+import type { TeamProvisioningProgress } from '@shared/types';
+
+interface PendingRunState {
+  provisioningRuns: Record<string, TeamProvisioningProgress>;
+  currentProvisioningRunIdByTeam: Record<string, string | null>;
+  provisioningErrorByTeam?: Record<string, string | null>;
+}
+
+export function isPendingProvisioningRunId(runId: string): boolean {
+  return runId.startsWith('pending:');
+}
+
+/** The card shown from the click until the owner reports the real run for the team. */
+export function addPendingProvisioningRun(
+  state: PendingRunState,
+  teamName: string,
+  pendingRunId: string,
+  startedAt: string
+): PendingRunState {
+  // A failed run of the same id would otherwise reject every later state of the resumed team.
+  const replaced = state.currentProvisioningRunIdByTeam[teamName];
+  const provisioningRuns = { ...state.provisioningRuns };
+  if (replaced && provisioningRuns[replaced]?.state === 'failed') delete provisioningRuns[replaced];
+  return {
+    provisioningRuns: {
+      ...provisioningRuns,
+      [pendingRunId]: {
+        runId: pendingRunId,
+        teamName,
+        state: 'spawning',
+        message: 'Starting agent runtime process...',
+        startedAt,
+        updatedAt: startedAt,
+      },
+    },
+    currentProvisioningRunIdByTeam: {
+      ...state.currentProvisioningRunIdByTeam,
+      [teamName]: pendingRunId,
+    },
+  };
+}
+
+/**
+ * Drops the card while it is still the team's current one. With nothing real in its place, the
+ * failure that stood (else the run the click replaced) is written back as the current run, so the
+ * team never loses its state. A real run that took the card's place keeps its own state, except
+ * that a failure that stood for that same, still unfinished run is written onto it.
+ */
+export function removePendingProvisioningRun(
+  state: PendingRunState,
+  teamName: string,
+  pendingRunId: string,
+  held?: TeamProvisioningProgress,
+  previous?: TeamProvisioningProgress
+): Partial<PendingRunState> {
+  const owns = state.currentProvisioningRunIdByTeam[teamName] === pendingRunId;
+  const provisioningRuns = { ...state.provisioningRuns };
+  const currentProvisioningRunIdByTeam = { ...state.currentProvisioningRunIdByTeam };
+  if (owns) {
+    delete provisioningRuns[pendingRunId];
+    delete currentProvisioningRunIdByTeam[teamName];
+  }
+  const current = currentProvisioningRunIdByTeam[teamName];
+  const unfinished =
+    current != null && !isTerminalProvisioningState(provisioningRuns[current]?.state ?? 'failed');
+  const fallback = owns
+    ? (held ?? previous)
+    : current === held?.runId && unfinished
+      ? held
+      : undefined;
+  if (!owns && !fallback) return {};
+  if (fallback) {
+    provisioningRuns[fallback.runId] = fallback;
+    currentProvisioningRunIdByTeam[teamName] = fallback.runId;
+  }
+  const error = fallback ? getProvisioningProgressError(fallback) : null;
+  return {
+    provisioningRuns,
+    currentProvisioningRunIdByTeam,
+    ...(error
+      ? { provisioningErrorByTeam: { ...state.provisioningErrorByTeam, [teamName]: error } }
+      : {}),
+  };
+}
+
+/**
+ * A Host resume restores its members one after another, so the owner's record reads as a failed
+ * launch until the last one is back. Failures reported meanwhile are held and applied only if the
+ * resume ends with them still standing.
+ */
+interface ResumeHold {
+  held?: TeamProvisioningProgress;
+  /** The run the owner last reported (or the one the click replaced): re-read at settle. */
+  runId?: string;
+  /** The run record the click replaced, written back if nothing real arrives. */
+  previous?: TeamProvisioningProgress;
+}
+const resumeHolds = new Map<string, ResumeHold>();
+/** A settled hold whose card is still up: a click in that window inherits it. */
+const settlingHolds = new Map<string, ResumeHold>();
+
+export function beginHostResumeHold(teamName: string, previous?: TeamProvisioningProgress): void {
+  const base = resumeHolds.get(teamName) ?? settlingHolds.get(teamName);
+  // What this click saw wins; an earlier click's run, record and held failure carry over otherwise.
+  resumeHolds.set(teamName, {
+    runId: previous?.runId ?? base?.runId,
+    previous: previous ?? base?.previous,
+    held: base?.held,
+  });
+}
+
+/** True when the progress is a failure held back for a resume in flight; any other progress supersedes it. */
+export function holdFailedResumeProgress(progress: TeamProvisioningProgress): boolean {
+  // A newer state of a settling resume supersedes the failure it was still going to write back.
+  if (progress.state !== 'failed') {
+    const settling = settlingHolds.get(progress.teamName);
+    if (settling) settling.held = undefined;
+  }
+  const hold = resumeHolds.get(progress.teamName);
+  if (!hold) return false;
+  hold.runId = progress.runId;
+  if (progress.state !== 'failed') {
+    hold.held = undefined;
+    return false;
+  }
+  hold.held = progress;
+  return true;
+}
+
+/** Ends the hold; the caller re-reads `runId` (the owner repeats no state) and settles the card. */
+export function endHostResumeHold(teamName: string): ResumeHold {
+  const hold = resumeHolds.get(teamName) ?? {};
+  resumeHolds.delete(teamName);
+  settlingHolds.set(teamName, hold);
+  return hold;
+}
+
+/**
+ * Ends the resume's hold and settles its card. The owner repeats no state it already sent, so the
+ * settled state is read back (a read raced by another one is tried once more). Only if nothing real
+ * took the card's place, the failure that stood, else the run the click replaced, is written back.
+ */
+export async function settleHostResumeCard(input: {
+  teamName: string;
+  keepCardMs: number;
+  ownsCard: () => boolean;
+  /** True only when the state it read was applied to the store. */
+  reread: (runId: string) => Promise<boolean>;
+  remove: (held?: TeamProvisioningProgress, previous?: TeamProvisioningProgress) => void;
+}): Promise<void> {
+  const hold = endHostResumeHold(input.teamName);
+  // A failure that stood needs its read as much as a card that still stands.
+  let read = false;
+  for (
+    let attempt = 0;
+    hold.runId && !read && (input.ownsCard() || hold.held) && attempt < 2;
+    attempt++
+  ) {
+    try {
+      read = await input.reread(hold.runId);
+    } catch {
+      // The fallback keeps the last known state.
+    }
+  }
+  const finish = (): void => {
+    // A state that was read back is the truth; the held failure is only for a read that failed.
+    input.remove(read ? undefined : hold.held, hold.previous);
+    if (settlingHolds.get(input.teamName) === hold) settlingHolds.delete(input.teamName);
+  };
+  // A real run that replaced the card needs no waiting: the held failure is written right away.
+  if (input.keepCardMs > 0 && input.ownsCard()) setTimeout(finish, input.keepCardMs);
+  else finish();
+}

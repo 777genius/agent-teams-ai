@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Anuluj",
-      "save": "Zapisz"
+      "save": "Zapisz",
+      "savingProgress": "Zapisywanie {{current}} z {{total}}..."
     },
     "addMemberLockReason": "Użyj dedykowanego okna Dodaj członka, aby dodać nowych członków zespołu, gdy zespół jest aktywny.",
     "description": "Zmień nazwę zespołu, opis i kolor",
     "errors": {
       "changesSavedRefreshFailed": "Zmiany zespołu zostały zapisane, ale nie udało się odświeżyć najnowszego widoku: {{message}}",
+      "liveRelaunchRequired": "Zmiana {{names}} wymaga ponownego uruchomienia całego zespołu. Zatrzymaj zespół i zapisz ponownie.",
       "liveRenameBlocked": "Istniejących członków zespołu nie można zmieniać nazwy, gdy zespół jest aktywny. zmieniono nazwę: {{names}}",
       "memberNameEmpty": "Nazwa członka nie może być pusta",
       "memberNameInvalid": "Nazwa członka musi zaczynać się od znaku alfanumerycznego, używać tylko [a-zA-Z0-9._-], maks. 128 znaków",
@@ -284,6 +286,7 @@
       "name": "Nazwa"
     },
     "leadTeamRelaunchWarning": "Zapisanie zatrzyma i ponownie uruchomi cały zespół, aby zastosować nowy model lub effort lidera. Każdy agent rozpocznie nową rozmowę. Zadania i wiadomości na tablicy zostaną zachowane.",
+    "memberTeamRelaunchWarning": "Zapisanie zatrzyma i ponownie uruchomi cały zespół, aby zastosować nowe ustawienia tego członka zespołu. Każdy agent rozpocznie nową rozmowę. Zadania i wiadomości na tablicy zostaną zachowane.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Zespół nie może przyjąć tej zmiany, gdy działa. Zatrzymaj zespół, wprowadź zmianę i uruchom go ponownie.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "Dodaj nowych członków do {{teamName}}",
       "errorEmpty": "Dodaj co najmniej jednego członka",
       "submitOne": "Dodaj członka",
-      "submitMany": "Dodaj członków: {{count}}"
+      "submitMany": "Dodaj członków: {{count}}",
+      "progress": "Dodawanie {{current}} z {{count}}..."
     },
     "placeholders": {
       "name": "nazwa-czlonka",
@@ -1604,7 +1609,8 @@
       "launchFailed": "Nie udało się uruchomić zespołu",
       "launchUnconfirmed": "Zespół został zapisany, ale jego uruchomienie nie zostało potwierdzone. Otwórz zespół i sprawdź jego stan przed ponownym uruchomieniem.",
       "savedSettingsUnavailable": "Nie udało się wczytać zapisanych ustawień tego zespołu. Zamknij to okno i ponownie otwórz Uruchom.",
-      "stoppedTeamUnavailable": "Nie udało się wczytać tego zespołu. Spróbuj wybrać go ponownie."
+      "stoppedTeamUnavailable": "Nie udało się wczytać tego zespołu. Spróbuj wybrać go ponownie.",
+      "openTeam": "Otwórz zespół"
     },
     "validation": {
       "openCodeLeadModelRequired": "Lider OpenCode wymaga wybranego modelu.",

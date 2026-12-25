@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "रद्द करना",
-      "save": "सहेजें"
+      "save": "सहेजें",
+      "savingProgress": "सहेजा जा रहा है {{current}}/{{total}}..."
     },
     "addMemberLockReason": "समर्पित का प्रयोग करें नए टीममेट जोड़ने के लिए सदस्य संवाद जोड़ें जबकि टीम लाइव है।",
     "description": "टीम का नाम, विवरण और रंग बदलें",
     "errors": {
       "changesSavedRefreshFailed": "टीम परिवर्तन बचाया गया था, लेकिन नवीनतम दृष्टिकोण को ताज़ा करने में विफल रहा: {{message}}",
+      "liveRelaunchRequired": "{{names}} को बदलने के लिए पूरी टीम को फिर से शुरू करना होगा। टीम को रोकें और दोबारा सहेजें।",
       "liveRenameBlocked": "मौजूदा टीममेट्स का नाम बदल नहीं जा सकता जबकि टीम लाइव है। नाम: {{names}}",
       "memberNameEmpty": "सदस्य का नाम खाली नहीं हो सकता",
       "memberNameInvalid": "सदस्य का नाम अल्फ़ान्यूमेरिक से शुरू होना चाहिए, केवल [a-zA-Z0-9. -] का उपयोग करें, अधिकतम 128 अक्षर",
@@ -284,6 +286,7 @@
       "name": "नाम"
     },
     "leadTeamRelaunchWarning": "लीड का नया मॉडल या effort लागू करने के लिए सहेजने पर पूरी टीम रुकेगी और फिर से लॉन्च होगी। हर एजेंट नई बातचीत शुरू करेगा। बोर्ड के कार्य और संदेश बने रहेंगे।",
+    "memberTeamRelaunchWarning": "इस सदस्य की नई सेटिंग्स लागू करने के लिए सहेजने पर पूरी टीम रुकेगी और फिर से लॉन्च होगी। हर एजेंट नई बातचीत शुरू करेगा। बोर्ड के कार्य और संदेश बने रहेंगे।",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "टीम चलते समय यह बदलाव स्वीकार नहीं कर सकती। टीम रोकें, बदलाव करें, फिर उसे दोबारा चलाएँ।",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "नया सदस्य {{teamName}} में जोड़ें",
       "errorEmpty": "कम से कम एक सदस्य जोड़ें",
       "submitOne": "सदस्य जोड़ें",
-      "submitMany": "{{count}} सदस्य जोड़ें"
+      "submitMany": "{{count}} सदस्य जोड़ें",
+      "progress": "जोड़ा जा रहा है {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "सदस्य नाम",
@@ -1604,7 +1609,8 @@
       "launchFailed": "टीम लॉन्च करने में विफल",
       "launchUnconfirmed": "टीम सेव हो गई, लेकिन उसके शुरू होने की पुष्टि नहीं हुई। दोबारा लॉन्च करने से पहले टीम खोलकर उसका स्टेटस देखें।",
       "savedSettingsUnavailable": "इस टीम की सेव की गई सेटिंग्स लोड नहीं हो सकीं। यह विंडो बंद करें और लॉन्च फिर से खोलें।",
-      "stoppedTeamUnavailable": "यह टीम लोड नहीं हो सकी। इसे फिर से चुनकर देखें।"
+      "stoppedTeamUnavailable": "यह टीम लोड नहीं हो सकी। इसे फिर से चुनकर देखें।",
+      "openTeam": "टीम खोलें"
     },
     "validation": {
       "openCodeLeadModelRequired": "ओपनकोड लीड को एक चयनित मॉडल की आवश्यकता होती है।",

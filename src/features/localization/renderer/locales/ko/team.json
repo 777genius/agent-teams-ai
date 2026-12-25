@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "이름 *",
-      "save": "제품 정보"
+      "save": "제품 정보",
+      "savingProgress": "저장 중 {{current}}/{{total}}..."
     },
     "addMemberLockReason": "전용 Add member 대화 상자를 사용하여 팀이 살고있는 동안 새로운 팀메이트를 추가하십시오.",
     "description": "팀 이름, 설명 및 색상 변경",
     "errors": {
       "changesSavedRefreshFailed": "팀 변경이 저장되었지만 최신보기를 새로 고침하지 못했습니다. {{message}}",
+      "liveRelaunchRequired": "{{names}} 변경은 팀 전체를 다시 시작해야 적용됩니다. 팀을 중지한 뒤 다시 저장하세요.",
       "liveRenameBlocked": "팀메이트는 팀이 살고있는 동안 이름을 변경할 수 없습니다. 이름: {{names}}",
       "memberNameEmpty": "회원 이름은 비어있을 수 없습니다.",
       "memberNameInvalid": "회원 이름은 알파벳으로 시작해야합니다, 만 사용 [a-zA-Z0-9. -], 최대 128 숯",
@@ -284,6 +286,7 @@
       "name": "이름 *"
     },
     "leadTeamRelaunchWarning": "저장하면 리드의 새 모델 또는 effort를 적용하기 위해 팀 전체가 중지된 후 다시 시작됩니다. 모든 에이전트가 새 대화를 시작합니다. 보드의 작업과 메시지는 유지됩니다.",
+    "memberTeamRelaunchWarning": "저장하면 이 팀원의 새 설정을 적용하기 위해 팀 전체가 중지된 후 다시 시작됩니다. 모든 에이전트가 새 대화를 시작합니다. 보드의 작업과 메시지는 유지됩니다.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
@@ -300,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "팀이 실행 중일 때는 이 변경을 적용할 수 없습니다. 팀을 중지하고 변경한 뒤 다시 시작하세요.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
@@ -393,7 +397,8 @@
       "description": "{{teamName}}에 새로운 회원 추가",
       "errorEmpty": "멤버를 한 명 이상 추가하세요",
       "submitOne": "회원가입",
-      "submitMany": "멤버 {{count}}명 추가"
+      "submitMany": "멤버 {{count}}명 추가",
+      "progress": "추가 중 {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "회원 이름",
@@ -1604,7 +1609,8 @@
       "launchFailed": "팀 출시 실패",
       "launchUnconfirmed": "팀은 저장되었지만 시작이 확인되지 않았습니다. 다시 실행하기 전에 팀을 열어 상태를 확인하세요.",
       "savedSettingsUnavailable": "이 팀의 저장된 설정을 불러오지 못했습니다. 이 창을 닫고 실행 화면을 다시 여세요.",
-      "stoppedTeamUnavailable": "이 팀을 불러오지 못했습니다. 다시 선택해 보세요."
+      "stoppedTeamUnavailable": "이 팀을 불러오지 못했습니다. 다시 선택해 보세요.",
+      "openTeam": "팀 열기"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode 리드는 선택한 모델이 필요합니다.",

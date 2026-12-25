@@ -274,7 +274,8 @@ export const liveRosterResponseSchema = z.union([
   z
     .object({
       ok: z.literal(false),
-      code: z.enum(['invalid', 'conflict', 'forbidden', 'hold']),
+      /** `stop-required`: refused before any write because this change only applies to a stopped team. */
+      code: z.enum(['invalid', 'conflict', 'forbidden', 'hold', 'stop-required']),
       outcome: z.enum(['rejected', 'unknown']),
       uncontinuedCapture: liveRosterCaptureViewSchema.optional(),
       projectDefinition: projectDefinitionCaptureSchema.optional(),

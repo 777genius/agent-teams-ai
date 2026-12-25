@@ -1,3 +1,5 @@
+import { isHostTeamRunId } from '@features/agent-backend/contracts';
+
 import type { TeamProvisioningProgress } from '@shared/types';
 
 type TeamProvisioningProgressState = TeamProvisioningProgress['state'];
@@ -41,6 +43,25 @@ export function shouldIgnoreProvisioningProgressRegression(
     return nextState !== currentState;
   }
   return false;
+}
+
+/**
+ * A Host run keeps its id while a member is retried, so a failed run can legitimately become ready
+ * or assemble again. Only progress observed strictly later may do that; an older one never can.
+ */
+export function shouldIgnoreProgressRegression(
+  existing: TeamProvisioningProgress,
+  next: TeamProvisioningProgress
+): boolean {
+  if (
+    (existing.state === 'failed' || existing.state === 'disconnected') &&
+    next.state !== existing.state &&
+    isHostTeamRunId(next.runId) &&
+    Date.parse(next.updatedAt) > Date.parse(existing.updatedAt)
+  ) {
+    return false;
+  }
+  return shouldIgnoreProvisioningProgressRegression(existing.state, next.state);
 }
 
 /** A terminal cleanup disconnect carries a visible error; an ordinary Stop does not. */

@@ -1,5 +1,6 @@
 import { TeamOwnerError } from '../team/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { TeamLaunchError } from '../team-launch/contracts.js';
 import { captureTeamAccountRead } from './captureTeamAccountRead.js';
 import type {
   LiveRosterOriginal,
@@ -27,7 +28,7 @@ export function liveRosterLaunchAdmits(
   retained: RetainedNativeLaunch,
   preview: LiveRosterPreview,
   cutoff: number
-): boolean {
+): 'ok' | 'full' | 'busy' {
   const owner = retained.team.owner;
   try {
     retained.launch
@@ -40,9 +41,13 @@ export function liveRosterLaunchAdmits(
         kind: preview.delta.kind,
         memberId: preview.delta.targetId,
       });
-    return true;
-  } catch {
-    return false;
+    return 'ok';
+  } catch (error) {
+    // `full` only ends with a stop; `busy` (another change, an unfinished restart, an expired deadline) passes.
+    return error instanceof TeamLaunchError &&
+      ['live-roster-launch-history-full', 'live-roster-member-budget'].includes(error.reason)
+      ? 'full'
+      : 'busy';
   }
 }
 

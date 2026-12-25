@@ -3568,12 +3568,63 @@ test('a full launch history refuses a live settings edit before the Team journal
   assert.equal(receipts(), 64);
   const full = await f.command('TEST-full', f.edit(await f.roster(), { model: 'TEST-new-model' }),
     { phase: 'capture', remainingMs: 100_000 });
-  assert.deepEqual(full, { ok: false, code: 'hold', outcome: 'rejected' });
+  assert.deepEqual(full, { ok: false, code: 'stop-required', outcome: 'rejected' });
   assert.equal(receipts(), 64, 'the refused edit leaves no Team receipt');
   assert.equal(f.live.sessions[1]!.closeCalls, 0);
   const role = await f.command('TEST-role-after-full', f.edit(await f.roster(), { role: 'Reviewer' }, false),
     { phase: 'capture', remainingMs: 100_000 });
   assert.ok(role.ok && 'value' in role, JSON.stringify(role));
+});
+
+test('a live Add to a running OpenCode-led team is refused as not applied before any Team write', async t => {
+  const f = await liveMemberEditFixture(t), { live } = f, before = await f.roster();
+  const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+  const receipts = () => store.fenced(() => store.read<OwnerState>('state.json')!.rosterCommands?.length ?? 0);
+  live.contexts[0]!.profile.provider = 'opencode' as never; // the lead of the running team
+  const opens = live.opens(), written = receipts();
+  const add = await f.command('TEST-add-opencode-led', { expectedRevision: before.revision,
+    members: [...before.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })),
+      { name: 'carol', role: 'Reviewer' }] }, { phase: 'capture', remainingMs: 100_000 });
+  assert.deepEqual(add, { ok: false, code: 'stop-required', outcome: 'rejected' });
+  assert.equal(receipts(), written, 'the refusal leaves no Team receipt');
+  assert.equal(live.opens(), opens);
+  assert.deepEqual(await f.roster(), before, 'the Team stays editable and unchanged');
+});
+
+test('a running team admits exactly the live add and remove, and says whether a stop or time is needed otherwise', async t => {
+  const spy = t.mock.method(RuntimeTeamCoordinator.prototype, 'executeLiveRoster');
+  const f = await liveMemberEditFixture(t), { live } = f, before = await f.roster();
+  const warm = await f.command('TEST-admission-warm', f.edit(before, { role: 'Reviewer' }, false), { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(warm.ok, JSON.stringify(warm));
+  const coordinator = spy.mock.calls.at(-1)!.this as RuntimeTeamCoordinator;
+  const teamId = live.selected.teams[0]!.binding.teamId, current = await f.roster();
+  const peers = current.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings }));
+  const admission = (members: unknown[], commandId = 'TEST-admission') => coordinator.operations.liveRosterAdmission(teamId, commandId,
+    { expectedRevision: current.revision, members }, 100_000);
+  assert.equal(admission([...peers, { name: 'carol', role: 'Reviewer' }]), 'admit', 'one add');
+  assert.equal(admission(peers.filter(row => row.name !== 'bob')), 'admit', 'one remove');
+  assert.equal(admission([{ name: 'carol', role: 'Reviewer' }]), 'stop-required', 'a replacement');
+  assert.equal(admission([...peers, { name: 'carol' }, { name: 'dave' }]), 'stop-required', 'two adds');
+  assert.equal(admission([{ ...peers[0]!, role: 'Other' }, { name: 'carol' }]), 'stop-required', 'an add with a role change');
+  live.contexts[0]!.profile.provider = 'opencode' as never; // the lead of the running team
+  assert.equal(admission([...peers, { name: 'carol' }]), 'stop-required', 'an OpenCode lead');
+  live.contexts[0]!.profile.provider = 'anthropic' as never;
+  assert.equal(admission([...peers, { name: 'carol' }]), 'admit');
+  const lead = t.mock.method((coordinator as unknown as { runtime: { readCapturedSession(...args: never[]): unknown } }).runtime,
+    'readCapturedSession', () => ({ attached: false }));
+  assert.equal(admission([...peers, { name: 'carol' }]), 'stop-required', 'no live lead');
+  lead.mock.restore();
+  const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+  store.write('outbox/TEST-pending-delivery.json', { phase: 'pending' });
+  assert.equal(admission([...peers, { name: 'carol' }]), 'hold', 'a pending delivery passes with time');
+  rmSync(join(new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName).directory, 'outbox/TEST-pending-delivery.json'));
+  assert.equal(admission([...peers, { name: 'carol' }]), 'admit');
+  // Whatever state the first change ends in (captured or held), its journal row blocks a second one until it settles.
+  await f.command('TEST-admission-pending', { expectedRevision: current.revision, members: [...peers, { name: 'dave' }] },
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.equal(admission([...peers, { name: 'carol' }], 'TEST-admission-other'), 'hold', 'another change in flight passes with time');
+  coordinator.seal();
+  assert.equal(admission([...peers, { name: 'carol' }], 'TEST-admission-sealed'), 'hold', 'a closing Host is a wait');
 });
 
 for (const phase of ['published', 'held', 'preparing'] as const)

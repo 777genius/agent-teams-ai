@@ -5,6 +5,7 @@ import {
 } from '@features/agent-backend/main';
 import { describe, expect, it } from 'vitest';
 
+import { CapturedManagementOutcomeError } from '../../../src/features/runtime-provider-management/main/adapters/output/capturedManagementCatalog';
 import {
   CapturedCredentialActionUnsupported,
   CapturedCredentialInputInvalid,
@@ -30,6 +31,21 @@ describe('describeCapturedProviderFailure', () => {
       new CapturedCredentialInputInvalid('TEST-secret-key'),
       'auth-required',
       'Enter a valid API key and try again.',
+    ],
+    [
+      new CapturedManagementOutcomeError('busy'),
+      'runtime-unhealthy',
+      'Another provider action is in progress. Wait a moment and try again.',
+    ],
+    [
+      new CapturedManagementOutcomeError('held'),
+      'runtime-unhealthy',
+      'The previous provider action has not finished yet. Wait a moment, refresh provider settings and try again.',
+    ],
+    [
+      new CapturedManagementOutcomeError('conflict'),
+      'runtime-unhealthy',
+      'Provider settings changed during this action. Refresh provider settings and try again.',
     ],
     [
       new CapturedRuntimeSourceError('configuration-invalid'),

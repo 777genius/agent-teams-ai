@@ -400,7 +400,10 @@ export function createHostTeamsApi(
             throw new Error('Host process selection changed');
         }
       );
-      const result = view({ ...snapshot, processes }, connection, stopped ? false : state?.alive);
+      // An accepted launch that is still pending has no attached session yet: it is starting, not unknown.
+      const starting = state?.alive === undefined && state?.launch.status === 'pending';
+      const alive = stopped ? false : starting ? true : state?.alive;
+      const result = view({ ...snapshot, processes }, connection, alive);
       try {
         const configuration = await readHostRosterConfiguration(backend, connection.handle);
         current(check);
