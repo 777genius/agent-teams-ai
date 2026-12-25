@@ -1,3 +1,5 @@
+import { HostTeamOperationError } from '../../contracts/taskSubmission';
+
 import { assembleHostMessageParts } from './assembleHostMessageParts';
 import { assembleHostTaskSubject, type HostTaskSubjectFragment } from './assembleHostTaskSubject';
 
@@ -278,7 +280,12 @@ export async function readHostPagedSnapshot(
         result.code === 'shutting-down'
       )
         throw new HostTeamReadUnavailableError(result.code, result.outcome, assertRefusalCurrent);
-      throw new Error('Host team read ' + result.code);
+      throw new HostTeamOperationError(
+        result.code,
+        'not-dispatched',
+        undefined,
+        'Host team read ' + result.code
+      );
     }
     if (!result.value || !('revision' in result.value) || !('kanbanState' in result.value))
       throw new Error('Invalid Host team snapshot');

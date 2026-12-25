@@ -67,6 +67,7 @@ export function observeConnections(
 const TEAM_READ_CALL = /^(get|list|read|on|validate)([A-Z]|$)/;
 const TEAM_READ_CALLS = new Set<PropertyKey>([
   'aliveList',
+  'aliveStates',
   'processAlive',
   'setChangePresenceTracking',
   'setToolActivityTracking',

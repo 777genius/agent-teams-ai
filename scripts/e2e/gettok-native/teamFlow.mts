@@ -1291,13 +1291,19 @@ export function observeNativeAddDialog(root: Document = document) {
       ? entries[0]!.hasAttribute('disabled') || entries[0]!.getAttribute('aria-disabled') === 'true'
       : 'unknown';
   const fields = dialog.querySelectorAll('p[style*="--field-error-text"]');
-  const value = fields.length === 1 ? fields[0]!.textContent : undefined;
-  // BackendOperationResult's roster refusal codes and outcomes, with no free-form suffix.
+  // BackendOperationResult's roster refusal code and outcome, exposed by the dialog as data
+  // attributes (the visible text is translated and never carries the raw code).
+  const markers = dialog.querySelectorAll('[data-host-code]');
+  const marker = markers.length === 1 ? markers[0]! : undefined;
+  const code = marker?.getAttribute('data-host-code') ?? '';
+  const outcome = marker?.getAttribute('data-host-outcome') ?? '';
   const refusal =
-    typeof value === 'string' && value.length <= 160
-      ? /^Host team operation (invalid|conflict|forbidden|hold|busy|unavailable|budget-blocked|shutting-down) \((not-dispatched|rejected|unknown)\)$/.exec(
-          value.trim()
-        )
+    fields.length === 1 &&
+    /^(invalid|conflict|forbidden|hold|busy|unavailable|budget-blocked|shutting-down)$/.test(
+      code
+    ) &&
+    /^(not-dispatched|rejected|unknown)$/.test(outcome)
+      ? { code, outcome }
       : null;
   return {
     visible:
@@ -1308,8 +1314,8 @@ export function observeNativeAddDialog(root: Document = document) {
     spinner:
       submits.length === 1 ? Boolean(submits[0]!.querySelector('svg.animate-spin')) : 'unknown',
     fieldError: fields.length === 0 ? 'none' : refusal ? 'backend' : 'unknown',
-    backendCode: refusal?.[1] ?? 'unknown',
-    backendOutcome: refusal?.[2] ?? 'unknown',
+    backendCode: refusal?.code ?? 'unknown',
+    backendOutcome: refusal?.outcome ?? 'unknown',
   };
 }
 

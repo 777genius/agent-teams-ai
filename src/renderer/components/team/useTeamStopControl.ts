@@ -70,9 +70,11 @@ export function useTeamStopControl(): TeamStopControl {
             // A stopped Host refused before dispatch: Restart, not another Stop, is the next step.
             const key = isHostUnavailableError(message)
               ? 'detail.hostUnavailable'
-              : kind === 'status_unknown'
-                ? 'detail.stopUnknown'
-                : 'detail.stopFailed';
+              : kind === 'launch_starting'
+                ? 'detail.launchStarting'
+                : kind === 'status_unknown'
+                  ? 'detail.stopUnknown'
+                  : 'detail.stopFailed';
             void confirm({
               mode: 'info',
               title: t(`${key}.title`),

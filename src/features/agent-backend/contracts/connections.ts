@@ -71,6 +71,17 @@ export function hostUnavailableError(): HostTeamOperationError {
   );
 }
 
+const HOST_LAUNCH_STARTING = 'launch-starting';
+
+/** A user Stop could not prove release because a member is still starting; Stop again. */
+export function isHostLaunchStartingError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === HOST_LAUNCH_STARTING
+  );
+}
+
 export function isHostUnavailableError(error: unknown): boolean {
   const message =
     typeof error === 'string' ? error : error instanceof Error ? error.message : undefined;

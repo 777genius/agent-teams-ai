@@ -226,7 +226,11 @@ export const TeamProvisioningPanel = memo(function TeamProvisioningPanel({
       pid={presentation.progress.pid}
       cliLogsTail={presentation.progress.cliLogsTail}
       assistantOutput={presentation.progress.assistantOutput}
-      launchDiagnostics={presentation.progress.launchDiagnostics}
+      launchDiagnostics={presentation.progress.launchDiagnostics?.map((item) => {
+        const label = describeMemberLaunchFailureReason(item.label, translateTeam) ?? item.label;
+        // A Host reason code is explained in words; the code itself stays visible as the detail.
+        return label === item.label ? item : { ...item, label, detail: item.detail ?? item.label };
+      })}
       warnings={presentation.progress.warnings}
       memberDiagnostics={memberDiagnostics}
       defaultLiveOutputOpen={presentation.defaultLiveOutputOpen}

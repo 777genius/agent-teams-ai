@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  LEGACY_TEAM_MEMBER_SETTINGS_HOLD_MESSAGE,
-  LEGACY_TEAM_RUNNING_HOLD_MESSAGE,
+  legacyTeamMemberSettingsHoldMessage,
+  legacyTeamRunningHoldMessage,
   loadExistingTeamLaunchDialog,
   stoppedImportHoldMessage,
   StoppedTeamLaunchHold,
@@ -94,7 +94,7 @@ describe('Host-mode Launch of a legacy team', () => {
     async (mode) => {
       const selection = stoppedTeamLaunchSelection('TEST-legacy', true, undefined, { mode });
       await expect(selection).rejects.toBeInstanceOf(StoppedTeamLaunchHold);
-      await expect(selection).rejects.toThrow(LEGACY_TEAM_RUNNING_HOLD_MESSAGE);
+      await expect(selection).rejects.toThrow(legacyTeamRunningHoldMessage());
       expect(f.stoppedImport).not.toHaveBeenCalled();
       expect(f.confirm).not.toHaveBeenCalled();
       expectNoLegacyLaunch();
@@ -104,7 +104,7 @@ describe('Host-mode Launch of a legacy team', () => {
   it('holds member settings of a stopped legacy team instead of importing it', async () => {
     await expect(
       stoppedTeamLaunchSelection('TEST-legacy', false, undefined, { memberSettingsDraft: draft })
-    ).rejects.toThrow(LEGACY_TEAM_MEMBER_SETTINGS_HOLD_MESSAGE);
+    ).rejects.toThrow(legacyTeamMemberSettingsHoldMessage());
     expect(f.stoppedImport).not.toHaveBeenCalled();
     expectNoLegacyLaunch();
   });
@@ -122,7 +122,7 @@ describe('Host-mode Launch of a legacy team', () => {
   });
 
   it.each([
-    [true, LEGACY_TEAM_RUNNING_HOLD_MESSAGE],
+    [true, legacyTeamRunningHoldMessage()],
     [false, stoppedImportHoldMessage('native-custody-unverified')],
   ] as const)(
     'shows the hold from the team list Launch (alive=%s) and opens no dialog',
@@ -154,7 +154,7 @@ describe('Host-mode Launch of a legacy team', () => {
       expect(f.confirm).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           title: 'Team Launch unavailable',
-          message: LEGACY_TEAM_RUNNING_HOLD_MESSAGE,
+          message: legacyTeamRunningHoldMessage(),
         })
       );
       expect(hook!.launchDialogState.open).toBe(false);
