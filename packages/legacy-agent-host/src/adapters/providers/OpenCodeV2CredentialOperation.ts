@@ -9,7 +9,8 @@ import type { CapturedOpenCodeV2Key } from './OpenCodeV2CredentialScope.js';
 import { OpenCodeV2ManagementHost, openCodeV2KeyNamespace } from './OpenCodeV2ManagementHost.js';
 import { createOpenCodeV2ModelProbe } from './OpenCodeV2ModelProbe.js';
 
-import type { CredentialCommand, CredentialProgressWriter } from '../../management/CredentialCommandOwner.js';
+import type { CredentialCommand, CredentialEffectResult, CredentialProgressWriter } from '../../management/CredentialCommandOwner.js';
+import type { ProviderCredentialFailure } from '../../management/contracts.js';
 import type { OpenCodeManagementProfile } from '../../management/profile.js';
 import type { OpenCodeV2CredentialProgress } from '../../management/openCodeV2CredentialRecord.js';
 import type { RegisteredProcessRootSource } from '../../process/registeredProcessContracts.js';
@@ -34,7 +35,7 @@ export function createOpenCodeV2CredentialOperation(
   const beforeCredential = options.account.authCredential;
   const abort = new AbortController();
   let sealed = false, cleanupUnknown = false, probe: ReturnType<typeof createOpenCodeV2ModelProbe> | undefined;
-  let running: Promise<{ ok: boolean; settled: boolean; rejected?: boolean }> | undefined;
+  let running: Promise<CredentialEffectResult> | undefined;
   let closing: Promise<boolean> | undefined;
   const ownerCurrent = () => !sealed && !abort.signal.aborted && isCurrent();
   const scope = new OpenCodeV2CredentialScope(profile, command.providerId, ownerCurrent);
@@ -56,8 +57,22 @@ export function createOpenCodeV2CredentialOperation(
       return !cleanupUnknown && results.every(row => row.status === 'fulfilled' && row.value);
     })();
   }
-  async function run(): Promise<{ ok: boolean; settled: boolean; rejected?: boolean }> {
-    let ok = false, rejected = false;
+  /** Deletes only the key this command published, only when no earlier key existed. */
+  function removeOwnKey(): boolean {
+    try {
+      // The closed operation's own scope is sealed; this one-shot scope trusts only the outer owner.
+      const fresh = new OpenCodeV2CredentialScope(profile, command.providerId, isCurrent);
+      const now = fresh.capture();
+      const present = now.present ? now.readKey() : undefined;
+      if (present === undefined) return true;
+      if (present !== command.key) return false;
+      fresh.rollbackPublished(command.key, now, publication.before);
+      return true;
+    } catch { return false; }
+  }
+  async function run(): Promise<CredentialEffectResult> {
+    let ok = false, rejected = false, published = false, started = false;
+    let failure: ProviderCredentialFailure | undefined, probeStartedAt = 0;
     try {
       check();
       beforeCredential.assertMatches(auth);
@@ -67,6 +82,7 @@ export function createOpenCodeV2CredentialOperation(
       let saved: OpenCodeV2CredentialProgress | undefined;
       let afterCredential: PreparedOpenCodeV2Credential | undefined;
       const selectedModel = await host.keyOperation(command.providerId, async native => {
+        started = true;
         check();
         const before = await native.read();
         native.assertCurrent();
@@ -81,6 +97,7 @@ export function createOpenCodeV2CredentialOperation(
         check();
         saved = { ...saved, phase: 'key-connected', credentialId: connected.credentialId };
         progress(saved);
+        published = true;
         try { auth = publication.publish(); }
         catch (error) {
           // This exact client alone observed empty-before/single-after ownership.
@@ -100,7 +117,7 @@ export function createOpenCodeV2CredentialOperation(
         const models = catalog.models.filter(model => model.enabled);
         const chosen = models.find(model => profile.nativeModel!.providerId === command.providerId &&
           model.id === profile.nativeModel!.modelId) ?? models.find(model => model.supportsTools);
-        if (!catalog.provider || !chosen) return held();
+        if (!catalog.provider || !chosen) { failure = 'no-usable-model'; return held(); }
         return chosen.id;
       });
       if (!await host.close()) { cleanupUnknown = true; held(); }
@@ -121,6 +138,7 @@ export function createOpenCodeV2CredentialOperation(
         target: options.target, account,
         ...(options.processCustody ? { processCustody: options.processCustody } : {}),
       });
+      probeStartedAt = Date.now();
       ok = await probe.run(abort.signal);
       check();
       if (!await probe.close()) { cleanupUnknown = true; held(); }
@@ -128,8 +146,17 @@ export function createOpenCodeV2CredentialOperation(
       // Only a qualified failed terminal permits a later explicit Connect. A
       // boolean false or confirmed process cleanup alone cannot permit replay.
       rejected = !ok && probe.wasRejected();
+      if (rejected) failure = 'verification-rejected';
     } catch { ok = false; }
     const settled = await close();
+    if (!ok && settled) {
+      // The cause is known and final only when no key of ours remains next to an earlier one.
+      failure ??= probeStartedAt && probe && Date.now() - probeStartedAt >= probe.timeoutMs - 250
+        ? 'verification-timeout' : !started ? 'runtime-unavailable' : 'provider-error';
+      const earlier = publication.before.present;
+      if (!published) return { ok, settled, failure, previousKey: earlier ? 'kept' : 'none' };
+      if (!earlier && removeOwnKey()) return { ok, settled, failure, previousKey: 'none' };
+    }
     return { ok, settled, ...(rejected && settled ? { rejected: true } : {}) };
   }
   return { run: () => (running ??= run()), close };

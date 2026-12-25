@@ -17,7 +17,28 @@ interface AuthSelection {
   authOptionId?: string | null;
 }
 
-export class CapturedCredentialVerificationRejected extends Error {}
+const FAILURES = [
+  'verification-rejected',
+  'verification-timeout',
+  'no-usable-model',
+  'runtime-unavailable',
+  'provider-error',
+  'auth',
+  'rate-limited',
+  'network',
+  'model-unavailable',
+] as const;
+export type CredentialFailureReason = (typeof FAILURES)[number];
+
+/** The Host settled a failed save and reported its cause; nothing else is trusted from it. */
+export class CapturedCredentialFailed extends Error {
+  constructor(
+    readonly reason: CredentialFailureReason,
+    readonly previousKey: 'kept' | 'none' | undefined
+  ) {
+    super('The credential check did not succeed');
+  }
+}
 
 function receipt(
   raw: unknown,
@@ -122,8 +143,12 @@ export class CapturedProviderCredentials {
       raw = await target.request('credential.resume', { ...input, commandId });
     }
     const result = receipt(raw, target, input, commandId);
-    if (result.phase === 'held' && result.reason === 'verification-rejected')
-      throw new CapturedCredentialVerificationRejected('The saved key could not verify a model');
+    if (result.phase === 'held' && result.reason !== undefined) {
+      const reason = FAILURES.find((known) => known === result.reason);
+      // An unknown cause or fate is never guessed: it stays an unconfirmed operation below.
+      if (reason && (result.previousKey === undefined || ['kept', 'none'].includes(result.previousKey)))
+        throw new CapturedCredentialFailed(reason, result.previousKey);
+    }
     if (result.phase !== 'completed')
       throw new Error(
         'The original credential operation or model verification remains unconfirmed'

@@ -28,6 +28,20 @@ export interface ClaudeMetadataSnapshot {
   }[];
 }
 
+/** Finite causes of a settled credential failure. Never provider text, paths or key material. */
+export const PROVIDER_CREDENTIAL_FAILURES = [
+  'verification-rejected',
+  'verification-timeout',
+  'no-usable-model',
+  'runtime-unavailable',
+  'provider-error',
+  'auth',
+  'rate-limited',
+  'network',
+  'model-unavailable',
+] as const;
+export type ProviderCredentialFailure = (typeof PROVIDER_CREDENTIAL_FAILURES)[number];
+
 export interface ProviderCredentialReceipt {
   commandId: string;
   profileId: string;
@@ -35,8 +49,10 @@ export interface ProviderCredentialReceipt {
   kind: 'credential.set' | 'credential.forget' | 'credential.refresh';
   providerId: string;
   phase: 'completed' | 'held';
-  /** Native failed terminal and original cleanup were confirmed; the saved key remains unverified. */
-  reason?: 'verification-rejected';
+  /** The cause of a settled failure. Without `previousKey` the saved key remains unverified. */
+  reason?: ProviderCredentialFailure;
+  /** A settled failure left the earlier key in place ('kept') or no key at all ('none'). */
+  previousKey?: 'kept' | 'none';
 }
 
 export interface ProviderModelProbeLimits {

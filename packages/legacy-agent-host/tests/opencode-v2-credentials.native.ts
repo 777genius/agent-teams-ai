@@ -645,6 +645,8 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
     const rejectedReceipt = value<ProviderCredentialReceipt>(await host!.rpc('management.credential', rejected));
     assert.equal(rejectedReceipt.phase, 'held');
     assert.equal(rejectedReceipt.reason, 'verification-rejected');
+    assert.equal(rejectedReceipt.previousKey, 'none', 'a first rejected key is removed again');
+    assert.deepEqual(JSON.parse(await readFile(authPath, 'utf8')), foreign);
     assert.equal(requests.length, 1);
     activeProbe = undefined;
     await observeNative([]);
@@ -652,7 +654,7 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       { generation: 'v2', receipt: null });
     const a1 = expectCatalog(target);
     const rejectedCatalog = selected(await directory());
-    assert.equal(rejectedCatalog.configured, true);
+    assert.equal(rejectedCatalog.configured, false);
     assert.equal(rejectedCatalog.connected, false);
     await observeNative([a1]);
     const originalCatalogPids = await children();

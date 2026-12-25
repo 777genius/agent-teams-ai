@@ -1,4 +1,5 @@
 import { OpenCodeV2CredentialScope } from '../adapters/providers/OpenCodeV2CredentialScope.js';
+import { isTerminalCredentialOutcome } from '../management/CredentialCommandOwner.js';
 import { assertManagementTarget, ManagementCommandError } from '../management/commandRecords.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { matchesOpenCodeV2AuthWitness } from '../management/openCodeV2AuthWitness.js';
@@ -43,7 +44,7 @@ export class OpenCodeV2CredentialHistory {
           row.profileId !== target.profileId || row.configRevision !== target.configRevision) continue;
       if (row.selectionFingerprintKdf === undefined) this.assertRead(profile, row, reads);
       else assertManagementTarget(row, this.ports.target(profile, row));
-      pending ||= row.phase !== 'completed' && row.terminalRejection !== true;
+      pending ||= row.phase !== 'completed' && !isTerminalCredentialOutcome(row);
       if (row.openCodeV2?.authDigest && row.finishedAtMs !== undefined &&
           (!latest || row.finishedAtMs > latest.finishedAtMs!)) latest = row;
     }
@@ -82,7 +83,7 @@ export class OpenCodeV2CredentialHistory {
         const original = this.ports.select(row.profileId, row.configRevision);
         if (row.selectionFingerprintKdf === undefined) this.assertRead(original, row, reads);
         else assertManagementTarget(row, this.ports.target(original, row));
-        if (row.resourceHeld || row.phase !== 'completed' && row.terminalRejection !== true)
+        if (row.resourceHeld || row.phase !== 'completed' && !isTerminalCredentialOutcome(row))
           throw new ManagementCommandError('conflict');
         if (row.phase !== 'completed' && !row.openCodeV2?.authDigest) continue;
         if (row.finishedAtMs === undefined || latest?.finishedAtMs === row.finishedAtMs)
