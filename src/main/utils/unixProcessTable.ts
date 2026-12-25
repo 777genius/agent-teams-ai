@@ -1,7 +1,13 @@
+import { createLogger } from '@shared/utils/logger';
 import { readFileSync } from 'fs';
 
 import { spawnSyncWithLinuxChildLaunch } from './linuxChildLaunch';
 import { traceTestUnixProcessTableResult } from './testChildProcessTrace';
+
+const logger = createLogger('Util:unixProcessTable');
+// A synchronous `ps` blocks the Main event loop; a hung one must fail, not freeze the app.
+const PS_TIMEOUT_MS = 30_000;
+const PS_SLOW_WARN_MS = 1_000;
 
 export interface UnixProcessIdentity {
   pid: number;
@@ -20,10 +26,16 @@ export function tryReadUnixProcessTable(): Map<number, UnixProcessIdentity> | nu
 
 export function readUnixProcessTable(rootPid: number): Map<number, UnixProcessIdentity> {
   try {
+    const startedAt = Date.now();
     const result = spawnSyncWithLinuxChildLaunch('ps', ['-axo', 'pid=,ppid=,pgid=,lstart='], {
       encoding: 'utf8',
       windowsHide: true,
+      timeout: PS_TIMEOUT_MS,
     });
+    const elapsedMs = Date.now() - startedAt;
+    if (elapsedMs >= PS_SLOW_WARN_MS) {
+      logger.warn(`[startup] sync ps blocked Main for ${elapsedMs}ms`);
+    }
     traceTestUnixProcessTableResult(result);
     if (result.error || result.status !== 0 || typeof result.stdout !== 'string') {
       throw new Error(`Failed to inspect Unix process tree ${rootPid}`);
