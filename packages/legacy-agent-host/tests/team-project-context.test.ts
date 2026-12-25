@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { projectTeamFixture, openProjectTeamFixture } from './projectTeamFixture.ts';
+import { replaceRosterPayloadSchema } from '../dist/team/rosterSchema.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
 
 test('a workspace-less definition restores cold without project history and launches only through an explicitly selected child', t => {
@@ -329,6 +330,61 @@ test('a temporary refusal of a running copy is a plain hold, not a stop, and wri
   assert.equal(f.definitions.lookup(target, 'TEST-busy'), undefined);
   assert.deepEqual(target.team.connection.readRoster(), source);
 });
+
+for (const outcome of ['published', 'rolled back', 'busy'] as const)
+  test(`a running project copy takes a new lead model before its definition: ${outcome}`, async t => {
+    const dispatched: string[] = [], other = () => join(f.root, 'TEST-other');
+    const rolledBack = { ok: false as const, code: 'lead-restart-rolled-back' as const, outcome: 'rejected' as const };
+    let duringRestart: string | undefined;
+    const f = projectTeamFixture(t, { liveMembershipAdmission: () => outcome === 'busy' ? 'lead-busy' : 'admit',
+      async executeLive(input) {
+        const payload = replaceRosterPayloadSchema.parse(input.payload), copy = f.teams.get(input.teamId)!;
+        dispatched.push(input.teamId);
+        if (!f.live.has(input.teamId)) return { ok: true, value: copy.connection.replaceRoster({ ...payload, commandId: input.commandId }) };
+        const roster = copy.connection.readRoster(), intent = payload.memberSettingsRelaunch!;
+        assert.equal(intent.expectedTeamSettingsFingerprint, roster.revision, 'the edit names the revision of the copy');
+        assert.equal(intent.expectedFingerprint, roster.members.find(row => row.role === 'lead')!.settingsFingerprint);
+        assert.equal(payload.savedSettings!.model, 'TEST-next');
+        duringRestart = target.team.connection.readRoster().revision;
+        if (outcome === 'rolled back') return rolledBack;
+        f.live.delete(input.teamId); // The fixture owner saves settings only for a stopped team.
+        try { return { ok: true, value: copy.connection.replaceRoster({ ...payload, commandId: input.commandId }) }; }
+        finally { f.live.add(input.teamId); }
+      } });
+    mkdirSync(other(), { recursive: true });
+    const logical = f.create().record;
+    f.prepare(logical, 'TEST-launch'); f.prepare(logical, 'TEST-launch-other', other());
+    const target = f.target(logical), running = f.child(logical), stopped = f.child(logical, other());
+    f.live.add(running.teamId);
+    const source = target.team.connection.readRoster(), lead = source.members.find(row => row.role === 'lead')!;
+    const edit = (commandId: string) => ({ teamId: logical.teamId, commandId, method: 'team.roster.replace' as const,
+      payload: { expectedRevision: source.revision, members: [{ name: 'alice', role: 'Researcher' }],
+        savedSettings: { ...source.savedSettings!, model: 'TEST-next' },
+        memberSettingsRelaunch: { memberName: lead.name, targetKind: 'lead' as const, expectedFingerprint: lead.settingsFingerprint!,
+          expectedTeamSettingsFingerprint: source.revision, model: 'TEST-next', effort: null,
+          baseline: source.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })) } },
+      binding: { ...logical.binding, owner: f.profile.owner }, conversation: { phase: 'capture' as const, remainingMs: 10000 } });
+    f.live.add(stopped.teamId);
+    if (outcome !== 'busy') assert.deepEqual(await f.definitions.execute(target, edit('TEST-two-running')),
+      { ok: false, code: 'stop-required', outcome: 'rejected' }, 'two running copies could end on different models');
+    f.live.delete(stopped.teamId);
+    assert.deepEqual(dispatched, []);
+    const response = await f.definitions.execute(target, edit('TEST-lead'));
+    const model = (team: string) => f.teams.get(team)!.connection.readRoster().savedSettings!.model;
+    if (outcome === 'published') {
+      assert.equal(response?.ok, true, JSON.stringify(response));
+      assert.equal(duringRestart, source.revision, 'the definition waits for the running lead');
+      assert.deepEqual(dispatched, [running.teamId, stopped.teamId]);
+      assert.deepEqual([logical.teamId, running.teamId, stopped.teamId].map(model), ['TEST-next', 'TEST-next', 'TEST-next']);
+      return;
+    }
+    assert.deepEqual(response, outcome === 'busy' ? { ok: false, code: 'lead-busy', outcome: 'rejected' } : rolledBack);
+    assert.deepEqual(dispatched, outcome === 'busy' ? [] : [running.teamId]);
+    assert.deepEqual(target.team.connection.readRoster(), source);
+    assert.deepEqual([running.teamId, stopped.teamId].map(model), [undefined, undefined]);
+    f.live.delete(running.teamId);
+    assert.equal((await f.definitions.execute(target, edit('TEST-lead-again')))?.ok, true, 'the refusal blocks no later edit');
+  });
 
 test('a stopped project copy takes an add and a removal without any refusal', async t => {
   const f = projectTeamFixture(t);

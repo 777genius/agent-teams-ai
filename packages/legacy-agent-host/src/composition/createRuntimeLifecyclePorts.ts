@@ -1,3 +1,4 @@
+import { stopLeadRestart } from './executeLeadSettingsRestart.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { isDeepStrictEqual } from 'node:util';
 import { RuntimeSessionPreparation } from '../runtime/RuntimeOpenPreparation.js';
@@ -158,6 +159,7 @@ export function createRuntimeLifecyclePorts(options: {
         const launch = options.readiness?.retainedLaunches.get(
           runtimeDigest({ teamId: binding.teamId, launchId: binding.runId })
         )?.launch;
+        stopLeadRestart(options.runtime, binding.teamId, binding.memberId, binding.generation);
         launch?.abandonPreparation(binding.memberId);
         launch?.retireModelReadiness(binding.memberId);
         const entry = options.entries.get(runtimeDigest(binding));

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { HostTeamOperationError } from '@features/agent-backend/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { ProjectContextRecoveryNotice } from '@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice';
 import { describeHostTeamOperationError } from '@renderer/components/team/dialogs/hostTeamOperationErrorMessage';
@@ -221,6 +222,9 @@ export const EditTeamMemberDialog = ({
       } catch {
         // Preserve the mutation failure while still attempting current-truth refresh.
       }
+      // A definite refusal is over: the same edit later is a new command against the current team.
+      if (saveError instanceof HostTeamOperationError && saveError.outcome === 'rejected')
+        resetIdentity();
       setError(describeHostTeamOperationError(t, saveError) ?? t('editTeam.errors.saveFailed'));
       return;
     }

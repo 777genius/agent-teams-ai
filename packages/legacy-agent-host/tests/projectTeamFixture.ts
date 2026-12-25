@@ -33,7 +33,7 @@ export function stoppedDefinitionMembers(members: HostedTeamDefinition['members'
 export function openProjectTeamFixture(root: string, options: {
   executeLive?(input: LiveRosterOperation): Promise<unknown>;
   /** What a running copy does with an add/remove; a running copy needs a stop by default. */
-  liveMembershipAdmission?(teamId: string): 'admit' | 'stop-required' | 'hold';
+  liveMembershipAdmission?(teamId: string): 'admit' | 'stop-required' | 'hold' | 'lead-busy';
   synchronizeHistory?(logical: HostedTeam, execution: HostedTeam, commandId: string): void;
   additionalCatalog?(): TeamRegistryList;
   readBoardReadiness?(team: HostedTeam): boolean;

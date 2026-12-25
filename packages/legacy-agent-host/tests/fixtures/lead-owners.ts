@@ -12,6 +12,7 @@ import type { TeamLaunchOwner } from '../../dist/team-launch/TeamLaunchOwner.js'
 interface Owners {
   entries: Map<string, MemberEntry>;
   runtime: RuntimeOwner;
+  operations: RuntimeTeamCoordinator['operations'];
   launches: Map<string, TeamLaunchOwner>;
   retainedLaunches: Parameters<typeof readEntryActivitySources>[1];
 }
@@ -52,6 +53,9 @@ export function leadOwners(t: TestContext, leadId = 'lead-id') {
     lead,
     entries: () => [...owners!.entries.values()],
     runtime: () => owners!.runtime,
+    launch: () => owners!.launches.get(lead().profile.teamId)!,
+    /** What this running team does with an edit, exactly as a per-project definition asks it. */
+    admission: (payload: unknown) => owners!.operations.liveRosterAdmission(lead().binding.teamId, 'TEST-admission', payload, 100000),
     generations: () => readEntryActivitySources(lead(), owners!.retainedLaunches).map((row) => row.binding.generation),
     /** The restore of one command with a new selection, or its return. */
     restore(commandId: string, reference: string, options: { configuration?: typeof configuration;

@@ -3,6 +3,7 @@ import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { readMemberProfileOriginal, readMemberProfilePairs } from './createMemberEntry.js';
+import { stopLeadRestart } from './executeLeadSettingsRestart.js';
 import { selectedLaunchConfiguration } from './launchConfiguration.js';
 import {
   attachMemberModelReadiness,
@@ -135,6 +136,7 @@ export async function executeCapturedRuntimeControl(
     if (parsed.expectedGeneration === undefined && readSelectedTeam() !== selectedTeam)
       throw new RuntimeOwnerError('hold');
   };
+  if (operation === 'stop') stopLeadRestart(options.runtime, teamId, parsed.memberId, parsed.expectedGeneration);
   const entries = [...(options.readObservations?.(teamId) ?? options.entries.values())];
   let original: MemberEntry | RuntimeMemberObservation;
   try {
@@ -635,10 +637,7 @@ export async function executeCapturedRuntimeControl(
   } else if (operation === 'checkpoint') {
     const input = member.extend({ checkpointId: id }).strict().parse(raw);
     const receipt = await options.runtime.captureCheckpoint(
-      {
-        binding: entry.binding,
-        checkpointId: input.checkpointId,
-      },
+      { binding: entry.binding, checkpointId: input.checkpointId },
       assertAuthority
     );
     if (!entry.team.owner.authorizeRuntimeAccess(options.principalId, entry.binding, 'control'))

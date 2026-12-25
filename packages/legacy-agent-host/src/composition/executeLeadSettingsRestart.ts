@@ -21,8 +21,16 @@ import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 
 type RefusalCode = Extract<LiveRosterResponse, { ok: false }>['code'];
 const refused = (code: RefusalCode) => parseLiveRosterResponse({ ok: false, code, outcome: 'rejected' });
-/** Teams whose restart this Host is running; every other pending intent has lost its executor. */
-const running = new WeakMap<RuntimeOwner, Set<string>>();
+interface Restart { memberId: string; generations: Set<string>; stopped: boolean }
+/** Restarts this Host is running, by Team; every other pending intent has lost its executor. */
+const running = new WeakMap<RuntimeOwner, Map<string, Restart>>();
+
+/** A Stop of the lead ends its restart, whichever generation is closing, selected or opening right now. */
+export function stopLeadRestart(runtime: RuntimeOwner, teamId: string, memberId: string, generation?: string): void {
+  const restart = running.get(runtime)?.get(teamId);
+  if (restart?.memberId === memberId && (generation === undefined || restart.generations.has(generation)))
+    restart.stopped = true;
+}
 
 /** The lead's current launch options with the new model and effort, or nothing when they cannot be selected in place. */
 function selectedConfiguration(entry: MemberEntry, saved: TeamSavedSettings): JsonValue | undefined {
@@ -36,6 +44,25 @@ function selectedConfiguration(entry: MemberEntry, saved: TeamSavedSettings): Js
   return configuration;
 }
 
+/** The new launch options when this edit can restart only the lead now, else its refusal; reads only. */
+export function admitLeadSettingsRestart(
+  options: LiveRosterExecutionOptions,
+  team: HostedTeam,
+  { retained, lead }: { retained: RetainedNativeLaunch; lead: MemberEntry },
+  input: ReplaceTeamRoster,
+  cutoff: number
+): { configuration: JsonValue } | 'stop-required' | 'hold' | 'lead-busy' {
+  const source = normalizeBinding(lead.binding);
+  const saved = team.owner.nativeRoster.previewLeadRuntime(options.profile.principalId, input, source);
+  const configuration = saved && selectedConfiguration(lead, saved);
+  if (!configuration) return 'stop-required';
+  // The change and its possible return each need a place in the launch history.
+  const admission = liveRosterLaunchAdmits(options, retained,
+    { delta: { kind: 'update', targetId: source.memberId } }, cutoff, 2);
+  if (admission !== 'ok') return admission === 'full' ? 'stop-required' : 'hold';
+  return settledRuntimeWork(options.runtime.readSession(source).record!) ? { configuration } : 'lead-busy';
+}
+
 /**
  * A new model or effort restarts only the lead, which continues its conversation from a checkpoint.
  * The durable pending intent also pauses the lead's input until it is published or rejected.
@@ -47,17 +74,13 @@ export async function executeLeadSettingsRestart(
   input: ReplaceTeamRoster,
   cutoff: number
 ): Promise<LiveRosterResponse> {
-  const { runtime } = options, { lead: entry, retained } = selected, { launch } = retained;
+  const { runtime } = options, { lead: entry } = selected, { launch } = selected.retained;
   const { teamId, memberId } = entry.binding, principalId = options.profile.principalId;
   const roster = team.owner.nativeRoster, source = normalizeBinding(entry.binding);
-  const saved = roster.previewLeadRuntime(principalId, input, source);
-  const configuration = saved && selectedConfiguration(entry, saved);
-  if (!configuration) return refused('stop-required');
-  // The change and its possible return each need a place in the launch history.
-  const admission = liveRosterLaunchAdmits(options, retained, { delta: { kind: 'update', targetId: memberId } }, cutoff, 2);
-  if (admission !== 'ok') return refused(admission === 'full' ? 'stop-required' : 'hold');
+  const admitted = admitLeadSettingsRestart(options, team, selected, input, cutoff);
+  if (typeof admitted === 'string') return refused(admitted);
+  const { configuration } = admitted;
   const read = (binding: RuntimeBinding) => runtime.readSession(binding).record;
-  if (!settledRuntimeWork(read(source)!)) return refused('lead-busy');
   const authority = captureRuntimeControlAuthority({
     entry, principalId, restore: true, isSealed: () => false, // The Host's own currentness check covers its seal.
     assertWriter: () => options.assertCurrent(teamId),
@@ -70,10 +93,22 @@ export async function executeLeadSettingsRestart(
     abandonPreparation: () => launch.abandonPreparation(memberId),
     retireOriginal: async () => !entry.provider || await entry.provider.cleanup(),
   });
-  const teams = running.get(runtime) ?? new Set<string>();
+  const teams = running.get(runtime) ?? new Map<string, Restart>();
   running.set(runtime, teams);
   if (teams.has(teamId)) return refused('hold');
-  teams.add(teamId);
+  const restart: Restart = { memberId, generations: new Set([source.generation]), stopped: false };
+  teams.set(teamId, restart);
+  // Every selection, open and wait below runs under this check; closing uses the plain authority.
+  const unstopped = () => { if (restart.stopped) throw new RuntimeOwnerError('hold'); };
+  const opening = Object.assign(() => { unstopped(); authority(); }, {
+    assertRestorePublication(binding: RuntimeBinding) { unstopped(); authority.assertRestorePublication(binding); },
+  });
+  /** Confirms the close of the generation selected last, when it is not the already closed source. */
+  const closeSelected = async () => {
+    const binding = normalizeBinding(entry.binding), record = read(binding);
+    if (binding.generation !== source.generation && record &&
+        !(record.phase === 'closed' && record.custody === 'released')) await close(binding);
+  };
   let stopping = false;
   try {
     roster.beginLeadRuntime(principalId, input, source);
@@ -92,30 +127,26 @@ export async function executeLeadSettingsRestart(
     const restore = async (commandId: string, recipe: { configuration?: JsonValue; returnFromFailed?: boolean }, deadline = Infinity) => {
       await restoreMemberSession({
         entry, runtime, launch, commandId, reference, ...recipe,
-        expectedGeneration: entry.binding.generation, assertAuthority: authority,
+        expectedGeneration: entry.binding.generation, assertAuthority: opening,
         rekey(previous, current) {
           options.entries.delete(runtimeDigest(normalizeBinding(previous)));
           options.entries.set(runtimeDigest(normalizeBinding(current.binding)), current);
+          restart.generations.add(current.binding.generation);
         },
       });
-      return ready(launch, memberId, authority, deadline);
+      return ready(launch, memberId, opening, deadline);
     };
-    // A user's own Stop during the change wins over it.
     // Half of the request's time is left for the return.
     const halfway = (Date.now() + cutoff) / 2;
-    let userStop = stopped.explicitStop !== undefined;
-    if (!userStop && await restore(input.commandId, { configuration }, halfway).catch(() => false)) {
+    if (await restore(input.commandId, { configuration }, halfway).catch(() => false)) {
       const receipt = roster.publishLeadRuntime(principalId, input, source, normalizeBinding(entry.binding));
       return parseLiveRosterResponse({ ok: true, value: receipt });
     }
-    const failed = normalizeBinding(entry.binding), changed = failed.generation !== source.generation;
-    if (changed) {
-      const record = read(failed);
-      userStop = record?.closeClaimed === true;
-      if (record && !(record.phase === 'closed' && record.custody === 'released')) await close(failed);
-    }
-    if (!userStop)
-      await restore(`return-${runtimeDigest(input.commandId)}`, changed ? { returnFromFailed: true } : {}).catch(() => false);
+    await closeSelected();
+    const changed = entry.binding.generation !== source.generation;
+    // After a user's Stop this selects nothing; a Stop during the return closes what it already selected.
+    await restore(`return-${runtimeDigest(input.commandId)}`, changed ? { returnFromFailed: true } : {}).catch(() => false);
+    if (restart.stopped) await closeSelected();
     reject();
     return refused('lead-restart-rolled-back');
   } catch (error) {

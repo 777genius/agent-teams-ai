@@ -48,6 +48,10 @@ async function liveTeam(t: TestContext) {
     };
   };
   return { f, owners, roster, launch, generation, send, settled, edit, finish: async () => { f.session().finish(0); await settled(); },
+    admission: (model = 'TEST-next-model') => {
+      const { commandId: _id, ...payload } = leadRuntimeEdit(owners.lead().team, '', { model, effort: 'high' });
+      return owners.admission(payload);
+    },
     model: () => f.contexts.get('lead')!.profile.model,
     onLeadOpened: (callback: typeof opened) => { opened = callback; } };
 }
@@ -56,8 +60,10 @@ const unready = (session: GoalSession) => { session.checkReadiness = async () =>
 test('a new lead model restarts only the lead and keeps its conversation and messages', async (t) => {
   const h = await liveTeam(t), { f } = h;
   const busy = h.edit();
+  assert.equal(h.admission(), 'lead-busy');
   assert.deepEqual(await busy.change(), { ok: false, code: 'lead-busy', outcome: 'rejected' });
   await h.finish();
+  assert.equal(h.admission(), 'admit');
   const before = await h.roster(), worker = f.session('worker'), workerGeneration = await h.generation('worker-id');
   const generation = await h.generation('lead-id');
   const original = f.session(), capture = RuntimeOwner.prototype.captureCheckpoint;
@@ -66,6 +72,7 @@ test('a new lead model restarts only the lead and keeps its conversation and mes
     // The Host keeps delivering and settling meanwhile; neither may reach the lead or end its change.
     success(await h.send('TEST during the change'));
     for (const memberId of ['lead-id', 'worker-id']) await f.rpc('runtime.dispatch', { memberId });
+    assert.equal(h.admission('TEST-other-model'), 'hold', 'one change at a time');
     assert.equal(original.submits.length, 1, 'the lead takes no input before its checkpoint');
     return capture.apply(this, args);
   });
@@ -116,19 +123,74 @@ test('a lead which cannot start on the new model returns to its earlier settings
   assert.equal(later.ok, true, `a later change still works: ${JSON.stringify(later)}`);
 });
 
-test("a user's Stop during the change is final", async (t) => {
-  const h = await liveTeam(t), { f } = h;
-  await h.finish();
-  const before = await h.roster();
-  h.onLeadOpened((session) => {
-    unready(session);
-    const { generation } = h.owners.lead().binding;
-    setTimeout(() => void f.rpc('runtime.stop', { memberId: 'lead-id', expectedGeneration: generation }), 0);
-    session.checkReadiness = async () => { await new Promise((resolve) => setTimeout(resolve, 500)); return { ok: false, code: 'provider-failure' }; };
+/** The user's Stop reaches the Host inside each window; none of them may leave or open a running lead. */
+for (const window of ['closing the old lead', 'after the old lead closed', 'opening the change', 'closing the failed change',
+  'opening the return', 'waiting for the return, with the failed generation'] as const)
+  test(`a user's Stop while ${window} is final`, async (t) => {
+    const h = await liveTeam(t), { f } = h;
+    await h.finish();
+    const before = await h.roster(), stops: Promise<unknown>[] = [], generations: string[] = [];
+    const stop = (generation: string) => {
+      const pending = f.rpc('runtime.stop', { memberId: 'lead-id', expectedGeneration: generation }, undefined, undefined, 30000);
+      stops.push(pending);
+      return pending;
+    };
+    h.onLeadOpened((session) => {
+      generations.push(h.owners.lead().binding.generation);
+      const returning = generations.length === 2;
+      if (!returning) unready(session); // The return itself would succeed.
+      if (window === 'opening the change' && !returning || window === 'opening the return' && returning) void stop(generations.at(-1)!);
+      if (window === 'waiting for the return, with the failed generation' && returning) {
+        const check = session.checkReadiness.bind(session);
+        session.checkReadiness = async () => { if (!stops.length) await stop(generations[0]!); return check(); };
+      }
+    });
+    const close = RuntimeOwner.prototype.stopSession;
+    let closes = 0;
+    t.mock.method(RuntimeOwner.prototype, 'stopSession', async function (this: RuntimeOwner, ...args: Parameters<typeof close>) {
+      const closing = close.apply(this, args);
+      if (args[2] !== undefined) return closing; // The user's own Stop.
+      closes += 1;
+      if (window === (closes === 1 ? 'closing the old lead' : 'closing the failed change')) await stop(args[0].generation);
+      const result = await closing;
+      if (closes === 1 && window === 'after the old lead closed') await stop(args[0].generation);
+      return result;
+    });
+    const changed = await h.edit().change();
+    assert.equal(stops.length, 1, 'the Stop was sent in its window');
+    await Promise.all(stops);
+    assert.deepEqual(changed, { ok: false, code: 'lead-restart-rolled-back', outcome: 'rejected' });
+    assert.equal(f.opens() - 2, { 'closing the old lead': 0, 'after the old lead closed': 0, 'opening the change': 1,
+      'closing the failed change': 1, 'opening the return': 2, 'waiting for the return, with the failed generation': 2 }[window]);
+    const { attached, record } = h.owners.runtime().readCapturedSession(h.owners.lead().binding);
+    assert.equal(attached, false);
+    assert.ok(!record || record.phase === 'closed' && record.custody === 'released', JSON.stringify(record));
+    assert.deepEqual(await h.roster(), before);
   });
-  assert.equal((await h.edit().change()).ok, false);
-  assert.equal(f.opens(), 3, 'the lead is not opened again');
-  assert.deepEqual(await h.roster(), before);
+
+test('a change needs room in the launch history for itself and its return', async (t) => {
+  const h = await liveTeam(t);
+  await h.finish();
+  const original = TeamLaunchOwner.prototype.liveMembership;
+  type Membership = ReturnType<typeof original>;
+  let padding = 0;
+  t.mock.method(TeamLaunchOwner.prototype, 'liveMembership', function (this: TeamLaunchOwner, ...args: Parameters<typeof original>) {
+    const membership = original.apply(this, args);
+    return { ...membership, assertAdmission: (intent: Parameters<Membership['assertAdmission']>[0]) =>
+      membership.assertAdmission({ ...intent, transitions: (intent.transitions ?? 1) + padding }) };
+  });
+  while (h.admission() === 'admit') padding += 1;
+  assert.ok(padding > 1);
+  assert.equal(h.admission(), 'stop-required', 'one free place is not enough');
+  assert.deepEqual(await h.edit().change(), { ok: false, code: 'stop-required', outcome: 'rejected' });
+  assert.equal(h.f.opens(), 2);
+  padding -= 1;
+  assert.equal(h.admission(), 'admit', 'two free places are');
+  const lead = h.owners.lead(), launch = h.owners.launch();
+  const admit = (transitions: number) => launch.liveMembership((read) => read()).assertAdmission({ launchId: lead.binding.runId,
+    cutoff: Date.now() + 100000, kind: 'update', memberId: 'lead-id', transitions });
+  admit(2);
+  assert.throws(() => admit(3), /./);
 });
 
 /** Every settlement fails like the Host that ended at this step; the next Host sees only durable facts. */
