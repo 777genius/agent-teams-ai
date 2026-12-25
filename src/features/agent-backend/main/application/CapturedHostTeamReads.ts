@@ -151,7 +151,9 @@ export class CapturedHostTeamReads {
         !('kind' in result.value) ||
         result.value.kind !== 'team_identity'
       )
-        throw new Error('Host team identity unavailable');
+        throw new Error(
+          `Host team identity unavailable${result.ok ? '' : ` (${result.code}/${result.outcome})`}`
+        );
       return Object.freeze({ ...result.value });
     });
     const value = await pending;

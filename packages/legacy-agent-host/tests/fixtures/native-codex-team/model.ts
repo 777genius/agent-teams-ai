@@ -252,8 +252,9 @@ export async function startCodexModel(
         if (options.sourceSelection) {
           const effort = record(body.reasoning).effort;
           if (observations.length === 0) {
-            // The dialog probes each selection change: the saved-effort probe may reach the
-            // server before the selected Medium one. Nothing else may probe before Launch.
+            // The Launch dialog has no debounce: it probes every selection change, so the
+            // saved-effort probe may reach the server before the selected Medium one (a slow
+            // runner decides the order). Nothing else may probe before Launch.
             assert.ok(
               probes.length === 0 ||
                 (probes.length === 1 && probes[0]!.requestedEffort === 'low' && effort === 'medium'),
