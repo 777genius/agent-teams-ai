@@ -458,7 +458,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const effectiveCwd = cwdMode === 'project' ? selectedProjectCwd : customCwd.trim();
   const resumeSource = useHostTeamResume({
     open,
-    enabled: isLaunchMode,
+    enabled: isLaunchMode && !isRelaunch, // a live relaunch stops the team itself
     teamName: effectiveTeamName,
     projectPath: effectiveCwd,
   });
