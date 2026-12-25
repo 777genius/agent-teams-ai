@@ -362,7 +362,10 @@ describe('logical Host runtime controls retain original physical histories', () 
   });
 
   describe('a user Stop while members are still starting', () => {
-    const starting = (f: ReturnType<typeof fixture>, holdFor: (attempt: number) => boolean) => {
+    const starting = (
+      f: ReturnType<typeof fixture>,
+      holdFor: (attempt: number, handleId: string) => boolean
+    ) => {
       for (const id of f.children) f.launches.get(id)!.members[0].status = 'not-started';
       const original = vi.mocked(f.backend.invoke).getMockImplementation()!;
       const attempts = new Map<string, number>();
@@ -370,7 +373,7 @@ describe('logical Host runtime controls retain original physical histories', () 
         if (request.operation !== 'runtime.stop') return original(request);
         const attempt = (attempts.get(request.handle.handleId) ?? 0) + 1;
         attempts.set(request.handle.handleId, attempt);
-        return holdFor(attempt)
+        return holdFor(attempt, request.handle.handleId)
           ? { ok: false, code: 'hold', outcome: 'unknown' }
           : original(request);
       });
@@ -392,13 +395,39 @@ describe('logical Host runtime controls retain original physical histories', () 
         ).toBe(1);
     });
 
+    it('lets a project that opens late replay after another used the whole wait', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const f = fixture({
+          startPollMs: 500,
+          sleep: (ms) => {
+            vi.setSystemTime(Date.now() + ms);
+            return Promise.resolve();
+          },
+        });
+        starting(f, (attempt, id) => id === f.children[0] || attempt < 3);
+        await expect(f.api.stop(f.key)).rejects.toMatchObject({ code: 'launch-starting' });
+        const stops = vi
+          .mocked(f.backend.invoke)
+          .mock.calls.map(([r]) => r)
+          .filter((r) => r.operation === 'runtime.stop' && r.handle.handleId === f.children[1]);
+        expect(stops).toHaveLength(3);
+        expect(f.sessions.get(f.children[1])!.custody).toBe('released');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('spends one shared wait budget and tells the user to Stop again instead of reporting a stop', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       try {
         const start = Date.now();
         const f = fixture({
           startPollMs: 500,
-          sleep: async (ms) => void vi.setSystemTime(Date.now() + ms),
+          sleep: (ms) => {
+            vi.setSystemTime(Date.now() + ms);
+            return Promise.resolve();
+          },
         });
         starting(f, () => true);
         await expect(f.api.stop(f.key)).rejects.toMatchObject({
