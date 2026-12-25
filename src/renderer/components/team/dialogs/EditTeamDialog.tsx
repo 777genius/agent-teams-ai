@@ -55,9 +55,8 @@ import { getInvalidMemberNamesError } from './editTeamValidation';
 import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
 import { useEditTeamLiveChanges } from './useEditTeamLiveChanges';
 
-import type { ResolvedTeamMember } from '@shared/types';
-
 import type { LiveHostTeamEditFailure } from './applyLiveHostTeamEdit';
+import type { ResolvedTeamMember } from '@shared/types';
 
 const TEAM_COLOR_NAMES = [
   'blue',

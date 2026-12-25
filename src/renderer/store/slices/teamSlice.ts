@@ -56,7 +56,6 @@ import { buildTeamGraphDefaultLayoutSeed } from '@shared/utils/teamGraphDefaultL
 
 import { createHostTeamFromDialog } from '../team/createHostTeamFromDialog';
 import { createOpenTeamTabAction } from '../team/openTeamTabNavigation';
-import { removeTeamMember } from '../team/removeTeamMember';
 import {
   addPendingProvisioningRun,
   beginHostResumeHold,
@@ -65,6 +64,7 @@ import {
   removePendingProvisioningRun,
   settleHostResumeCard,
 } from '../team/pendingProvisioningRun';
+import { removeTeamMember } from '../team/removeTeamMember';
 import {
   holdSelectTeamLoadForProvisioning,
   isSelectedTeamLoadStillCurrent,
