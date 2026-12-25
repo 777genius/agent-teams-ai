@@ -24,6 +24,7 @@ import {
   describeCapturedProviderFailure,
 } from './capturedProviderFailure';
 import { CapturedProviderOAuth } from './CapturedProviderOAuth';
+import { createPendingCatalogReads } from './capturedPendingCatalogReads';
 import { DIRECTORY_PAGE_BOUNDS, MODEL_PAGE_BOUNDS, pageManagementRows } from './pageManagementRows';
 import { withCapturedClaudeAuthentication } from './withCapturedClaudeAuthentication';
 import { withCapturedOpenCodeAccounts } from './withCapturedOpenCodeAccounts';
@@ -79,6 +80,7 @@ export function createCapturedRuntimeProviderManagementClient(
 ): RuntimeProviderManagementPort {
   const oauth = deps.oauth ? new CapturedProviderOAuth(deps.oauth) : undefined;
   const credentials = new CapturedProviderCredentials();
+  const pendingCatalogReads = createPendingCatalogReads();
   const createProbe = (selectedCapture: CapturedRuntimeProviderManagementDependencies['capture']) =>
     // Ordinary probes consume the Host's immutable selected preferences. Only an
     // explicit limits-editor test sends proposed values before they are saved.
@@ -155,7 +157,7 @@ export function createCapturedRuntimeProviderManagementClient(
   };
   const readCatalog = async (target: CapturedProviderManagement, observe?: ViewObservation) => {
     observe?.('catalog');
-    const raw = await target.request('catalog', {});
+    const raw = await pendingCatalogReads(target, {});
     return {
       providers: parseManagementCatalog(raw, target),
       nativeDefault: nativeDefaultModel(raw),
