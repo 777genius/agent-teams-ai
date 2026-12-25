@@ -4,7 +4,8 @@ import type { TeamLaunchRecord } from './contracts.js';
 
 /**
  * Generations this launch selected after its start and durably never opened, so none has a session
- * record: a live change rejected before selection, or a selection whose attempts were never claimed.
+ * record: a live change or Restart refused before selection, or a selection whose attempts were
+ * never claimed.
  */
 export function unopenedGenerations(record: TeamLaunchRecord): Set<string> {
   const key = (binding: RuntimeBinding) => digest(normalizeBinding(binding));
@@ -17,8 +18,12 @@ export function unopenedGenerations(record: TeamLaunchRecord): Set<string> {
       if (row.selected?.binding) unopened.add(key(row.selected.binding));
     } else select(`live-${digest(row.intent.commandId)}`, row.selected?.binding);
   }
-  for (const row of record.memberActions ?? [])
-    if (row.input.action === 'restart') select(`action-${digest(row.input.commandId)}`, row.selected.binding);
+  for (const row of record.memberActions ?? []) {
+    // A Skip keeps the generation it skipped.
+    if (row.input.action !== 'restart') continue;
+    if (row.phase !== 'refused') select(`action-${digest(row.input.commandId)}`, row.selected.binding);
+    else if (row.selected.binding) unopened.add(key(row.selected.binding));
+  }
   for (const row of record.restorations ?? []) select(`restore-${digest(row.commandId)}`, row.member.binding);
   for (const member of record.members) {
     // A Retry reopens the generation selected before it.

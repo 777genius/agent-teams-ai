@@ -3593,14 +3593,33 @@ test('a live settings edit interrupted inside a durable artifact write stays hel
 
 /** A change that ended without its target ever opening must not block the next Launch of the team. */
 for (const [kind, stop] of [['refused', 'stop'], ['settled', 'restart'], ['add', 'stop'], ['next Host', 'restart'],
+  ['refused Restart', 'stop'], ['refused Restart', 'restart'],
   ['unclaimed', 'stop'], ['unclaimed', 'restart'], ['unclaimed then retried', 'restart'], ['unreleased', 'restart']] as const)
   test(`Launch after a live change that ended as ${kind} (${stop})`, async t => {
     const f = await liveMemberEditFixture(t), { live } = f, id = 'TEST-ended', before = await f.roster();
     const payload = kind !== 'add' ? f.edit(before, { model: 'TEST-new-model' }) : { expectedRevision: before.revision,
       members: [...before.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })),
         { name: 'carol', role: 'Reviewer' }] };
-    const captured = await f.capture(id, payload);
-    if (kind === 'refused' || kind === 'next Host') {
+    const captured = kind === 'refused Restart' ? undefined : await f.capture(id, payload);
+    if (!captured) {
+      const current = await f.launch(), target = current.members.find(row => row.memberId === 'bob-id')!;
+      const action = { launchId: current.launchId, rosterRevision: current.rosterRevision, memberId: 'bob-id',
+        expectedGeneration: target.binding!.generation, action: 'restart' };
+      const prepared = await live.rpc('team.member.action.prepare', action, { commandId: id }) as { ok: boolean };
+      assert.equal(prepared.ok, true, JSON.stringify(prepared));
+      // Restart refuses a session it cannot account for before it closes or selects anything.
+      const read = RuntimeOwner.prototype.readSession;
+      const unknown = t.mock.method(RuntimeOwner.prototype, 'readSession', function(this: RuntimeOwner,
+        binding: RuntimeBinding) {
+        const observed = read.call(this, binding);
+        return binding.memberId === 'bob-id' && observed.record
+          ? { ...observed, record: { ...observed.record, custody: 'unknown' as const } } : observed;
+      });
+      const refused = await live.rpc('team.member.action.execute', action, { commandId: id }) as { ok: boolean };
+      unknown.mock.restore();
+      assert.equal(refused.ok, false, JSON.stringify(refused));
+      assert.equal(live.sessions[1]!.closeCalls, 0); assert.equal(live.opens(), 2);
+    } else if (kind === 'refused' || kind === 'next Host') {
       const methods = kind === 'refused' ? ['publishTarget'] as const : ['publishTarget', 'rejectReleased', 'hold'] as const;
       const mocks = methods.map(method => t.mock.method(TeamLiveRosterMembership.prototype, method,
         () => { throw new Error('TEST refused'); }));
@@ -3622,7 +3641,7 @@ for (const [kind, stop] of [['refused', 'stop'], ['settled', 'restart'], ['add',
     else for (const memberId of ['alice-id', 'bob-id']) await live.rpc('runtime.stop', { memberId });
     if (kind === 'unreleased') {
       // Absence is accepted for the rejected target; a record that does exist still needs its release.
-      const binding = captured.runtimeBinding!, store = new FileRuntimeStore(live.root);
+      const binding = captured!.runtimeBinding!, store = new FileRuntimeStore(live.root);
       const old = store.fenced(live.runtimeBinding, tx => tx.get())!;
       delete old.conversation; delete old.explicitStop; delete old.checkpoints;
       store.fenced(binding, tx => tx.put({ ...old, binding, phase: 'held', custody: 'unknown',

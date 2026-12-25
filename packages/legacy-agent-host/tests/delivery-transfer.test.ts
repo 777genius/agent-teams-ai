@@ -128,6 +128,14 @@ test('input accepted after the native process was gone follows its member', asyn
   assert.equal(f.saved().binding.generation, 'second');
 });
 
+test('input of the current generation is left to its own session', async t => {
+  const f = fixture(t, 'cancelled');
+  f.state.generation = 'first';
+  await f.open().resume(f.runtime);
+  assert.deepEqual(f.saved(), f.intent);
+  assert.equal(f.calls.lookups, 0);
+});
+
 test('input of another run of the team stays where it was', async t => {
   const f = fixture(t, 'cancelled');
   const other = { ...f.intent, binding: { ...f.intent.binding, runId: 'TEST-earlier-run' },
@@ -261,18 +269,23 @@ for (const [reason, { send, phase, before, during }] of Object.entries(stays))
     assert.equal(f.admitted.length, 1);
   });
 
-test('a relaunch during a transfer pass leaves the rest of the queue with the earlier run', async t => {
+for (const [change, next] of Object.entries({ 'another run': { generation: '2', runId: 'TEST-later-run' },
+  'the generation that holds the input': { generation: '1' } }))
+test(`a member that moves to ${change} during a transfer pass takes no queued input along`, async t => {
   const f = await owned(t);
   f.message('TEST-second');
   await f.resume();
   f.move({ generation: '2' });
   const lookup = f.runtime.lookupDelivery;
   f.runtime.lookupDelivery = async (raw) => {
-    f.move({ generation: '2', runId: 'TEST-later-run' });
+    f.move(next);
     return lookup(raw);
   };
   await f.resume();
-  for (const id of [f.commandId, 'TEST-second']) assert.equal(f.outbox(id).binding.runId, 'TEST-run');
+  for (const id of [f.commandId, 'TEST-second']) {
+    assert.equal(f.outbox(id).binding.runId, 'TEST-run'); assert.equal(f.outbox(id).binding.generation, '1');
+    assert.equal(f.outbox(id).transferredFrom, undefined);
+  }
   assert.equal(f.admitted.length, 2);
 });
 

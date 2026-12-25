@@ -373,7 +373,8 @@ test('review accepts work of a Task notification that followed its restarted mem
     team.write(path, { ...obligations, deliveries: obligations.deliveries.map(row => ({ ...row, binding: captured })) });
     team.write(`outbox/${outbox.deliveryId}.json`, { ...outbox, transferredFrom: captured });
   });
-  const view = await f.reopenService().getAgentChanges('alice');
+  // The task view resolves the captured workspace, which proves the notification against its obligation.
+  const view = await f.reopenService().getTaskChanges(f.taskId!);
   assert.equal(view.files[0]!.snippets[0]!.ledger!.taskId, f.taskId);
 });
 
