@@ -330,10 +330,10 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assertStableDesktopSourceChildren(captured.host.pid, captured.children, observed, kernelBefore, kernelAfter);
         for (const child of captured.children) {
           const identity = kernelBefore.find(row => row.pid === child.pid); assert.ok(identity);
+          const gone = <T>(read: () => T): T => { try { return read(); } catch (e) { throw (e as NodeJS.ErrnoException).code === 'ENOENT' ? new SnapshotChanged('child exited during census') : e; } };
           const verifyIdentity = () => {
-            const now = linuxProcessIdentity(child.pid);
-            assert.equal(now.pid, identity.pid); assert.equal(now.ppid, identity.ppid);
-            assert.equal(now.group, identity.group); assert.equal(now.birth, identity.birth);
+            const now = gone(() => linuxProcessIdentity(child.pid));
+            assert.equal(now.pid, identity.pid); assert.equal(now.ppid, identity.ppid); assert.equal(now.group, identity.group); assert.equal(now.birth, identity.birth);
             assert.notEqual(now.state, 'Z');
           };
           verifyIdentity();
