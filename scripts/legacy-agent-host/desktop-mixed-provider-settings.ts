@@ -229,7 +229,8 @@ export async function createMixedProviderSettingsProof(options: {
     const before = new Set((await wait(() => journal(root), () => true, 'pre-action receipts'))
       .map(row => row.command.commandId));
     models.settingsProbes.begin(step); // One intent, before the original physical click.
-    await ui.scrollTo(selector, label, text);
+    // The target may sit below the dialog's own clip; require the real hit point to reach it before the click.
+    await ui.scrollTo(selector, label, text, 12, { requireCenterHit: true });
     const clickStartedAt = Date.now();
     await ui.click(selector, label, text);
     // Names, phases and timings only (no environment, arguments or secrets); kept on timeout without changing the deadline.
