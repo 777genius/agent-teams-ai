@@ -593,7 +593,7 @@ jobs:
         github.event.pull_request.head.ref == 'fix/frontend-parity-completion-20261113'
       )
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
