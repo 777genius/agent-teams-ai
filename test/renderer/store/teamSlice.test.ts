@@ -44,6 +44,7 @@ import {
   selectTeamMessages,
 } from '../../../src/renderer/store/slices/teamSlice';
 import { invalidateTeamLocalStateEpoch } from '../../../src/renderer/store/team/teamLocalStateEpoch';
+import { holdFailedResumeProgress } from '../../../src/renderer/store/team/pendingProvisioningRun';
 import {
   __resetTeamRefreshFanoutDiagnosticsForTests,
   getTeamRefreshFanoutSnapshotForTests,
@@ -919,36 +920,124 @@ describe('teamSlice actions', () => {
     }
   });
 
-  it('reads the settled state back when a resume ends, even after a failed run of the same id', async () => {
-    const store = createSliceStore(true);
+  describe('a Host resume settling its launch card', () => {
+    const team = 'TEST-resume-team';
     const run = (state: TeamProvisioningProgress['state']): TeamProvisioningProgress => ({
       runId: 'TEST-run',
-      teamName: 'TEST-resume-team',
+      teamName: team,
       state,
       message: state,
       startedAt: '2026-12-25T10:00:00.000Z',
       updatedAt: '2026-12-25T10:00:01.000Z',
     });
-    store.setState({
-      provisioningRuns: { 'TEST-run': run('failed') },
-      currentProvisioningRunIdByTeam: { 'TEST-resume-team': 'TEST-run' },
+    const start = (state: TeamProvisioningProgress['state']) => {
+      const store = createSliceStore(true);
+      store.setState({
+        provisioningRuns: { 'TEST-run': run(state) },
+        currentProvisioningRunIdByTeam: { [team]: 'TEST-run' },
+      });
+      return store;
+    };
+    const settled = async (store: ReturnType<typeof start>) => {
+      await vi.waitFor(() =>
+        expect(
+          Object.keys(store.getState().provisioningRuns).some((id) => id.startsWith('pending:'))
+        ).toBe(false)
+      );
+    };
+
+    it('reads the final state back after a failed run of the same id', async () => {
+      const store = start('failed');
+      const settle = store.getState().beginHostResume(team);
+      expect(store.getState().provisioningRuns['TEST-run']).toBeUndefined();
+      hoisted.getProvisioningStatus.mockResolvedValueOnce(run('ready'));
+      settle();
+      await settled(store);
+      expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('ready');
+      expect(store.getState().currentProvisioningRunIdByTeam[team]).toBe('TEST-run');
     });
-    const settle = store.getState().beginHostResume('TEST-resume-team');
-    expect(store.getState().provisioningRuns['TEST-run']).toBeUndefined();
-    hoisted.getProvisioningStatus.mockResolvedValueOnce(run('ready'));
-    settle();
-    await vi.waitFor(() =>
-      expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('ready')
-    );
-    // A card never outlives its settle, even when the read fails.
-    const again = store.getState().beginHostResume('TEST-resume-team');
-    hoisted.getProvisioningStatus.mockRejectedValueOnce(new Error('TEST read failed'));
-    again();
-    await vi.waitFor(() =>
-      expect(
-        Object.keys(store.getState().provisioningRuns).some((id) => id.startsWith('pending:'))
-      ).toBe(false)
-    );
+
+    it('gives the replaced run back when every read fails, whatever state it had', async () => {
+      for (const state of ['failed', 'ready'] as const) {
+        const store = start(state);
+        const settle = store.getState().beginHostResume(team);
+        hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+        settle();
+        await settled(store);
+        expect(store.getState().provisioningRuns['TEST-run']?.state).toBe(state);
+        expect(store.getState().currentProvisioningRunIdByTeam[team]).toBe('TEST-run');
+      }
+      hoisted.getProvisioningStatus.mockReset();
+    });
+
+    it('keeps the failure that stood through the resume when the read fails', async () => {
+      const store = start('ready');
+      const settle = store.getState().beginHostResume(team);
+      // Progress arrives while the resume runs: a failure is held, not shown.
+      store.getState().onProvisioningProgress(run('failed'));
+      hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+      settle();
+      await settled(store);
+      expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('failed');
+      hoisted.getProvisioningStatus.mockReset();
+    });
+
+    it('keeps a failure that arrived after the run moved on to assembling', async () => {
+      const store = start('failed');
+      const settle = store.getState().beginHostResume(team);
+      store.getState().onProvisioningProgress(run('assembling'));
+      // Host-owned progress is held by the resume; the store route for it needs a verified owner.
+      expect(holdFailedResumeProgress({ ...run('failed'), error: 'TEST member failed' })).toBe(
+        true
+      );
+      expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('assembling');
+      hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+      settle();
+      await vi.waitFor(() =>
+        expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('failed')
+      );
+      expect(store.getState().provisioningErrorByTeam[team]).toBe('TEST member failed');
+      hoisted.getProvisioningStatus.mockReset();
+    });
+
+    it('does not write a stale failure over a state that arrived while the card was kept', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      try {
+        const store = start('failed');
+        const settle = store.getState().beginHostResume(team);
+        expect(holdFailedResumeProgress({ ...run('failed'), error: 'TEST old failure' })).toBe(
+          true
+        );
+        hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+        settle(60_000);
+        await vi.advanceTimersByTimeAsync(0);
+        // Both reads failed and the card is kept; the run then moves on and retires the failure.
+        holdFailedResumeProgress(run('assembling'));
+        store.getState().onProvisioningProgress(run('assembling'));
+        store.getState().onProvisioningProgress(run('ready'));
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('ready');
+        expect(store.getState().provisioningErrorByTeam[team]).toBeUndefined();
+      } finally {
+        hoisted.getProvisioningStatus.mockReset();
+        vi.useRealTimers();
+      }
+    });
+
+    it('lets a second click inherit the run of the first while its card is still up', async () => {
+      const store = start('failed');
+      const first = store.getState().beginHostResume(team);
+      hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+      first(60_000);
+      await vi.waitFor(() => expect(hoisted.getProvisioningStatus).toHaveBeenCalled());
+      const second = store.getState().beginHostResume(team);
+      hoisted.getProvisioningStatus.mockReset();
+      hoisted.getProvisioningStatus.mockResolvedValueOnce(run('ready'));
+      second();
+      await vi.waitFor(() =>
+        expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('ready')
+      );
+    });
   });
 
   it('shows a list refresh error only on consecutive failures and retries a single one itself', async () => {

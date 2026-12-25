@@ -32,6 +32,19 @@ describe('pending provisioning run', () => {
     expect(removePendingProvisioningRun(replaced, 'TEST-team', 'pending:TEST-team:1')).toEqual({});
   });
 
+  it('writes the fallback back when nothing real replaced the card', () => {
+    const empty = { provisioningRuns: {}, currentProvisioningRunIdByTeam: {} };
+    const added = addPendingProvisioningRun(empty, 'TEST-team', 'pending:TEST-team:3', 'now');
+    const back = removePendingProvisioningRun(
+      added,
+      'TEST-team',
+      'pending:TEST-team:3',
+      progress('failed')
+    );
+    expect(back.currentProvisioningRunIdByTeam).toEqual({ 'TEST-team': 'TEST-run' });
+    expect(back.provisioningRuns?.['TEST-run']?.state).toBe('failed');
+  });
+
   it('lets a resume supersede a failed run of the same id, and keeps any other run', () => {
     const at = (state: TeamProvisioningProgress['state']) => ({
       provisioningRuns: { 'TEST-run': progress(state) },

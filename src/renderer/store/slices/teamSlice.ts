@@ -59,10 +59,10 @@ import { createOpenTeamTabAction } from '../team/openTeamTabNavigation';
 import {
   addPendingProvisioningRun,
   beginHostResumeHold,
-  endHostResumeHold,
   holdFailedResumeProgress,
   isPendingProvisioningRunId,
   removePendingProvisioningRun,
+  settleHostResumeCard,
 } from '../team/pendingProvisioningRun';
 import {
   holdSelectTeamLoadForProvisioning,
@@ -4521,30 +4521,26 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
 
   beginHostResume: (teamName: string) => {
     const pendingRunId = `pending:${teamName}:resume-${Date.now()}`;
-    const previous = get().currentProvisioningRunIdByTeam[teamName];
+    const current = get().currentProvisioningRunIdByTeam[teamName];
     beginHostResumeHold(
       teamName,
-      previous && !isPendingProvisioningRunId(previous) ? previous : undefined
+      current && !isPendingProvisioningRunId(current) ? get().provisioningRuns[current] : undefined
     );
     set((state) => addPendingProvisioningRun(state, teamName, pendingRunId, nowIso()));
     return (keepCardMs = 0) => {
-      const { held, runId } = endHostResumeHold(teamName);
-      const remove = () =>
-        set((state) => removePendingProvisioningRun(state, teamName, pendingRunId));
-      // The owner does not repeat a state it already sent, so the settled state is always read
-      // back; the held failure is used only if that read fails. The card stays until it lands.
-      const reread = runId
-        ? get()
-            .getProvisioningStatus(runId)
-            .then(
-              () => true,
-              () => false
-            )
-        : Promise.resolve(false);
-      void reread.then((read) => {
-        if (!read && held) get().onProvisioningProgress(held);
-        if (keepCardMs > 0) setTimeout(remove, keepCardMs);
-        else remove();
+      void settleHostResumeCard({
+        teamName,
+        keepCardMs,
+        ownsCard: () => get().currentProvisioningRunIdByTeam[teamName] === pendingRunId,
+        reread: async (runId) => {
+          const read = await get().getProvisioningStatus(runId);
+          const stored = get().provisioningRuns[runId];
+          return stored?.state === read.state && stored.updatedAt === read.updatedAt;
+        },
+        remove: (held, previous) =>
+          set((state) =>
+            removePendingProvisioningRun(state, teamName, pendingRunId, held, previous)
+          ),
       });
     };
   },
