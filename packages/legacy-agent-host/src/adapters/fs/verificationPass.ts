@@ -358,3 +358,18 @@ export function bracketedCheck(owner: object, check: () => void): void {
   open.fresh.add(owner);
   open.all.set(owner, check);
 }
+
+const keyedOwners = new WeakMap<object, Map<string, object>>();
+
+/** bracketedCheck for an observation identified by a value (one owner object per scope and key). */
+export function bracketedKeyedCheck(scope: object, key: string, check: () => void): void {
+  let owners = keyedOwners.get(scope);
+  if (!owners) keyedOwners.set(scope, (owners = new Map()));
+  let owner = owners.get(key);
+  if (!owner) {
+    // Identities only matter inside one bracket; a long-lived scope must not accumulate them.
+    if (owners.size >= 256) owners.clear();
+    owners.set(key, (owner = {}));
+  }
+  bracketedCheck(owner, check);
+}

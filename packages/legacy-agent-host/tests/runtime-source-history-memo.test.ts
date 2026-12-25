@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
+import { withCheckBracket, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { FileRuntimeSourceIndex } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { managementDigest } from '../dist/management/identity.js';
@@ -60,6 +60,37 @@ test('an unchanged file-state signature reuses the validated history snapshot', 
   history.assertCurrent();
   assert.equal(p.calls.list, 1);
   assert.equal(p.calls.read, 1);
+});
+
+test('inside a check bracket the history is read once, and the closing phase reads it again', () => {
+  const p = ports(() => undefined);
+  const history = captureRuntimeSourceStructuralHistory(p.value);
+  const before = p.calls.list;
+  withCheckBracket(() => {
+    history.assertCurrent();
+    history.assertCurrent();
+    history.assertCurrent();
+  });
+  // One full observation inside plus one closing observation; outside a bracket every call reads.
+  assert.equal(p.calls.list - before, 2);
+  history.assertCurrent();
+  assert.equal(p.calls.list - before, 3);
+});
+
+test('a history that changed inside a check bracket is refused by the closing phase', () => {
+  const p = ports(() => undefined);
+  let records: unknown[] = [];
+  p.value.read = () => ({ schemaVersion: 1 as const, records, current: [] }) as never;
+  const history = captureRuntimeSourceStructuralHistory(p.value);
+  assert.throws(() =>
+    withCheckBracket(() => {
+      history.assertCurrent();
+      records = [{ commandId: 'forged' }];
+      // The repeat is skipped, so only the closing observation can see the change.
+      history.assertCurrent();
+    })
+  );
+  assert.equal(p.calls.lost, 1);
 });
 
 test('a changed or unprovable file state is always read and validated in full', () => {

@@ -33,7 +33,12 @@ import {
 import { recentRealpathSync } from '../fs/recentRealpath.js';
 import { isAcquiredProfileWriterCheck } from './ProfileWriterLease.js';
 import { fileIdentity, readUnchangedFileBytes } from '../fs/unchangedFileBytes.js';
-import { passObservation, verificationBarrier, verificationInterval } from '../fs/verificationPass.js';
+import {
+  bracketedCheck,
+  passObservation,
+  verificationBarrier,
+  verificationInterval,
+} from '../fs/verificationPass.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -737,10 +742,16 @@ export function captureRuntimeSourceStructuralHistory(ports: {
     }
   };
   const frame = read();
-  const assertCurrent = () => {
+  // Inside a check bracket the first observation (and the first after any effect) is complete and
+  // physical; identical repeats return it, and the bracket's closing phase observes the files again.
+  let verified = frame.index;
+  const assertFrameCurrent = (): void => {
     const next = read();
     // Deep strict equality is reflexive: the same snapshot trivially satisfies every check below.
-    if (next === frame) return next.index;
+    if (next === frame) {
+      verified = next.index;
+      return;
+    }
     try {
       for (const record of frame.index.records)
         if (
@@ -764,11 +775,15 @@ export function captureRuntimeSourceStructuralHistory(ports: {
         )
           held();
       }
-      return next.index;
+      verified = next.index;
     } catch (error) {
       ports.loseOriginal();
       throw error;
     }
+  };
+  const assertCurrent = () => {
+    bracketedCheck(assertFrameCurrent, assertFrameCurrent);
+    return verified;
   };
   return { ...frame, assertCurrent };
 }
