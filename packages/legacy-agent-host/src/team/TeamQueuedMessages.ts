@@ -1,7 +1,7 @@
 import { settledRuntimeAdmission } from './settledRuntimeAdmission.js';
 import { formatTeamMessage } from './formatTeamMessage.js';
 import { cancelRetainedDeliveries } from './cancelRetainedDeliveries.js';
-import { classifyProof, deliveryIdentity } from './DeliveryRecovery.js';
+import { capturedBinding, classifyProof, deliveryIdentity } from './DeliveryRecovery.js';
 import { queuedDiscardInput, validateQueuedDiscardReceipt } from './queuedDiscardContracts.js';
 import { listProductCommandReceipts, teamCommandPath } from './commandEntries.js';
 import { listQueuedUserMessagesFromRows } from './queuedUserMessageRows.js';
@@ -50,7 +50,7 @@ export class TeamQueuedMessages {
       if (!source) throw new TeamOwnerError('hold');
       if (receipt.command.operation === 'message.send' && (digest({ ...(source as Record<string, unknown>), read: false }) !== digest(original) ||
         receipt.effects.deliveryId !== intent.deliveryId || receipt.principalId !== intent.principalId || receipt.authorityRevision !== intent.authorityRevision ||
-        digest(receipt.deliveryBinding) !== digest(intent.binding) ||
+        digest(receipt.deliveryBinding) !== digest(capturedBinding(intent)) ||
         formatTeamMessage(receipt.command.payload, 'user', receipt.effects.messageId, receipt.messageRecipientRole, receipt.crossTeam, receipt.group, receipt.leadRoster) !== intent.content)) throw new TeamOwnerError('hold');
       return [{ row, rowDigest: digest(source), intent: structuredClone(intent) }];
     });

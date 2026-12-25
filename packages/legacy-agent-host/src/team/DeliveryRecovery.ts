@@ -1,4 +1,5 @@
 import { TeamOwnerError } from './contracts.js';
+import { readProductCommand } from './commandEntries.js';
 import { digest, safeSegment } from './identity.js';
 
 import type { JsonValue } from '../contracts.js';
@@ -16,6 +17,11 @@ import type { TeamStore } from './ports.js';
 export function memberBinding(binding: RuntimeMemberBinding): RuntimeMemberBinding {
   const { backendId, teamId, runId, memberId, generation } = binding;
   return { backendId, teamId, runId, memberId, generation };
+}
+
+/** The binding this input's command receipt captured, unchanged by a later transfer. */
+export function capturedBinding(intent: DeliveryIntent): DeliveryIntent['binding'] {
+  return intent.transferredFrom ?? intent.binding;
 }
 
 export function deliveryIdentity(intent: ImmutableDelivery): ImmutableDelivery {
@@ -82,7 +88,13 @@ export class DeliveryRecovery {
     private readonly store: TeamStore,
     /** Called only under the Team fence; checks persisted intent plus current grants/binding. */
     private readonly authorized: (intent: DeliveryIntent) => boolean,
-    private readonly onAdmitted: () => void
+    private readonly onAdmitted: () => void,
+    /** Called only under the Team fence. */
+    private readonly transfers?: {
+      current(): readonly DeliveryIntent['binding'][];
+      /** The same input for its member's current generation, when it may follow. */
+      transferred(intent: DeliveryIntent): DeliveryIntent | undefined;
+    }
   ) {}
 
   resume(runtime: TeamRuntimeDeliveryPort): Promise<DeliveryResumeResult[]> {
@@ -140,8 +152,48 @@ export class DeliveryRecovery {
     });
   }
 
+  /** Unsettled inputs of replaced generations of this launch, oldest first. */
+  private replaced(intents: readonly DeliveryIntent[]): DeliveryIntent[] {
+    const current = new Map(this.transfers?.current().map((binding) => [binding.memberId, binding]));
+    return intents.flatMap((intent) => {
+      const binding = current.get(intent.binding.memberId);
+      if (!binding || binding.runId !== intent.binding.runId || binding.generation === intent.binding.generation ||
+          !(intent.phase === 'pending' ||
+            (intent.phase === 'admitted' && object(intent.runtimeReceipt)?.phase === 'admitted'))) return [];
+      try {
+        return [{ intent, createdAt: readProductCommand(this.store, intent.commandId)?.createdAt ?? '' }];
+      } catch { return []; }
+    }).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(({ intent }) => intent);
+  }
+
+  /** Input a replaced generation never sent follows its member under the same IDs. One outbox write
+   * is the whole transfer: before it the next pass starts over, after it this is ordinary pending input. */
+  private async transfer(stale: DeliveryIntent, runtime: TeamRuntimeDeliveryPort): Promise<boolean> {
+    const location = `outbox/${stale.deliveryId}.json`;
+    const target = () => digest(this.store.read(location) ?? null) === digest(stale)
+      ? this.transfers?.transferred(stale) : undefined;
+    const moved = this.store.fenced(target);
+    if (!moved || !runtime.acceptsDelivery?.(memberBinding(moved.binding))) return false;
+    // The replaced generation can no longer admit this input, so its answer here is final unless still active.
+    const response = await runtime.lookupDelivery(structuredClone(stale));
+    const proof = classifyProof(stale, response, runtime);
+    const phase = object(response.receipt)?.phase;
+    const unsent = phase === 'cancelled' || phase === 'not-sent' ||
+      (proof === 'absent' && stale.phase === 'pending');
+    if (!unsent && (proof === 'absent' || proof === 'unknown' || phase === 'admitted' || phase === 'claimed'))
+      return false;
+    return this.store.fenced(() => {
+      if (digest(target() ?? null) !== digest(moved)) return false;
+      // Sent or uncertain work is never repeated; its final receipt ends these lookups.
+      this.store.write(location, unsent ? moved : { ...stale, phase: proof as 'admitted' | 'not_admitted',
+        runtimeReceipt: structuredClone(response.receipt!) } satisfies DeliveryIntent);
+      if (!unsent && stale.phase === 'pending') this.onAdmitted();
+      return unsent;
+    });
+  }
+
   private async run(runtime: TeamRuntimeDeliveryPort): Promise<DeliveryResumeResult[]> {
-    const pending = this.store.fenced(() => {
+    const { stale, pending } = this.store.fenced(() => {
       const intents = this.store.list<DeliveryIntent>('outbox');
       for (const intent of intents) {
         if (
@@ -167,12 +219,22 @@ export class DeliveryRecovery {
         )
           throw new TeamOwnerError('hold');
       }
-      return intents
-        .filter((intent) => intent.phase === 'pending')
-        .map((intent) => intent.deliveryId);
+      return {
+        stale: this.replaced(intents),
+        pending: intents
+          .filter((intent) => intent.phase === 'pending')
+          .map((intent) => intent.deliveryId),
+      };
     });
+    const moved: string[] = [];
+    for (const intent of stale) {
+      try {
+        if (await this.transfer(intent, runtime)) moved.push(intent.deliveryId);
+      } catch { /* The original outbox entry is intact; the next pass repeats the lookup. */ }
+    }
     const results: DeliveryResumeResult[] = [];
-    for (const deliveryId of pending) {
+    // Transferred input keeps its original order.
+    for (const deliveryId of new Set([...moved, ...pending])) {
       try {
         const intent = this.capture(deliveryId);
         if (!intent) {

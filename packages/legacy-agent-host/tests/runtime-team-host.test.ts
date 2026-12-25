@@ -3329,6 +3329,51 @@ test('live settings edit restarts only the edited member and refuses stale inten
   assert.equal(live.opens(), opens + 1);
 });
 
+for (const mode of ['settings edit', 'Restart'] as const)
+  test(`messages still queued behind a busy turn follow the member through a live ${mode} exactly once`, async t => {
+    const f = await liveMemberEditFixture(t), { live } = f, old = live.sessions[1]!;
+    const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+    const outbox = (id: string) => store.fenced(() =>
+      store.list<DeliveryIntent>('outbox').find(row => row.commandId === id))!;
+    const send = async (id: string) => assert.equal((await live.rpc('team.execute',
+      { operation: 'message.send', payload: { to: 'bob', text: id } }, { commandId: id }) as { ok: boolean }).ok, true, id);
+    await send('TEST-busy');
+    await eventually(() => old.submits.length === 1, 'the first message occupies the old session');
+    for (const id of ['TEST-queued-1', 'TEST-discarded', 'TEST-queued-2']) {
+      await send(id);
+      await eventually(() => outbox(id).phase === 'admitted', id + ' is queued in Runtime');
+    }
+    const discarded = await live.rpc('team.queue.discard',
+      { member: 'bob', messageIds: [outbox('TEST-discarded').messageId] }) as { ok: boolean };
+    assert.equal(discarded.ok, true, JSON.stringify(discarded));
+    if (mode === 'Restart') await f.restartBob('TEST-transfer-restart');
+    else {
+      const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+      const captured = await f.capture('TEST-transfer-edit', payload);
+      const saved = await f.resume('TEST-transfer-edit', payload, captured.captureDigest);
+      assert.ok(saved.ok && 'value' in saved, JSON.stringify(saved));
+    }
+    await eventually(() => live.sessions[2]?.submits.length === 1, 'the new session receives the first queued message');
+    const next = live.sessions[2]!;
+    next.result(0);
+    await eventually(() => next.submits.length === 2, 'the second queued message follows');
+    next.result(1);
+    await eventually(() => outbox('TEST-queued-2').phase === 'admitted', 'transfer settled');
+    await send('TEST-after');
+    await eventually(() => next.submits.length === 3, 'later work continues');
+    assert.deepEqual(next.submits.map(row => /TEST-(queued-\d|discarded|busy|after)/.exec(row.content)?.[0]),
+      ['TEST-queued-1', 'TEST-queued-2', 'TEST-after']);
+    assert.equal(old.submits.length, 1);
+    const moved = outbox('TEST-queued-1'), generation = (await f.launch()).members
+      .find(row => row.memberId === 'bob-id')!.binding!.generation;
+    assert.equal(moved.binding.generation, generation);
+    const receipt = await live.rpc('team.lookup', {}, { commandId: 'TEST-queued-1' }) as {
+      value: { transferredBinding?: RuntimeBinding } };
+    assert.equal(receipt.value.transferredBinding?.generation, generation, 'delivery status follows the message');
+    assert.equal(outbox('TEST-busy').transferredFrom, undefined, 'uncertain work is not repeated');
+    assert.equal(outbox('TEST-discarded').phase, 'not_admitted');
+  });
+
 test('a live settings edit refused before publication keeps old settings and leaves Restart available', async t => {
   const f = await liveMemberEditFixture(t), before = await f.bob();
   const payload = f.edit(await f.roster(), { model: 'TEST-new-model' }), id = 'TEST-refused-update';
