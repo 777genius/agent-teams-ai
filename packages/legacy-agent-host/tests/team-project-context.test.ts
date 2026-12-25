@@ -317,6 +317,19 @@ test('a replacement with the same number of teammates is a membership change for
   assert.equal(f.definitions.lookup(target, 'TEST-replace'), undefined);
 });
 
+test('a temporary refusal of a running copy is a plain hold, not a stop, and writes nothing', async t => {
+  const f = projectTeamFixture(t, { liveMembershipAdmission: () => 'hold' });
+  const logical = f.create().record; f.prepare(logical, 'TEST-launch');
+  const target = f.target(logical), child = f.child(logical), source = target.team.connection.readRoster();
+  f.live.add(child.teamId);
+  const input = { teamId: logical.teamId, commandId: 'TEST-busy', method: 'team.roster.replace' as const,
+    payload: { expectedRevision: source.revision, members: [{ name: 'alice', role: 'Writer' }, { name: 'carol', role: 'Reviewer' }] },
+    binding: { ...logical.binding, owner: f.profile.owner }, conversation: { phase: 'capture' as const, remainingMs: 10000 } };
+  assert.deepEqual(await f.definitions.execute(target, input), { ok: false, code: 'hold', outcome: 'rejected' });
+  assert.equal(f.definitions.lookup(target, 'TEST-busy'), undefined);
+  assert.deepEqual(target.team.connection.readRoster(), source);
+});
+
 test('a stopped project copy takes an add and a removal without any refusal', async t => {
   const f = projectTeamFixture(t);
   const logical = f.create().record; f.prepare(logical, 'TEST-launch');
