@@ -152,6 +152,8 @@ export async function goalHost(t: TestContext, options: {
   solo?: boolean;
   review?: boolean;
   provider?: 'claude' | 'codex';
+  /** Saved Team settings, as every Team created by the product has. */
+  savedSettings?: boolean;
   /** Opening budget of each member; the default is one second. */
   timeoutMs?: number;
   /** Runs after the checkpoint is read and before the native session is returned. */
@@ -173,6 +175,8 @@ export async function goalHost(t: TestContext, options: {
     });
   }
   const selected = profile(root, workspace, workerWorkspace, options.review === true, options.provider);
+  if (options.savedSettings) selected.teams[0]!.savedSettings = { cwd: workspace,
+    providerId: options.provider === 'codex' ? 'codex' : 'anthropic' };
   if (options.timeoutMs) for (const member of selected.runtime!.members) member.limits.timeoutMs = options.timeoutMs;
   if (options.solo) {
     selected.teams[0]!.members = selected.teams[0]!.members.filter(member => member.role === 'lead');

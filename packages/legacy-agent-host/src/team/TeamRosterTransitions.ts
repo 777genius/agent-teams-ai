@@ -415,7 +415,7 @@ export class TeamRosterTransitions {
           throw new TeamOwnerError('conflict');
         return { commandId: row.commandId, revision: row.revision };
       }
-      const others = { ...state, rosterCommands: state.rosterCommands!.filter(item => item !== row) };
+      const others = { ...state, rosterCommands: state.rosterCommands!.filter(item => item.commandId !== row.commandId) };
       if (!successor)
         return this.publishReceipt(structuredClone(others), { ...row, leadRuntime: { ...record, phase: 'rejected' } });
       const change = this.leadChange(others, principalId, input, source, successor);

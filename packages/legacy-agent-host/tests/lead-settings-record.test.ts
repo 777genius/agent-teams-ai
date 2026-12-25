@@ -7,7 +7,7 @@ import { leadOwners, recordLeadRuntime } from './fixtures/lead-owners.ts';
 interface Launch { launchId: string; rosterRevision: string }
 
 test('a launch whose lead changed model stays the current launch of a new Host', async t => {
-  const owners = leadOwners(t), f = await goalHost(t, { timeoutMs: 30000 });
+  const owners = leadOwners(t), f = await goalHost(t, { timeoutMs: 30000, savedSettings: true });
   success(await f.rpc('team.launch.capture', { initial: true }, 'TEST-lead-record-capture'));
   const launch = success<Launch>(await f.rpc('team.launch.read', {}));
   success(await f.rpc('team.launch.start', { launchId: launch.launchId, rosterRevision: launch.rosterRevision },
