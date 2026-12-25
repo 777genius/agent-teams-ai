@@ -4521,20 +4521,31 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
 
   beginHostResume: (teamName: string) => {
     const pendingRunId = `pending:${teamName}:resume-${Date.now()}`;
-    beginHostResumeHold(teamName);
+    const previous = get().currentProvisioningRunIdByTeam[teamName];
+    beginHostResumeHold(
+      teamName,
+      previous && !isPendingProvisioningRunId(previous) ? previous : undefined
+    );
     set((state) => addPendingProvisioningRun(state, teamName, pendingRunId, nowIso()));
     return (keepCardMs = 0) => {
       const { held, runId } = endHostResumeHold(teamName);
-      if (held) get().onProvisioningProgress(held);
-      // A failure dropped during the resume is not sent again: read the final state once.
-      else if (runId)
-        void get()
-          .getProvisioningStatus(runId)
-          .catch(() => undefined);
       const remove = () =>
         set((state) => removePendingProvisioningRun(state, teamName, pendingRunId));
-      if (keepCardMs > 0) setTimeout(remove, keepCardMs);
-      else remove();
+      // The owner does not repeat a state it already sent, so the settled state is always read
+      // back; the held failure is used only if that read fails. The card stays until it lands.
+      const reread = runId
+        ? get()
+            .getProvisioningStatus(runId)
+            .then(
+              () => true,
+              () => false
+            )
+        : Promise.resolve(false);
+      void reread.then((read) => {
+        if (!read && held) get().onProvisioningProgress(held);
+        if (keepCardMs > 0) setTimeout(remove, keepCardMs);
+        else remove();
+      });
     };
   },
 

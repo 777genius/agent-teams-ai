@@ -9,9 +9,6 @@ export function isPendingProvisioningRunId(runId: string): boolean {
   return runId.startsWith('pending:');
 }
 
-/** The run a pending card replaced as the team's current one, given back when the card goes. */
-const replacedRunIds = new Map<string, string | null>();
-
 /** The card shown from the click until the owner reports the real run for the team. */
 export function addPendingProvisioningRun(
   state: PendingRunState,
@@ -19,10 +16,13 @@ export function addPendingProvisioningRun(
   pendingRunId: string,
   startedAt: string
 ): PendingRunState {
-  replacedRunIds.set(pendingRunId, state.currentProvisioningRunIdByTeam[teamName] ?? null);
+  // A failed run of the same id would otherwise reject every later state of the resumed team.
+  const replaced = state.currentProvisioningRunIdByTeam[teamName];
+  const provisioningRuns = { ...state.provisioningRuns };
+  if (replaced && provisioningRuns[replaced]?.state === 'failed') delete provisioningRuns[replaced];
   return {
     provisioningRuns: {
-      ...state.provisioningRuns,
+      ...provisioningRuns,
       [pendingRunId]: {
         runId: pendingRunId,
         teamName,
@@ -39,24 +39,17 @@ export function addPendingProvisioningRun(
   };
 }
 
-/**
- * Drops the card only while it is still the team's current one; a real run has replaced it
- * otherwise. The run the card replaced becomes current again, so a failed second click never
- * erases the team's real card.
- */
+/** Drops the card only while it is still the team's current one; a real run has replaced it otherwise. */
 export function removePendingProvisioningRun(
   state: PendingRunState,
   teamName: string,
   pendingRunId: string
 ): Partial<PendingRunState> {
-  const replaced = replacedRunIds.get(pendingRunId) ?? null;
-  replacedRunIds.delete(pendingRunId);
   if (state.currentProvisioningRunIdByTeam[teamName] !== pendingRunId) return {};
   const provisioningRuns = { ...state.provisioningRuns };
   delete provisioningRuns[pendingRunId];
   const currentProvisioningRunIdByTeam = { ...state.currentProvisioningRunIdByTeam };
-  if (replaced && provisioningRuns[replaced]) currentProvisioningRunIdByTeam[teamName] = replaced;
-  else delete currentProvisioningRunIdByTeam[teamName];
+  delete currentProvisioningRunIdByTeam[teamName];
   return { provisioningRuns, currentProvisioningRunIdByTeam };
 }
 
@@ -67,8 +60,8 @@ export function removePendingProvisioningRun(
  */
 const resumeHolds = new Map<string, { held?: TeamProvisioningProgress; runId?: string }>();
 
-export function beginHostResumeHold(teamName: string): void {
-  resumeHolds.set(teamName, {});
+export function beginHostResumeHold(teamName: string, previousRunId?: string): void {
+  resumeHolds.set(teamName, previousRunId ? { runId: previousRunId } : {});
 }
 
 /** True when the progress is a failure held back for a resume in flight; any other progress supersedes it. */

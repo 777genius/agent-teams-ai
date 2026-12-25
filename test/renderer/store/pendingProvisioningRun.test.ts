@@ -32,15 +32,20 @@ describe('pending provisioning run', () => {
     expect(removePendingProvisioningRun(replaced, 'TEST-team', 'pending:TEST-team:1')).toEqual({});
   });
 
-  it('gives the team its real card back when a repeated click ends without a new run', () => {
-    const real = {
-      provisioningRuns: { 'TEST-run': progress('failed') },
+  it('lets a resume supersede a failed run of the same id, and keeps any other run', () => {
+    const at = (state: TeamProvisioningProgress['state']) => ({
+      provisioningRuns: { 'TEST-run': progress(state) },
       currentProvisioningRunIdByTeam: { 'TEST-team': 'TEST-run' },
-    };
-    const added = addPendingProvisioningRun(real, 'TEST-team', 'pending:TEST-team:2', 'now');
-    const removed = removePendingProvisioningRun(added, 'TEST-team', 'pending:TEST-team:2');
-    expect(removed.currentProvisioningRunIdByTeam).toEqual({ 'TEST-team': 'TEST-run' });
-    expect(Object.keys(removed.provisioningRuns ?? {})).toEqual(['TEST-run']);
+    });
+    const card = 'pending:TEST-team:2';
+    expect(
+      addPendingProvisioningRun(at('failed'), 'TEST-team', card, 'now').provisioningRuns['TEST-run']
+    ).toBeUndefined();
+    expect(
+      addPendingProvisioningRun(at('assembling'), 'TEST-team', card, 'now').provisioningRuns[
+        'TEST-run'
+      ]
+    ).toBeDefined();
   });
 
   it('holds failures of a resume in flight and gives back only one that still stands', () => {
