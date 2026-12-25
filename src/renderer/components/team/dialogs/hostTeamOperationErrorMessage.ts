@@ -43,7 +43,7 @@ function asHostTeamOperationError(error: unknown): HostTeamOperationError | null
   const cause = (error as { causeError?: unknown } | null)?.causeError;
   if (cause instanceof HostTeamOperationError) return cause;
   const match = error instanceof Error ? HOST_ERROR_MESSAGE.exec(error.message) : null;
-  return match ? new HostTeamOperationError(match[1]!, match[2]!) : null;
+  return match ? new HostTeamOperationError(match[1], match[2]) : null;
 }
 
 /**
