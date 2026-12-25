@@ -251,16 +251,16 @@ export default interface Resources {
       "sessionsCount_one": "{{count}} session",
       "sessionsCount_other": "{{count}} sessions"
     },
+    "composerTips": {
+      "delegate": "Tip: Don't overload the team lead with tasks - ask them to delegate to teammates",
+      "mention": "Tip: Use @ for members/files and # for tasks",
+      "task": "Tip: Mention \"create a task\" to add it to the kanban"
+    },
     "context": {
       "loadingWorkspace": "Loading workspace",
       "local": "Local",
       "switchWorkspace": "Switch Workspace",
       "switchingTo": "Switching to {{workspace}}"
-    },
-    "composerTips": {
-      "delegate": "Tip: Don't overload the team lead with tasks - ask them to delegate to teammates",
-      "mention": "Tip: Use @ for members/files and # for tasks",
-      "task": "Tip: Mention \"create a task\" to add it to the kanban"
     },
     "contextBadge": {
       "badge": "Context",
@@ -5137,7 +5137,7 @@ export default interface Resources {
         "membersFailed": "Some teammates failed to start. Review the team launch diagnostics.",
         "stillStarting": "The team is still starting. Launch again to check its status.",
         "stuck": "A teammate is taking too long to stop. The team will start fresh, without its previous conversation.",
-        "unavailable": "The team's previous conversation could not be loaded. The team will start fresh.",
+        "unavailable": "There is no previous conversation for this team. The team will start fresh.",
         "waiting": "A teammate is still stopping. You can launch in a few seconds."
       },
       "optionalSettings": {
@@ -5557,7 +5557,31 @@ export default interface Resources {
         "turn": "turn"
       },
       "launchFailure": {
-        "graceTimeout": "Teammate did not join within the launch grace window."
+        "graceTimeout": "Teammate did not join within the launch grace window.",
+        "host": {
+          "binding-mismatch": "The teammate's saved settings no longer match its runtime. Relaunch the team.",
+          "bootstrap-timeout": "The teammate did not finish starting in time. Retry the teammate. If it repeats, check the provider connection.",
+          "context-applied": "The team context was received and the teammate is ready.",
+          "context-unconfirmed": "The teammate did not confirm that it received the team context. Retry the teammate.",
+          "custody-unresolved": "The previous session of this teammate has not been released yet. Wait a moment and retry.",
+          "dependency-unavailable": "A service this teammate needs (provider, tools or the team service) is unavailable. Check the connection and retry.",
+          "explicit-stop": "The teammate was stopped manually.",
+          "generic": "The teammate could not be started. Retry the teammate.",
+          "human-decision": "Waiting for your decision on a tool approval or question.",
+          "interaction-expired": "A question or tool approval expired before it was answered.",
+          "launch-policy": "The launch was blocked by the team's launch settings. Review the permission and provider settings.",
+          "no-allocation": "The teammate was not started and nothing was allocated. Retry the teammate.",
+          "not-started": "The teammate has not started yet.",
+          "observation-unavailable": "The teammate's state could not be read. Refresh the status and retry.",
+          "opening": "Opening the teammate's session.",
+          "preparation-unavailable": "The teammate's model readiness could not be checked. Check the provider connection and retry.",
+          "preparation-unsettled": "The teammate's model readiness is still being checked.",
+          "preparing": "Preparing the teammate to start.",
+          "retained-interaction-unavailable": "A pending question or tool approval for this teammate is no longer available.",
+          "runtime-lost": "The teammate's process stopped unexpectedly. Retry the teammate.",
+          "runtime-unconfigured": "The teammate's runtime is not set up. Check its provider and model in the team settings.",
+          "stopped": "The teammate was stopped."
+        }
       },
       "leadModel": {
         "anthropicContextLimit": "The 200K context limit is team-wide for Anthropic runtimes in this launch, including custom Anthropic teammates.",
@@ -7273,6 +7297,21 @@ export default interface Resources {
         "sourceUnreadable": "The team's files couldn't be read. Make sure they're accessible, then open Launch again.",
         "unknown": "Something went wrong while moving this team to Host. The team's files stay unchanged. Open Launch again to retry.",
         "unsupported": "This team can't be moved to Host because some of its data isn't supported yet. The team's files stay unchanged."
+      },
+      "launchHold": {
+        "close": "Close",
+        "configurationUnavailable": "The moved team's configuration is unavailable. Open Launch again to check the move.",
+        "contextChangedLaunch": "The team context changed. Open Launch again.",
+        "contextChangedRecover": "The team context changed. Open Launch again to check the move of this team.",
+        "contextChangedSchedule": "The team context changed. Open Schedule again.",
+        "hostContextUnavailable": "The Host context is unavailable. Open Launch again to check the move of this team.",
+        "importUnavailable": "Moving this team to Host is unavailable.",
+        "importUnavailableHere": "Moving this team to Host is unavailable in this window.",
+        "legacyMemberSettings": "Member settings of a legacy team can't be changed before it is moved to Host. Launch the team once to move it to Host, then change its settings again, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.",
+        "legacyRunning": "This team is still running in the legacy runtime. Stop it, then launch it again to move it to Host, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.",
+        "scheduleStateUnavailable": "The stopped team's state is unavailable. Open Schedule again.",
+        "selectionUnavailable": "The moved team couldn't be opened. Open Launch again.",
+        "title": "Team Launch unavailable"
       },
       "liveProcess": "This team can't be moved to Host yet: its previous run may still be active, another Agent Teams window may be open, or running processes couldn't be checked. Wait for the team to finish and close other app windows, then launch it again.",
       "outcomeUnknown": "Couldn't confirm whether the team was moved to Host. Nothing was launched. Open Launch again to check.",
