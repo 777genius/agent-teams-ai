@@ -12,7 +12,8 @@ import { createRuntimeSourceTimingObserver } from './decodeRuntimeSourceTiming';
 /** TEST opt-in: the method name of the newest requests, so a refusal can name it (never params). */
 const requestMethods = new Map<string, string>();
 function rememberRequestMethod(requestId: unknown, method: string): void {
-  if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' || typeof requestId !== 'string') return;
+  if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' || typeof requestId !== 'string')
+    return;
   requestMethods.set(requestId, method);
   if (requestMethods.size > 256) requestMethods.delete(requestMethods.keys().next().value!);
 }
