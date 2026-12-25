@@ -1607,7 +1607,8 @@
       "continuing": "Continuaremos la conversación anterior.",
       "startFresh": "Empezar de cero",
       "queued": "Esperando la detención y luego continuamos",
-      "retryStop": "Reintentar detención"
+      "retryStop": "Reintentar detención",
+      "waitingEdited": "Un miembro aún se está deteniendo. Cambiaste los ajustes, así que al detenerse el equipo empezará de cero, sin su conversación anterior."
     }
   },
   "teamImport": {

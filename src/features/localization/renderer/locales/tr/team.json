@@ -1607,7 +1607,8 @@
       "continuing": "Önceki konuşmaya devam edilecek.",
       "startFresh": "Temiz bir sayfayla başla",
       "queued": "Durmasını bekleyip devam edeceğiz",
-      "retryStop": "Durdurmayı yeniden dene"
+      "retryStop": "Durdurmayı yeniden dene",
+      "waitingEdited": "Bir üye hâlâ duruyor. Ayarları değiştirdiniz, bu yüzden durduktan sonra ekip önceki konuşma olmadan baştan başlayacak."
     }
   },
   "teamImport": {

@@ -1607,7 +1607,8 @@
       "continuing": "Het vorige gesprek wordt voortgezet.",
       "startFresh": "Met een schone lei beginnen",
       "queued": "Wachten op het stoppen, dan verder",
-      "retryStop": "Stoppen opnieuw proberen"
+      "retryStop": "Stoppen opnieuw proberen",
+      "waitingEdited": "Een teamlid wordt nog gestopt. U hebt de instellingen gewijzigd, dus daarna start het team opnieuw, zonder het vorige gesprek."
     }
   },
   "teamImport": {

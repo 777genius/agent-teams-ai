@@ -1607,7 +1607,8 @@
       "continuing": "Ipagpapatuloy ang nakaraang usapan.",
       "startFresh": "Magsimula sa malinis na pahina",
       "queued": "Hinihintay ang paghinto, saka magpapatuloy",
-      "retryStop": "Subukan ulit ang paghinto"
+      "retryStop": "Subukan ulit ang paghinto",
+      "waitingEdited": "May miyembrong humihinto pa. Binago mo ang settings, kaya pagkahinto nito ay magsisimula ang team nang bago, nang wala ang dating usapan."
     }
   },
   "teamImport": {

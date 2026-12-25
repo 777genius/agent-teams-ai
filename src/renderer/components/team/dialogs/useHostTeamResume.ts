@@ -48,6 +48,7 @@ export const HOST_LAUNCH_NOTICES = {
   waiting: 'launch.hostResume.waiting',
   stuck: 'launch.hostResume.stuck',
   unavailable: 'launch.hostResume.unavailable',
+  waitingEdited: 'launch.hostResume.waitingEdited',
   edited: 'launch.hostResume.edited',
 } as const;
 
@@ -91,15 +92,22 @@ export function decideHostTeamLaunchPlan(input: {
   // No launch history: the ordinary launch.
   if (!input.continuation) return decide('fresh');
   if (input.committed) return decide('resume');
+  // A launch of any kind needs the stopping teammate released; the Host refuses it before that.
+  // After the limit the previous conversation is never dropped silently: Launch stays blocked with
+  // the reason until the stop is retried, or the user chooses a clean slate.
+  if (input.continuation.kind === 'wait' && !input.refused) {
+    if (!input.waitExpired)
+      return decide(
+        'pending',
+        input.changed && !input.startFresh && input.hydrated
+          ? HOST_LAUNCH_NOTICES.waitingEdited
+          : HOST_LAUNCH_NOTICES.waiting
+      );
+    if (!input.startFresh) return decide('blocked', HOST_LAUNCH_NOTICES.stuck);
+  }
   if (input.startFresh) return decide('fresh');
   // The refusal itself is reported as the launch error.
   if (input.refused) return decide('fresh');
-  // The previous conversation is never dropped silently: after the limit Launch stays blocked with
-  // the reason until the stop is retried, or the user chooses a clean slate.
-  if (input.continuation.kind === 'wait')
-    return input.waitExpired
-      ? decide('blocked', HOST_LAUNCH_NOTICES.stuck)
-      : decide('pending', HOST_LAUNCH_NOTICES.waiting);
   if (input.continuation.kind === 'unavailable')
     return decide('fresh', HOST_LAUNCH_NOTICES.unavailable);
   if (!input.hydrated) return decide('pending');
@@ -261,12 +269,20 @@ export function useHostTeamResume(input: {
   }, [waiting, active, scope, waitTick]);
 
   /** Stops the team again, then waits for the release from the start. */
+  const [retrying, setRetrying] = useState(false);
   const retryStop = useCallback(async () => {
-    await api.teams.stop(input.teamName);
-    waitSince.current = null;
-    waitFailures.current = 0;
-    setWaitOutcome(null);
-  }, [input.teamName]);
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await api.teams.stop(input.teamName);
+    } finally {
+      // A failed Stop is reported, and the wait still starts over: the team may be stopping anyway.
+      waitSince.current = null;
+      waitFailures.current = 0;
+      setWaitOutcome(null);
+      setRetrying(false);
+    }
+  }, [input.teamName, retrying]);
 
   return {
     retryStop,
@@ -362,11 +378,18 @@ export function useHostTeamResume(input: {
         plan,
         notice,
         /** A stopping teammate has not released its checkpoint yet; a click waits for it. */
-        waiting: plan === 'pending' && notice === HOST_LAUNCH_NOTICES.waiting,
+        waiting:
+          plan === 'pending' &&
+          (notice === HOST_LAUNCH_NOTICES.waiting || notice === HOST_LAUNCH_NOTICES.waitingEdited),
         retryStop,
+        retrying,
         /** There is a previous conversation the user may leave behind. */
         continuable: Boolean(
-          active && continuation && continuation.kind !== 'unavailable' && !committed && !changed
+          active &&
+          continuation &&
+          continuation.kind !== 'unavailable' &&
+          !committed &&
+          (continuation.kind === 'wait' || !changed)
         ),
         startFresh: startFreshScope === scope,
         setStartFresh: (value: boolean) => setStartFreshScope(value ? scope : null),

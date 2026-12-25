@@ -5142,7 +5142,8 @@ export default interface Resources {
         "stillStarting": "The team is still starting. Launch again to check its status.",
         "stuck": "The stop did not finish. Retry the stop, or start with a clean slate.",
         "unavailable": "The team's previous conversation could not be loaded. The team will start fresh.",
-        "waiting": "A teammate is still stopping. Launch now and the team will continue as soon as it has stopped."
+        "waiting": "A teammate is still stopping. Launch now and the team will continue as soon as it has stopped.",
+        "waitingEdited": "A teammate is still stopping. You changed the settings, so once it has stopped the team will start fresh, without its previous conversation."
       },
       "optionalSettings": {
         "description": "Keep the launch flow focused on the project path and only expand this when you want extra control.",

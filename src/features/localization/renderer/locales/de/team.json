@@ -1607,7 +1607,8 @@
       "continuing": "Das bisherige Gespräch wird fortgesetzt.",
       "startFresh": "Mit leerem Blatt beginnen",
       "queued": "Warte auf das Stoppen, dann geht es weiter",
-      "retryStop": "Stoppen wiederholen"
+      "retryStop": "Stoppen wiederholen",
+      "waitingEdited": "Ein Teammitglied wird noch gestoppt. Sie haben die Einstellungen geändert, daher startet das Team danach neu, ohne das bisherige Gespräch."
     }
   },
   "teamImport": {

@@ -1811,7 +1811,8 @@
       "continuing": "將繼續先前的對話。",
       "startFresh": "重新開始",
       "queued": "等待停止後繼續",
-      "retryStop": "重試停止"
+      "retryStop": "重試停止",
+      "waitingEdited": "有成員仍在停止中。你已變更設定，因此停止後團隊會重新開始，不保留先前的對話。"
     }
   },
   "teamImport": {

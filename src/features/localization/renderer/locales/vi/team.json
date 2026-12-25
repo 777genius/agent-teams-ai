@@ -1607,7 +1607,8 @@
       "continuing": "Cuộc trò chuyện trước sẽ được tiếp tục.",
       "startFresh": "Bắt đầu lại từ đầu",
       "queued": "Chờ dừng xong rồi tiếp tục",
-      "retryStop": "Thử dừng lại"
+      "retryStop": "Thử dừng lại",
+      "waitingEdited": "Một thành viên vẫn đang dừng. Bạn đã đổi cài đặt, nên sau khi dừng nhóm sẽ bắt đầu lại, không có cuộc trò chuyện trước."
     }
   },
   "teamImport": {

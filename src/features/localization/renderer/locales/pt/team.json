@@ -1607,7 +1607,8 @@
       "continuing": "A conversa anterior será retomada.",
       "startFresh": "Começar do zero",
       "queued": "Aguardando a parada e depois continuamos",
-      "retryStop": "Tentar parar de novo"
+      "retryStop": "Tentar parar de novo",
+      "waitingEdited": "Um membro ainda está parando. Você alterou as configurações, então depois da parada a equipe começará do zero, sem a conversa anterior."
     }
   },
   "teamImport": {

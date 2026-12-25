@@ -1820,7 +1820,8 @@
       "continuing": "Continuing the previous conversation.",
       "startFresh": "Start with a clean slate",
       "queued": "Waiting for the stop, then continuing",
-      "retryStop": "Retry stop"
+      "retryStop": "Retry stop",
+      "waitingEdited": "A teammate is still stopping. You changed the settings, so once it has stopped the team will start fresh, without its previous conversation."
     }
   },
   "teamImport": {

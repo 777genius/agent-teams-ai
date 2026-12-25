@@ -1607,7 +1607,8 @@
       "continuing": "Perbualan sebelumnya akan diteruskan.",
       "startFresh": "Mula dari awal",
       "queued": "Menunggu berhenti, kemudian sambung",
-      "retryStop": "Cuba henti semula"
+      "retryStop": "Cuba henti semula",
+      "waitingEdited": "Seorang ahli masih sedang berhenti. Anda menukar tetapan, jadi selepas berhenti pasukan akan bermula semula tanpa perbualan sebelumnya."
     }
   },
   "teamImport": {

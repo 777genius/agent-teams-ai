@@ -1607,7 +1607,8 @@
       "continuing": "Vom continua conversația anterioară.",
       "startFresh": "Începe de la zero",
       "queued": "Așteptăm oprirea, apoi continuăm",
-      "retryStop": "Reîncearcă oprirea"
+      "retryStop": "Reîncearcă oprirea",
+      "waitingEdited": "Un membru încă se oprește. Ai schimbat setările, așa că după oprire echipa va porni de la zero, fără conversația anterioară."
     }
   },
   "teamImport": {

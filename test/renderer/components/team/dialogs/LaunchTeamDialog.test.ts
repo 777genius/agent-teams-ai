@@ -255,6 +255,7 @@ vi.mock('@renderer/api', () => ({
     },
     teams: {
       createConfig: vi.fn(async () => {}),
+      stop: vi.fn(async () => {}),
       getSavedRequest: vi.fn(async () => null),
       replaceMembers: vi.fn(async () => {}),
       prepareProvisioning: vi.fn(async () => ({})),
@@ -1022,6 +1023,32 @@ describe('Host Launch wait for a stopping teammate', () => {
     expect(decide(true)).toEqual({ plan: 'blocked', notice: HOST_LAUNCH_NOTICES.stuck });
   });
 
+  it('keeps waiting for the stop for every kind of launch and shows an edit while it waits', () => {
+    const base = {
+      visible: true,
+      settled: true,
+      readFailed: false,
+      continuation: { kind: 'wait' } as const,
+      committed: false,
+      startFresh: false,
+      refused: false,
+      waitExpired: false,
+      hydrated: true,
+      changed: false,
+    };
+    expect(decideHostTeamLaunchPlan({ ...base, startFresh: true })).toEqual({
+      plan: 'pending',
+      notice: HOST_LAUNCH_NOTICES.waiting,
+    });
+    expect(decideHostTeamLaunchPlan({ ...base, changed: true })).toEqual({
+      plan: 'pending',
+      notice: HOST_LAUNCH_NOTICES.waitingEdited,
+    });
+    expect(decideHostTeamLaunchPlan({ ...base, startFresh: true, waitExpired: true }).plan).toBe(
+      'fresh'
+    );
+  });
+
   it('starts fresh by the checkbox, except for an already admitted restore', () => {
     const base = {
       visible: true,
@@ -1035,7 +1062,9 @@ describe('Host Launch wait for a stopping teammate', () => {
       hydrated: true,
       changed: false,
     };
-    expect(decideHostTeamLaunchPlan(base).plan).toBe('fresh');
+    expect(decideHostTeamLaunchPlan({ ...base, continuation: { kind: 'unavailable' } }).plan).toBe(
+      'fresh'
+    );
     expect(decideHostTeamLaunchPlan({ ...base, committed: true }).plan).toBe('resume');
     expect(decideHostTeamLaunchPlan({ ...base, continuation: undefined }).plan).toBe('fresh');
   });
@@ -1557,6 +1586,9 @@ describe('LaunchTeamDialog', () => {
     'failed',
     'late-rejection',
     'delayed-bindings',
+    'provider-failed',
+    'stuck-stop',
+    'fresh-while-stopping',
   ] as const)(
     'Launch continues the latest saved checkpoint without a checkpoint choice (%s)',
     async (outcome) => {
@@ -1568,7 +1600,8 @@ describe('LaunchTeamDialog', () => {
       const reference = `cp1-${'c'.repeat(64)}`;
       const eligible = outcome !== 'no-checkpoint';
       // A member that is still stopping has not released its newest checkpoint yet.
-      let stopping = outcome === 'stopping';
+      let stopping =
+        outcome === 'stopping' || outcome === 'stuck-stop' || outcome === 'fresh-while-stopping';
       const saved: TeamCreateRequest = {
         teamName: key,
         savedSettingsFingerprint: 'a'.repeat(64),
@@ -1785,6 +1818,17 @@ describe('LaunchTeamDialog', () => {
         vi
           .mocked(api.agentBackend.invoke)
           .mock.calls.filter(([request]) => request.operation === operation);
+      const freshCheckbox = () =>
+        Array.from(host.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')).find(
+          (row) => row.parentElement?.textContent?.includes('Start with a clean slate')
+        );
+      if (outcome === 'provider-failed')
+        vi.mocked(runProviderPrepareDiagnostics).mockResolvedValue({
+          status: 'failed',
+          warnings: [],
+          details: ['TEST provider check failed'],
+          modelResultsById: {},
+        });
       try {
         await act(async () => {
           render();
@@ -1831,6 +1875,60 @@ describe('LaunchTeamDialog', () => {
           expect(api.teams.replaceMembers).not.toHaveBeenCalled();
           return;
         }
+        if (outcome === 'provider-failed') {
+          // A definite provider failure blocks the resume with its reason; the Host is not asked.
+          expect(plan()).toBe('resume');
+          expect(launchButton().disabled).toBe(true);
+          expect(operations('team.launch.resume.prepare')).toHaveLength(0);
+          return;
+        }
+        if (outcome === 'fresh-while-stopping') {
+          // The clean-slate choice does not skip the wait: the Host refuses a launch before the release.
+          expect(plan()).toBe('pending');
+          await act(async () => {
+            freshCheckbox()!.click();
+            await flush();
+          });
+          expect(plan()).toBe('pending');
+          expect(host.textContent).toContain(HOST_LAUNCH_NOTICE_TEXT.waiting);
+          expect(onLaunch).not.toHaveBeenCalled();
+          return;
+        }
+        if (outcome === 'stuck-stop') {
+          const realNow = Date.now.bind(Date);
+          let skew = 0;
+          const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
+          try {
+            expect(plan()).toBe('pending');
+            await act(async () => {
+              launchButton().click();
+              await flush();
+            });
+            skew = 61_000;
+            await act(async () => {
+              await new Promise((resolve) => setTimeout(resolve, 2_200));
+              await flush();
+            });
+            await settle();
+            // The history stays: the queued click is dropped without a provider message, the reason
+            // and the retry are visible, and the clean-slate checkbox is the only other way out.
+            expect(plan()).toBe('blocked');
+            expect(host.textContent).toContain(HOST_LAUNCH_NOTICE_TEXT.stuck);
+            expect(host.textContent).not.toContain('Failed to prepare selected providers');
+            expect(operations('team.launch.resume.prepare')).toHaveLength(0);
+            expect(freshCheckbox()).toBeDefined();
+            await act(async () => {
+              button('Retry stop').click();
+              await flush();
+            });
+            await settle();
+            expect(api.teams.stop).toHaveBeenCalledWith(key);
+            expect(plan()).toBe('pending');
+          } finally {
+            clock.mockRestore();
+          }
+          return;
+        }
         if (outcome === 'stopping') {
           // Neither an ordinary launch nor an older checkpoint while the member stops.
           expect(plan()).toBe('pending');
@@ -1858,6 +1956,21 @@ describe('LaunchTeamDialog', () => {
         expect(plan()).toBe('resume');
         expect(host.textContent).not.toContain(HOST_LAUNCH_NOTICE_TEXT.edited);
         expect(launchButton().disabled).toBe(false);
+        if (outcome === 'ready') {
+          // Continuing is the default and the checkbox is the one way to leave the conversation behind.
+          expect(host.textContent).toContain('Continuing the previous conversation.');
+          expect(freshCheckbox()!.getAttribute('aria-checked')).toBe('false');
+          await act(async () => {
+            freshCheckbox()!.click();
+            await flush();
+          });
+          expect(plan()).toBe('fresh');
+          await act(async () => {
+            freshCheckbox()!.click();
+            await flush();
+          });
+          expect(plan()).toBe('resume');
+        }
         if (outcome === 'edited') {
           await act(async () => {
             teamRosterEditorSectionMock.lastProps.onProviderChange('codex');

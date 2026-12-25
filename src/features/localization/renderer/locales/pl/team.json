@@ -1607,7 +1607,8 @@
       "continuing": "Kontynuujemy poprzednią rozmowę.",
       "startFresh": "Zacznij od czystej karty",
       "queued": "Czekamy na zatrzymanie i kontynuujemy",
-      "retryStop": "Ponów zatrzymanie"
+      "retryStop": "Ponów zatrzymanie",
+      "waitingEdited": "Członek zespołu jeszcze się zatrzymuje. Zmieniono ustawienia, więc po zatrzymaniu zespół ruszy od nowa, bez poprzedniej rozmowy."
     }
   },
   "teamImport": {

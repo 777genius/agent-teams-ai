@@ -1607,7 +1607,8 @@
       "continuing": "Percakapan sebelumnya akan dilanjutkan.",
       "startFresh": "Mulai dari awal",
       "queued": "Menunggu berhenti, lalu lanjut",
-      "retryStop": "Coba hentikan lagi"
+      "retryStop": "Coba hentikan lagi",
+      "waitingEdited": "Seorang anggota masih berhenti. Anda mengubah pengaturan, jadi setelah berhenti tim akan mulai dari awal tanpa percakapan sebelumnya."
     }
   },
   "teamImport": {

@@ -17,6 +17,7 @@ interface HostTeamLaunchContinuationProps {
   startFresh: boolean;
   onStartFreshChange: (value: boolean) => void;
   onRetryStop: () => void;
+  retrying: boolean;
 }
 
 /** What Launch does with the previous conversation of a stopped Host team, and the one way to drop it. */
@@ -27,6 +28,7 @@ export const HostTeamLaunchContinuation = ({
   startFresh,
   onStartFreshChange,
   onRetryStop,
+  retrying,
 }: HostTeamLaunchContinuationProps): React.JSX.Element | null => {
   const { t } = useAppTranslation('team');
   const id = useId();
@@ -36,7 +38,7 @@ export const HostTeamLaunchContinuation = ({
       {plan === 'resume' ? <p role="status">{t('launch.hostResume.continuing')}</p> : null}
       {notice ? <p role="status">{t(notice)}</p> : null}
       {plan === 'blocked' && notice === HOST_LAUNCH_NOTICES.stuck ? (
-        <Button type="button" size="sm" variant="outline" onClick={onRetryStop}>
+        <Button type="button" size="sm" variant="outline" onClick={onRetryStop} disabled={retrying}>
           {t('launch.hostResume.retryStop')}
         </Button>
       ) : null}

@@ -54,6 +54,9 @@ it('renews a lapsed proof a bounded number of times and restarts for a changed d
     render(Infinity, 'draft-a');
     act(() => renew());
     expect(count).toBe(HOST_PROOF_MAX_RENEWALS + 1);
+    // While that renewal's own check runs there is nothing to renew again.
+    act(() => renew());
+    expect(count).toBe(HOST_PROOF_MAX_RENEWALS + 1);
     render(Date.now() + 1_000, 'draft-b');
     expect(count).toBe(0);
   } finally {

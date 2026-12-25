@@ -2443,7 +2443,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     !!gatewayBindings.error ||
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
-    !resumeSource.canFreshPreflight ||
+    // The committed plan trails the rendered one by a render; that is not a block.
+    (!resumeSource.canFreshPreflight && resume.plan !== 'fresh') ||
     isSubmitting ||
     launchInFlight ||
     validationErrors.length > 0 ||
@@ -2481,6 +2482,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       worktreeName,
       customArgs,
       allowExperimentalLocalModels,
+      resume.startFresh,
     ]),
     state: launchSubmitState,
     submit: handleSubmit,
@@ -2569,6 +2571,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
               continuable={resume.continuable}
               startFresh={resume.startFresh}
               onStartFreshChange={resume.setStartFresh}
+              retrying={resume.retrying}
               onRetryStop={() =>
                 void resume
                   .retryStop()

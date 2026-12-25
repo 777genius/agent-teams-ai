@@ -1607,7 +1607,8 @@
       "continuing": "La conversation précédente sera poursuivie.",
       "startFresh": "Repartir de zéro",
       "queued": "On attend l’arrêt, puis on continue",
-      "retryStop": "Réessayer l’arrêt"
+      "retryStop": "Réessayer l’arrêt",
+      "waitingEdited": "Un membre est encore en cours d’arrêt. Vous avez modifié les réglages : une fois arrêté, l’équipe repartira de zéro, sans sa conversation précédente."
     }
   },
   "teamImport": {

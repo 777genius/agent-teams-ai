@@ -1609,7 +1609,8 @@
       "continuing": "Mazungumzo ya awali yataendelea.",
       "startFresh": "Anza upya kabisa",
       "queued": "Tunasubiri kusimama, kisha tunaendelea",
-      "retryStop": "Jaribu tena kusimamisha"
+      "retryStop": "Jaribu tena kusimamisha",
+      "waitingEdited": "Mwanachama bado anasimama. Ulibadilisha mipangilio, kwa hivyo akisimama timu itaanza upya bila mazungumzo ya awali."
     }
   },
   "teamImport": {
