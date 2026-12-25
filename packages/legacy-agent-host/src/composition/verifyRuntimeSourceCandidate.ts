@@ -537,11 +537,10 @@ export function observeOriginalRuntimeSourceNamespace(
       for (const header of headers)
         if (history.index.records.some((record) => record.commandId === header.commandId))
           header.identity.assertCurrent();
-      const index = history.assertCurrent();
+      history.assertCurrent();
       for (const header of headers)
         if (history.index.records.some((record) => record.commandId === header.commandId))
           header.identity.assertCurrent();
-      return index;
     };
     assertCurrent();
     return { ...history, headers, assertCurrent };

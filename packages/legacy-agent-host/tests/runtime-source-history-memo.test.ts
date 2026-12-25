@@ -77,6 +77,20 @@ test('inside a check bracket the history is read once, and the closing phase rea
   assert.equal(p.calls.list - before, 3);
 });
 
+test('observeCurrent is never skipped by a bracket and returns the live current pointer', () => {
+  const p = ports(() => undefined);
+  let current: { revision: string }[] = [];
+  p.value.read = () => ({ schemaVersion: 1 as const, records: [], current }) as never;
+  const history = captureRuntimeSourceStructuralHistory(p.value);
+  withCheckBracket(() => {
+    history.assertCurrent();
+    current = [{ revision: 'published-inside-bracket' }];
+    // A repeat of assertCurrent is skipped, but a pointer comparison must see the new index.
+    history.assertCurrent();
+    assert.deepEqual(history.observeCurrent().current, current);
+  });
+});
+
 test('a history that changed inside a check bracket is refused by the closing phase', () => {
   const p = ports(() => undefined);
   let records: unknown[] = [];

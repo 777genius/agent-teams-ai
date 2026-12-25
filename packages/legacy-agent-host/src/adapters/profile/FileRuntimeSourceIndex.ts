@@ -743,7 +743,7 @@ export function captureRuntimeSourceStructuralHistory(ports: {
   };
   const frame = read();
   // Inside a check bracket the first observation (and the first after any effect) is complete and
-  // physical; identical repeats return it, and the bracket's closing phase observes the files again.
+  // physical; identical repeats are skipped, and the bracket's closing phase observes the files again.
   let verified = frame.index;
   const assertFrameCurrent = (): void => {
     const next = read();
@@ -781,9 +781,11 @@ export function captureRuntimeSourceStructuralHistory(ports: {
       throw error;
     }
   };
-  const assertCurrent = () => {
-    bracketedCheck(assertFrameCurrent, assertFrameCurrent);
+  const assertCurrent = (): void => bracketedCheck(assertFrameCurrent, assertFrameCurrent);
+  /** Always a complete observation (never skipped by a bracket); for checks that compare the index itself. */
+  const observeCurrent = () => {
+    assertFrameCurrent();
     return verified;
   };
-  return { ...frame, assertCurrent };
+  return { ...frame, assertCurrent, observeCurrent };
 }

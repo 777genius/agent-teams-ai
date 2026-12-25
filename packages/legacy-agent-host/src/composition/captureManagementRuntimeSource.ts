@@ -23,7 +23,8 @@ interface RuntimeSourceManagementSelectionPorts {
   captureHistory(): {
     index: ReturnType<FileRuntimeSourceIndex['read']>;
     rows: StoredRuntimeSourceCommand[];
-    assertCurrent(): ReturnType<FileRuntimeSourceIndex['read']>;
+    assertCurrent(): void;
+    observeCurrent(): ReturnType<FileRuntimeSourceIndex['read']>;
   };
   captureOriginalFingerprintIdentity:
     | ((receipt: StoredRuntimeSourceCommand) => CapturedHostFingerprintIdentity)

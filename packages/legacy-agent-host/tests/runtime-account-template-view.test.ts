@@ -399,7 +399,7 @@ test('variant raw custody requires an exact publication and legacy template slot
     originalProfile: structuredClone(profile),
     proofs: new PreparedRuntimeSourceSeeds(),
     assertCurrent() {},
-    captureHistory: () => ({ index: empty, rows: [], assertCurrent: () => empty }),
+    captureHistory: () => ({ index: empty, rows: [], assertCurrent: () => undefined, observeCurrent: () => empty }),
     captureOriginalFingerprintIdentity: undefined,
     assertQualification() {},
     resolveRecipe: (_record: unknown, _seed: unknown, recipe: RuntimeMemberProfile) => recipe,

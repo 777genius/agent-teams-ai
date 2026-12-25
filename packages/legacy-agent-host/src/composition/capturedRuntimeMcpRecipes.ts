@@ -39,7 +39,7 @@ import type {
   PreparedHostLauncher,
 } from '../owned-process/HostWindowsLaunch.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
-import { bracketedKeyedCheck, passObservation } from '../adapters/fs/verificationPass.js';
+import { passObservation } from '../adapters/fs/verificationPass.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/u);
 const id = z
@@ -255,21 +255,13 @@ export function validateCapturedRuntimeMcpRecipe(
 ): void {
   const original = capturedRuntimeMcpReferencesSchema.element.parse(reference),
     selected = id.parse(commandId);
-  // Inside a check bracket the first artifact observation is complete and physical, identical
-  // repeats are skipped, and the closing phase reads the artifact again.
-  bracketedKeyedCheck(
-    store,
-    JSON.stringify([selected, original.memberId, original.digest, cwd]),
-    () => {
-      // One artifact observation per verification pass for the same store, command, member and digest.
-      const artifact = passObservation<ReturnType<typeof readArtifact>>(
-        mcpArtifactReads,
-        JSON.stringify([store.directory, selected, original.memberId, original.digest]),
-        () => readArtifact(store, selected, original.memberId, original.digest)
-      );
-      if (!artifact || artifact.cwd !== cwd) return held();
-    }
+  // One artifact observation per verification pass for the same store, command, member and digest.
+  const artifact = passObservation<ReturnType<typeof readArtifact>>(
+    mcpArtifactReads,
+    JSON.stringify([store.directory, selected, original.memberId, original.digest]),
+    () => readArtifact(store, selected, original.memberId, original.digest)
   );
+  if (!artifact || artifact.cwd !== cwd) return held();
 }
 
 /** The caller's existing preparation owns both selected material and the matching Main finalizer. */

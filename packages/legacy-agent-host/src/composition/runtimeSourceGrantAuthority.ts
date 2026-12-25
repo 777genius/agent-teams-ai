@@ -78,7 +78,8 @@ interface RuntimeSourceRecipeCapturePorts {
   captureHistory(): {
     index: ReturnType<FileRuntimeSourceIndex['read']>;
     rows: StoredRuntimeSourceCommand[];
-    assertCurrent(): ReturnType<FileRuntimeSourceIndex['read']>;
+    assertCurrent(): void;
+    observeCurrent(): ReturnType<FileRuntimeSourceIndex['read']>;
   };
   captureOriginalFingerprintIdentity:
     | ((receipt: StoredRuntimeSourceCommand) => CapturedHostFingerprintIdentity)
@@ -385,19 +386,30 @@ export function captureRuntimeSourceRecipeOriginalInput(
     )
       held();
   };
-  const assertSelection = () => {
-    const current = history.assertCurrent();
-    if (choice.kind === 'current') {
-      const selected = selectCurrentRuntimeSourceRecord(
-        current,
-        selection.scope,
-        selection.projectPath,
-        recipe.provider,
-        accountProfileId
-      );
-      if (!isDeepStrictEqual(selected, record)) held();
+  // The current-source pointer is compared against a complete observation of the index. Inside a
+  // check bracket an identical repeat is closed by the bracket, and a refusal (here or in the
+  // closing phase) is latched by this guard itself.
+  let selectionLost = false;
+  const checkSelection = () => {
+    if (selectionLost) held();
+    try {
+      const current = history.observeCurrent();
+      if (choice.kind === 'current') {
+        const selected = selectCurrentRuntimeSourceRecord(
+          current,
+          selection.scope,
+          selection.projectPath,
+          recipe.provider,
+          accountProfileId
+        );
+        if (!isDeepStrictEqual(selected, record)) held();
+      }
+    } catch (error) {
+      selectionLost = true;
+      throw error;
     }
   };
+  const assertSelection = (): void => bracketedCheck(checkSelection, checkSelection);
   // A completed effect-free metadata guard is shared by the next one in the same pass until any
   // write or boundary; an opaque qualification or Header store run is never shared by a pass, but
   // a check bracket records it by the opaque-check contract (verificationBarrier).
