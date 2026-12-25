@@ -999,6 +999,18 @@ describe('actual legacy source owners and existing fences', () => {
       expect(snapshot.header.savedSettings.cwd).toBe('/TEST/lead-workspace');
     });
 
+    it('carries createdAt of a configuration without native identity and refuses one without it', async () => {
+      const withTime = configOnly({ cwd: '/TEST/lead-workspace' }, undefined, {
+        leadSessionId: undefined,
+        createdAt: 1_761_000_000_000,
+      });
+      await expect(exportStoppedTeam(withTime.source)).resolves.toBeDefined();
+      const withoutTime = configOnly({ cwd: '/TEST/lead-workspace' }, undefined, {
+        leadSessionId: undefined,
+      });
+      await expect(exportStoppedTeam(withoutTime.source)).rejects.toThrow();
+    });
+
     it('prefers the recorded projectPath over the lead path', async () => {
       const f = configOnly({ cwd: '/TEST/lead-workspace' }, undefined, {
         projectPath: '/TEST/recorded-workspace',
