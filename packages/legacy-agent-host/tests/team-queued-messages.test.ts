@@ -169,13 +169,18 @@ test('rich queued discard cancels the original input once and cold recovery pres
   assert.equal(cancellations, 1); assert.equal(admissions, 0); assert.equal(f.opens(), 0);
 });
 
-test('a queued task assignment does not block listing or discarding the ordinary queued messages', async t => {
+test('a queued task assignment is listed and discarded with its own proof without blocking the other queued messages', async t => {
   const f = fixture(t);
   f.owner.connect('human').execute({ commandId: 'TEST-assign', operation: 'task.create', payload: { subject: 'TEST assigned task', owner: 'alice' } });
   assert.equal(f.inbox().length, 2, 'the task notification is a second unread inbox row');
   const listed = await f.queue.list('alice');
-  assert.ok(listed.messages.some(row => row.messageId === f.intent.messageId), 'the ordinary queued message stays listed');
-  const receipt = await f.queue.discard(f.input);
-  assert.deepEqual(receipt.discardedMessageIds, [f.intent.messageId]);
+  assert.equal(listed.messages.length, 2);
+  const taskMessageId = listed.messages.find(row => row.messageId !== f.intent.messageId)!.messageId;
+  const only = await f.queue.discard(f.input);
+  assert.deepEqual(only.discardedMessageIds, [f.intent.messageId]);
   assert.equal(f.inbox().length, 1, 'only the confirmed message row is removed');
+  const task = await f.queue.discard({ commandId: 'TEST-discard-task', member: 'alice', messageIds: [taskMessageId] });
+  assert.deepEqual(task.discardedMessageIds, [taskMessageId]);
+  assert.equal(f.inbox().length, 0);
+  assert.equal(f.opens(), 0);
 });

@@ -38,14 +38,14 @@ export class TeamQueuedMessages {
       if (!intents.length) return []; // Imported/history-only rows have no proven Host queue admission and cannot be discarded here.
       if (intents.length !== 1) throw new TeamOwnerError('hold');
       const intent = intents[0]!, receipt = receipts.find(entry => entry.commandId === intent.commandId);
-      if (!receipt || receipt.phase !== 'completed' || receipt.effects.messageId !== row.messageId ||
+      if (!receipt || receipt.phase !== 'completed' ||
         intent.inputId !== intent.deliveryId || intent.binding.backendId !== this.options.binding.backendId ||
         intent.binding.teamId !== this.options.binding.teamId || intent.binding.teamName !== this.options.binding.teamName) throw new TeamOwnerError('hold');
       const original = receipt.result && typeof receipt.result === 'object' && !Array.isArray(receipt.result) ? receipt.result.message : undefined;
       if (receipt.command.operation === 'message.send') {
-        if (receipt.command.payload.to !== member || !original || typeof original !== 'object' || Array.isArray(original) ||
-          original.from !== 'user' || original.messageId !== row.messageId || original.text !== row.text) throw new TeamOwnerError('hold');
-      } else if (!this.options.ownsTaskIntent(intent, receipt)) throw new TeamOwnerError('hold');
+        if (receipt.effects.messageId !== row.messageId || receipt.command.payload.to !== member || !original || typeof original !== 'object' ||
+          Array.isArray(original) || original.from !== 'user' || original.messageId !== row.messageId || original.text !== row.text) throw new TeamOwnerError('hold');
+      } else if (!this.options.ownsTaskIntent(intent, receipt)) return []; // Not provably Host-owned: stays queued, never blocks the other rows.
       const source = inbox.find(value => value && typeof value === 'object' && !Array.isArray(value) && value.messageId === row.messageId);
       if (!source) throw new TeamOwnerError('hold');
       if (receipt.command.operation === 'message.send' && (digest({ ...(source as Record<string, unknown>), read: false }) !== digest(original) ||
