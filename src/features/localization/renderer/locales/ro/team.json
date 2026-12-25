@@ -286,6 +286,7 @@
       "name": "Nume"
     },
     "leadTeamRelaunchWarning": "Salvarea va opri și va relansa întreaga echipă pentru a aplica noul model sau effort al liderului. Fiecare agent începe o conversație nouă. Sarcinile și mesajele de pe panou se păstrează.",
+    "memberTeamRelaunchWarning": "Salvarea va opri și va relansa întreaga echipă pentru a aplica noile setări ale acestui membru. Fiecare agent începe o conversație nouă. Sarcinile și mesajele de pe panou se păstrează.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",

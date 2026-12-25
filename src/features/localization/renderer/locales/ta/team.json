@@ -286,6 +286,7 @@
       "name": "பெயர்"
     },
     "leadTeamRelaunchWarning": "தலைவரின் புதிய மாடல் அல்லது effort-ஐப் பயன்படுத்த, சேமிக்கும்போது முழு குழுவும் நிறுத்தப்பட்டு மீண்டும் தொடங்கப்படும். ஒவ்வொரு ஏஜென்ட்டும் புதிய உரையாடலைத் தொடங்கும். போர்டில் உள்ள பணிகளும் செய்திகளும் அப்படியே இருக்கும்.",
+    "memberTeamRelaunchWarning": "இந்த உறுப்பினரின் புதிய அமைப்புகளைப் பயன்படுத்த, சேமிக்கும்போது முழு குழுவும் நிறுத்தப்பட்டு மீண்டும் தொடங்கப்படும். ஒவ்வொரு ஏஜென்ட்டும் புதிய உரையாடலைத் தொடங்கும். போர்டில் உள்ள பணிகளும் செய்திகளும் அப்படியே இருக்கும்.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",

@@ -354,6 +354,7 @@
     "leadPromptHint": "Used the next time the team starts in any project. A prompt typed in the launch dialog applies to that start only; afterwards the team goes back to these saved instructions (or to none, if this field is empty).",
     "leadRestartWarning": "Saving will restart the lead to apply model or effort changes. Teammate processes will keep running.",
     "leadTeamRelaunchWarning": "Saving will stop and relaunch the whole team to apply the lead's new model or effort. Every agent starts a new conversation. Tasks and messages on the board are kept.",
+    "memberTeamRelaunchWarning": "Saving will stop and relaunch the whole team to apply this teammate's new settings. Every agent starts a new conversation. Tasks and messages on the board are kept.",
     "memberRestartWarning": "Saving will restart this teammate to apply role, workflow, worktree isolation, provider, model, effort, or MCP access changes.",
     "displayedRuntimeHint": "Member card: {{runtime}}. This differs from saved settings.",
     "useDisplayedRuntime": "Use settings from card",

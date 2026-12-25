@@ -314,6 +314,7 @@
       "name": "Назва"
     },
     "leadTeamRelaunchWarning": "Щоб застосувати нову модель або effort ліда, всю команду буде зупинено й запущено заново. Усі агенти почнуть нову розмову. Завдання та повідомлення на дошці збережуться.",
+    "memberTeamRelaunchWarning": "Щоб застосувати нові налаштування цього учасника, всю команду буде зупинено й запущено заново. Усі агенти почнуть нову розмову. Завдання та повідомлення на дошці збережуться.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",

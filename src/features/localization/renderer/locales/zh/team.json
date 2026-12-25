@@ -286,6 +286,7 @@
       "name": "姓名"
     },
     "leadTeamRelaunchWarning": "保存后，整个团队将停止并重新启动，以应用负责人的新模型或推理强度。每个智能体都会开始新的对话。看板上的任务和消息会保留。",
+    "memberTeamRelaunchWarning": "保存后，整个团队将停止并重新启动，以应用该成员的新设置。每个智能体都会开始新的对话。看板上的任务和消息会保留。",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",

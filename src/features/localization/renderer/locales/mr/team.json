@@ -286,6 +286,7 @@
       "name": "नाव"
     },
     "leadTeamRelaunchWarning": "लीडचे नवीन मॉडेल किंवा effort लागू करण्यासाठी जतन केल्यावर संपूर्ण टीम थांबेल आणि पुन्हा सुरू होईल. प्रत्येक एजंट नवीन संभाषण सुरू करेल. बोर्डवरील कार्ये आणि संदेश तसेच राहतील.",
+    "memberTeamRelaunchWarning": "या सदस्याची नवीन सेटिंग्ज लागू करण्यासाठी जतन केल्यावर संपूर्ण टीम थांबेल आणि पुन्हा सुरू होईल. प्रत्येक एजंट नवीन संभाषण सुरू करेल. बोर्डवरील कार्ये आणि संदेश तसेच राहतील.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
