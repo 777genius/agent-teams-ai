@@ -1598,14 +1598,16 @@
       "description": "Kekalkan aliran pelancaran fokus pada laluan projek dan kembangkan ini hanya apabila anda mahukan kawalan tambahan."
     },
     "hostResume": {
-      "waiting": "Seorang ahli pasukan masih berhenti. Anda boleh mula dalam beberapa saat.",
-      "stuck": "Seorang ahli pasukan mengambil masa terlalu lama untuk berhenti. Pasukan akan bermula semula, tanpa perbualan sebelumnya.",
+      "waiting": "Seorang ahli masih sedang berhenti. Lancarkan sekarang, pasukan akan bersambung sebaik ia berhenti.",
+      "stuck": "Penghentian tidak selesai. Cuba hentikan semula, atau mula dari awal.",
       "unavailable": "Tiada perbualan pasukan sebelumnya. Pasukan akan bermula semula.",
       "edited": "Anda telah menukar tetapan, jadi pasukan akan bermula semula, tanpa perbualan sebelumnya.",
       "membersFailed": "Sesetengah ahli pasukan gagal bermula. Semak diagnostik pelancaran pasukan.",
       "stillStarting": "Pasukan masih bermula. Lancarkan semula untuk menyemak statusnya.",
       "continuing": "Perbualan sebelumnya akan diteruskan.",
-      "startFresh": "Mula dari awal"
+      "startFresh": "Mula dari awal",
+      "queued": "Menunggu berhenti, kemudian sambung",
+      "retryStop": "Cuba henti semula"
     }
   },
   "teamImport": {

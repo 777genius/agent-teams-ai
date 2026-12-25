@@ -5136,11 +5136,13 @@ export default interface Resources {
         "continuing": "Continuing the previous conversation.",
         "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
         "membersFailed": "Some teammates failed to start. Review the team launch diagnostics.",
+        "queued": "Waiting for the stop, then continuing",
+        "retryStop": "Retry stop",
         "startFresh": "Start with a clean slate",
         "stillStarting": "The team is still starting. Launch again to check its status.",
-        "stuck": "A teammate is taking too long to stop. The team will start fresh, without its previous conversation.",
+        "stuck": "The stop did not finish. Retry the stop, or start with a clean slate.",
         "unavailable": "The team's previous conversation could not be loaded. The team will start fresh.",
-        "waiting": "A teammate is still stopping. You can launch in a few seconds."
+        "waiting": "A teammate is still stopping. Launch now and the team will continue as soon as it has stopped."
       },
       "optionalSettings": {
         "description": "Keep the launch flow focused on the project path and only expand this when you want extra control.",

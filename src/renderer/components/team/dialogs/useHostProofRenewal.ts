@@ -1,7 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 /** Renewals per unchanged draft: bounds model calls when a dialog is left open. */
 export const HOST_PROOF_MAX_RENEWALS = 3;
+
+export interface HostProofRenewal {
+  /** Renewals so far; part of the preparation request signature. */
+  count: number;
+  /** Renews now when the automatic renewals are used up and no proof is valid; otherwise nothing. */
+  renewIfExhausted: () => void;
+}
 
 /**
  * A Host proof is fresh only for the Host's own bounded window. When it lapses while the dialog is
@@ -15,10 +22,16 @@ export function useHostProofRenewal(input: {
   /** Earliest expiry of the currently valid proofs, Infinity when none is valid. */
   expiresAt: number;
   resetKey: string;
-}): number {
+}): HostProofRenewal {
   const [state, setState] = useState({ resetKey: input.resetKey, count: 0 });
   const count = state.resetKey === input.resetKey ? state.count : 0;
   const { active, expiresAt, resetKey } = input;
+  const exhausted = count >= HOST_PROOF_MAX_RENEWALS && !Number.isFinite(expiresAt);
+  // A click is the user's explicit request for a new check; automatic renewals stay bounded so an
+  // open dialog never polls the providers forever.
+  const renewIfExhausted = useCallback(() => {
+    if (exhausted) setState({ resetKey, count: count + 1 });
+  }, [exhausted, resetKey, count]);
   useEffect(() => {
     if (!active || !Number.isFinite(expiresAt) || count >= HOST_PROOF_MAX_RENEWALS) return;
     const timer = setTimeout(
@@ -27,5 +40,5 @@ export function useHostProofRenewal(input: {
     );
     return () => clearTimeout(timer);
   }, [active, expiresAt, resetKey, count]);
-  return count;
+  return { count, renewIfExhausted };
 }

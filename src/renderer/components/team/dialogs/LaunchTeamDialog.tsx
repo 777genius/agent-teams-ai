@@ -2126,6 +2126,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     }
     if (gatewayBindings.pending) return;
     if (ownerHydrationPending || scheduleSelectionPending) return;
+    // Waiting for a stopping teammate is only ever a queued click, never an ordinary launch.
+    if (resume.waiting) return;
     if (resume.selected) {
       // A definite provider failure blocks the resume with its reason; a check still running does not.
       if (prepareBlocksLaunch) {
@@ -2400,22 +2402,24 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     ownerHydrationPending ||
     (resume.selected
       ? resume.disabled || prepareBlocksLaunch
-      : isLaunchMode
-        ? !resumeSource.canFreshPreflight ||
-          !launchPreflightSelectionReady ||
-          isSubmitting ||
-          launchInFlight ||
-          (prepareState === 'loading' && !canSkipPreflight()) ||
-          validationErrors.length > 0 ||
-          (!!modelValidationError && !hostVerifiedSelection) ||
-          (prepareState !== 'idle' && !canSkipPreflight() && launchGuard.blocked(isLaunchMode)) ||
-          hasInvalidLaunchMemberNames ||
-          hasDuplicateLaunchMemberNames ||
-          prepareBlocksLaunch ||
-          teammateRuntimeCompatibility.blocksSubmission
-        : isSubmitting ||
-          ((isEditing || scheduleFormTouched) && validationErrors.length > 0) ||
-          (!usesSavedTeamRuntime && !!modelValidationError));
+      : resume.waiting
+        ? false
+        : isLaunchMode
+          ? !resumeSource.canFreshPreflight ||
+            !launchPreflightSelectionReady ||
+            isSubmitting ||
+            launchInFlight ||
+            (prepareState === 'loading' && !canSkipPreflight()) ||
+            validationErrors.length > 0 ||
+            (!!modelValidationError && !hostVerifiedSelection) ||
+            (prepareState !== 'idle' && !canSkipPreflight() && launchGuard.blocked(isLaunchMode)) ||
+            hasInvalidLaunchMemberNames ||
+            hasDuplicateLaunchMemberNames ||
+            prepareBlocksLaunch ||
+            teammateRuntimeCompatibility.blocksSubmission
+          : isSubmitting ||
+            ((isEditing || scheduleFormTouched) && validationErrors.length > 0) ||
+            (!usesSavedTeamRuntime && !!modelValidationError));
   const { dialogTitle, submitLabel, submittingLabel } = getLaunchDialogActionLabels(
     props.mode,
     isEditing,
@@ -2423,7 +2427,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   );
   // Same disabled condition as before, split into "only checks are still running" (a click queues the
   // launch for this exact draft) and a definitive block (a click is not possible).
-  const launchQueueable = isLaunchMode && !resume.selected;
+  // A click on a stopping team also waits: the queue outlives the switch to the resume plan.
+  const launchQueueable = isLaunchMode;
   // No project to launch in is a definitive block, not something a queued click could wait out.
   const launchProjectMissing = isLaunchProjectMissing({
     effectiveCwd,
@@ -2438,7 +2443,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     !!gatewayBindings.error ||
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
-    !resumeSource.canFreshPreflight ||
+    (!resumeSource.canFreshPreflight && !resume.waiting) ||
     isSubmitting ||
     launchInFlight ||
     validationErrors.length > 0 ||
@@ -2447,15 +2452,16 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     hasDuplicateLaunchMemberNames ||
     prepareBlocksLaunch ||
     teammateRuntimeCompatibility.blocksSubmission;
-  const launchSubmitState: QueuedSubmitState = !launchQueueable
-    ? isDisabled
-      ? 'blocked'
-      : 'ready'
-    : launchDefinitelyBlocked
-      ? 'blocked'
-      : !isDisabled && prepareState !== 'idle'
-        ? 'ready'
-        : 'pending';
+  const launchSubmitState: QueuedSubmitState =
+    !launchQueueable || resume.selected
+      ? isDisabled
+        ? 'blocked'
+        : 'ready'
+      : launchDefinitelyBlocked
+        ? 'blocked'
+        : !isDisabled && prepareState !== 'idle'
+          ? 'ready'
+          : 'pending';
   const queuedLaunch = useQueuedSubmit({
     enabled: open && launchQueueable,
     draftKey: JSON.stringify([
@@ -2481,7 +2487,9 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     onCancel: (reason) =>
       setLocalError(
         reason === 'blocked'
-          ? (effectivePrepare.message ?? t('launch.prepare.failed'))
+          ? resume.plan === 'blocked'
+            ? null
+            : (effectivePrepare.message ?? t('launch.prepare.failed'))
           : reason === 'timeout'
             ? t('queuedSubmit.timeout')
             : t('queuedSubmit.draftChanged')
@@ -2497,6 +2505,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       return;
     }
     setLocalError(null);
+    capturedReadiness.renewIfExhausted();
     queuedLaunch.request();
   };
   const queuedLaunchLabel =
@@ -2558,6 +2567,13 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
               continuable={resume.continuable}
               startFresh={resume.startFresh}
               onStartFreshChange={resume.setStartFresh}
+              onRetryStop={() =>
+                void resume
+                  .retryStop()
+                  .catch((error: unknown) =>
+                    setLocalError(error instanceof Error ? error.message : 'Team stop failed.')
+                  )
+              }
             />
           ) : null}
 
@@ -3149,7 +3165,13 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
                 queuedLaunch.queued ||
                 (resume.selected ? resume.loading : launchInFlight)
               }
-              submittingLabel={queuedLaunch.queued ? queuedLaunchLabel : submittingLabel}
+              submittingLabel={
+                queuedLaunch.queued
+                  ? resume.waiting
+                    ? t('launch.hostResume.queued')
+                    : queuedLaunchLabel
+                  : submittingLabel
+              }
               submitLabel={
                 !resume.selected && canSkipPreflight()
                   ? t('launch.actions.skipPreflightAndLaunch')

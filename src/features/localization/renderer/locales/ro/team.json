@@ -1598,14 +1598,16 @@
       "description": "Menține fluxul de lansare concentrat pe calea proiectului și extinde acest lucru doar când vrei control suplimentar."
     },
     "hostResume": {
-      "waiting": "Un membru al echipei încă se oprește. Vei putea porni în câteva secunde.",
-      "stuck": "Un membru al echipei se oprește prea greu. Echipa va porni de la zero, fără conversația anterioară.",
+      "waiting": "Un membru încă se oprește. Lansează acum, iar echipa va continua imediat ce se oprește.",
+      "stuck": "Oprirea nu s-a încheiat. Reîncearcă oprirea sau începe de la zero.",
       "unavailable": "Nu există o conversație anterioară a echipei. Echipa va porni de la zero.",
       "edited": "Ai modificat setările, așa că echipa va porni de la zero, fără conversația anterioară.",
       "membersFailed": "Unii membri ai echipei nu au pornit. Verifică diagnosticul de lansare al echipei.",
       "stillStarting": "Echipa încă pornește. Lansează din nou pentru a-i verifica starea.",
       "continuing": "Vom continua conversația anterioară.",
-      "startFresh": "Începe de la zero"
+      "startFresh": "Începe de la zero",
+      "queued": "Așteptăm oprirea, apoi continuăm",
+      "retryStop": "Reîncearcă oprirea"
     }
   },
   "teamImport": {

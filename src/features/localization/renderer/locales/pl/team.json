@@ -1598,14 +1598,16 @@
       "description": "Utrzymuj przepływ uruchamiania skupiony na ścieżce projektu i rozwijaj to tylko wtedy, gdy chcesz dodatkowej kontroli."
     },
     "hostResume": {
-      "waiting": "Jeden z członków zespołu wciąż się zatrzymuje. Uruchomienie będzie możliwe za kilka sekund.",
-      "stuck": "Członek zespołu zbyt długo się zatrzymuje. Zespół zacznie od nowa, bez poprzedniej rozmowy.",
+      "waiting": "Członek zespołu jeszcze się zatrzymuje. Uruchom teraz, a zespół ruszy, gdy tylko się zatrzyma.",
+      "stuck": "Zatrzymanie się nie zakończyło. Ponów zatrzymanie albo zacznij od czystej karty.",
       "unavailable": "Brak poprzedniej rozmowy zespołu. Zespół zacznie od nowa.",
       "edited": "Zmieniono ustawienia, więc zespół zacznie od nowa, bez poprzedniej rozmowy.",
       "membersFailed": "Niektórzy członkowie zespołu nie uruchomili się. Sprawdź diagnostykę uruchamiania zespołu.",
       "stillStarting": "Zespół wciąż się uruchamia. Uruchom ponownie, aby sprawdzić jego stan.",
       "continuing": "Kontynuujemy poprzednią rozmowę.",
-      "startFresh": "Zacznij od czystej karty"
+      "startFresh": "Zacznij od czystej karty",
+      "queued": "Czekamy na zatrzymanie i kontynuujemy",
+      "retryStop": "Ponów zatrzymanie"
     }
   },
   "teamImport": {

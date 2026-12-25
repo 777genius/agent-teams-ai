@@ -1811,14 +1811,16 @@
       "description": "Keep the launch flow focused on the project path and only expand this when you want extra control."
     },
     "hostResume": {
-      "waiting": "A teammate is still stopping. You can launch in a few seconds.",
-      "stuck": "A teammate is taking too long to stop. The team will start fresh, without its previous conversation.",
+      "waiting": "A teammate is still stopping. Launch now and the team will continue as soon as it has stopped.",
+      "stuck": "The stop did not finish. Retry the stop, or start with a clean slate.",
       "unavailable": "There is no previous conversation for this team. The team will start fresh.",
       "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
       "membersFailed": "Some teammates failed to start. Review the team launch diagnostics.",
       "stillStarting": "The team is still starting. Launch again to check its status.",
       "continuing": "Continuing the previous conversation.",
-      "startFresh": "Start with a clean slate"
+      "startFresh": "Start with a clean slate",
+      "queued": "Waiting for the stop, then continuing",
+      "retryStop": "Retry stop"
     }
   },
   "teamImport": {

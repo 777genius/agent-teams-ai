@@ -88,7 +88,7 @@ export function useCapturedTeamLaunchReadiness(input: {
     );
     return () => clearTimeout(timer);
   }, [expiry, observedAt]);
-  const renewal = useHostProofRenewal({
+  const { count: renewal, renewIfExhausted } = useHostProofRenewal({
     active: Boolean(draftSignature) && input.open,
     expiresAt: expiry,
     resetKey: draftSignature,
@@ -164,6 +164,7 @@ export function useCapturedTeamLaunchReadiness(input: {
     draftSignature,
     qualifyPlan,
     runPreflight,
+    renewIfExhausted,
     permits,
     captureForSubmit(request: TeamLaunchRequest): TeamLaunchRequest {
       if (

@@ -24,7 +24,7 @@ export type HostTeamLaunchPlan = 'pending' | 'blocked' | 'fresh' | 'resume';
 
 /** Re-read cadence while a stopping member has not released its newest checkpoint yet. */
 const HOST_CHECKPOINT_WAIT_POLL_MS = 2_000;
-/** After this the stop is treated as stuck and Launch may start without the saved history. */
+/** After this the stop is treated as stuck; the user may retry it or start with a clean slate. */
 export const HOST_CHECKPOINT_WAIT_LIMIT_MS = 60_000;
 /** Consecutive failed re-reads tolerated inside the wait limit before Launch stays blocked. */
 const HOST_CHECKPOINT_WAIT_READ_ATTEMPTS = 3;
@@ -94,9 +94,11 @@ export function decideHostTeamLaunchPlan(input: {
   if (input.startFresh) return decide('fresh');
   // The refusal itself is reported as the launch error.
   if (input.refused) return decide('fresh');
+  // The previous conversation is never dropped silently: after the limit Launch stays blocked with
+  // the reason until the stop is retried, or the user chooses a clean slate.
   if (input.continuation.kind === 'wait')
     return input.waitExpired
-      ? decide('fresh', HOST_LAUNCH_NOTICES.stuck)
+      ? decide('blocked', HOST_LAUNCH_NOTICES.stuck)
       : decide('pending', HOST_LAUNCH_NOTICES.waiting);
   if (input.continuation.kind === 'unavailable')
     return decide('fresh', HOST_LAUNCH_NOTICES.unavailable);
@@ -258,7 +260,16 @@ export function useHostTeamResume(input: {
     return () => clearTimeout(timer);
   }, [waiting, active, scope, waitTick]);
 
+  /** Stops the team again, then waits for the release from the start. */
+  const retryStop = useCallback(async () => {
+    await api.teams.stop(input.teamName);
+    waitSince.current = null;
+    waitFailures.current = 0;
+    setWaitOutcome(null);
+  }, [input.teamName]);
+
   return {
+    retryStop,
     canFreshPreflight: !visible || committedPlan === 'fresh',
     /** Providers are checked for a fresh launch and for a resume that is not admitted yet. */
     canPreflight: !visible || committedPlan === 'fresh' || committedPlan === 'resume',
@@ -350,6 +361,9 @@ export function useHostTeamResume(input: {
         submit,
         plan,
         notice,
+        /** A stopping teammate has not released its checkpoint yet; a click waits for it. */
+        waiting: plan === 'pending' && notice === HOST_LAUNCH_NOTICES.waiting,
+        retryStop,
         /** There is a previous conversation the user may leave behind. */
         continuable: Boolean(
           active && continuation && continuation.kind !== 'unavailable' && !committed && !changed

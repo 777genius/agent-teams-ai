@@ -1598,14 +1598,16 @@
       "description": "Mantenga el flujo de lanzamiento enfocado en la ruta del proyecto y sólo expanda esto cuando desee control adicional."
     },
     "hostResume": {
-      "waiting": "Un miembro del equipo todavía se está deteniendo. Podrás iniciar en unos segundos.",
-      "stuck": "Un miembro del equipo tarda demasiado en detenerse. El equipo empezará de nuevo, sin su conversación anterior.",
+      "waiting": "Un miembro aún se está deteniendo. Inicia ahora y el equipo continuará en cuanto se detenga.",
+      "stuck": "La detención no terminó. Reintenta detener o empieza de cero.",
       "unavailable": "No hay una conversación anterior del equipo. El equipo empezará de nuevo.",
       "edited": "Cambiaste la configuración, así que el equipo empezará de nuevo, sin su conversación anterior.",
       "membersFailed": "Algunos miembros del equipo no se iniciaron. Revisa el diagnóstico de inicio del equipo.",
       "stillStarting": "El equipo aún se está iniciando. Vuelve a iniciarlo para comprobar su estado.",
       "continuing": "Continuaremos la conversación anterior.",
-      "startFresh": "Empezar de cero"
+      "startFresh": "Empezar de cero",
+      "queued": "Esperando la detención y luego continuamos",
+      "retryStop": "Reintentar detención"
     }
   },
   "teamImport": {

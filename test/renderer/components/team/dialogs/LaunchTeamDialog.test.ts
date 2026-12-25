@@ -994,9 +994,9 @@ function createAuthoritativeProviderStatus(
 
 /** English texts of the Launch notes, as the dialog renders them through translations. */
 const HOST_LAUNCH_NOTICE_TEXT = {
-  waiting: 'A teammate is still stopping. You can launch in a few seconds.',
-  stuck:
-    'A teammate is taking too long to stop. The team will start fresh, without its previous conversation.',
+  waiting:
+    'A teammate is still stopping. Launch now and the team will continue as soon as it has stopped.',
+  stuck: 'The stop did not finish. Retry the stop, or start with a clean slate.',
   unavailable: 'There is no previous conversation for this team. The team will start fresh.',
   edited:
     'You changed the settings, so the team will start fresh, without its previous conversation.',
@@ -1017,9 +1017,9 @@ describe('Host Launch wait for a stopping teammate', () => {
       changed: false,
     });
 
-  it('waits, then allows an ordinary launch with a visible note once the stop is stuck', () => {
+  it('waits, then keeps the history behind a visible retry once the stop is stuck', () => {
     expect(decide(false)).toEqual({ plan: 'pending', notice: HOST_LAUNCH_NOTICES.waiting });
-    expect(decide(true)).toEqual({ plan: 'fresh', notice: HOST_LAUNCH_NOTICES.stuck });
+    expect(decide(true)).toEqual({ plan: 'blocked', notice: HOST_LAUNCH_NOTICES.stuck });
   });
 
   it('starts fresh by the checkbox, except for an already admitted restore', () => {
@@ -1834,7 +1834,13 @@ describe('LaunchTeamDialog', () => {
           // Neither an ordinary launch nor an older checkpoint while the member stops.
           expect(plan()).toBe('pending');
           expect(host.textContent).toContain(HOST_LAUNCH_NOTICE_TEXT.waiting);
-          expect(launchButton().disabled).toBe(true);
+          // A click is not refused: it waits for the release and then resumes by itself.
+          expect(launchButton().disabled).toBe(false);
+          await act(async () => {
+            launchButton().click();
+            await flush();
+          });
+          expect(operations('team.launch.resume.prepare')).toHaveLength(0);
           stopping = false;
           await act(async () => {
             await new Promise((resolve) => setTimeout(resolve, 2_200));
@@ -1843,8 +1849,8 @@ describe('LaunchTeamDialog', () => {
           await settle();
           expect(plan()).toBe('resume');
           expect(host.textContent).not.toContain(HOST_LAUNCH_NOTICE_TEXT.waiting);
-          expect(launchButton().disabled).toBe(false);
-          expect(ledger.preparations).toHaveLength(0);
+          // The queued click resumed once, without a second click and never as an ordinary launch.
+          expect(operations('team.launch.resume.prepare')).toHaveLength(1);
           expect(onLaunch).not.toHaveBeenCalled();
           return;
         }

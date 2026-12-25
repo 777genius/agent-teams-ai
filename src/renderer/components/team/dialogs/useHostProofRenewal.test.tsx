@@ -10,10 +10,15 @@ const Probe = (props: {
   expiresAt: number;
   resetKey: string;
   onCount(count: number): void;
+  onRenew?(renew: () => void): void;
 }): null => {
-  props.onCount(
-    useHostProofRenewal({ active: true, expiresAt: props.expiresAt, resetKey: props.resetKey })
-  );
+  const { count, renewIfExhausted } = useHostProofRenewal({
+    active: true,
+    expiresAt: props.expiresAt,
+    resetKey: props.resetKey,
+  });
+  props.onCount(count);
+  props.onRenew?.(renewIfExhausted);
   return null;
 };
 
@@ -23,9 +28,17 @@ it('renews a lapsed proof a bounded number of times and restarts for a changed d
   vi.setSystemTime(new Date('2026-12-01T10:00:00.000Z'));
   const root = createRoot(document.createElement('div'));
   let count = -1;
+  let renew = (): void => undefined;
   const render = (expiresAt: number, resetKey: string) =>
     act(() =>
-      root.render(<Probe expiresAt={expiresAt} resetKey={resetKey} onCount={(c) => (count = c)} />)
+      root.render(
+        <Probe
+          expiresAt={expiresAt}
+          resetKey={resetKey}
+          onCount={(c) => (count = c)}
+          onRenew={(r) => (renew = r)}
+        />
+      )
     );
   try {
     render(Date.now() + 1_000, 'draft-a');
@@ -37,6 +50,10 @@ it('renews a lapsed proof a bounded number of times and restarts for a changed d
       await act(async () => void vi.advanceTimersByTime(1_100));
     }
     expect(count).toBe(HOST_PROOF_MAX_RENEWALS);
+    // The limit only bounds automatic renewals: a click renews a lapsed proof once more.
+    render(Infinity, 'draft-a');
+    act(() => renew());
+    expect(count).toBe(HOST_PROOF_MAX_RENEWALS + 1);
     render(Date.now() + 1_000, 'draft-b');
     expect(count).toBe(0);
   } finally {

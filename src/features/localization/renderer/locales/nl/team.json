@@ -1598,14 +1598,16 @@
       "description": "Houd de startflow gericht op het projectpad en klap dit alleen uit wanneer je extra controle wilt."
     },
     "hostResume": {
-      "waiting": "Een teamlid wordt nog gestopt. Je kunt over een paar seconden starten.",
-      "stuck": "Een teamlid doet er te lang over om te stoppen. Het team begint opnieuw, zonder het eerdere gesprek.",
+      "waiting": "Een teamlid wordt nog gestopt. Start nu, het team gaat verder zodra het gestopt is.",
+      "stuck": "Het stoppen is niet afgerond. Probeer het opnieuw of begin met een schone lei.",
       "unavailable": "Er is geen eerder gesprek van het team. Het team begint opnieuw.",
       "edited": "Je hebt de instellingen gewijzigd, dus het team begint opnieuw, zonder het eerdere gesprek.",
       "membersFailed": "Sommige teamleden zijn niet gestart. Bekijk de startdiagnose van het team.",
       "stillStarting": "Het team wordt nog gestart. Start opnieuw om de status te controleren.",
       "continuing": "Het vorige gesprek wordt voortgezet.",
-      "startFresh": "Met een schone lei beginnen"
+      "startFresh": "Met een schone lei beginnen",
+      "queued": "Wachten op het stoppen, dan verder",
+      "retryStop": "Stoppen opnieuw proberen"
     }
   },
   "teamImport": {

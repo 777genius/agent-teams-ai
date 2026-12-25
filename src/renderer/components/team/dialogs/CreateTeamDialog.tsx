@@ -2531,6 +2531,7 @@ export const CreateTeamDialog = ({
       setPrepareMessage(t('create.prepare.checkingProviders'));
     }
     setLocalError(null);
+    createdReadiness.renewIfExhausted();
     queuedCreate.request();
   };
   const createActionLabel = isSubmitting

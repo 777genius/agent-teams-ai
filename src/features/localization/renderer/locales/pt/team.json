@@ -1598,14 +1598,16 @@
       "description": "Mantenha o fluxo de lançamento focado no caminho do projeto e apenas expanda isso quando você quiser controle extra."
     },
     "hostResume": {
-      "waiting": "Um membro da equipe ainda está parando. Você poderá iniciar em alguns segundos.",
-      "stuck": "Um membro da equipe está demorando demais para parar. A equipe começará do zero, sem a conversa anterior.",
+      "waiting": "Um membro ainda está parando. Inicie agora e a equipe continuará assim que ele parar.",
+      "stuck": "A parada não terminou. Tente parar de novo ou comece do zero.",
       "unavailable": "Não há conversa anterior da equipe. A equipe começará do zero.",
       "edited": "Você alterou as configurações, então a equipe começará do zero, sem a conversa anterior.",
       "membersFailed": "Alguns membros da equipe não iniciaram. Revise o diagnóstico de inicialização da equipe.",
       "stillStarting": "A equipe ainda está iniciando. Inicie novamente para verificar o status.",
       "continuing": "A conversa anterior será retomada.",
-      "startFresh": "Começar do zero"
+      "startFresh": "Começar do zero",
+      "queued": "Aguardando a parada e depois continuamos",
+      "retryStop": "Tentar parar de novo"
     }
   },
   "teamImport": {

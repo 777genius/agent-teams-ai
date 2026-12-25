@@ -1598,14 +1598,16 @@
       "description": "Gardez le flux de lancement concentré sur le chemin du projet et élargissez-le seulement lorsque vous voulez un contrôle supplémentaire."
     },
     "hostResume": {
-      "waiting": "Un membre de l'équipe est encore en train de s'arrêter. Vous pourrez lancer dans quelques secondes.",
-      "stuck": "Un membre de l'équipe met trop de temps à s'arrêter. L'équipe repartira de zéro, sans sa conversation précédente.",
+      "waiting": "Un membre est encore en cours d’arrêt. Lancez maintenant, l’équipe reprendra dès qu’il sera arrêté.",
+      "stuck": "L’arrêt n’a pas abouti. Réessayez l’arrêt ou repartez de zéro.",
       "unavailable": "Il n'y a pas de conversation précédente pour l'équipe. L'équipe repartira de zéro.",
       "edited": "Vous avez modifié les paramètres, l'équipe repartira donc de zéro, sans sa conversation précédente.",
       "membersFailed": "Certains coéquipiers n'ont pas démarré. Consultez le diagnostic de lancement de l'équipe.",
       "stillStarting": "L'équipe est encore en cours de démarrage. Relancez pour vérifier son état.",
       "continuing": "La conversation précédente sera poursuivie.",
-      "startFresh": "Repartir de zéro"
+      "startFresh": "Repartir de zéro",
+      "queued": "On attend l’arrêt, puis on continue",
+      "retryStop": "Réessayer l’arrêt"
     }
   },
   "teamImport": {

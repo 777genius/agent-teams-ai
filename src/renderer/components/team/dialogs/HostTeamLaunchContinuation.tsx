@@ -1,8 +1,11 @@
 import { useId } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Label } from '@renderer/components/ui/label';
+
+import { HOST_LAUNCH_NOTICES } from './useHostTeamResume';
 
 import type { HostLaunchNotice, HostTeamLaunchPlan } from './useHostTeamResume';
 
@@ -13,6 +16,7 @@ interface HostTeamLaunchContinuationProps {
   continuable: boolean;
   startFresh: boolean;
   onStartFreshChange: (value: boolean) => void;
+  onRetryStop: () => void;
 }
 
 /** What Launch does with the previous conversation of a stopped Host team, and the one way to drop it. */
@@ -22,6 +26,7 @@ export const HostTeamLaunchContinuation = ({
   continuable,
   startFresh,
   onStartFreshChange,
+  onRetryStop,
 }: HostTeamLaunchContinuationProps): React.JSX.Element | null => {
   const { t } = useAppTranslation('team');
   const id = useId();
@@ -30,6 +35,11 @@ export const HostTeamLaunchContinuation = ({
     <div className="space-y-1.5 text-xs text-[var(--color-text-muted)]">
       {plan === 'resume' ? <p role="status">{t('launch.hostResume.continuing')}</p> : null}
       {notice ? <p role="status">{t(notice)}</p> : null}
+      {plan === 'blocked' && notice === HOST_LAUNCH_NOTICES.stuck ? (
+        <Button type="button" size="sm" variant="outline" onClick={onRetryStop}>
+          {t('launch.hostResume.retryStop')}
+        </Button>
+      ) : null}
       {continuable ? (
         <div className="flex items-center gap-2">
           <Checkbox
