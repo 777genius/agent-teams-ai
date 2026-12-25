@@ -628,8 +628,9 @@ test('a member created by the lead inherits the model of the last lead restart',
   const { model: _model, ...member } = f.input.member;
   const pending = leadRuntimeEdit(f.team, 'TEST-lead-pending', { model: 'TEST-never' });
   f.owner.nativeRoster.beginLeadRuntime('human', pending, leadBinding);
-  const refused = await f.tool.callAsync('team_member_create', { ...f.input, commandId: 'TEST-during-restart' });
-  assert.equal(refused.isError, true, 'no member joins while the lead restart is unsettled');
+  // No member joins while the lead restart is unsettled.
+  await assert.rejects(async () => f.tool.callAsync('team_member_create', { ...f.input, commandId: 'TEST-during-restart' }),
+    { code: 'hold' });
   assert.equal(f.contexts.length, 2);
   f.owner.nativeRoster.rejectLeadRuntime('human', pending, leadBinding);
   recordLeadRuntime(f.team, leadBinding, 'TEST-lead-record', { model: 'TEST-lead-next' });
