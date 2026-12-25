@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "বাতিল",
-      "save": "সংরক্ষণ"
+      "save": "সংরক্ষণ",
+      "savingProgress": "সংরক্ষণ হচ্ছে {{current}}/{{total}}..."
     },
     "addMemberLockReason": "দলটি যেখানে বেঁচে আছে সেখানে নতুন দলের সদস্যদের যোগ দিতে নিবেদিত সদস্য ডায়ালগ ব্যবহার করুন।",
     "description": "দলের নাম, বর্ণনা এবং রং পরিবর্তন করুন",
     "errors": {
       "changesSavedRefreshFailed": "দল পরিবর্তন সংরক্ষণ করা হয়েছে, কিন্তু সর্বশেষ দেখতে ব্যর্থ হয়েছে: {{message}}",
+      "liveRelaunchRequired": "{{names}} পরিবর্তন করতে পুরো টিম আবার চালু করতে হবে। টিম বন্ধ করে আবার সংরক্ষণ করুন।",
       "liveRenameBlocked": "সেখানে উপস্থিত দলের সদস্যদের নাম পরিবর্তন করা সম্ভব নয়। নাম পরিবর্তন: {{names}}",
       "memberNameEmpty": "সদস্যের নাম ফাঁকা রাখা যাবে না",
       "memberNameInvalid": "সদস্য নাম শুধুমাত্র [A-Z0-9] ব্যবহার করা আবশ্যক। সর্বোচ্চ ১২৮ অক্ষর",
@@ -393,7 +395,8 @@
       "description": "নতুন সদস্য যোগ করুন {{teamName}}",
       "errorEmpty": "কমপক্ষে একজন সদস্য যোগ করুন",
       "submitOne": "সদস্য যোগ করুন",
-      "submitMany": "{{count}} জন সদস্য যোগ করুন"
+      "submitMany": "{{count}} জন সদস্য যোগ করুন",
+      "progress": "যোগ করা হচ্ছে {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "দলের নাম",

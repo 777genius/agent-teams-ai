@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Annuleren",
-      "save": "Opslaan"
+      "save": "Opslaan",
+      "savingProgress": "Opslaan {{current}} van {{total}}..."
     },
     "addMemberLockReason": "Gebruik het speciale dialoogvenster Lid toevoegen om nieuwe teamleden toe te voegen terwijl het team live is.",
     "description": "Wijzig teamnaam, beschrijving en kleur",
     "errors": {
       "changesSavedRefreshFailed": "Teamwijzigingen zijn opgeslagen, maar het vernieuwen van de nieuwste weergave is mislukt: {{message}}",
+      "liveRelaunchRequired": "Voor het wijzigen van {{names}} moet het hele team opnieuw worden gestart. Stop het team en sla opnieuw op.",
       "liveRenameBlocked": "Bestaande teamleden kunnen niet worden hernoemd terwijl het team live is. Hernoemd: {{names}}",
       "memberNameEmpty": "Ledennaam mag niet leeg zijn",
       "memberNameInvalid": "Ledennaam moet beginnen met een alfanumeriek teken, gebruik alleen [a-zA-Z0-9._-], max. 128 tekens",
@@ -393,7 +395,8 @@
       "description": "Voeg nieuwe leden toe aan {{teamName}}",
       "errorEmpty": "Voeg minstens één lid toe",
       "submitOne": "Lid toevoegen",
-      "submitMany": "{{count}} leden toevoegen"
+      "submitMany": "{{count}} leden toevoegen",
+      "progress": "Toevoegen {{current}} van {{count}}..."
     },
     "placeholders": {
       "name": "ledennaam",

@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Abbrechen",
-      "save": "Speichern"
+      "save": "Speichern",
+      "savingProgress": "Speichern {{current}} von {{total}}..."
     },
     "addMemberLockReason": "Verwenden Sie den dedizierten Mitgliedsdialog, um neue Teamkollegen hinzuzufügen, während das Team live ist.",
     "description": "Teamname, Beschreibung und Farbe ändern",
     "errors": {
       "changesSavedRefreshFailed": "Team-Änderungen wurden gespeichert, aber nicht die neueste Ansicht aktualisieren: {{message}}",
+      "liveRelaunchRequired": "Für die Änderung von {{names}} muss das ganze Team neu gestartet werden. Stoppe das Team und speichere erneut.",
       "liveRenameBlocked": "Vorhandene Teamkollegen können nicht umbenannt werden, während das Team live ist. umbenannt: {{names}}",
       "memberNameEmpty": "Mitgliedsname kann nicht leer sein",
       "memberNameInvalid": "Mitgliedsname muss mit alphanumerisch beginnen, nur [a-zA-Z0-9. -], max 128 Zeichen",
@@ -393,7 +395,8 @@
       "description": "Neue Mitglieder hinzufügen {{teamName}}",
       "errorEmpty": "Füge mindestens ein Mitglied hinzu",
       "submitOne": "Mitglied hinzufügen",
-      "submitMany": "{{count}} Mitglieder hinzufügen"
+      "submitMany": "{{count}} Mitglieder hinzufügen",
+      "progress": "Hinzufügen {{current}} von {{count}}..."
     },
     "placeholders": {
       "name": "Mitgliedsname",

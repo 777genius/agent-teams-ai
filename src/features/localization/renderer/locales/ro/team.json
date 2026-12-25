@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Anulează",
-      "save": "Salvează"
+      "save": "Salvează",
+      "savingProgress": "Se salvează {{current}} din {{total}}..."
     },
     "addMemberLockReason": "Folosește dialogul dedicat Adaugă membru pentru a adăuga coechipieri noi cât timp echipa este live.",
     "description": "Schimbă numele, descrierea și culoarea echipei",
     "errors": {
       "changesSavedRefreshFailed": "Modificările echipei au fost salvate, dar reîmprospătarea celei mai recente vizualizări a eșuat: {{message}}",
+      "liveRelaunchRequired": "Modificarea lui {{names}} necesită repornirea întregii echipe. Oprește echipa și salvează din nou.",
       "liveRenameBlocked": "Coechipierii existenți nu pot fi redenumiți cât timp echipa este live. redenumiți: {{names}}",
       "memberNameEmpty": "Numele membrului nu poate fi gol",
       "memberNameInvalid": "Numele membrului trebuie să înceapă cu un caracter alfanumeric, să folosească doar [a-zA-Z0-9._-], max 128 de caractere",
@@ -393,7 +395,8 @@
       "description": "Adaugă membri noi la {{teamName}}",
       "errorEmpty": "Adaugă cel puțin un membru",
       "submitOne": "Adaugă membru",
-      "submitMany": "Adaugă {{count}} membri"
+      "submitMany": "Adaugă {{count}} membri",
+      "progress": "Se adaugă {{current}} din {{count}}..."
     },
     "placeholders": {
       "name": "nume-membru",

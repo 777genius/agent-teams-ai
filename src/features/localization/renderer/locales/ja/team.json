@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "キャンセル",
-      "save": "保存する"
+      "save": "保存する",
+      "savingProgress": "保存中 {{current}}/{{total}}..."
     },
     "addMemberLockReason": "チームがライブしている間、専用のメンバーの追加ダイアログを使用して、新しいチームメイトを追加します。",
     "description": "チーム名、説明、色を変更する",
     "errors": {
       "changesSavedRefreshFailed": "チームの変更は保存されましたが、最新のビューを更新できませんでした: {{message}}",
+      "liveRelaunchRequired": "{{names}} を変更するには、チーム全体の再起動が必要です。チームを停止してからもう一度保存してください。",
       "liveRenameBlocked": "チームメイトがライブ中に名前を変更することはできません。 名称: {{names}}",
       "memberNameEmpty": "会員名を空にすることはできません",
       "memberNameInvalid": "会員名は英数字で始まり、[a-zA-Z0-9. -]、最大128文字を使用する必要があります。",
@@ -393,7 +395,8 @@
       "description": "{{teamName}}に新しいメンバーを追加",
       "errorEmpty": "メンバーを1人以上追加してください",
       "submitOne": "メンバーの追加",
-      "submitMany": "{{count}} 人のメンバーを追加"
+      "submitMany": "{{count}} 人のメンバーを追加",
+      "progress": "追加中 {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "メンバー名",

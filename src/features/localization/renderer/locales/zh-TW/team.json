@@ -296,12 +296,14 @@
   "editTeam": {
     "actions": {
       "cancel": "取消",
-      "save": "儲存"
+      "save": "儲存",
+      "savingProgress": "正在儲存 {{current}}/{{total}}..."
     },
     "addMemberLockReason": "在團隊上線時，使用專用的「新增成員」對話方塊新增新的隊友。",
     "description": "變更團隊名稱、描述和顏色",
     "errors": {
       "changesSavedRefreshFailed": "團隊變更已儲存，但無法重新整理最新檢視：{{message}}",
+      "liveRelaunchRequired": "變更 {{names}} 需要重新啟動整個團隊。請先停止團隊，再儲存一次。",
       "liveRenameBlocked": "當團隊上線時，現有隊友無法重新命名。更名：{{names}}",
       "memberNameEmpty": "成員名不能為空",
       "memberNameInvalid": "成員名稱必須以字母數字開頭，僅使用 [a-zA-Z0-9._-]，最多 128 個字元",
@@ -443,7 +445,8 @@
       "description": "新增新成員至 {{teamName}}",
       "errorEmpty": "請至少新增一位成員",
       "submitOne": "新增成員",
-      "submitMany": "新增 {{count}} 位成員"
+      "submitMany": "新增 {{count}} 位成員",
+      "progress": "正在新增 {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "成員名稱",

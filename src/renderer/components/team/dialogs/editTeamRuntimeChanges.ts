@@ -262,3 +262,19 @@ export function buildEditTeamSubmittedSourceSnapshot(params: {
 }): string {
   return serializeEditTeamSourceSnapshot(params, buildEditTeamMemberRosterSnapshot(params.members));
 }
+
+/** Teammates of a live mixed OpenCode team whose change or removal needs a full relaunch. */
+export function getUnsupportedLiveMixedPrimaryMutationNames(params: {
+  membersToRestart: readonly string[];
+  liveRemovedExistingMembers: readonly string[];
+  builtMembersByName: ReadonlyMap<string, TeamProvisioningMemberInput>;
+  currentMembersByName: ReadonlyMap<string, ResolvedTeamMember>;
+}): string[] {
+  const changed = params.membersToRestart.filter(
+    (name) => params.builtMembersByName.get(name.trim().toLowerCase())?.providerId !== 'opencode'
+  );
+  const removed = params.liveRemovedExistingMembers.filter(
+    (name) => params.currentMembersByName.get(name.trim().toLowerCase())?.providerId !== 'opencode'
+  );
+  return Array.from(new Set([...changed, ...removed]));
+}

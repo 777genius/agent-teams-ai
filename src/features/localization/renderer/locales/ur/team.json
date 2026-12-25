@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "منسوخ",
-      "save": "محفوظ کریں"
+      "save": "محفوظ کریں",
+      "savingProgress": "محفوظ ہو رہا ہے {{current}} از {{total}}..."
     },
     "addMemberLockReason": "نئی ٹیموں میں شامل ہونے کے لئے مخصوص ای‌میل کے رن استعمال کریں ۔",
     "description": "ٹیم کا نام تبدیل کریں، تفصیل اور رنگ",
     "errors": {
       "changesSavedRefreshFailed": "ٹیم کی تبدیلیاں بچ گئیں لیکن تازہ نظر تازہ کرنے میں ناکام رہے: {{message}}",
+      "liveRelaunchRequired": "{{names}} کو تبدیل کرنے کے لیے پوری ٹیم کو دوبارہ شروع کرنا ہوگا۔ ٹیم کو روکیں اور دوبارہ محفوظ کریں۔",
       "liveRenameBlocked": "ٹیموں کو ٹیموں کا نام تبدیل نہیں کیا جا سکتا جبکہ ٹیم زندہ ہے۔ نام بدل دیا گیا: {{names}}",
       "memberNameEmpty": "ممبر نام خالی نہیں کیا جا سکتا",
       "memberNameInvalid": "Member name must start with alphanumeric, use only [a-zA-Z0-9._-], max 128 chars",
@@ -393,7 +395,8 @@
       "description": "نئے اعضاء شامل کریں {{teamName}}",
       "errorEmpty": "کم از کم ایک رکن شامل کریں",
       "submitOne": "ممبر شامل کریں",
-      "submitMany": "{{count}} ارکان شامل کریں"
+      "submitMany": "{{count}} ارکان شامل کریں",
+      "progress": "شامل ہو رہا ہے {{current}} از {{count}}..."
     },
     "placeholders": {
       "name": "ممبر-نام",

@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "İptal",
-      "save": "Kaydet"
+      "save": "Kaydet",
+      "savingProgress": "Kaydediliyor {{current}}/{{total}}..."
     },
     "addMemberLockReason": "Ekip canlıyken yeni takım arkadaşları eklemek için özel Üye ekle iletişim kutusunu kullanın.",
     "description": "Ekip adını, açıklamasını ve rengini değiştir",
     "errors": {
       "changesSavedRefreshFailed": "Ekip değişiklikleri kaydedildi, ancak en son görünüm yenilenemedi: {{message}}",
+      "liveRelaunchRequired": "{{names}} değişikliği için tüm ekibin yeniden başlatılması gerekir. Ekibi durdurup tekrar kaydedin.",
       "liveRenameBlocked": "Mevcut takım arkadaşları ekip canlıyken yeniden adlandırılamaz. yeniden adlandırılan: {{names}}",
       "memberNameEmpty": "Üye adı boş olamaz",
       "memberNameInvalid": "Üye adı alfasayısal ile başlamalı, yalnızca [a-zA-Z0-9._-] kullanmalı, en fazla 128 karakter olmalıdır",
@@ -393,7 +395,8 @@
       "description": "{{teamName}} ekibine yeni üyeler ekle",
       "errorEmpty": "En az bir üye ekleyin",
       "submitOne": "Üye ekle",
-      "submitMany": "{{count}} üye ekle"
+      "submitMany": "{{count}} üye ekle",
+      "progress": "Ekleniyor {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "uye-adi",

@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Hủy",
-      "save": "Lưu"
+      "save": "Lưu",
+      "savingProgress": "Đang lưu {{current}}/{{total}}..."
     },
     "addMemberLockReason": "Hãy dùng hộp thoại Thêm thành viên riêng để thêm thành viên mới khi đội ngũ đang hoạt động.",
     "description": "Thay đổi tên, mô tả và màu của đội ngũ",
     "errors": {
       "changesSavedRefreshFailed": "Các thay đổi của đội ngũ đã được lưu, nhưng không thể làm mới chế độ xem mới nhất: {{message}}",
+      "liveRelaunchRequired": "Thay đổi {{names}} cần khởi chạy lại toàn bộ nhóm. Hãy dừng nhóm rồi lưu lại.",
       "liveRenameBlocked": "Không thể đổi tên các thành viên hiện có khi đội ngũ đang hoạt động. Đã đổi tên: {{names}}",
       "memberNameEmpty": "Tên thành viên không được để trống",
       "memberNameInvalid": "Tên thành viên phải bắt đầu bằng ký tự chữ và số, chỉ dùng [a-zA-Z0-9._-], tối đa 128 ký tự",
@@ -393,7 +395,8 @@
       "description": "Thêm thành viên mới vào {{teamName}}",
       "errorEmpty": "Hãy thêm ít nhất một thành viên",
       "submitOne": "Thêm thành viên",
-      "submitMany": "Thêm {{count}} thành viên"
+      "submitMany": "Thêm {{count}} thành viên",
+      "progress": "Đang thêm {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "ten-thanh-vien",

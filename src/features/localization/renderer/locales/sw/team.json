@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Ghairi",
-      "save": "Hifadhi"
+      "save": "Hifadhi",
+      "savingProgress": "Inahifadhi {{current}} kati ya {{total}}..."
     },
     "addMemberLockReason": "Tumia kidirisha maalum cha Ongeza mwanachama ili kuongeza wenzako wapya wa timu wakati timu iko hai.",
     "description": "Badilisha jina la timu, maelezo na rangi",
     "errors": {
       "changesSavedRefreshFailed": "Mabadiliko ya timu yalihifadhiwa, lakini imeshindwa kuonyesha upya mwonekano wa hivi karibuni: {{message}}",
+      "liveRelaunchRequired": "Kubadilisha {{names}} kunahitaji kuanzisha upya timu nzima. Simamisha timu kisha uhifadhi tena.",
       "liveRenameBlocked": "Wenzako waliopo wa timu hawawezi kubadilishwa jina wakati timu iko hai. waliobadilishwa jina: {{names}}",
       "memberNameEmpty": "Jina la mwanachama haliwezi kuwa tupu",
       "memberNameInvalid": "Jina la mwanachama lazima lianze na alfanumeriki, litumie [a-zA-Z0-9._-] pekee, kiwango cha juu herufi 128",
@@ -393,7 +395,8 @@
       "description": "Ongeza wanachama wapya kwa {{teamName}}",
       "errorEmpty": "Ongeza angalau mwanachama mmoja",
       "submitOne": "Ongeza mwanachama",
-      "submitMany": "Ongeza wanachama {{count}}"
+      "submitMany": "Ongeza wanachama {{count}}",
+      "progress": "Inaongeza {{current}} kati ya {{count}}..."
     },
     "placeholders": {
       "name": "member-name",

@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "ยกเลิก",
-      "save": "บันทึก"
+      "save": "บันทึก",
+      "savingProgress": "กำลังบันทึก {{current}} จาก {{total}}..."
     },
     "addMemberLockReason": "ใช้กล่องโต้ตอบเพิ่มสมาชิกเฉพาะเพื่อเพิ่มเพื่อนร่วมทีมใหม่ขณะที่ทีมกำลังทำงานสด",
     "description": "เปลี่ยนชื่อทีม คำอธิบาย และสี",
     "errors": {
       "changesSavedRefreshFailed": "บันทึกการเปลี่ยนแปลงทีมแล้ว แต่รีเฟรชมุมมองล่าสุดไม่สำเร็จ: {{message}}",
+      "liveRelaunchRequired": "การเปลี่ยน {{names}} ต้องเริ่มทีมใหม่ทั้งทีม หยุดทีมแล้วบันทึกอีกครั้ง",
       "liveRenameBlocked": "ไม่สามารถเปลี่ยนชื่อเพื่อนร่วมทีมที่มีอยู่ขณะทีมทำงานสดได้ ที่เปลี่ยนชื่อ: {{names}}",
       "memberNameEmpty": "ชื่อสมาชิกต้องไม่ว่างเปล่า",
       "memberNameInvalid": "ชื่อสมาชิกต้องขึ้นต้นด้วยตัวอักษรหรือตัวเลข ใช้ได้เฉพาะ [a-zA-Z0-9._-] สูงสุด 128 อักขระ",
@@ -393,7 +395,8 @@
       "description": "เพิ่มสมาชิกใหม่ไปยัง {{teamName}}",
       "errorEmpty": "เพิ่มสมาชิกอย่างน้อยหนึ่งคน",
       "submitOne": "เพิ่มสมาชิก",
-      "submitMany": "เพิ่มสมาชิก {{count}} คน"
+      "submitMany": "เพิ่มสมาชิก {{count}} คน",
+      "progress": "กำลังเพิ่ม {{current}} จาก {{count}}..."
     },
     "placeholders": {
       "name": "member-name",

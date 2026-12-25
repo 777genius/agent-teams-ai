@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "إلغاء",
-      "save": "أنقذ"
+      "save": "أنقذ",
+      "savingProgress": "جارٍ الحفظ {{current}} من {{total}}..."
     },
     "addMemberLockReason": "استخدمي جهاز الاتصال المخصص لإضافة أعضاء جدد بينما الفريق على الهواء",
     "description": "تغيير اسم الفريق ووصفه ولونه",
     "errors": {
       "changesSavedRefreshFailed": "وأُنقذت تغييرات الأفرقة، لكنها لم تُنعش آخر وجهات النظر: {{message}}",
+      "liveRelaunchRequired": "تغيير {{names}} يتطلب إعادة تشغيل الفريق بالكامل. أوقف الفريق ثم احفظ مرة أخرى.",
       "liveRenameBlocked": "لا يمكن إعادة تسمية أعضاء الفريق الحاليين بينما الفريق على الهواء أعيدت تسميته: {{names}}",
       "memberNameEmpty": "اسم العضو لا يمكن أن يكون فارغا",
       "memberNameInvalid": "يجب أن يبدأ اسم العضو بالألبانوميريك، ويستخدم فقط [A-zA-Z0-9.]",
@@ -393,7 +395,8 @@
       "description": "إضافة أعضاء جدد إلى {{teamName}}",
       "errorEmpty": "أضف عضوًا واحدًا على الأقل",
       "submitOne": "العضو",
-      "submitMany": "إضافة {{count}} أعضاء"
+      "submitMany": "إضافة {{count}} أعضاء",
+      "progress": "جارٍ الإضافة {{current}} من {{count}}..."
     },
     "placeholders": {
       "name": "اسم العضو",

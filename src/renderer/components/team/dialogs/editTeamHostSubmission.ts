@@ -25,7 +25,10 @@ interface EditTeamValues {
   members: TeamProvisioningMemberInput[];
 }
 
-function roster(members: readonly (ResolvedTeamMember | TeamProvisioningMemberInput)[]): string {
+/** Normalized roster identity shared by Edit's saved-source checks. */
+export function hostRosterSnapshot(
+  members: readonly (ResolvedTeamMember | TeamProvisioningMemberInput)[]
+): string {
   return buildEditTeamMemberRosterSnapshot(
     members.map((member) => {
       const configured =
@@ -60,7 +63,7 @@ export function createEditTeamHostSubmission(options: {
           (saved.color ?? '').trim() !== baseline.color.trim() ||
           (baseline.prompt !== undefined &&
             (saved.prompt ?? '').trim() !== baseline.prompt.trim()) ||
-          roster(saved.members) !== roster(baseline.members)
+          hostRosterSnapshot(saved.members) !== hostRosterSnapshot(baseline.members)
         )
           throw new HostTeamOperationError('saved-config-changed', 'not-dispatched');
         return saved;
@@ -96,7 +99,7 @@ export function createEditTeamHostSubmission(options: {
         values.name.trim() === submitted.values.name.trim() &&
         values.description.trim() === submitted.values.description.trim() &&
         values.color.trim() === submitted.values.color.trim() &&
-        roster(values.members) === roster(submitted.values.members)
+        hostRosterSnapshot(values.members) === hostRosterSnapshot(submitted.values.members)
       );
     },
     async submit(values: EditTeamValues): Promise<void> {

@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "取消",
-      "save": "保存"
+      "save": "保存",
+      "savingProgress": "正在保存 {{current}}/{{total}}..."
     },
     "addMemberLockReason": "在团队上线时，使用专用的“添加成员”对话框添加新的队友。",
     "description": "更改团团队名称称、描述和颜色",
     "errors": {
       "changesSavedRefreshFailed": "团队更改已保存，但无法刷新最新视图：{{message}}",
+      "liveRelaunchRequired": "更改 {{names}} 需要重新启动整个团队。请先停止团队，然后再次保存。",
       "liveRenameBlocked": "当团队上线时，现有队友无法重命名。更名：{{names}}",
       "memberNameEmpty": "成员名不能为空",
       "memberNameInvalid": "成员名称必须以字母数字开头，仅使用 [a-zA-Z0-9._-]，最多 128 个字符",
@@ -393,7 +395,8 @@
       "description": "添加新成员至 {{teamName}}",
       "errorEmpty": "请至少添加一名成员",
       "submitOne": "添加成员",
-      "submitMany": "添加 {{count}} 名成员"
+      "submitMany": "添加 {{count}} 名成员",
+      "progress": "正在添加 {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "成员名称",

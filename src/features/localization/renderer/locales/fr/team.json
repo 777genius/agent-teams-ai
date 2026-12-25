@@ -250,12 +250,14 @@
   "editTeam": {
     "actions": {
       "cancel": "Annuler",
-      "save": "Enregistrer"
+      "save": "Enregistrer",
+      "savingProgress": "Enregistrement {{current}} sur {{total}}..."
     },
     "addMemberLockReason": "Utilisez la boîte de dialogue Add member dédiée pour ajouter de nouveaux coéquipiers pendant que l'équipe est en direct.",
     "description": "Modifier le nom, la description et la couleur de l'équipe",
     "errors": {
       "changesSavedRefreshFailed": "Les changements d'équipe ont été enregistrés, mais n'ont pas réussi à rafraîchir la dernière vue : {{message}}",
+      "liveRelaunchRequired": "Modifier {{names}} nécessite de relancer toute l'équipe. Arrêtez l'équipe puis enregistrez à nouveau.",
       "liveRenameBlocked": "Les coéquipiers existants ne peuvent pas être renommés tant que l'équipe est en direct. rebaptisé : {{names}}",
       "memberNameEmpty": "Le nom du membre ne peut pas être vide",
       "memberNameInvalid": "Le nom du membre doit commencer par l'alphanumérique, utiliser seulement [a-zA-Z0-9. -], max 128 caractères",
@@ -393,7 +395,8 @@
       "description": "Ajouter de nouveaux membres à {{teamName}}",
       "errorEmpty": "Ajoutez au moins un membre",
       "submitOne": "Ajouter un membre",
-      "submitMany": "Ajouter {{count}} membres"
+      "submitMany": "Ajouter {{count}} membres",
+      "progress": "Ajout {{current}} sur {{count}}..."
     },
     "placeholders": {
       "name": "nom du membre",
