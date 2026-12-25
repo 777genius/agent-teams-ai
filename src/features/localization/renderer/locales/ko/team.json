@@ -2769,6 +2769,7 @@
     "actions": {
       "openDashboard": "Dashboard를 여십시오",
       "openTeam": "열린 팀",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "이름 *"
     },
     "membersJson": {

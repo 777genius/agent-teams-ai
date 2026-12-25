@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { taskDetailKey, useTaskDetailSession } from '@features/team-task-detail/renderer';
@@ -9,6 +9,7 @@ import {
   selectTeamDataForName,
 } from '@renderer/store/slices/teamSlice';
 import { buildTaskChangeRequestOptions } from '@renderer/utils/taskChangeRequest';
+import { createLogger } from '@shared/utils/logger';
 import { ExternalLink } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -18,11 +19,13 @@ import {
   hasSelectedTargetTeamData,
   shouldKeepGlobalTaskDialogLoading,
 } from './globalTaskDetailDialogLoading';
+import { readOpenTeamDestination } from './globalTaskOpenTeam';
 import { TaskDetailDialog } from './TaskDetailDialog';
 
 import type { TaskDetailIdentity } from '@features/team-task-detail/renderer';
 import type { ResolvedTeamMember, TeamTaskWithKanban } from '@shared/types';
 
+const logger = createLogger('Renderer:GlobalTaskDetailDialog');
 const EMPTY_TARGET_MEMBERS: readonly ResolvedTeamMember[] = [];
 
 /**
@@ -81,6 +84,9 @@ export const GlobalTaskDetailDialog = (): React.JSX.Element | null => {
     globalTaskDetail?.teamName ?? null,
     targetTeamData?.teamName ?? null
   );
+  // Short refusal code of the last failed "Open team"; the dialog stays open and says so.
+  const [openTeamError, setOpenTeamError] = useState<string | null>(null);
+  useEffect(() => setOpenTeamError(null), [identity]);
   const fallbackIdentity = useMemo(() => ({ contextId: '', teamName: '', taskId: '' }), []);
   const surfaceIdRef = useRef(crypto.randomUUID());
   const sessionController = useTaskDetailSession({
@@ -110,21 +116,37 @@ export const GlobalTaskDetailDialog = (): React.JSX.Element | null => {
 
   const handleOpenTeam = useCallback((): void => {
     if (!identity || identity.contextId !== useStore.getState().activeContextId) return;
+    setOpenTeamError(null);
     void (async () => {
-      const destination = await api.teams.getProjectContextView(identity.teamName).catch(() => null);
+      const isCurrent = (): boolean => {
+        const current = useStore.getState();
+        return (
+          current.activeContextId === identity.contextId &&
+          current.globalTaskDetail?.teamName === identity.teamName &&
+          current.globalTaskDetail?.taskId === identity.taskId
+        );
+      };
+      const read = await readOpenTeamDestination(
+        () => api.teams.getProjectContextView(identity.teamName),
+        isCurrent
+      );
+      if (read.kind === 'stale') return;
+      if (read.kind === 'failed') {
+        logger.warn('Open team was refused', { code: read.code });
+        setOpenTeamError(read.code);
+        return;
+      }
+      const { destination } = read;
       const current = useStore.getState();
-      if (
-        current.activeContextId !== identity.contextId ||
-        current.globalTaskDetail?.teamName !== identity.teamName ||
-        current.globalTaskDetail?.taskId !== identity.taskId
-      ) return;
-      if (!destination) return;
       closeGlobalTaskDetail();
       if (destination.state === 'redirect') {
         // The backend verified the physical alias. If its project disappeared
         // from discovery, keep that exact history rather than the sidebar's project.
         const target = resolveVerifiedProjectTaskNavigation(
-          identity.teamName, destination, current.repositoryGroups, current.projects
+          identity.teamName,
+          destination,
+          current.repositoryGroups,
+          current.projects
         );
         openTeamTab(target.teamName, target.projectPath);
       } else {
@@ -193,14 +215,22 @@ export const GlobalTaskDetailDialog = (): React.JSX.Element | null => {
       onRetryRead={retryTaskDetailRead}
       focusCommentId={commentId}
       headerExtra={
-        <button
-          type="button"
-          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)]"
-          onClick={handleOpenTeam}
-        >
-          <ExternalLink size={12} />
-          {t('dialogs.actions.openTeam')}
-        </button>
+        <>
+          {openTeamError ? (
+            <span role="alert" className="text-xs text-red-400">
+              {t('dialogs.actions.openTeamFailed')}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            data-open-team-error={openTeamError ?? undefined}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)]"
+            onClick={handleOpenTeam}
+          >
+            <ExternalLink size={12} />
+            {t('dialogs.actions.openTeam')}
+          </button>
+        </>
       }
     />
   );

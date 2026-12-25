@@ -4684,7 +4684,8 @@ export default interface Resources {
       "actions": {
         "cancel": "Cancel",
         "openDashboard": "Open Dashboard",
-        "openTeam": "Open team"
+        "openTeam": "Open team",
+        "openTeamFailed": "Couldn't open this team. Try again in a moment."
       },
       "membersJson": {
         "hide": "Hide JSON"
