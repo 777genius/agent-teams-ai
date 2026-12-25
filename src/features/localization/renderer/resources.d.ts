@@ -5155,6 +5155,7 @@ export default interface Resources {
         "continuing": "Continuing the previous conversation.",
         "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
         "membersFailed": "Some teammates failed to start. Review the team launch diagnostics.",
+        "queueDropped": "Nothing was started: the launch changed from continuing the conversation to a clean start. Check the note above and launch again.",
         "queued": "Waiting for the stop, then continuing",
         "queuedFresh": "Waiting for the stop, then starting fresh",
         "retryStop": "Retry stop",

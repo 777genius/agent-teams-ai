@@ -1590,6 +1590,7 @@ describe('LaunchTeamDialog', () => {
     'stuck-stop',
     'fresh-while-stopping',
     'gone-while-stopping',
+    'checks-pending',
   ] as const)(
     'Launch continues the latest saved checkpoint without a checkpoint choice (%s)',
     async (outcome) => {
@@ -1826,6 +1827,15 @@ describe('LaunchTeamDialog', () => {
         Array.from(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find((row) =>
           row.parentElement?.textContent?.includes('Start with a clean slate')
         );
+      let releaseChecks: (() => void) | undefined;
+      if (outcome === 'checks-pending')
+        vi.mocked(runProviderPrepareDiagnostics).mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              releaseChecks = () =>
+                resolve({ status: 'ready', warnings: [], details: [], modelResultsById: {} });
+            })
+        );
       if (outcome === 'provider-failed')
         vi.mocked(runProviderPrepareDiagnostics).mockResolvedValue({
           status: 'failed',
@@ -1879,6 +1889,22 @@ describe('LaunchTeamDialog', () => {
           expect(api.teams.replaceMembers).not.toHaveBeenCalled();
           return;
         }
+        if (outcome === 'checks-pending') {
+          // A click passes the same provider block as a queued one: after the checks, never before.
+          expect(plan()).toBe('resume');
+          await act(async () => {
+            launchButton().click();
+            await flush();
+          });
+          expect(operations('team.launch.resume.prepare')).toHaveLength(0);
+          await act(async () => {
+            releaseChecks!();
+            await flush();
+          });
+          await settle();
+          expect(operations('team.launch.resume.prepare')).toHaveLength(1);
+          return;
+        }
         if (outcome === 'provider-failed') {
           // A definite provider failure blocks the resume with its reason; the Host is not asked.
           expect(plan()).toBe('resume');
@@ -1920,6 +1946,14 @@ describe('LaunchTeamDialog', () => {
           const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
           try {
             expect(plan()).toBe('pending');
+            // Settings edited while the stop runs: the choice to start fresh stays available.
+            await act(async () => {
+              teamRosterEditorSectionMock.lastProps.onProviderChange('codex');
+              await flush();
+            });
+            await settle();
+            expect(host.textContent).toContain('You changed the settings, so once it has stopped');
+            expect(freshCheckbox()).toBeDefined();
             await act(async () => {
               launchButton().click();
               await flush();

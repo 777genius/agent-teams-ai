@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 /** Renewals per unchanged draft: bounds model calls when a dialog is left open. */
 export const HOST_PROOF_MAX_RENEWALS = 3;
@@ -29,12 +29,14 @@ export function useHostProofRenewal(input: {
   // Only a proof that was granted since the last renewal and has lapsed again counts: while a
   // renewal's own check is still running there is nothing to renew.
   const generation = `${resetKey}:${count}`;
-  const granted = useRef('');
-  if (Number.isFinite(expiresAt) && expiresAt > Date.now()) granted.current = generation;
+  const [granted, setGranted] = useState('');
+  useEffect(() => {
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
+    const timer = setTimeout(() => setGranted(generation), 0);
+    return () => clearTimeout(timer);
+  }, [expiresAt, generation]);
   const exhausted =
-    count >= HOST_PROOF_MAX_RENEWALS &&
-    !Number.isFinite(expiresAt) &&
-    granted.current === generation;
+    count >= HOST_PROOF_MAX_RENEWALS && !Number.isFinite(expiresAt) && granted === generation;
   // A click is the user's explicit request for a new check; automatic renewals stay bounded so an
   // open dialog never polls the providers forever.
   const renewIfExhausted = useCallback(() => {

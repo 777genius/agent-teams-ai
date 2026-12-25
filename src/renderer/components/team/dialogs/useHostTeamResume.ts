@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import { useStore } from '@renderer/store';
 
@@ -129,6 +130,7 @@ export function useHostTeamResume(input: {
   teamName: string;
   projectPath?: string;
 }) {
+  const { t } = useAppTranslation('team');
   const context = useStore((state) =>
     JSON.stringify([
       state.activeContextId,
@@ -177,6 +179,7 @@ export function useHostTeamResume(input: {
     baseline.current = null;
     setObservation(null);
     setSubmitted(false);
+    setRetryingScope(null);
     setReadError(null);
     setSettledScope(null);
     setRefusedScope(null);
@@ -290,7 +293,8 @@ export function useHostTeamResume(input: {
     waitFailures.current = 0;
     setWaitOutcome(null);
     setRetryingScope(null);
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined)
+      throw failure instanceof Error ? failure : new Error('Team stop failed.');
   }, [input.teamName, retryingScope, scope]);
 
   return {
@@ -399,8 +403,18 @@ export function useHostTeamResume(input: {
         awaitsChecks: (prepareState: string, selectionReady: boolean) =>
           plan === 'resume' &&
           !committed &&
-          selectionReady &&
-          (prepareState === 'idle' || prepareState === 'loading'),
+          (!selectionReady || prepareState === 'idle' || prepareState === 'loading'),
+        /**
+         * Why a queued click was dropped, when the dialog's own reason would mislead: a plan that
+         * changed under it is explained by the note beside the button (nothing else for a stuck
+         * stop), never reported as an edited form or a failed provider.
+         */
+        dropMessage: (reason: string): string | undefined =>
+          plan === 'blocked'
+            ? ''
+            : reason === 'draft-changed' && plan === 'fresh'
+              ? t('launch.hostResume.queueDropped')
+              : undefined,
         /** What a click made now will do once the wait is over; a queued click is kept only while it holds. */
         continues: plan === 'resume' || notice === HOST_LAUNCH_NOTICES.waiting,
         queuedLabel:

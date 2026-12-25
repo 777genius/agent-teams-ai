@@ -1631,7 +1631,8 @@
       "retryStop": "Jaribu tena kusimamisha",
       "waitingEdited": "Mwanachama bado anasimama. Ulibadilisha mipangilio, kwa hivyo akisimama timu itaanza upya bila mazungumzo ya awali.",
       "waitingFresh": "Mwanachama bado anasimama. Zindua sasa, timu itaanza upya mara tu atakaposimama.",
-      "queuedFresh": "Tunasubiri kusimama, kisha tunaanza upya"
+      "queuedFresh": "Tunasubiri kusimama, kisha tunaanza upya",
+      "queueDropped": "Hakuna kilichoanza: uzinduzi umebadilika kutoka kuendeleza mazungumzo hadi kuanza upya. Soma maelezo hapo juu kisha zindua tena."
     }
   },
   "teamImport": {

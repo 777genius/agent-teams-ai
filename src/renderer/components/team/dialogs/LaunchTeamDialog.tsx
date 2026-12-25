@@ -2491,13 +2491,12 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     timeoutMs: queuedLaunchTimeoutMs(1 + membersDrafts.length),
     onCancel: (reason) =>
       setLocalError(
-        reason === 'blocked'
-          ? resume.plan === 'blocked'
-            ? null
-            : (effectivePrepare.message ?? t('launch.prepare.failed'))
-          : reason === 'timeout'
-            ? t('queuedSubmit.timeout')
-            : t('queuedSubmit.draftChanged')
+        resume.dropMessage(reason) ??
+          (reason === 'blocked'
+            ? (effectivePrepare.message ?? t('launch.prepare.failed'))
+            : reason === 'timeout'
+              ? t('queuedSubmit.timeout')
+              : t('queuedSubmit.draftChanged'))
       ),
   });
   const handleSubmitClick = (): void => {
