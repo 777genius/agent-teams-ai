@@ -2,7 +2,7 @@ import type { TeamProvisioningProgress } from '@shared/types';
 
 interface PendingRunState {
   provisioningRuns: Record<string, TeamProvisioningProgress>;
-  currentProvisioningRunIdByTeam: Record<string, string>;
+  currentProvisioningRunIdByTeam: Record<string, string | null>;
 }
 
 export function isPendingProvisioningRunId(runId: string): boolean {
