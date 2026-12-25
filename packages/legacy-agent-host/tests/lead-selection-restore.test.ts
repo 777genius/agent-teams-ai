@@ -62,7 +62,9 @@ async function leadHost(t: TestContext, provider: 'claude' | 'codex',
       },
     });
   };
-  return { f, lead, record, stop, restore, original, checkpoint,
+  const capture = (checkpointId: string) =>
+    owners!.runtime.captureCheckpoint({ binding: lead().binding, checkpointId });
+  return { f, lead, record, stop, capture, restore, original, checkpoint,
     refuseWith: (error: typeof refuse) => { refuse = error; } };
 }
 
@@ -89,11 +91,10 @@ for (const provider of ['claude', 'codex'] as const) {
     f.session().finish(0);
     await eventually(() => h.record()?.inputs[0]?.phase === 'terminal', 'the new turn settles');
     f.session().checkpoint = () => ({ ok: true, value: { history: ['TEST before', 'TEST after'] } });
-    const next = success<{ reference: string }>(await f.rpc('runtime.checkpoint',
-      { memberId: 'lead-id', checkpointId: 'TEST-after-change' }));
+    const next = await h.capture('TEST-after-change');
     await stop();
     await f.restart();
-    success(await f.rpc('runtime.restore', { memberId: 'lead-id', reference: next.reference,
+    success(await f.rpc('runtime.restore', { memberId: 'lead-id', reference: next.reference!,
       expectedGeneration: changed.binding.generation }, 'TEST-ordinary-restore'));
     const resumed = f.contexts.get('lead')!;
     assert.equal(resumed.profile.model, configuration.model, 'a new Host resumes the selected model');
