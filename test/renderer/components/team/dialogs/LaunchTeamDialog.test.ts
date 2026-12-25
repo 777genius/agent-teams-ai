@@ -1859,31 +1859,7 @@ describe('LaunchTeamDialog', () => {
             })
           );
           if (outcome === 'pending') {
-            expect(onClose).not.toHaveBeenCalled();
-            expect(openTeamTab).not.toHaveBeenCalled();
-            expect(launchButton().disabled).toBe(false);
-            expect(host.textContent).toContain('The team is still starting');
-            await act(async () => {
-              render(false);
-              await flush();
-            });
-            await act(async () => {
-              render();
-              await flush();
-            });
-            await settle();
-            expect(onClose).not.toHaveBeenCalled();
-            expect(plan()).toBe('resume');
-            Object.assign(launch.members[0], {
-              status: 'ready',
-              nativeReady: true,
-              usable: true,
-            });
-            await act(async () => {
-              launchButton().click();
-              await flush();
-            });
-            await settle();
+            // A still-starting resume is progress: the dialog hands over to the team page.
             expect(onClose).toHaveBeenCalledTimes(1);
             expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             expect(operations('runtime.restore')).toHaveLength(1);
@@ -1951,8 +1927,10 @@ describe('LaunchTeamDialog', () => {
               await flush();
             });
             await settle();
+            // The accepted resume is still starting, so the dialog hands over to the team page.
             expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
             expect(statusReads()).toBe(readsBeforeCheck + 2);
+            expect(onClose).toHaveBeenCalledTimes(1);
             expect(operations('runtime.restore')).toHaveLength(1);
             expect(operations('team.launch.resume.prepare')).toHaveLength(1);
           } else if (outcome === 'ready') {
@@ -1960,30 +1938,16 @@ describe('LaunchTeamDialog', () => {
             expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             expect(ledger.preparations[0].rosterRevision).toBe('TEST-original-roster');
           } else {
-            expect(launchButton().disabled).toBe(false);
-            const freshChecks = vi.mocked(runProviderPrepareDiagnostics).mock.calls.length;
-            await act(async () => {
-              render(false);
-              await flush();
-            });
-            await act(async () => {
-              render();
-              await flush();
-            });
-            await settle();
-            expect(plan()).toBe('resume');
-            await act(async () => {
-              launchButton().click();
-              await flush();
-            });
-            await settle();
-            expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(freshChecks);
+            // An unknown restore outcome is still in progress: the dialog hands over to the team page.
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             expect(operations('runtime.restore')).toHaveLength(1);
           }
         }
         expect(api.teams.replaceMembers).not.toHaveBeenCalled();
         expect(onLaunch).not.toHaveBeenCalled();
-        if (outcome !== 'ready' && outcome !== 'pending') expect(onClose).not.toHaveBeenCalled();
+        if (!['ready', 'pending', 'unknown', 'late-rejection'].includes(outcome))
+          expect(onClose).not.toHaveBeenCalled();
         expect(
           vi
             .mocked(api.agentBackend.invoke)
