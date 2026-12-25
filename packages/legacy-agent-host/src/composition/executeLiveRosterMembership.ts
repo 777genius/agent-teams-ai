@@ -581,35 +581,38 @@ async function captureFirst(
 }
 
 /**
- * Whether a running team takes this add/remove in place, decided without writing anything: not OpenCode-led, a live
- * lead (or retained targets to retire) and room in the launch history. A change that needs no live step admits.
+ * What a running team does with this add/remove, decided without writing anything: `admit` when it takes the change
+ * in place, `stop-required` when only a stop applies it (OpenCode-led, a change the live path does not support, no
+ * live lead, a full launch history) and `hold` for anything that passes with time or cannot be told.
  */
-export function liveRosterAdmits(
+export function liveRosterAdmission(
   options: LiveRosterExecutionOptions,
   input: { teamId: string; commandId: string; payload: unknown; remainingMs: number }
-): boolean {
+): 'admit' | 'stop-required' | 'hold' {
   try {
+    options.assertCurrent(input.teamId);
     const team = options.teams.get(input.teamId) ?? options.capturedTeams.get(input.teamId);
-    if (!team) return false;
+    if (!team) return 'hold';
     const original = replaceRosterSchema.parse({
       ...replaceRosterPayloadSchema.parse(input.payload),
       commandId: input.commandId,
     });
     const preview = team.owner.nativeRoster.liveMembership().preview(options.profile.principalId, original);
-    if (!preview) return true;
+    if (!preview) return 'stop-required'; // Only exactly one add or remove runs live.
     let openCodeLed = false;
     const selected = selectedLiveLead(options, team, () => {
       openCodeLed = true;
       return undefined;
     });
-    if (openCodeLed) return false;
+    if (openCodeLed) return 'stop-required';
     const targets = targetEntries(options, team, preview.delta.targetId);
-    if (!selected && !(preview.delta.kind === 'remove' && targets.length > 0)) return true;
-    if (preview.delta.kind !== 'remove' && !selected) return false;
+    const retainedRemove = preview.delta.kind === 'remove' && targets.length > 0;
+    if (!selected && !retainedRemove) return 'stop-required'; // No live lead to take it.
     const actual = selected ?? { retained: targets[0]!.retained };
-    return liveRosterLaunchAdmits(options, actual.retained, preview, Date.now() + input.remainingMs);
+    const launch = liveRosterLaunchAdmits(options, actual.retained, preview, Date.now() + input.remainingMs);
+    return launch === 'ok' ? 'admit' : launch === 'full' ? 'stop-required' : 'hold';
   } catch {
-    return false;
+    return 'hold';
   }
 }
 
@@ -735,8 +738,9 @@ export async function executeLiveRosterMembership(
   if (preview.delta.kind !== 'remove' && !selected) return held();
   const actual = selected ?? { retained: targets[0]!.retained };
   // Nothing is written yet: a full launch history refuses this edit and keeps the Team editable.
-  if (!liveRosterLaunchAdmits(options, actual.retained, preview, admittedAt + input.conversation.remainingMs))
-    return parseLiveRosterResponse({ ok: false, code: 'stop-required', outcome: 'rejected' });
+  const launchAdmission = liveRosterLaunchAdmits(options, actual.retained, preview, admittedAt + input.conversation.remainingMs);
+  if (launchAdmission !== 'ok')
+    return parseLiveRosterResponse({ ok: false, code: launchAdmission === 'full' ? 'stop-required' : 'hold', outcome: 'rejected' });
   const retained = createLiveRosterFlight(
     options,
     input,

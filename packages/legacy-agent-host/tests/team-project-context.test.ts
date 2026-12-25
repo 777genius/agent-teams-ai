@@ -291,7 +291,7 @@ test('adding or removing a teammate is refused before the definition is written 
 
 test('a running project copy that takes the change in place gets the add, the removal and a replacement', async t => {
   const dispatched: string[] = [];
-  const f = projectTeamFixture(t, { admitsLiveMembership: () => true, async executeLive(input) {
+  const f = projectTeamFixture(t, { liveMembershipAdmission: () => 'admit', async executeLive(input) {
     dispatched.push(input.commandId); return { ok: false, code: 'hold', outcome: 'unknown' }; } });
   const logical = f.create().record; f.prepare(logical, 'TEST-launch');
   const target = f.target(logical), child = f.child(logical), source = target.team.connection.readRoster();

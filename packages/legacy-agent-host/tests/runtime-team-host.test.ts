@@ -3557,6 +3557,30 @@ test('a live Add to a running OpenCode-led team is refused as not applied before
   assert.deepEqual(await f.roster(), before, 'the Team stays editable and unchanged');
 });
 
+test('a running team admits exactly the live add and remove, and says whether a stop or time is needed otherwise', async t => {
+  const spy = t.mock.method(RuntimeTeamCoordinator.prototype, 'executeLiveRoster');
+  const f = await liveMemberEditFixture(t), { live } = f, before = await f.roster();
+  const warm = await f.command('TEST-admission-warm', f.edit(before, { role: 'Reviewer' }, false), { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(warm.ok, JSON.stringify(warm));
+  const coordinator = spy.mock.calls.at(-1)!.this as RuntimeTeamCoordinator;
+  const teamId = live.selected.teams[0]!.binding.teamId, current = await f.roster();
+  const peers = current.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings }));
+  const admission = (members: unknown[], commandId = 'TEST-admission') => coordinator.operations.liveRosterAdmission(teamId, commandId,
+    { expectedRevision: current.revision, members }, 100_000);
+  assert.equal(admission([...peers, { name: 'carol', role: 'Reviewer' }]), 'admit', 'one add');
+  assert.equal(admission(peers.filter(row => row.name !== 'bob')), 'admit', 'one remove');
+  assert.equal(admission([peers[0]!, { name: 'carol', role: 'Reviewer' }]), 'stop-required', 'a replacement');
+  assert.equal(admission([...peers, { name: 'carol' }, { name: 'dave' }]), 'stop-required', 'two adds');
+  assert.equal(admission([{ ...peers[0]!, role: 'Other' }, ...peers.slice(1), { name: 'carol' }]), 'stop-required', 'an add with a role change');
+  live.contexts[0]!.profile.provider = 'opencode' as never; // the lead of the running team
+  assert.equal(admission([...peers, { name: 'carol' }]), 'stop-required', 'an OpenCode lead');
+  live.contexts[0]!.profile.provider = 'anthropic' as never;
+  assert.equal(admission([...peers, { name: 'carol' }]), 'admit');
+  const pending = await f.capture('TEST-admission-pending', { expectedRevision: current.revision, members: [...peers, { name: 'dave' }] });
+  assert.ok(pending.captureDigest);
+  assert.equal(admission([...peers, { name: 'carol' }], 'TEST-admission-other'), 'hold', 'another change in flight passes with time');
+});
+
 for (const phase of ['published', 'held', 'preparing'] as const)
   test(`a live settings edit interrupted while ${phase} is settled by the next Host`, async t => {
     const f = await liveMemberEditFixture(t), id = 'TEST-interrupted', before = (await f.bob()).settings.model;

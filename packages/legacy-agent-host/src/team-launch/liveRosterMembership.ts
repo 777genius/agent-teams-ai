@@ -279,6 +279,8 @@ export function liveRosterOriginalDefinition(record: LiveLaunchRecord): TeamLaun
 type LiveLaunchAdmission = Pick<LiveLaunchIntent, 'launchId' | 'cutoff' | 'kind' | 'memberId'>;
 /** Everything a new membership row needs from this launch, checked before either journal is written. */
 function assertAdmission(record: LiveLaunchRecord, intent: LiveLaunchAdmission): void {
+  // A full history never frees while the team runs; every other refusal below passes with time.
+  if (transitionCount(record) >= 64) fail('live-roster-launch-history-full');
   if (intent.launchId !== record.definition.launchId || transitionCount(record) >= 64 ||
       intent.cutoff <= Date.now() || intent.cutoff - Date.now() > 170000 ||
       (record.liveMembership ?? []).some(row => ['pending', 'captured', 'held'].includes(row.phase)) ||

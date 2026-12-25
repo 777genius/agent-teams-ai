@@ -1,7 +1,7 @@
 import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 import { readRuntimeSourceOriginals } from './runtimeSourceOriginals.js';
 import type { RuntimeSourceOriginalsInput } from './runtimeSourceOriginalsSchema.js';
-import { executeLiveRosterMembership, liveRosterAdmits } from './executeLiveRosterMembership.js';
+import { executeLiveRosterMembership, liveRosterAdmission as liveRosterAdmissionOf } from './executeLiveRosterMembership.js';
 import type { LiveRosterExecutionOptions, LiveRosterOperation } from './executeLiveRosterMembership.js';
 import { executeRuntimeMemberAction } from './executeRuntimeMemberAction.js';
 import { executeRuntimeLaunch } from './executeRuntimeLaunch.js';
@@ -215,8 +215,8 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
         onProgress: () => context.kick(),
       };
   }
-  function admitsLiveRoster(teamId: string, commandId: string, payload: unknown, remainingMs: number): boolean {
-    return liveRosterAdmits(
+  function liveRosterAdmission(teamId: string, commandId: string, payload: unknown, remainingMs: number) {
+    return liveRosterAdmissionOf(
       liveRosterOptions({ teamId, conversation: { phase: 'capture', remainingMs } }, Date.now()),
       { teamId, commandId, payload, remainingMs }
     );
@@ -685,7 +685,7 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
   }
   return {
     executeLiveRoster,
-    admitsLiveRoster,
+    liveRosterAdmission,
     executeMemberAction,
     executeLaunch,
     captureLaunchModelProbe,

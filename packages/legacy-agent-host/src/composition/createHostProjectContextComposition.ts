@@ -70,8 +70,8 @@ export function createHostProjectContextComposition(options: {
   const definitions = new HostProjectDefinitionEdits({
     ...options, principalId: profile.principalId, registry: () => registry, assertStopped,
     assertNotLaunching: target => contexts.assertDefinitionAdmission(target),
-    admitsLiveMembership: (teamId, commandId, payload, remainingMs) =>
-      options.runtime()?.operations.admitsLiveRoster(teamId, commandId, payload, remainingMs) ?? false,
+    liveMembershipAdmission: (teamId, commandId, payload, remainingMs) =>
+      options.runtime()?.operations.liveRosterAdmission(teamId, commandId, payload, remainingMs) ?? 'hold',
     async executeLive(input) {
       const runtime = options.runtime();
       if (runtime) return runtime.executeLiveRoster(input);
