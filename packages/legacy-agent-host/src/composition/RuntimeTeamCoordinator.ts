@@ -78,7 +78,7 @@ export class RuntimeTeamCoordinator {
   private readonly entries = new Map<string, MemberEntry>();
   private readonly runtime: RuntimeOwner;
   private readonly readRuntimeSiblings: (binding: RuntimeBinding) => RuntimeSessionRecord[];
-  private readonly operations: RuntimeOperations;
+  readonly operations: RuntimeOperations;
   private readonly readViews: ReturnType<typeof createRuntimeTeamReadViews>;
   private readonly interactionControls: HostInteractionControls;
   private readonly launches = new Map<string, TeamLaunchOwner>();
@@ -534,9 +534,6 @@ export class RuntimeTeamCoordinator {
 
   executeLiveRoster(...args: Parameters<RuntimeOperations['executeLiveRoster']>) {
     return this.operations.executeLiveRoster(...args);
-  }
-  admitsLiveRoster(...args: Parameters<RuntimeOperations['admitsLiveRoster']>) {
-    return this.operations.admitsLiveRoster(...args);
   }
   executeMemberAction(...args: Parameters<RuntimeOperations['executeMemberAction']>) {
     return this.operations.executeMemberAction(...args);

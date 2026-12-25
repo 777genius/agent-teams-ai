@@ -358,7 +358,14 @@ export function projectBackendResult(
     }
     return {
       ok: false,
-      code: oneOf(source.code, ['invalid', 'conflict', 'forbidden', 'hold', 'busy', 'stop-required']),
+      code: oneOf(source.code, [
+        'invalid',
+        'conflict',
+        'forbidden',
+        'hold',
+        'busy',
+        'stop-required',
+      ]),
       outcome: oneOf(source.outcome, ['not-dispatched', 'rejected', 'unknown']),
     };
   }
