@@ -14,7 +14,8 @@ import {
 } from '../adapters/providers/OpenCodeReadinessOrigin.js';
 import { capturedMcpSourceCurrent } from '../mcp-catalog/capturedSource.js';
 import { captureLiveRosterMember, liveRosterTargetTeam } from './captureLiveRosterMember.js';
-import { captureTeamAccountRead } from './captureTeamAccountRead.js';
+import type { captureTeamAccountRead } from './captureTeamAccountRead.js';
+import { createLiveRosterFlight, held, runId } from './createLiveRosterFlight.js';
 import { assertCapturedRosterCurrent } from './teamRoster.js';
 import {
   createMemberObservation,
@@ -46,7 +47,6 @@ import type {
   LiveRosterPrivateInput,
   LiveRosterResponse,
   LiveRosterReceipt,
-  LiveRosterPreview,
 } from '../team/liveRosterMembership.js';
 import type { ExpectedLaunchMember } from '../team-launch/contracts.js';
 import type {
@@ -103,7 +103,7 @@ export interface LiveRosterExecutionOptions {
 
 type Captured = Awaited<ReturnType<typeof captureLiveRosterMember>>;
 type Launch = ReturnType<typeof createLiveRosterLaunch>;
-interface Target {
+export interface LiveRosterTarget {
   entry: MemberEntry;
   binding: MemberEntry['binding'];
   retained: RetainedNativeLaunch;
@@ -112,7 +112,7 @@ interface Target {
   provider: MemberEntry['provider'];
   endpoint: MemberEntry['endpoint'];
 }
-interface Flight {
+export interface LiveRosterFlight {
   input: LiveRosterOperation;
   requestDigest: string;
   bindingDigest: string;
@@ -124,7 +124,7 @@ interface Flight {
   original: LiveRosterOriginal;
   receipt: LiveRosterReceipt;
   launch: Launch;
-  targets: Target[];
+  targets: LiveRosterTarget[];
   intent: LiveLaunchIntent;
   cutoff: number;
   continuation: boolean;
@@ -138,13 +138,9 @@ interface Flight {
   readinessCleanup: Map<string, Promise<void>>;
 }
 // A retained receipt never recreates this first-call authority, in this Host or a replacement Host.
-const flights = new WeakMap<RuntimeOwner, Map<string, Flight>>();
-const held = (): never => {
-  throw new TeamOwnerError('hold');
-};
+const flights = new WeakMap<RuntimeOwner, Map<string, LiveRosterFlight>>();
 const equal = (a: unknown, b: unknown) => runtimeDigest(a ?? null) === runtimeDigest(b ?? null);
 const key = (teamId: string, commandId: string) => runtimeDigest({ teamId, commandId });
-const runId = (team: HostedTeam) => team.launchId ?? team.definition.scope.runId;
 const code = (error: unknown): TeamOwnerErrorCode =>
   error instanceof TeamOwnerError ? error.code : 'hold';
 // A capture or a continuation is one operation (simple-owner-checks-plan.md): its nested ports reuse
@@ -173,7 +169,7 @@ const { targetEntries, retireTargetReadiness, closeOriginalTargets, hold, reject
 
 function assertFlight(
   options: LiveRosterExecutionOptions,
-  flight: Flight,
+  flight: LiveRosterFlight,
   fresh = false,
   checkCapture = true
 ): void {
@@ -247,7 +243,7 @@ function selectedLiveLead(
 
 async function prepareModel(
   options: LiveRosterExecutionOptions,
-  flight: Flight,
+  flight: LiveRosterFlight,
   input: LiveRosterOperation,
   op: FlightOperation
 ): Promise<void> {
@@ -333,7 +329,7 @@ async function prepareModel(
 
 async function continueFirst(
   options: LiveRosterExecutionOptions,
-  flight: Flight,
+  flight: LiveRosterFlight,
   input: LiveRosterOperation
 ): Promise<LiveRosterResponse> {
   let op: FlightOperation | undefined;
@@ -518,7 +514,7 @@ async function continueFirst(
 
 async function captureFirst(
   options: LiveRosterExecutionOptions,
-  flight: Flight
+  flight: LiveRosterFlight
 ): Promise<LiveRosterResponse> {
   const op = flightOperation(() => assertFlight(options, flight, true, false), flight.original.assertCurrent,
     () => flight.cutoff);
@@ -577,106 +573,6 @@ async function captureFirst(
   } finally {
     op.end();
   }
-}
-
-function firstFlight(
-  options: LiveRosterExecutionOptions,
-  input: LiveRosterOperation,
-  team: HostedTeam,
-  owner: TeamLiveRosterMembership,
-  preview: LiveRosterPreview,
-  requestDigest: string,
-  selected: { retained: RetainedNativeLaunch; lead?: MemberEntry },
-  targets: Target[],
-  admittedAt: number
-): Flight {
-  if (input.conversation.phase !== 'capture') return held();
-  const retained = selected.retained,
-    teamOwner = team.owner;
-  const sourceCaptureDigest = runtimeDigest(retained.team.capture ?? null);
-  const source = {
-    launchId: runId(retained.team),
-    sourceCaptureDigest,
-    hostIncarnation: options.hostIncarnation,
-    cutoff: admittedAt + input.conversation.remainingMs,
-    assertCurrent() {
-      options.assertCurrent(input.teamId);
-      if (
-        team.owner !== teamOwner ||
-        retained.team.owner !== teamOwner ||
-        (selected.lead && selected.lead.team.owner !== teamOwner) ||
-        runtimeDigest(retained.team.capture ?? null) !== sourceCaptureDigest ||
-        options.retainedLaunches.get(
-          runtimeDigest({ teamId: input.teamId, launchId: runId(retained.team) })
-        ) !== retained
-      )
-        return held();
-    },
-  };
-  const admitted = owner.begin(options.profile.principalId, preview.input, requestDigest, source);
-  if (!admitted.fresh) return held();
-  const original: LiveRosterOriginal = {
-    ...source,
-    principalId: options.profile.principalId,
-    commandId: input.commandId,
-    fingerprint: admitted.record.fingerprint,
-    requestDigest,
-    authorityRevision: admitted.record.liveMembership.authorityRevision,
-  };
-  const launch = retained.launch.liveMembership((callback) =>
-    owner.withOriginal(original, callback)
-  );
-  const selectedMember = launch.inspect(preview.delta.targetId).member;
-  const previous =
-    [...targets].sort(
-      (a, b) => (b.expected.runtimeGeneration ?? -1) - (a.expected.runtimeGeneration ?? -1)
-    )[0]?.expected ?? selectedMember;
-  if (preview.delta.kind === 'remove' && !previous) return held();
-  const intent: LiveLaunchIntent = {
-    commandId: input.commandId,
-    requestDigest,
-    originalFingerprint: admitted.record.fingerprint,
-    authorityRevision: original.authorityRevision,
-    principalId: original.principalId,
-    launchId: source.launchId,
-    sourceCaptureDigest,
-    expectedRevision: preview.input.expectedRevision,
-    hostIncarnation: source.hostIncarnation,
-    cutoff: source.cutoff,
-    kind: preview.delta.kind,
-    memberId: preview.delta.targetId,
-    source: selectedMember,
-    previous,
-  };
-  if (!launch.begin(intent)) return held();
-  return {
-    input: structuredClone(input),
-    requestDigest,
-    bindingDigest: runtimeDigest(input.binding),
-    team,
-    retained,
-    ...(selected.lead
-      ? {
-          lead: selected.lead,
-          withTeamRead: captureTeamAccountRead({
-            entry: selected.lead,
-            principalId: options.profile.principalId,
-            assertCurrent: source.assertCurrent,
-          }),
-        }
-      : {}),
-    owner,
-    original,
-    receipt: admitted.record,
-    launch,
-    targets,
-    intent,
-    cutoff: source.cutoff,
-    continuation: false,
-    openingInvoked: false,
-    closed: new Map(),
-    readinessCleanup: new Map(),
-  };
 }
 
 /** One original full-roster action, with a private first-call capture/continuation and read-only recovery. */
@@ -780,7 +676,7 @@ export async function executeLiveRosterMembership(
   if (!preview) throw new TeamOwnerError('hold');
   if (preview.delta.kind !== 'remove' && !selected) return held();
   const actual = selected ?? { retained: targets[0]!.retained };
-  const retained = firstFlight(
+  const retained = createLiveRosterFlight(
     options,
     input,
     team,
@@ -791,10 +687,8 @@ export async function executeLiveRosterMembership(
     targets,
     admittedAt
   );
-  const map = byCommand ?? new Map<string, Flight>();
+  const map = byCommand ?? new Map<string, LiveRosterFlight>();
   if (!byCommand) flights.set(options.runtime, map);
   map.set(flightKey, retained);
   return options.trackOpening(Promise.resolve().then(() => captureFirst(options, retained)));
 }
-
-export type { Flight as LiveRosterFlight, Target as LiveRosterTarget };
