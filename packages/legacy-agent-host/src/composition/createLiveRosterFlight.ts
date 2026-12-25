@@ -21,6 +21,31 @@ export const held = (): never => {
 };
 export const runId = (team: HostedTeam) => team.launchId ?? team.definition.scope.runId;
 
+/** A Team receipt without its launch row would block every later edit, so the launch admits first. */
+export function liveRosterLaunchAdmits(
+  options: LiveRosterExecutionOptions,
+  retained: RetainedNativeLaunch,
+  preview: LiveRosterPreview,
+  cutoff: number
+): boolean {
+  const owner = retained.team.owner;
+  try {
+    retained.launch
+      .liveMembership((read) =>
+        owner.withLaunchAuthority(options.profile.principalId, 'control', read)
+      )
+      .assertAdmission({
+        launchId: runId(retained.team),
+        cutoff,
+        kind: preview.delta.kind,
+        memberId: preview.delta.targetId,
+      });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** One fresh receipt and launch intent; a retained receipt never recreates this first-call authority. */
 export function createLiveRosterFlight(
   options: LiveRosterExecutionOptions,
@@ -91,7 +116,14 @@ export function createLiveRosterFlight(
     source: selectedMember,
     previous,
   };
-  if (!launch.begin(intent)) return held();
+  try {
+    if (!launch.begin(intent)) return held();
+  } catch (error) {
+    // The launch journal refused its row (for example its size budget): nothing else was started.
+    if (!launch.inspect(intent.memberId).history.some((row) => row.intent.commandId === intent.commandId))
+      owner.rejectReleased(original, 'hold');
+    throw error;
+  }
   return {
     input: structuredClone(input),
     requestDigest,

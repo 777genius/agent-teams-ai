@@ -298,7 +298,14 @@ function observeLiveRuntimeEntry(
     scope = structuredClone(team.definition.scope),
     sourceCapture = structuredClone(team.capture);
   const target = ports.hostedTeam(team, capture.member, initial, receipt.revision);
-  const definition = structuredClone(target.definition);
+  // Restart and Resume move this wrapper's own delivery; readOriginal proves that selection.
+  const targetDefinition = () => ({
+    ...target.definition,
+    members: target.definition.members.map(
+      ({ delivery: _delivery, launchPolicy: _launchPolicy, ...member }) => member
+    ),
+  });
+  const definition = structuredClone(targetDefinition());
   const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName, {
     createNamespace: false,
   });
@@ -313,7 +320,7 @@ function observeLiveRuntimeEntry(
       if (
         team.owner !== owner ||
         target.owner !== owner ||
-        !isDeepStrictEqual(target.definition, definition) ||
+        !isDeepStrictEqual(targetDefinition(), definition) ||
         !isDeepStrictEqual(team.definition.scope, scope) ||
         !isDeepStrictEqual(team.capture, sourceCapture) ||
         !retained ||

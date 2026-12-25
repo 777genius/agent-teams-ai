@@ -3243,7 +3243,8 @@ async function liveMemberEditFixture(t: TestContext, failing: Record<string, Clo
     assert.equal((await live.rpc('runtime.open', { memberId }) as { ok: boolean }).ok, true);
   const roster = async () => (await live.rpc('team.roster.read', {}) as { value: TeamRosterConfiguration }).value;
   const bob = async () => (await roster()).members.find(row => row.memberId === 'bob-id')!;
-  const edit = (value: TeamRosterConfiguration, settings: { model?: string; role?: string }, relaunch = true) => ({
+  const edit = (value: TeamRosterConfiguration, settings: { model?: string; role?: string;
+    providerId?: 'codex'; isolation?: 'worktree' }, relaunch = true) => ({
     expectedRevision: value.revision,
     members: value.members.filter(row => row.role !== 'lead')
       .map(row => ({ name: row.name, ...row.settings, ...(row.name === 'bob' ? settings : {}) })),
@@ -3400,6 +3401,79 @@ test('a live settings edit whose failed target never confirms closure stays held
   assert.equal(result.liveRosterPending.phase, 'held');
   assert.equal(f.live.sessions[0]!.closeCalls, 0);
 });
+
+test('a live settings edit refused while preparing keeps the member running and the team editable', async t => {
+  const f = await liveMemberEditFixture(t), before = await f.bob(), opens = f.live.opens();
+  // Neither a worktree outside a repository nor a provider without a recipe starts any effect.
+  for (const [name, settings] of Object.entries({ worktree: { isolation: 'worktree' as const },
+    provider: { providerId: 'codex' as const, model: 'TEST-codex' } })) {
+    const refused = await f.command('TEST-early-' + name, f.edit(await f.roster(), settings),
+      { phase: 'capture', remainingMs: 100_000 });
+    assert.equal(!refused.ok && refused.outcome, 'rejected', name + ': ' + JSON.stringify(refused));
+    assert.deepEqual(await f.bob(), before);
+  }
+  assert.equal(f.live.sessions[1]!.closeCalls, 0); assert.equal(f.live.opens(), opens);
+  const role = await f.command('TEST-role-after-refusal', f.edit(await f.roster(), { role: 'Reviewer' }, false),
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(role.ok && 'value' in role, JSON.stringify(role));
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+  const captured = await f.capture('TEST-after-refusal', payload);
+  const saved = await f.resume('TEST-after-refusal', payload, captured.captureDigest);
+  assert.ok(saved.ok && 'value' in saved, JSON.stringify(saved));
+  assert.equal(f.live.contexts.at(-1)!.profile.model, 'TEST-new-model');
+});
+
+test('a full launch history refuses a live settings edit before the Team journal', async t => {
+  const f = await liveMemberEditFixture(t);
+  const store = new TeamOwnerStore(f.live.root, f.live.selected.teams[0]!.binding.teamName);
+  const receipts = () => store.fenced(() => store.read<OwnerState>('state.json')!.rosterCommands?.length ?? 0);
+  // Refused preparations stay in the launch history, so they fill its finite budget.
+  for (let index = 0; index < 64; index++) {
+    const refused = await f.command('TEST-fill-' + index, f.edit(await f.roster(), { providerId: 'codex' }),
+      { phase: 'capture', remainingMs: 100_000 });
+    assert.equal(!refused.ok && refused.outcome, 'rejected', JSON.stringify(refused));
+  }
+  assert.equal(receipts(), 64);
+  const full = await f.command('TEST-full', f.edit(await f.roster(), { model: 'TEST-new-model' }),
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.deepEqual(full, { ok: false, code: 'hold', outcome: 'rejected' });
+  assert.equal(receipts(), 64, 'the refused edit leaves no Team receipt');
+  assert.equal(f.live.sessions[1]!.closeCalls, 0);
+  const role = await f.command('TEST-role-after-full', f.edit(await f.roster(), { role: 'Reviewer' }, false),
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(role.ok && 'value' in role, JSON.stringify(role));
+});
+
+for (const phase of ['published', 'held', 'preparing'] as const)
+  test(`a live settings edit interrupted while ${phase} is settled by the next Host`, async t => {
+    const f = await liveMemberEditFixture(t), id = 'TEST-interrupted', before = (await f.bob()).settings.model;
+    const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+    const captured = await f.capture(id, payload);
+    const refuse = (method: 'complete' | 'hold' | 'publishTarget' | 'rejectReleased') =>
+      t.mock.method(TeamLiveRosterMembership.prototype, method, () => { throw new Error('TEST Host interrupted'); });
+    const refused = phase === 'preparing' ? [refuse('publishTarget'), refuse('rejectReleased'), refuse('hold')]
+      : [refuse('complete'), ...(phase === 'published' ? [refuse('hold')] : [])];
+    await f.resume(id, payload, captured.captureDigest);
+    refused.forEach(row => { row.mock.restore(); });
+    const store = new TeamOwnerStore(f.live.root, f.live.selected.teams[0]!.binding.teamName);
+    const durable = () => store.fenced(() => store.read<OwnerState>('state.json')!)
+      .rosterCommands!.find(row => row.commandId === id)!.liveMembership!.phase;
+    assert.equal(durable(), phase);
+    await f.live.restart();
+    const opens = f.live.opens();
+    const role = await f.command('TEST-role-after-interruption', f.edit(await f.roster(), { role: 'Reviewer' }, false),
+      { phase: 'capture', remainingMs: 100_000 });
+    assert.ok(role.ok && 'value' in role, JSON.stringify(role));
+    assert.equal(durable(), phase === 'preparing' ? 'rejected' : 'completed');
+    assert.equal((await f.bob()).settings.model, phase === 'preparing' ? before : 'TEST-new-model');
+    const read = await f.command(id, payload, { phase: 'read' });
+    assert.equal(read.ok, phase !== 'preparing', JSON.stringify(read));
+    assert.equal(f.live.opens(), opens, 'settlement opens nothing');
+    await f.restartBob('TEST-restart-after-interruption');
+    await eventually(() => f.live.opens() === opens + 1, 'Restart remains available');
+    assert.equal(f.live.contexts.at(-1)!.profile.model,
+      phase === 'preparing' ? f.live.contexts[1]!.profile.model : 'TEST-new-model');
+  });
 
 function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<typeof fixture>>,
   coordinator: RuntimeTeamCoordinator, isCurrent: () => boolean): void {

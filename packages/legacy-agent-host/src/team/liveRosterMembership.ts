@@ -638,7 +638,10 @@ export class TeamLiveRosterMembership {
 
   complete(source: LiveRosterOriginal): LiveRosterResponse {
     return this.update(source, (record) => {
-      if (record.phase !== 'published') throw new TeamOwnerError('hold');
+      // A published update keeps its settings, so its proved release also ends a held outcome.
+      if (record.phase !== 'published' &&
+          !(record.phase === 'held' && record.publication && record.delta.kind === 'update'))
+        throw new TeamOwnerError('hold');
       record.phase = 'completed';
     });
   }

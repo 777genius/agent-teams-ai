@@ -15,7 +15,7 @@ import {
 import { capturedMcpSourceCurrent } from '../mcp-catalog/capturedSource.js';
 import { captureLiveRosterMember, liveRosterTargetTeam } from './captureLiveRosterMember.js';
 import type { captureTeamAccountRead } from './captureTeamAccountRead.js';
-import { createLiveRosterFlight, held, runId } from './createLiveRosterFlight.js';
+import { createLiveRosterFlight, held, runId, liveRosterLaunchAdmits } from './createLiveRosterFlight.js';
 import { assertCapturedRosterCurrent } from './teamRoster.js';
 import {
   createMemberObservation,
@@ -25,7 +25,7 @@ import {
 import { sameProfileDigestPair } from '../management/commandIdentity.js';
 import { runtimeCaptureSourceSchema } from './runtimeCaptureSource.js';
 import { createLiveRosterCleanup } from './transitionRuntimeMember.js';
-import { settleUncontinuedLiveRoster } from './settleUncontinuedLiveRoster.js';
+import { settleColdLiveRosterUpdate, settleUncontinuedLiveRoster } from './settleUncontinuedLiveRoster.js';
 import {
   attachMemberModelReadiness,
   prepareTeamModelReadiness,
@@ -130,6 +130,8 @@ export interface LiveRosterFlight {
   continuation: boolean;
   settling?: boolean;
   openingInvoked: boolean;
+  /** The interrupted capture may still own a process, worktree or artifact. */
+  unsettled?: boolean;
   captured?: Captured;
   entry?: MemberEntry;
   probe?: { commandId: string; context: string };
@@ -562,6 +564,7 @@ async function captureFirst(
       intent: flight.intent,
       launch: flight.launch,
       ...(previousWorktree ? { previousWorktree } : {}),
+      unsettled: (value) => { flight.unsettled = value; },
       assertCurrent: op.current,
       assertOriginal: op.original,
       withAuthority: (callback) => flight.owner.withOriginal(flight.original, callback),
@@ -569,8 +572,9 @@ async function captureFirst(
     withPhysicalChecks(() => assertFlight(options, flight, true)); // The closing check.
     flight.owner.captured(flight.original, flight.captured.view);
     return parseLiveRosterResponse({ ok: true, liveRosterCapture: flight.captured.view });
-  } catch {
-    return hold(flight);
+  } catch (error) {
+    // The current member still runs with its saved settings, so a finite refusal keeps them.
+    return flight.intent.kind === 'update' ? rejectReleased(options, flight, error) : hold(flight);
   } finally {
     op.end();
   }
@@ -611,6 +615,8 @@ export async function executeLiveRosterMembership(
     return held();
   const owner = team.owner.nativeRoster.liveMembership(),
     requestDigest = digest({ commandId: input.commandId, payload: input.payload });
+  if (['read', 'capture'].includes(input.conversation.phase))
+    settleColdLiveRosterUpdate(options, team, owner);
   const known = owner.lookup(options.profile.principalId, original, requestDigest);
   const flightKey = key(input.teamId, input.commandId),
     byCommand = flights.get(options.runtime);
@@ -686,6 +692,9 @@ export async function executeLiveRosterMembership(
   if (!preview) throw new TeamOwnerError('hold');
   if (preview.delta.kind !== 'remove' && !selected) return held();
   const actual = selected ?? { retained: targets[0]!.retained };
+  // Nothing is written yet: a full launch history refuses this edit and keeps the Team editable.
+  if (!liveRosterLaunchAdmits(options, actual.retained, preview, admittedAt + input.conversation.remainingMs))
+    return parseLiveRosterResponse({ ok: false, code: 'hold', outcome: 'rejected' });
   const retained = createLiveRosterFlight(
     options,
     input,

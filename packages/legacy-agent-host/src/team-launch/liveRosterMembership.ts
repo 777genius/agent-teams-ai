@@ -276,6 +276,19 @@ export function liveRosterOriginalDefinition(record: LiveLaunchRecord): TeamLaun
   return definition;
 }
 
+type LiveLaunchAdmission = Pick<LiveLaunchIntent, 'launchId' | 'cutoff' | 'kind' | 'memberId'>;
+/** Everything a new membership row needs from this launch, checked before either journal is written. */
+function assertAdmission(record: LiveLaunchRecord, intent: LiveLaunchAdmission): void {
+  if (intent.launchId !== record.definition.launchId || transitionCount(record) >= 64 ||
+      intent.cutoff <= Date.now() || intent.cutoff - Date.now() > 170000 ||
+      (record.liveMembership ?? []).some(row => ['pending', 'captured', 'held'].includes(row.phase)) ||
+      record.memberActions?.some(row => !['selected', 'refused'].includes(row.phase)))
+    fail('live-roster-launch-admission');
+  if (intent.kind !== 'remove' && record.definition.members.length >= 256 &&
+      !record.definition.members.some(member => member.memberId === intent.memberId))
+    fail('live-roster-member-budget');
+}
+
 /** Same launch file and caller's original Team fence. This helper never observes or opens Runtime. */
 export function createLiveRosterLaunch(journal: LiveLaunchJournal) {
   const read = (commandId: string) => {
@@ -315,6 +328,10 @@ export function createLiveRosterLaunch(journal: LiveLaunchJournal) {
       });
     }),
     read: (commandId: string) => journal.authorized(() => structuredClone(read(commandId).row)),
+    assertAdmission: (intent: LiveLaunchAdmission) => journal.authorized(() => {
+      const record = journal.read(); validateLiveRosterLaunch(record);
+      assertAdmission(record, intent);
+    }),
     begin(raw: LiveLaunchIntent): boolean {
       intentSchema.parse(raw);
       const intent = structuredClone(raw);
@@ -325,14 +342,9 @@ export function createLiveRosterLaunch(journal: LiveLaunchJournal) {
           if (previous.fingerprint !== digest(intent)) fail('live-roster-launch-conflict');
           return false;
         }
-        if (intent.launchId !== record.definition.launchId || transitionCount(record) >= 64 ||
-            intent.cutoff <= Date.now() || intent.cutoff - Date.now() > 170000 ||
-            (record.liveMembership ?? []).some(row => ['pending', 'captured', 'held'].includes(row.phase)) ||
-            record.memberActions?.some(row => !['selected', 'refused'].includes(row.phase)) ||
-            !same(record.definition.members.find(member => member.memberId === intent.memberId), intent.source))
+        assertAdmission(record, intent);
+        if (!same(record.definition.members.find(member => member.memberId === intent.memberId), intent.source))
           fail('live-roster-launch-admission');
-        if (intent.kind !== 'remove' && !intent.source && record.definition.members.length >= 256)
-          fail('live-roster-member-budget');
         record.liveMembership = [...(record.liveMembership ?? []), { intent: structuredClone(intent),
           fingerprint: digest(intent), phase: 'pending' }];
         write(record); return true;
@@ -423,9 +435,9 @@ export function createLiveRosterLaunch(journal: LiveLaunchJournal) {
         const { record, row } = read(commandId);
         const member = record.members.find(value => value.memberId === row.intent.memberId);
         const attempt = member?.attempts.at(-1);
-        if (row.phase !== 'selected' || attempt?.attemptId !== `live-${digest(commandId)}`)
-          fail('live-roster-failed-attempt');
-        if (attempt.claimed) return;
+        if (row.phase !== 'selected' || !attempt) fail('live-roster-failed-attempt');
+        // A later Restart already replaced this attempt, or its claim keeps its own outcome.
+        if (attempt.attemptId !== `live-${digest(commandId)}` || attempt.claimed) return;
         attempt.status = 'failed'; attempt.reason = 'preparation-unavailable'; attempt.noAllocation = true;
         write(record);
       });

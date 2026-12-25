@@ -63,6 +63,7 @@ import {
   validateCapturedRuntimeMcpRecipe,
   prepareCapturedRuntimeLauncher,
 } from './capturedRuntimeMcpRecipes.js';
+import { readCodexMcpCatalog } from '../adapters/providers/readCodexMcpCatalog.js';
 import { captureRecipeLauncherSourceSelection } from './captureRuntimeProcessOrigin.js';
 import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
 import type { JsonValue } from '../contracts.js';
@@ -101,6 +102,8 @@ export async function captureLiveRosterMember(options: {
   intent: LiveLaunchIntent;
   launch: ReturnType<typeof createLiveRosterLaunch>;
   previousWorktree?: OwnedWorktreeBinding;
+  /** True while a failure could leave a process, worktree or artifact without its release proof. */
+  unsettled(value: boolean): void;
   assertCurrent(): void;
   assertOriginal(): void;
   withAuthority<T>(callback: () => T): T;
@@ -246,6 +249,7 @@ export async function captureLiveRosterMember(options: {
   );
   let resolvedTemplate = template;
   if (selectedSource && sourceOwner) {
+    options.unsettled(true);
     const preparing = (sourceOwner.prepareRecipeSelection ?? held()).call(
       sourceOwner,
       selectedSource,
@@ -255,6 +259,7 @@ export async function captureLiveRosterMember(options: {
       stableSource = (await preparing.result).assertCurrent;
     } finally {
       if (!(await preparing.settlement).confirmed) return held();
+      options.unsettled(false);
     }
     current();
     resolvedTemplate = (sourceOwner.resolvePreparedRecipe ?? held()).call(
@@ -322,6 +327,7 @@ export async function captureLiveRosterMember(options: {
       ...(previous ? { previous } : {}),
     });
     withPhysicalChecks(current); // Journal write after an await: a closing check.
+    options.unsettled(true);
     launch.plan(intent.commandId, plan);
     const binding = await materializeWorktree(plan, git, {
       // Each worktree effect closes with a physical check, never with the capture's verdict.
@@ -368,6 +374,8 @@ export async function captureLiveRosterMember(options: {
         })[1]!;
   const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName);
   let launcher: Awaited<ReturnType<typeof prepareCapturedRuntimeLauncher>> | undefined;
+  // A planned worktree stays unsettled until the whole capture is complete.
+  const processUnsettled = (value: boolean) => options.unsettled(value || !!worktree);
   const references = await prepareCapturedRuntimeMcpRecipes({
     store,
     commandId: intent.commandId,
@@ -377,10 +385,25 @@ export async function captureLiveRosterMember(options: {
     profileIdentity: () => baseProof,
     processOrigin: readProcessOrigin,
     captureRuntimeTransport: reference => options.captureRuntimeTransport?.(reference),
+    beforeArtifact: () => options.unsettled(true),
+    readCatalog: async (...args) => {
+      processUnsettled(true);
+      try {
+        const catalog = await readCodexMcpCatalog(...args);
+        processUnsettled(false);
+        return catalog;
+      } catch (error) {
+        // The catalog reader names an unconfirmed stop; every other failure ended its process.
+        if (!options.retainedWindowsLaunch && !(error instanceof Error &&
+            error.message === 'codex.mcp.cleanup-unconfirmed')) processUnsettled(false);
+        throw error;
+      }
+    },
     ...(options.retainedWindowsLaunch
       ? {
           retainedWindowsLaunch: options.retainedWindowsLaunch,
           prepareLauncher: async (_recipe, check) => {
+            processUnsettled(true);
             launcher = await prepareCapturedRuntimeLauncher({
               source: launcherSource,
               identity,
@@ -389,6 +412,7 @@ export async function captureLiveRosterMember(options: {
               assertPreparing: check,
               parentDeadlineMs: intent.cutoff,
             });
+            processUnsettled(false);
           },
           preparedLauncher: () => {
             launcher?.assertCurrent();

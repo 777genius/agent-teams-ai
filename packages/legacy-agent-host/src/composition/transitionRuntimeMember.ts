@@ -462,11 +462,13 @@ export function createLiveRosterCleanup(ports: {
         options.onProgress();
         return result;
       }
-      // A completed immutable capture is the original finite preparation boundary. Interrupted
+      // A completed immutable capture is the original finite preparation boundary. An update that
+      // failed before any worktree, process or artifact also changed nothing; an interrupted
       // worktree/MCP capture has no equivalent release proof and deliberately remains held.
-      if (!flight.captured) return hold(flight);
-      const result = flight.owner.rejectReleased(flight.original, code(error));
+      if (!flight.captured && (flight.intent.kind !== 'update' || flight.unsettled)) return hold(flight);
+      // Launch first, as settlement does: a Team refusal must never leave an open launch row.
       flight.launch.rejectReleased(flight.original.commandId);
+      const result = flight.owner.rejectReleased(flight.original, code(error));
       options.onProgress();
       return result;
     } catch {
