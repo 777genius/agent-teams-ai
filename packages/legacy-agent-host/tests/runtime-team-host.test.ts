@@ -3355,6 +3355,10 @@ test('a failed start after a live settings edit keeps the new settings, a failed
   assert.equal((await f.bob()).settings.model, 'TEST-broken-model');
   assert.equal((await f.launch()).members.find(row => row.memberId === 'bob-id')!.attempt.status, 'failed');
   assert.equal(f.live.sessions[0]!.closeCalls, 0);
+  // A later edit moves the Team revision; Restart still follows this member's own lineage.
+  const later = await f.command('TEST-later-role', f.edit(await f.roster(), { role: 'Reviewer' }, false),
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(later.ok && 'value' in later, JSON.stringify(later));
   const opens = f.live.opens();
   delete failing['TEST-broken-model'];
   await f.restartBob('TEST-restart-after-failure');
@@ -3364,6 +3368,27 @@ test('a failed start after a live settings edit keeps the new settings, a failed
   const fixed = await f.resume('TEST-fixed-update', again, next.captureDigest);
   assert.ok(fixed.ok && 'value' in fixed, JSON.stringify(fixed));
   assert.equal(f.live.contexts.at(-1)!.profile.model, 'TEST-working-model');
+});
+
+test('a live settings edit that never reached its native claim is retried from the saved settings', async t => {
+  const f = await liveMemberEditFixture(t), opens = f.live.opens();
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' }), id = 'TEST-unclaimed-update';
+  const captured = await f.capture(id, payload);
+  const start = t.mock.method(TeamLaunchOwner.prototype, 'startMember', () => {
+    throw new Error('TEST start refused before its claim');
+  });
+  const saved = await f.resume(id, payload, captured.captureDigest);
+  start.mock.restore();
+  assert.ok(saved.ok && 'value' in saved, JSON.stringify(saved));
+  assert.equal(f.live.opens(), opens);
+  const current = await f.launch(), attempt = current.members.find(row => row.memberId === 'bob-id')!.attempt;
+  assert.equal(attempt.status, 'failed'); assert.equal(attempt.noAllocation, true);
+  const retried = await f.live.rpc('team.launch.retry', { launchId: current.launchId,
+    rosterRevision: current.rosterRevision, attemptId: 'TEST-retry-attempt', memberIds: ['bob-id'],
+    expectedAttemptId: attempt.attemptId }, { commandId: 'TEST-retry' }) as { ok: boolean };
+  assert.equal(retried.ok, true, JSON.stringify(retried));
+  await eventually(() => f.live.opens() === opens + 1, 'Retry opens the saved settings');
+  assert.equal(f.live.contexts.at(-1)!.profile.model, 'TEST-new-model');
 });
 
 test('a live settings edit whose failed target never confirms closure stays held', async t => {

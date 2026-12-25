@@ -128,7 +128,10 @@ export function createHostDefinitionEdits(options: Options) {
     };
   }
   /** The Host restarts an edited member only under its live, non-OpenCode lead. */
-  async function restartsLiveMember({ handle, configuration }: Awaited<ReturnType<typeof capture>>) {
+  async function restartsLiveMember({
+    handle,
+    configuration,
+  }: Awaited<ReturnType<typeof capture>>) {
     const lead = configuration.members.find((row) => row.role === 'lead');
     if (!lead || configuration.savedSettings?.providerId === 'opencode') return false;
     // The settings are already saved: an unavailable launch only withholds the restart notice.

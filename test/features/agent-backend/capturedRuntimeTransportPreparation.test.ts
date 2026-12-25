@@ -182,7 +182,8 @@ it.each(['live', 'stopped', 'foreign-change'] as const)(
       revision: 'd'.repeat(64), profileId: 'TEST-' + grant.runtimeId, configRevision: 'TEST-base', sourceKind: 'captured' } };
     return { ok: true, value: null };
   });
-  const roster = { revision: 'c'.repeat(64), members: [
+  const roster: { revision: string; members: JsonValue[]; removedMembers: JsonValue[]; savedSettings: JsonValue } = {
+    revision: 'c'.repeat(64), members: [
     { memberId: 'TEST-lead', name: 'captain', role: 'lead', settings: {} },
     { memberId: 'TEST-member', name: 'worker', role: 'member', settings: { providerId: 'anthropic' } },
     { memberId: 'TEST-peer', name: 'peer', role: 'member', settings: {} },
@@ -194,15 +195,17 @@ it.each(['live', 'stopped', 'foreign-change'] as const)(
         status: live ? 'pending-bootstrap' : 'failed', nativeReady: live, usable: false, controlAvailable: live,
         noAllocation: false, reason: live ? 'opening' : 'stopped' } }] };
   const original = { ...f.view, rosterRevision: roster.revision, rows: [{ ...f.view.rows[0]!, memberId: 'TEST-lead',
-    provider: 'claude', source: { sourceId: 'a'.repeat(64), revision: 'b'.repeat(64) } }] };
+    provider: 'claude' }] };
   f.request.mockImplementation(async (_handle, command): Promise<JsonValue> => {
     if (command.method === 'team.roster.read') return { ok: true, value: structuredClone(roster) };
     if (command.runtimeSourceOriginals) return { ok: true, value: null, runtimeSourceOriginals: original };
     if (command.method === 'team.launch.read') return { ok: true, value: launch };
     throw new Error('TEST unexpected request ' + command.method);
   });
-  const command = { ...f.command, method: 'team.roster.replace', payload: { expectedRevision: roster.revision,
-    members: [{ name: 'worker', providerId: 'codex' }, { name: 'peer', ...(mode === 'foreign-change' ? { model: 'TEST-other' } : {}) }],
+  const peer: JsonValue = mode === 'foreign-change' ? { name: 'peer', model: 'TEST-other' } : { name: 'peer' };
+  const members: JsonValue[] = [{ name: 'worker', providerId: 'codex' }, peer];
+  const command: BoundBackendCommand = { ...f.command, method: 'team.roster.replace', payload: {
+    expectedRevision: roster.revision, members,
     memberSettingsRelaunch: { memberName: 'worker', targetKind: 'member', expectedFingerprint: 'e'.repeat(64),
       expectedTeamSettingsFingerprint: roster.revision, baseline: ['captain', 'worker', 'peer'].map(memberName =>
         ({ memberName, expectedFingerprint: 'e'.repeat(64) })), model: null, effort: null } } };
