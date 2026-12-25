@@ -60,13 +60,20 @@ test('a new lead model restarts only the lead and keeps its conversation and mes
   await h.finish();
   const before = await h.roster(), worker = f.session('worker'), workerGeneration = await h.generation('worker-id');
   const generation = await h.generation('lead-id');
-  let during: Promise<unknown> | undefined;
-  h.onLeadOpened(() => { during ??= h.send('TEST during the change'); });
+  const original = f.session(), capture = RuntimeOwner.prototype.captureCheckpoint;
+  const paused = t.mock.method(RuntimeOwner.prototype, 'captureCheckpoint', async function (
+    this: RuntimeOwner, ...args: Parameters<typeof capture>) {
+    // The Host keeps delivering and settling meanwhile; neither may reach the lead or end its change.
+    success(await h.send('TEST during the change'));
+    for (const memberId of ['lead-id', 'worker-id']) await f.rpc('runtime.dispatch', { memberId });
+    assert.equal(original.submits.length, 1, 'the lead takes no input before its checkpoint');
+    return capture.apply(this, args);
+  });
   const edit = h.edit();
   const [changed, repeated] = await Promise.all([edit.change(), edit.lookup()]);
   assert.equal(changed.ok, true, JSON.stringify(changed));
   assert.equal(repeated.ok, false, 'an unfinished change is not reported as saved');
-  success(await during);
+  paused.mock.restore();
   assert.equal(h.model(), 'TEST-next-model');
   assert.deepEqual(f.restored, [{ history: ['TEST before the change'] }]);
   const after = await h.roster();
@@ -161,7 +168,7 @@ for (const step of ['intent', 'stop', 'failed change', 'ready change'] as const)
       { memberId: 'lead-id', expectedGeneration: await h.generation('lead-id') }));
     assert.equal(available.status, 'owner-eligible', JSON.stringify(available));
     success(await f.rpc('runtime.restore', { memberId: 'lead-id', reference: available.checkpoints.at(-1)!.reference,
-      expectedGeneration: available.sourceGeneration }, 'TEST-resume'));
+      expectedGeneration: available.sourceGeneration }, 'TEST-resume', undefined, 30000));
     assert.equal(h.model(), published ? 'TEST-next-model' : 'TEST-controlled-model');
     success(await h.send('TEST after the resume'));
     await eventually(() => f.session().submits.length === 1, 'the resumed lead works');

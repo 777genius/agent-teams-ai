@@ -285,6 +285,7 @@
       "description": "Maelezo",
       "name": "Jina"
     },
+    "leadRestartWarning": "Kuhifadhi kutamwanzisha upya kiongozi ili kutumia modeli au effort mpya. Michakato ya wanatimu itaendelea. Programu ikifungwa kabla kiongozi hajawa tayari, mipangilio ya awali itabaki.",
     "leadTeamRelaunchWarning": "Kuhifadhi kutasimamisha na kuzindua upya timu nzima ili kutumia modeli au effort mpya ya kiongozi. Kila wakala ataanza mazungumzo mapya. Kazi na ujumbe kwenye ubao zitabaki.",
     "memberTeamRelaunchWarning": "Kuhifadhi kutasimamisha na kuzindua upya timu nzima ili kutumia mipangilio mipya ya mwanachama huyu. Kila wakala ataanza mazungumzo mapya. Kazi na ujumbe kwenye ubao zitabaki.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Kiongozi anafanya kazi sasa. Jaribu tena atakapokuwa huru.",
+      "leadRestartRolledBack": "Kiongozi hakuanza kwa mipangilio mipya, kwa hiyo ile ya awali imebaki. Ikiwa kiongozi amesimama, mwanzishe tena.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

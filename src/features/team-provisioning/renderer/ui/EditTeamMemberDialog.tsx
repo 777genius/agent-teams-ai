@@ -149,6 +149,7 @@ export const EditTeamMemberDialog = ({
   const impact = deriveMemberSettingsSaveImpact({
     member: baseline,
     proposedProviderId: settings.providerId,
+    proposedModel: settings.model,
     isTeamAlive,
     leadProviderId,
     isMixedTeam,
@@ -297,7 +298,7 @@ export const EditTeamMemberDialog = ({
     }
     if (result.effect === 'lead_restart_rolled_back') {
       resetIdentity();
-      setError(t('editTeam.errors.saveFailed'));
+      setError(t('editTeam.hostErrors.leadRestartRolledBack'));
       return;
     }
     resetIdentity();

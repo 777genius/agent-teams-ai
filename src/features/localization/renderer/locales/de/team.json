@@ -285,6 +285,7 @@
       "description": "Warenbezeichnung",
       "name": "Name"
     },
+    "leadRestartWarning": "Beim Speichern wird der Lead neu gestartet, um das neue Modell oder den neuen Effort anzuwenden. Die Prozesse der Teammitglieder laufen weiter. Wird die App geschlossen, bevor der Lead bereit ist, bleiben die bisherigen Einstellungen.",
     "leadTeamRelaunchWarning": "Beim Speichern wird das gesamte Team gestoppt und neu gestartet, um das neue Modell oder den neuen Effort des Leads anzuwenden. Jeder Agent beginnt eine neue Unterhaltung. Aufgaben und Nachrichten auf dem Board bleiben erhalten.",
     "memberTeamRelaunchWarning": "Beim Speichern wird das gesamte Team gestoppt und neu gestartet, um die neuen Einstellungen dieses Teammitglieds anzuwenden. Jeder Agent beginnt eine neue Unterhaltung. Aufgaben und Nachrichten auf dem Board bleiben erhalten.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Der Lead arbeitet gerade. Versuche es erneut, wenn er frei ist.",
+      "leadRestartRolledBack": "Der Lead ist mit den neuen Einstellungen nicht gestartet, daher wurden die bisherigen beibehalten. Falls der Lead gestoppt ist, starte ihn erneut.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

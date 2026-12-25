@@ -285,6 +285,7 @@
       "description": "Mô tả",
       "name": "Tên"
     },
+    "leadRestartWarning": "Khi lưu, trưởng nhóm sẽ khởi động lại để áp dụng mô hình hoặc effort mới. Tiến trình của các thành viên vẫn tiếp tục chạy. Nếu ứng dụng đóng trước khi trưởng nhóm sẵn sàng, cài đặt trước đó được giữ nguyên.",
     "leadTeamRelaunchWarning": "Khi lưu, toàn bộ nhóm sẽ dừng và khởi chạy lại để áp dụng mô hình hoặc effort mới của trưởng nhóm. Mỗi tác nhân sẽ bắt đầu cuộc trò chuyện mới. Nhiệm vụ và tin nhắn trên bảng được giữ nguyên.",
     "memberTeamRelaunchWarning": "Khi lưu, toàn bộ nhóm sẽ dừng và khởi chạy lại để áp dụng cài đặt mới của thành viên này. Mỗi tác nhân sẽ bắt đầu cuộc trò chuyện mới. Nhiệm vụ và tin nhắn trên bảng được giữ nguyên.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Trưởng nhóm đang làm việc. Hãy thử lại khi trưởng nhóm rảnh.",
+      "leadRestartRolledBack": "Trưởng nhóm không khởi động được với cài đặt mới nên cài đặt trước đó được giữ lại. Nếu trưởng nhóm đã dừng, hãy khởi động lại.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

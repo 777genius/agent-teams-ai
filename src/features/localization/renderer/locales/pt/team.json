@@ -285,6 +285,7 @@
       "description": "Designação das mercadorias",
       "name": "Nome"
     },
+    "leadRestartWarning": "Ao guardar, o líder será reiniciado para aplicar o novo modelo ou effort. Os processos dos membros continuarão em execução. Se a aplicação fechar antes de o líder estar pronto, mantêm-se as definições anteriores.",
     "leadTeamRelaunchWarning": "Ao guardar, toda a equipa será parada e iniciada novamente para aplicar o novo modelo ou effort do líder. Cada agente começará uma nova conversa. As tarefas e mensagens no quadro são mantidas.",
     "memberTeamRelaunchWarning": "Ao guardar, toda a equipa será parada e iniciada novamente para aplicar as novas definições deste membro. Cada agente começará uma nova conversa. As tarefas e mensagens no quadro são mantidas.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "O líder está a trabalhar agora. Tente novamente quando estiver livre.",
+      "leadRestartRolledBack": "O líder não iniciou com as novas definições, por isso as anteriores foram mantidas. Se o líder estiver parado, inicie-o novamente.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

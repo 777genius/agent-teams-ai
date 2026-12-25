@@ -285,6 +285,7 @@
       "description": "Paglalarawan",
       "name": "Pangalan"
     },
+    "leadRestartWarning": "Kapag nag-save, magre-restart ang lead para mailapat ang bagong model o effort. Patuloy na tatakbo ang mga proseso ng mga miyembro. Kung magsara ang app bago maging handa ang lead, mananatili ang dating settings.",
     "leadTeamRelaunchWarning": "Kapag nag-save, ihihinto at muling ilulunsad ang buong team para mailapat ang bagong model o effort ng lead. Magsisimula ng bagong usapan ang bawat agent. Mananatili ang mga gawain at mensahe sa board.",
     "memberTeamRelaunchWarning": "Kapag nag-save, ihihinto at muling ilulunsad ang buong team para mailapat ang mga bagong setting ng miyembrong ito. Magsisimula ng bagong usapan ang bawat agent. Mananatili ang mga gawain at mensahe sa board.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Nagtatrabaho ngayon ang lead. Subukan ulit kapag libre na ito.",
+      "leadRestartRolledBack": "Hindi nagsimula ang lead gamit ang bagong settings, kaya pinanatili ang dati. Kung nakahinto ang lead, simulan ulit ito.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

@@ -285,6 +285,7 @@
       "description": "Descriere",
       "name": "Nume"
     },
+    "leadRestartWarning": "Salvarea va reporni liderul pentru a aplica noul model sau effort. Procesele membrilor vor continua să ruleze. Dacă aplicația se închide înainte ca liderul să fie gata, rămân setările anterioare.",
     "leadTeamRelaunchWarning": "Salvarea va opri și va relansa întreaga echipă pentru a aplica noul model sau effort al liderului. Fiecare agent începe o conversație nouă. Sarcinile și mesajele de pe panou se păstrează.",
     "memberTeamRelaunchWarning": "Salvarea va opri și va relansa întreaga echipă pentru a aplica noile setări ale acestui membru. Fiecare agent începe o conversație nouă. Sarcinile și mesajele de pe panou se păstrează.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Liderul lucrează acum. Încearcă din nou când este liber.",
+      "leadRestartRolledBack": "Liderul nu a pornit cu noile setări, așa că au fost păstrate cele anterioare. Dacă liderul este oprit, pornește-l din nou.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

@@ -285,6 +285,7 @@
       "description": "Désignation des marchandises",
       "name": "Dénomination"
     },
+    "leadRestartWarning": "L'enregistrement redémarrera le lead pour appliquer le nouveau modèle ou effort. Les processus des membres continueront de fonctionner. Si l'application se ferme avant que le lead soit prêt, les anciens paramètres sont conservés.",
     "leadTeamRelaunchWarning": "L'enregistrement arrêtera et relancera toute l'équipe pour appliquer le nouveau modèle ou effort du lead. Chaque agent commencera une nouvelle conversation. Les tâches et les messages du tableau sont conservés.",
     "memberTeamRelaunchWarning": "L'enregistrement arrêtera et relancera toute l'équipe pour appliquer les nouveaux paramètres de ce membre. Chaque agent commencera une nouvelle conversation. Les tâches et les messages du tableau sont conservés.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Le lead travaille en ce moment. Réessayez quand il sera disponible.",
+      "leadRestartRolledBack": "Le lead n'a pas démarré avec les nouveaux paramètres, les anciens ont donc été conservés. Si le lead est arrêté, relancez-le.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

@@ -285,6 +285,7 @@
       "description": "వివరణ",
       "name": "పేరు"
     },
+    "leadRestartWarning": "సేవ్ చేస్తే కొత్త మోడల్ లేదా effort ను వర్తింపజేయడానికి లీడ్ మళ్లీ ప్రారంభమవుతుంది. సభ్యుల ప్రాసెస్‌లు నడుస్తూనే ఉంటాయి. లీడ్ సిద్ధమయ్యే ముందు యాప్ మూసుకుపోతే మునుపటి సెట్టింగ్‌లే ఉంటాయి.",
     "leadTeamRelaunchWarning": "లీడ్ యొక్క కొత్త మోడల్ లేదా effort ను వర్తింపజేయడానికి, సేవ్ చేస్తే మొత్తం బృందం ఆగి మళ్లీ ప్రారంభమవుతుంది. ప్రతి ఏజెంట్ కొత్త సంభాషణను ప్రారంభిస్తుంది. బోర్డులోని పనులు, సందేశాలు అలాగే ఉంటాయి.",
     "memberTeamRelaunchWarning": "ఈ సభ్యుడి కొత్త సెట్టింగ్‌లను వర్తింపజేయడానికి, సేవ్ చేస్తే మొత్తం బృందం ఆగి మళ్లీ ప్రారంభమవుతుంది. ప్రతి ఏజెంట్ కొత్త సంభాషణను ప్రారంభిస్తుంది. బోర్డులోని పనులు, సందేశాలు అలాగే ఉంటాయి.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "లీడ్ ప్రస్తుతం పని చేస్తోంది. ఖాళీ అయినప్పుడు మళ్లీ ప్రయత్నించండి.",
+      "leadRestartRolledBack": "లీడ్ కొత్త సెట్టింగ్‌లతో ప్రారంభం కాలేదు, కాబట్టి మునుపటి సెట్టింగ్‌లు ఉంచబడ్డాయి. లీడ్ ఆగి ఉంటే మళ్లీ ప్రారంభించండి.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

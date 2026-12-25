@@ -368,6 +368,8 @@ export function projectBackendResult(
         'hold',
         'busy',
         'stop-required',
+        'lead-busy',
+        'lead-restart-rolled-back',
       ]),
       outcome: oneOf(source.outcome, ['not-dispatched', 'rejected', 'unknown']),
       ...(typeof source.reason === 'string' && HOST_REFUSAL_REASON.test(source.reason)

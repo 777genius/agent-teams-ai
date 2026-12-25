@@ -9,6 +9,8 @@ type TeamTranslator = TFunction<TranslationNamespace, undefined>;
 const HOST_TEAM_OPERATION_ERROR_KEYS = {
   hold: 'editTeam.hostErrors.hold',
   'stop-required': 'editTeam.hostErrors.stopRequired',
+  'lead-busy': 'editTeam.hostErrors.leadBusy',
+  'lead-restart-rolled-back': 'editTeam.hostErrors.leadRestartRolledBack',
   held: 'editTeam.hostErrors.hold',
   conflict: 'editTeam.hostErrors.conflict',
   invalid: 'editTeam.hostErrors.invalid',
@@ -33,7 +35,11 @@ const HOST_TEAM_OPERATION_ERROR_KEYS = {
 } as const;
 
 /** Codes whose text already says the change was not applied, so no outcome sentence follows. */
-const SELF_DESCRIBING_CODES = new Set(['saved-config-changed', 'save-unresolved']);
+const SELF_DESCRIBING_CODES = new Set([
+  'saved-config-changed',
+  'save-unresolved',
+  'lead-restart-rolled-back',
+]);
 
 const HOST_ERROR_MESSAGE = /Host team operation ([a-z-]+) \((not-dispatched|rejected|unknown)\)/;
 

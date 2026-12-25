@@ -201,6 +201,16 @@ describe('Host project definition boundary', () => {
       .toMatchObject({ outcome: 'completed', effect });
   });
 
+  it('a rolled back lead change is a terminal result which keeps the earlier settings', async () => {
+    const f = fixture(), invoke = vi.mocked(f.backend.invoke).getMockImplementation()!;
+    vi.mocked(f.backend.invoke).mockImplementation(async (request) => request.operation === 'team.roster.replace'
+      ? { ok: false, code: 'lead-restart-rolled-back', outcome: 'rejected' } : invoke(request));
+    expect(await f.teams.updateMemberSettings({ commandId: 'TEST-lead', idempotencyKey: 'TEST-lead', teamName: key,
+      memberName: 'team-lead', expectedFingerprint: 'c'.repeat(64), targetKind: 'lead',
+      leadRuntime: { model: 'TEST-other', effort: null } })).toMatchObject({ outcome: 'completed',
+      effect: 'lead_restart_rolled_back', currentFingerprint: 'c'.repeat(64) });
+  });
+
   it('conflicting same-command settings calls are refused before any overlapping capture can replace intent', async () => {
     const f = fixture(); let resolve!: () => void;
     const wait = new Promise<void>(done => { resolve = done; });

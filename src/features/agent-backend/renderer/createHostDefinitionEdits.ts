@@ -12,6 +12,7 @@ import type { BackendRosterConfiguration, BackendSavedTeamSettings } from '../co
 import type {
   EditableMemberSettings,
   MemberSettingsTarget,
+  UpdateMemberSettingsEffect,
   UpdateMemberSettingsRequest,
   UpdateMemberSettingsResult,
 } from '@features/team-provisioning/contracts/memberSettings';
@@ -127,7 +128,7 @@ export function createHostDefinitionEdits(options: Options) {
       ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
     };
   }
-  /** The Host restarts an edited member only under its live, non-OpenCode lead. */
+  /** The Host restarts an edited lead or member only under its live, non-OpenCode lead. */
   async function restartsLiveMember({
     handle,
     configuration,
@@ -320,21 +321,38 @@ export function createHostDefinitionEdits(options: Options) {
           expectedTeamSettingsFingerprint: configuration.revision,
           baseline,
         };
-        const expected = await commit(
-          request.teamName,
-          original,
-          request.commandId,
-          members,
-          savedSettings,
-          {
-            ...guard,
-            targetKind: request.targetKind,
+        const result = (effect: UpdateMemberSettingsEffect, currentFingerprint: string) =>
+          ({
+            outcome: 'completed',
+            effect,
             memberName: member.name,
-            expectedFingerprint: previousFingerprint,
-            model: next.model,
-            effort: next.effort,
-          }
-        );
+            previousFingerprint,
+            currentFingerprint,
+            replayed: !!existing,
+          }) satisfies UpdateMemberSettingsResult;
+        let expected: Awaited<ReturnType<typeof commit>>;
+        try {
+          expected = await commit(
+            request.teamName,
+            original,
+            request.commandId,
+            members,
+            savedSettings,
+            {
+              ...guard,
+              targetKind: request.targetKind,
+              memberName: member.name,
+              expectedFingerprint: previousFingerprint,
+              model: next.model,
+              effort: next.effort,
+            }
+          );
+        } catch (error) {
+          // Terminal for this command: the earlier settings stay and a retry needs a new one.
+          if (error instanceof HostTeamOperationError && error.code === 'lead-restart-rolled-back')
+            return result('lead_restart_rolled_back', previousFingerprint);
+          throw error;
+        }
         const response = await options.backend.invoke({
           handle: { ...original.handle },
           commandId: request.commandId,
@@ -361,19 +379,14 @@ export function createHostDefinitionEdits(options: Options) {
           throw new HostTeamOperationError('hold', 'unknown', request.commandId);
         const effect = !hasEditableMemberSettingsValueChanges(before, next)
           ? 'no_changes'
-          : request.targetKind === 'member' && (await restartsLiveMember(original))
-            ? next.providerId === 'opencode'
-              ? 'opencode_lane_restart_started'
-              : 'member_restart_started'
-            : 'persisted_only';
-        return {
-          outcome: 'completed',
-          effect,
-          memberName: member.name,
-          previousFingerprint,
-          currentFingerprint: response.value.settingsFingerprint,
-          replayed: !!existing,
-        } satisfies UpdateMemberSettingsResult;
+          : !(await restartsLiveMember(original))
+            ? 'persisted_only'
+            : request.targetKind === 'lead'
+              ? 'lead_restart_started'
+              : next.providerId === 'opencode'
+                ? 'opencode_lane_restart_started'
+                : 'member_restart_started';
+        return result(effect, response.value.settingsFingerprint);
       })();
       try {
         intent.result = await intent.committing;

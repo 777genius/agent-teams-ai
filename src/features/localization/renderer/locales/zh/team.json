@@ -285,6 +285,7 @@
       "description": "描述",
       "name": "姓名"
     },
+    "leadRestartWarning": "保存后将重新启动负责人，以应用新的模型或推理强度。成员进程会继续运行。如果应用在负责人就绪前关闭，将保留之前的设置。",
     "leadTeamRelaunchWarning": "保存后，整个团队将停止并重新启动，以应用负责人的新模型或推理强度。每个智能体都会开始新的对话。看板上的任务和消息会保留。",
     "memberTeamRelaunchWarning": "保存后，整个团队将停止并重新启动，以应用该成员的新设置。每个智能体都会开始新的对话。看板上的任务和消息会保留。",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "负责人正在工作。请在其空闲时重试。",
+      "leadRestartRolledBack": "负责人未能以新设置启动，因此保留了之前的设置。如果负责人已停止，请重新启动。",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

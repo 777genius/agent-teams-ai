@@ -285,6 +285,7 @@
       "description": "Penerangan",
       "name": "Nama"
     },
+    "leadRestartWarning": "Menyimpan akan memulakan semula ketua untuk menggunakan model atau effort baharu. Proses ahli pasukan akan terus berjalan. Jika aplikasi ditutup sebelum ketua bersedia, tetapan terdahulu dikekalkan.",
     "leadTeamRelaunchWarning": "Menyimpan akan menghentikan dan melancarkan semula seluruh pasukan untuk menggunakan model atau effort baharu ketua. Setiap ejen memulakan perbualan baharu. Tugasan dan mesej pada papan dikekalkan.",
     "memberTeamRelaunchWarning": "Menyimpan akan menghentikan dan melancarkan semula seluruh pasukan untuk menggunakan tetapan baharu ahli ini. Setiap ejen memulakan perbualan baharu. Tugasan dan mesej pada papan dikekalkan.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Ketua sedang bekerja. Cuba lagi apabila ketua sudah lapang.",
+      "leadRestartRolledBack": "Ketua tidak bermula dengan tetapan baharu, jadi tetapan terdahulu dikekalkan. Jika ketua terhenti, mulakan semula.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

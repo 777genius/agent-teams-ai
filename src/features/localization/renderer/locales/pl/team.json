@@ -285,6 +285,7 @@
       "description": "Opis",
       "name": "Nazwa"
     },
+    "leadRestartWarning": "Zapisanie uruchomi ponownie lidera, aby zastosować nowy model lub effort. Procesy członków zespołu będą nadal działać. Jeśli aplikacja zostanie zamknięta, zanim lider będzie gotowy, pozostaną poprzednie ustawienia.",
     "leadTeamRelaunchWarning": "Zapisanie zatrzyma i ponownie uruchomi cały zespół, aby zastosować nowy model lub effort lidera. Każdy agent rozpocznie nową rozmowę. Zadania i wiadomości na tablicy zostaną zachowane.",
     "memberTeamRelaunchWarning": "Zapisanie zatrzyma i ponownie uruchomi cały zespół, aby zastosować nowe ustawienia tego członka zespołu. Każdy agent rozpocznie nową rozmowę. Zadania i wiadomości na tablicy zostaną zachowane.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Lider teraz pracuje. Spróbuj ponownie, gdy będzie wolny.",
+      "leadRestartRolledBack": "Lider nie uruchomił się z nowymi ustawieniami, więc zachowano poprzednie. Jeśli lider jest zatrzymany, uruchom go ponownie.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",
