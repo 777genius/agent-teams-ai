@@ -12,7 +12,7 @@ import { HOST_LAUNCH_PENDING } from './useHostTeamResume';
 interface LaunchDialogErrorProps {
   error: string;
   teamName: string | undefined;
-  cwd: string;
+  cwd: string | undefined;
   onClose: () => void;
 }
 
