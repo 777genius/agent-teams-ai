@@ -21,16 +21,18 @@ export function projectDesktopBindings(input: {
     state !== 'ready' || sealed || !router
       ? []
       : input.definitions.flatMap((entry) =>
-          entry.contextId === contextId && entry.importedFrom ? [entry.importedFrom] : []
+          entry.contextId === contextId && entry.importedFrom
+            ? [{ ...entry.importedFrom, handleId: entry.handleId }]
+            : []
         );
   const sourceOwnerId = imported.length ? legacyStoppedSourceOwnerId(contextId) : undefined;
-  const importedTeamNames = imported
+  const importedTeams = imported
     .filter((source) => source.sourceOwnerId === sourceOwnerId)
-    .map((source) => source.teamName);
+    .map(({ teamName, handleId }) => ({ teamName, handleId }));
   return {
     state: sealed ? 'shutting-down' : state,
     ...(!sealed && state === 'hold' && unavailableReason ? { unavailableReason } : {}),
-    ...(importedTeamNames.length ? { importedTeamNames } : {}),
+    ...(importedTeams.length ? { importedTeams } : {}),
     bindings:
       state !== 'ready' || sealed || !router
         ? []

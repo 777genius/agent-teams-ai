@@ -40,7 +40,7 @@ export interface BackendConnectionSnapshot {
    * Legacy Teams already copied to Host, including ones deleted there since. Their original files
    * stay in place, so lists show the Host Team instead of the legacy one with this name.
    */
-  importedTeamNames?: string[];
+  importedTeams?: { teamName: string; handleId: string }[];
   bindings: {
     handle: BackendHandle;
     label: string;

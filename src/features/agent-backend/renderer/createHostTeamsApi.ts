@@ -166,7 +166,7 @@ export function createHostTeamsApi(
     if (state.state !== 'ready' && state.state !== 'unconfigured')
       throw new Error('Host teams unavailable');
     unavailable?.push(...(state.unavailableOwners ?? []));
-    state.importedTeamNames?.forEach((name) => imported?.add(name));
+    state.importedTeams?.forEach((team) => imported?.add(team.teamName));
     return state.bindings;
   }
   async function snapshot(

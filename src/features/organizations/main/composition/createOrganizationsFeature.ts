@@ -100,7 +100,7 @@ export function createOrganizationsFeature(deps: {
         source.assertCurrent();
         const value = await structureRepository.loadStructure();
         source.assertCurrent();
-        return value;
+        return source.routeStructure(value);
       },
       async saveStructure(value) {
         source.assertCurrent();

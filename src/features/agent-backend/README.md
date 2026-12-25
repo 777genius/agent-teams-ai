@@ -550,6 +550,20 @@ reparented to init, or helpers that do not descend from the main process
 second install with another executable is not recognised; a lead it runs is not
 detected, its teammates are.
 
+One Team is one card. The original files stay in place after an import, so the Host record
+names its original (`importedFrom`: legacy roots and Team name). Team, Task, attention and
+organization lists show only the Host Team, also after it was permanently deleted in Host;
+organization placements made under the legacy name follow it. Known limits:
+- Changes made to the original after its import (for example after going back to an older
+  version) are not visible in Host mode; Host shows its own copy.
+- The original is matched by roots and name, not by the physical directory. A Team that was
+  deleted and created again under the same name in an older version stays hidden in Host mode.
+  Its files are untouched, and it is visible with `AGENT_TEAMS_BACKEND=legacy`. Matching the
+  directory identity instead would bring back every duplicate card after a backup restore or a
+  move to another disk or computer, with cards that Host refuses to import again.
+- An organization edited in Host mode is saved with the Host Team; an older version shows that
+  placement as not found.
+
 Host keeps every import record and every staged snapshot (`FileStoppedSnapshotResolver`);
 nothing deletes them, so their count is bounded by `MAX_HOST_TEAMS`. List reads keep
 an in-memory summary per record keyed by its file identity (device, inode, size,

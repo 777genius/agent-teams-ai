@@ -1,10 +1,16 @@
 import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 
+import { replaceOrganizationTeamNames } from '../../../core/domain';
+
 import type {
   OrganizationsCrossTeamMessagePort,
   OrganizationsTeamDirectoryPort,
 } from '../../../core/application';
-import type { CrossTeamMessageCandidate, OrgTeamCandidate } from '../../../core/domain';
+import type {
+  CrossTeamMessageCandidate,
+  OrgStructureModel,
+  OrgTeamCandidate,
+} from '../../../core/domain';
 import type { BackendTeamSnapshot } from '@features/agent-backend/contracts';
 import type { CapturedHostTeamReads } from '@features/agent-backend/main';
 
@@ -24,6 +30,11 @@ export class HostRoutedOrganizationSource
     if (this.host.unavailableOwners.length)
       throw new Error('Original organization Host catalog is incomplete');
     if (this.failure) throw this.failure;
+  }
+
+  /** Placements made before a Team was copied to Host follow it to its Host selection. */
+  routeStructure(structure: OrgStructureModel | null): OrgStructureModel | null {
+    return structure && replaceOrganizationTeamNames(structure, this.host.importedSelections);
   }
 
   private async capture<T>(operation: () => Promise<T>): Promise<T> {
@@ -117,7 +128,8 @@ export class HostRoutedOrganizationSource
         });
         saved?.assertCurrent();
       }
-      return [...legacy, ...teams];
+      const { importedSelections } = this.host;
+      return [...legacy.filter((row) => !importedSelections.has(row.teamName)), ...teams];
     });
   }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { projectDesktopRegistryHandle } from '../../../src/features/agent-backend/main/composition/DesktopBackendCompositionContext';
 import { projectDesktopBindings } from '../../../src/features/agent-backend/main/composition/projectDesktopBindings';
 import { legacyStoppedSourceOwnerId } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/captureLegacyStoppedSource';
 import {
@@ -10,11 +11,12 @@ import {
 import type { BackendConnectionSnapshot } from '../../../src/features/agent-backend/contracts/connections';
 import type { AgentBackendApi } from '../../../src/features/agent-backend/contracts/operations';
 import type { TeamsAPI } from '../../../src/shared/types/api';
+import type { TeamRegistryRecord } from '@agent-teams/legacy-agent-host/team-registry/contracts';
 
 type BindingsInput = Parameters<typeof projectDesktopBindings>[0];
 
 function bindings(
-  definitions: { handleId: string; importedFrom?: { sourceOwnerId: string; teamName: string } }[],
+  records: { handleId: string; importedFrom?: TeamRegistryRecord['importedFrom'] }[],
   retired: string[] = []
 ): BackendConnectionSnapshot {
   return projectDesktopBindings({
@@ -26,21 +28,32 @@ function bindings(
       ownerDisplayRef: () => 'TEST-owner',
       ownerAvailability: () => 'available',
     } as unknown as BindingsInput['router'],
-    definitions: definitions.map((entry) => ({
-      ...entry,
-      contextId: 'local',
-      label: entry.handleId,
-      members: [],
-      owner: {},
-      scope: {
-        projectId: 'local',
-        workspaceId: 'local',
-        teamId: entry.handleId,
-        runId: 'TEST-run',
-        memberId: 'user',
-        generation: '1',
-      },
-    })) as unknown as BindingsInput['definitions'],
+    // The same projection Main applies to every record the Host lists.
+    definitions: records.map(({ handleId, importedFrom }) =>
+      projectDesktopRegistryHandle(
+        {
+          contextId: 'local',
+          teamId: handleId,
+          teamName: 'TEST-moved',
+          ...(importedFrom ? { importedFrom } : {}),
+          members: [],
+          binding: {
+            schemaVersion: 1,
+            handleId,
+            scope: {
+              projectId: 'local',
+              workspaceId: 'local',
+              teamId: handleId,
+              runId: 'TEST-run',
+              memberId: 'user',
+              generation: '1',
+            },
+          },
+        },
+        { ownerId: 'TEST-owner', revision: 'TEST-revision' },
+        'local'
+      )
+    ),
     retired: new Set(retired),
   });
 }
@@ -109,7 +122,7 @@ describe('legacy Teams copied to Host', () => {
           handleId: 'TEST-other-root',
           importedFrom: { sourceOwnerId: 'TEST-other-root', teamName: 'TEST-moved' },
         },
-      ]).importedTeamNames
+      ]).importedTeams
     ).toBeUndefined();
   });
 });
