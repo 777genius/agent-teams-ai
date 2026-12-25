@@ -1,6 +1,7 @@
 import { fileDigest } from './desktop-backend-fixture.ts';
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -556,6 +557,11 @@ export async function qualifyNativeRegistrationThenStop(
         return observed.some(event => event.event === 'closed');
       }, 'original neighbor lifecycle closed during owner cleanup');
     } catch (error) {
+      // Names and pids only: tells a neighbor that never got SIGTERM (still alive) from one killed without a close event.
+      const pid = before.services.neighbor.pid; let alive = false;
+      try { process.kill(pid, 0); alive = true; } catch { /* absent */ }
+      proof.neighborAtTimeout = { pid, alive, ps: alive ? execFileSync('/bin/ps', ['-o', 'pid=,ppid=,pgid=,stat=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000 }).trim() : null };
+      await retain();
       reportNativeNeighborLifecycleFailure(error, neighborLifecycleObservation);
     }
     const neighborLifecycle = await lifecycle('neighbor');
