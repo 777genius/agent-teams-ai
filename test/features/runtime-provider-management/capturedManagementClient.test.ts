@@ -489,30 +489,6 @@ it('never trusts an unknown cause or earlier-key fate from the Host', async () =
   expect(result.error?.code).not.toBe('auth-failed');
 });
 
-it('refuses a definitely rejected Anthropic key before anything reaches the Host', async () => {
-  const f = fixture(undefined, 'v2');
-  const verifyAnthropicKey = vi.fn().mockResolvedValue({ state: 'invalid' });
-  const port = createCapturedRuntimeProviderManagementClient({
-    capture: f.capture,
-    verifyAnthropicKey,
-  });
-  const refused = await port.connectWithApiKey({
-    runtimeId: 'opencode',
-    providerId: 'anthropic',
-    apiKey: 'TEST-key',
-  });
-  expect(refused.error).toMatchObject({ code: 'auth-failed' });
-  expect(refused.error?.message).toContain('not saved');
-  expect(f.calls.filter((call) => call.operation.startsWith('credential'))).toHaveLength(0);
-  verifyAnthropicKey.mockResolvedValue({ state: 'unknown' });
-  await port.connectWithApiKey({
-    runtimeId: 'opencode',
-    providerId: 'anthropic',
-    apiKey: 'TEST-key',
-  });
-  expect(f.calls.some((call) => call.operation === 'credential')).toBe(true);
-});
-
 it('cancels only the original model-load subscribers and hides their late catalog result', async () => {
   const f = fixture();
   let release!: () => void;

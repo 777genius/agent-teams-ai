@@ -1,4 +1,3 @@
-import { verifyAnthropicApiKeyWithApi } from '@main/utils/anthropicApiKeyVerification';
 import { createLogger } from '@shared/utils/logger';
 
 import { validManagedModelLimits } from '../../../core/domain/managedProviderPreferences';
@@ -49,8 +48,6 @@ export interface CapturedRuntimeProviderManagementDependencies {
     projectPath: string | null,
     isCurrent?: () => boolean
   ): Promise<Dto.RuntimeProviderAccountChoiceDto[]>;
-  /** Direct provider check made before any save; production verifies Anthropic keys only. */
-  verifyAnthropicKey?(apiKey: string): Promise<{ state: 'valid' | 'invalid' | 'unknown' }>;
   oauth?: CapturedProviderOAuthDependencies;
   captureOAuthScope?(
     projectPath: string | null,
@@ -84,10 +81,6 @@ export function createCapturedRuntimeProviderManagementClient(
 ): RuntimeProviderManagementPort {
   const oauth = deps.oauth ? new CapturedProviderOAuth(deps.oauth) : undefined;
   const credentials = new CapturedProviderCredentials();
-  // Only a definite rejection refuses; an unreachable or unsure check falls through to the Host.
-  const anthropicKeyRefused = async (providerId: string, key: string): Promise<boolean> =>
-    providerId.toLowerCase() === 'anthropic' &&
-    (await (deps.verifyAnthropicKey ?? verifyAnthropicApiKeyWithApi)(key)).state === 'invalid';
   const createProbe = (selectedCapture: CapturedRuntimeProviderManagementDependencies['capture']) =>
     // Ordinary probes consume the Host's immutable selected preferences. Only an
     // explicit limits-editor test sends proposed values before they are saved.
@@ -240,16 +233,6 @@ export function createCapturedRuntimeProviderManagementClient(
       )
         throw new CapturedCredentialInputInvalid('Invalid credential');
       const target = await capture(captured);
-      if (key !== undefined && (await anthropicKeyRefused(captured.providerId, key)))
-        return {
-          schemaVersion: 1,
-          runtimeId: 'opencode',
-          error: {
-            code: 'auth-failed',
-            message: 'Anthropic rejected this key. The key was not saved.',
-            recoverable: true,
-          },
-        };
       written = true;
       await credentials.execute(
         target,

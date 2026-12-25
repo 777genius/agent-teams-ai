@@ -71,7 +71,7 @@ export function createOpenCodeV2CredentialOperation(
     } catch { return false; }
   }
   async function run(): Promise<CredentialEffectResult> {
-    let ok = false, rejected = false, published = false, started = false;
+    let ok = false, rejected = false, published = false, started = false, nativeConnected = false;
     let failure: ProviderCredentialFailure | undefined, probeStartedAt = 0;
     try {
       check();
@@ -93,6 +93,8 @@ export function createOpenCodeV2CredentialOperation(
           beforeAuthDigest: beforeWitness.fingerprint, authWitnessKdf: beforeWitness.fingerprintKdf,
           authWitnessVersion: 2 };
         progress(saved);
+        // From here a copy of the key may exist in the retained native database.
+        nativeConnected = true;
         const connected = await native.connectKey(command.key);
         check();
         saved = { ...saved, phase: 'key-connected', credentialId: connected.credentialId };
@@ -154,8 +156,11 @@ export function createOpenCodeV2CredentialOperation(
       failure ??= probeStartedAt && probe && Date.now() - probeStartedAt >= probe.timeoutMs - 250
         ? 'verification-timeout' : !started ? 'runtime-unavailable' : 'provider-error';
       const earlier = publication.before.present;
-      if (!published) return { ok, settled, failure, previousKey: earlier ? 'kept' : 'none' };
-      if (!earlier && removeOwnKey()) return { ok, settled, failure, previousKey: 'none' };
+      // "Not saved" is claimed only when the native copy is gone with its stopped server as well.
+      if (!nativeConnected || await host.discardRetained()) {
+        if (!published) return { ok, settled, failure, previousKey: earlier ? 'kept' : 'none' };
+        if (!earlier && removeOwnKey()) return { ok, settled, failure, previousKey: 'none' };
+      }
     }
     return { ok, settled, ...(rejected && settled ? { rejected: true } : {}) };
   }
