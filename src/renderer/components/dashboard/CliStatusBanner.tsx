@@ -1428,12 +1428,12 @@ const InstalledBanner = ({
                       provider,
                       showSkeleton,
                       openCodeRuntimeStatus,
-                      openCodeRuntimeStatusLoading
+                      openCodeRuntimeActionBusy
                     ) ? (
                       <button
                         type="button"
                         onClick={() => onOpenCodeInstall()}
-                        disabled={openCodeRuntimeInstalling}
+                        disabled={openCodeRuntimeActionBusy}
                         className="flex items-center gap-1 rounded-md border px-2 py-[3px] text-[10px] font-medium transition-colors hover:bg-white/5 disabled:opacity-50"
                         style={{
                           borderColor: 'rgba(34, 197, 94, 0.34)',
@@ -1445,7 +1445,7 @@ const InstalledBanner = ({
                           t('cliStatus.runtimeInstall.openCodeTitle')
                         }
                       >
-                        {openCodeRuntimeInstalling ? (
+                        {openCodeRuntimeActionBusy ? (
                           <Loader2 className="size-3 animate-spin" />
                         ) : (
                           <Download className="size-3" />

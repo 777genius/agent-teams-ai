@@ -695,7 +695,9 @@ export async function runDesktopRuntimeSourceSelection(input: {
           assert.deepEqual(beforeRepair, await support(selectedA.selected), 'healthy update retains the same support instance');
           await maintenance('Reinstall V2 support', selectedB.selected.revision);
           await ui.waitRead("Boolean(document.querySelector('[data-testid=\"opencode-v2-reinstall-dialog\"]'))", 'original support Repair dialog');
-          const beforeStatus = record(await status('repair-before-confirm')); assert.equal(beforeStatus.loading, false);
+          const beforeStatus = record(await status('repair-before-confirm')); assert.equal(beforeStatus.state, 'ready');
+          // A background status read may still be loading; only an owned install would swallow the click.
+          assert.equal(await app.cdp.evaluate<boolean>("window.__agentTeamsDevStore.getState().openCodeRuntimeInstallInFlight===true"), false);
           assert.ok(Number.isSafeInteger(beforeStatus.scopeRevision));
           await ui.click('[data-testid="opencode-v2-reinstall-confirm"]', 'one original healthy support Repair confirmation');
           await ui.waitRead("!document.querySelector('[data-testid=\"opencode-v2-reinstall-dialog\"]')", 'original Repair dialog closes');
