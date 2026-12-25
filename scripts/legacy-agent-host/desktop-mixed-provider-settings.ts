@@ -352,10 +352,10 @@ export async function createMixedProviderSettingsProof(options: {
   };
   const configureMember = async (cdp: UiCdpPort, ui: Controls) => {
     noBusiness();
-    const row = '[data-testid="create-team-page"] [data-role="member-row"]:has(input[aria-label="Member 2"])';
+    const row = '[data-testid="create-team-page"] [data-role="member-row"]:has(input[aria-label="Member 2 name"])';
     // The row can be re-rendered right after the JSON edit; wait on the same deadline as the other reads
     // and keep proof of whether (and for how long) the value was absent, since a lost value would be a product defect.
-    const memberValue = `document.querySelector(${desktopJsLiteral(row + ' input[aria-label="Member 2"]')})?.value`;
+    const memberValue = `document.querySelector(${desktopJsLiteral(row + ' input[aria-label="Member 2 name"]')})?.value`;
     const first = await cdp.evaluate(memberValue), missedAt = performance.now();
     try {
       await ui.waitRead(`${memberValue}==='carol'`, 'original Member 2 row holds carol');
