@@ -106,6 +106,10 @@ test('a failed change returns once to the original selection, only after its con
   const failed = structuredClone(h.lead().binding);
   assert.notEqual(failed.generation, source.generation);
   assert.equal(h.record()?.custody, 'owned');
+  const cleanup = t.mock.method(h.lead().provider!, 'cleanup');
+  await assert.rejects(h.restore('TEST-early-return', { returnFromFailed: true }), { code: 'hold' });
+  assert.equal(cleanup.mock.callCount(), 0, 'a refused return never touches the open generation');
+  cleanup.mock.restore();
   h.refuseWith(undefined);
   await assert.rejects(h.restore('TEST-return', { returnFromFailed: true }), { code: 'hold' });
   assert.equal(h.lead().binding.generation, failed.generation);
