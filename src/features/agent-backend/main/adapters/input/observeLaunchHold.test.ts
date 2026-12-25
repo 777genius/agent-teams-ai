@@ -67,6 +67,7 @@ it('projects a Main hold to its class, code and function names without message o
       name: 'BackendRoutingError',
       code: 'hold',
       outcome: 'unknown',
+      message: null,
       frames: ['BackendOwnerRouter.request', 'selectHostGatewayMembers'],
     },
     {
@@ -75,6 +76,7 @@ it('projects a Main hold to its class, code and function names without message o
       name: 'Error',
       code: null,
       outcome: null,
+      message: null,
       frames: [],
     },
   ]);
@@ -89,4 +91,13 @@ it('never turns an unavailable observer into a different refusal', () => {
   expect(() =>
     observeMainLaunchHold('team.launch.start', new BackendRoutingError('hold'))
   ).not.toThrow();
+});
+
+it('retains only a fixed Host phrase of a plain Main error', () => {
+  observeMainLaunchHold('team.launch.capture', new Error('Host saved configuration unavailable'));
+  observeMainLaunchHold('team.launch.capture', new Error('Host saved /TEST/path unavailable'));
+  expect(state.rows.map((row) => (row as { message: unknown }).message)).toEqual([
+    'Host saved configuration unavailable',
+    null,
+  ]);
 });
