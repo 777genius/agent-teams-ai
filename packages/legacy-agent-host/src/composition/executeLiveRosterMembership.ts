@@ -211,7 +211,7 @@ function assertFlight(
   }
 }
 
-function selectedLiveLead(
+export function selectedLiveLead(
   options: LiveRosterExecutionOptions,
   team: HostedTeam,
   openCodeLead: () => undefined = held
@@ -678,7 +678,16 @@ export async function executeLiveRosterMembership(
     if (authored) return parseLiveRosterResponse({ ok: true, value: authored });
   }
   const preview = update ?? owner.preview(options.profile.principalId, original);
-  const selected = restartLead ?? selectedLiveLead(options, team);
+  // Same as the original app: a running OpenCode-led team is edited only after a stop. Say so as a plain refusal
+  // before anything is written, not as an uncertain hold.
+  let openCodeLed = false;
+  const selected =
+    restartLead ??
+    selectedLiveLead(options, team, () => {
+      openCodeLed = true;
+      return undefined;
+    });
+  if (openCodeLed) return parseLiveRosterResponse({ ok: false, code: 'hold', outcome: 'rejected' });
   const targets = preview ? targetEntries(options, team, preview.delta.targetId) : [];
   // An original Remove must retire retained target debt even when mutable Team is no longer alive.
   const retainedRemove = preview?.delta.kind === 'remove' && targets.length > 0;
