@@ -26,6 +26,7 @@ import {
 import { api } from '@renderer/api';
 import { ProviderActivityStatusStrip } from '@renderer/components/common/ProviderActivityStatusStrip';
 import { HostTeamLaunchContinuation } from '@renderer/components/team/dialogs/HostTeamLaunchContinuation';
+import { useRelaunchWording } from '@renderer/components/team/dialogs/useRelaunchWording';
 import { SkipPermissionsCheckbox } from '@renderer/components/team/dialogs/SkipPermissionsCheckbox';
 import {
   buildMemberDraftColorMap,
@@ -235,7 +236,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const cliStatusLoading = useStore((s) => s.cliStatusLoading);
   const cliProviderStatusLoading = useStore((s) => s.cliProviderStatusLoading);
   const isLaunchMode = props.mode === 'launch' || props.mode === 'relaunch';
-  const isRelaunch = props.mode === 'relaunch';
+  const isRelaunch = useRelaunchWording(props);
   const loadingCliStatus = useMemo(
     () =>
       !cliStatus && cliStatusLoading && multimodelEnabled
@@ -2041,6 +2042,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     isLaunchMode && effectivePrepare.state === 'failed' && !experimentalLocalModelOverrideEnabled;
   const canSkipPreflight = () =>
     isLaunchMode &&
+    !capturedReadiness.requiresProof &&
     optionalPreflight.canSkipProviderPreflight(
       prepareState,
       selectedMemberProviders,
@@ -2423,7 +2425,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const { dialogTitle, submitLabel, submittingLabel } = getLaunchDialogActionLabels(
     props.mode,
     isEditing,
-    t
+    t,
+    isRelaunch
   );
   // Same disabled condition as before, split into "only checks are still running" (a click queues the
   // launch for this exact draft) and a definitive block (a click is not possible).
@@ -2512,10 +2515,9 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     capturedReadiness.renewIfExhausted();
     queuedLaunch.request();
   };
-  const queuedLaunchLabel =
-    props.mode === 'relaunch'
-      ? t('launch.actions.queuedRelaunch')
-      : t('launch.actions.queuedLaunch');
+  const queuedLaunchLabel = isRelaunch
+    ? t('launch.actions.queuedRelaunch')
+    : t('launch.actions.queuedLaunch');
 
   const dialogDescription = isLaunchMode ? (
     isRelaunch ? (
