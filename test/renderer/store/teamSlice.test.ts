@@ -17,6 +17,7 @@ import { HostTeamOperationError } from '../../../src/features/agent-backend/cont
 import { createHostMemberSpawnStatuses } from '../../../src/features/agent-backend/renderer/createHostMemberSpawnStatuses';
 import { createHostTeamChanges } from '../../../src/features/agent-backend/renderer/createHostTeamChanges';
 import { createHostTeamProvisioning } from '../../../src/features/agent-backend/renderer/createHostTeamProvisioning';
+import { projectHostProjectProgress } from '../../../src/features/agent-backend/renderer/hostProjectProvisioningOwner';
 import { projectHostProvisioningProgress } from '../../../src/features/agent-backend/renderer/projectHostProvisioningProgress';
 import { TeamProductReadOrder } from '../../../src/features/agent-backend/renderer/TeamProductReadOrder';
 import {
@@ -55,6 +56,7 @@ import { getContextScopedTeamResetState } from '../../../src/renderer/store/util
 import { composerDraftAddressKey } from '../../../src/renderer/utils/composerDraftIdentity';
 import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '../../../src/renderer/utils/memberLaunchFailureReasonText';
 
+import type { BackendConnectionSnapshot } from '../../../src/features/agent-backend/contracts/connections';
 import type { BackendLaunchConfigurationView } from '../../../src/features/agent-backend/contracts/launch';
 import type {
   AgentBackendApi,
@@ -1022,6 +1024,68 @@ describe('teamSlice actions', () => {
         hoisted.getProvisioningStatus.mockReset();
         vi.useRealTimers();
       }
+    });
+
+    describe('with progress carrying a verified Host owner', () => {
+      const handleId = 'TEST-owner-team';
+      const ownerTeam = hostTeamSelectionKey(handleId);
+      const ownerRun = hostTeamRunId(handleId, 'TEST-launch', 'TEST-revision');
+      const snapshot: BackendConnectionSnapshot = {
+        state: 'ready',
+        bindings: [{ handle: { handleId }, label: 'TEST team', members: [] }],
+      };
+      const owned = (state: TeamProvisioningProgress['state'], isCurrent: () => boolean) =>
+        projectHostProjectProgress(
+          {
+            runId: ownerRun,
+            teamName: ownerTeam,
+            state,
+            message: state,
+            startedAt: '2026-12-25T10:00:00.000Z',
+            updatedAt: '2026-12-25T10:00:01.000Z',
+          },
+          snapshot,
+          () => {
+            if (!isCurrent()) throw new Error('TEST context changed');
+          }
+        );
+      const begin = () => {
+        const store = createSliceStore(true);
+        const first = owned('failed', () => true);
+        store.setState({
+          provisioningRuns: { [ownerRun]: first },
+          currentProvisioningRunIdByTeam: { [ownerTeam]: ownerRun },
+        });
+        return { store, settle: store.getState().beginHostResume(ownerTeam) };
+      };
+
+      it('holds a verified failure and writes it back when the reads fail', async () => {
+        const { store, settle } = begin();
+        store.getState().onProvisioningProgress(owned('failed', () => true));
+        expect(store.getState().provisioningRuns[ownerRun]).toBeUndefined();
+        hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+        settle();
+        await vi.waitFor(() =>
+          expect(store.getState().provisioningRuns[ownerRun]?.state).toBe('failed')
+        );
+        hoisted.getProvisioningStatus.mockReset();
+      });
+
+      it('keeps the held failure when the context changes during the read', async () => {
+        const { store, settle } = begin();
+        store.getState().onProvisioningProgress(owned('failed', () => true));
+        let current = true;
+        hoisted.getProvisioningStatus.mockImplementation(async () => {
+          const progress = owned('ready', () => current);
+          current = false;
+          return progress;
+        });
+        settle();
+        await vi.waitFor(() =>
+          expect(store.getState().provisioningRuns[ownerRun]?.state).toBe('failed')
+        );
+        hoisted.getProvisioningStatus.mockReset();
+      });
     });
 
     it('lets a second click inherit the run of the first while its card is still up', async () => {
