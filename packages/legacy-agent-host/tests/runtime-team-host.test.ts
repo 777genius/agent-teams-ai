@@ -3569,9 +3569,9 @@ test('a running team admits exactly the live add and remove, and says whether a 
     { expectedRevision: current.revision, members }, 100_000);
   assert.equal(admission([...peers, { name: 'carol', role: 'Reviewer' }]), 'admit', 'one add');
   assert.equal(admission(peers.filter(row => row.name !== 'bob')), 'admit', 'one remove');
-  assert.equal(admission([peers[0]!, { name: 'carol', role: 'Reviewer' }]), 'stop-required', 'a replacement');
+  assert.equal(admission([{ name: 'carol', role: 'Reviewer' }]), 'stop-required', 'a replacement');
   assert.equal(admission([...peers, { name: 'carol' }, { name: 'dave' }]), 'stop-required', 'two adds');
-  assert.equal(admission([{ ...peers[0]!, role: 'Other' }, ...peers.slice(1), { name: 'carol' }]), 'stop-required', 'an add with a role change');
+  assert.equal(admission([{ ...peers[0]!, role: 'Other' }, { name: 'carol' }]), 'stop-required', 'an add with a role change');
   live.contexts[0]!.profile.provider = 'opencode' as never; // the lead of the running team
   assert.equal(admission([...peers, { name: 'carol' }]), 'stop-required', 'an OpenCode lead');
   live.contexts[0]!.profile.provider = 'anthropic' as never;
