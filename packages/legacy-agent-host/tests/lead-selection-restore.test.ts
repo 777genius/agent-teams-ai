@@ -167,10 +167,13 @@ test('a published change never returns, and a new Host can still return a failed
   const other = await leadHost(t, 'claude');
   other.refuseWith('unready');
   await other.restore('TEST-change', { configuration }).catch(() => undefined);
+  const failed = structuredClone(other.lead().binding);
   await other.stop();
   other.refuseWith(undefined);
   await other.f.restart();
-  success(await other.f.rpc('runtime.read', { memberId: 'lead-id' }));
+  // A refused control call prepares the cold member's entry without selecting anything.
+  assert.equal((await other.f.rpc('runtime.restore', { memberId: 'lead-id', reference: `cp1-${'0'.repeat(64)}`,
+    expectedGeneration: failed.generation }) as { ok: boolean }).ok, false);
   await other.restore('TEST-return', { returnFromFailed: true });
   assert.equal(other.record()?.phase, 'allocated');
   assert.equal(other.lead().profile.model, 'TEST-controlled-model');
