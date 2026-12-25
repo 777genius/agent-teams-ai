@@ -4634,7 +4634,9 @@ export default interface Resources {
         "offline": "Team is offline",
         "partialFailed": "Last launch failed partway",
         "partialMissing": "Last launch failed partway - {{missing}}/{{expected}} teammates did not join",
-        "reconciling": "Last launch is still reconciling"
+        "recheck": "Check again",
+        "reconciling": "Last launch is still reconciling",
+        "unknown": "Team state is unknown. Launch and Stop are unavailable until it is checked."
       },
       "previous": "Previous: {{paths}}",
       "removeMember": {

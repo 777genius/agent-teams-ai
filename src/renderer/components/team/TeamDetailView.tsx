@@ -154,6 +154,7 @@ import {
   TrashDialog,
 } from './TeamDetailLazyDialogs';
 import { TeamOfflineStatusBanner } from './TeamOfflineStatusBanner';
+import { TeamUnknownStatusBanner } from './TeamUnknownStatusBanner';
 import { TeamStatusBadge } from './TeamStatusBadge';
 import { useTeamStopControl } from './useTeamStopControl';
 
@@ -3006,6 +3007,14 @@ export const TeamDetailView = memo(function TeamDetailView({
                 </div>
               </div>
 
+              {!retainedHistory &&
+              data.isAlive === undefined &&
+              isHostTeamSelectionKey(teamName) &&
+              !isTeamProvisioning ? (
+                <TeamUnknownStatusBanner
+                  onRecheck={() => refreshTeamData(teamName, { withDedup: false })}
+                />
+              ) : null}
               {!retainedHistory && data.isAlive === false && !isTeamProvisioning ? (
                 <TeamOfflineStatusBanner
                   teamName={teamName}
