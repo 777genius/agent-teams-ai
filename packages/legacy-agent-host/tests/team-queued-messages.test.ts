@@ -168,3 +168,14 @@ test('rich queued discard cancels the original input once and cold recovery pres
   assert.equal(f.runtime.readCapturedSession(f.intent.binding).record!.inputs[0]!.operationRef, operationRef);
   assert.equal(cancellations, 1); assert.equal(admissions, 0); assert.equal(f.opens(), 0);
 });
+
+test('a queued task assignment does not block listing or discarding the ordinary queued messages', async t => {
+  const f = fixture(t);
+  f.owner.connect('human').execute({ commandId: 'TEST-assign', operation: 'task.create', payload: { subject: 'TEST assigned task', owner: 'alice' } });
+  assert.equal(f.inbox().length, 2, 'the task notification is a second unread inbox row');
+  const listed = await f.queue.list('alice');
+  assert.ok(listed.messages.some(row => row.messageId === f.intent.messageId), 'the ordinary queued message stays listed');
+  const receipt = await f.queue.discard(f.input);
+  assert.deepEqual(receipt.discardedMessageIds, [f.intent.messageId]);
+  assert.equal(f.inbox().length, 1, 'only the confirmed message row is removed');
+});
