@@ -1819,8 +1819,8 @@ describe('LaunchTeamDialog', () => {
           .mocked(api.agentBackend.invoke)
           .mock.calls.filter(([request]) => request.operation === operation);
       const freshCheckbox = () =>
-        Array.from(host.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')).find(
-          (row) => row.parentElement?.textContent?.includes('Start with a clean slate')
+        Array.from(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find((row) =>
+          row.parentElement?.textContent?.includes('Start with a clean slate')
         );
       if (outcome === 'provider-failed')
         vi.mocked(runProviderPrepareDiagnostics).mockResolvedValue({
@@ -1959,7 +1959,7 @@ describe('LaunchTeamDialog', () => {
         if (outcome === 'ready') {
           // Continuing is the default and the checkbox is the one way to leave the conversation behind.
           expect(host.textContent).toContain('Continuing the previous conversation.');
-          expect(freshCheckbox()!.getAttribute('aria-checked')).toBe('false');
+          expect(freshCheckbox()!.checked).toBe(false);
           await act(async () => {
             freshCheckbox()!.click();
             await flush();
