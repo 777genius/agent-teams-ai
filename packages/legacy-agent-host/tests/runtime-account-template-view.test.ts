@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { withCheckBracket } from '../dist/adapters/fs/verificationPass.js';
 import type { TestContext } from 'node:test';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { teamHostProfileSchema } from '../dist/composition/teamHostProfile.js';
@@ -427,6 +428,50 @@ test('variant raw custody requires an exact publication and legacy template slot
   });
   assert.equal(legacy.reference, undefined);
   assert.equal(legacy.recipe.accountBinding, 'native');
+});
+
+test('a source selection refused inside a check bracket stays refused after the index recovers', async (t) => {
+  const { profile, root } = fixture(t);
+  const { captureRuntimeSourceRecipeOriginalInput } =
+    await import('../dist/composition/runtimeSourceGrantAuthority.js');
+  const { PreparedRuntimeSourceSeeds } =
+    await import('../dist/composition/PreparedRuntimeSourceSeed.js');
+  const empty = { schemaVersion: 1 as const, records: [], current: [] };
+  let broken = false;
+  const ports = {
+    profile,
+    originalProfile: structuredClone(profile),
+    proofs: new PreparedRuntimeSourceSeeds(),
+    assertCurrent() {},
+    captureHistory: () => ({
+      index: empty,
+      rows: [],
+      assertCurrent: () => undefined,
+      observeCurrent: () => {
+        if (broken) throw new Error('index lost');
+        return empty;
+      },
+    }),
+    captureOriginalFingerprintIdentity: undefined,
+    assertQualification() {},
+    resolveRecipe: (_record: unknown, _seed: unknown, recipe: RuntimeMemberProfile) => recipe,
+  };
+  const original = captureRuntimeSourceRecipeOriginalInput(ports, {
+    scope: { teamId: 'TEST-new', projectId: 'TEST-context', workspaceId: 'TEST-context' },
+    projectPath: root,
+    selection: { kind: 'current' as const },
+    slot: { kind: 'account-template', index: 1, profileId: 'managed' },
+  });
+  assert.throws(() =>
+    withCheckBracket(() => {
+      original.assertCurrent();
+      broken = true;
+      // The repeat is skipped; only the closing phase observes the lost index.
+      original.assertCurrent();
+    })
+  );
+  broken = false;
+  assert.throws(() => original.assertCurrent(), { code: 'held' }, 'the refusal is sticky');
 });
 
 test('retained accounts equal to the old provider template retain their historical raw slot', (t) => {

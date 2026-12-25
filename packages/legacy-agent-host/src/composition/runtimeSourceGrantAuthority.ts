@@ -386,9 +386,11 @@ export function captureRuntimeSourceRecipeOriginalInput(
     )
       held();
   };
-  // The current-source pointer is compared against a complete observation of the index. Inside a
-  // check bracket an identical repeat is closed by the bracket, and a refusal (here or in the
-  // closing phase) is latched by this guard itself.
+  // The current-source pointer is compared against the index observed by this call (never the
+  // index of an earlier skipped history check). Inside a check bracket an identical repeat of this
+  // guard is skipped, and so is the history guard's own repeat on its second side; the closing
+  // phase runs this guard and observes the history again. A refusal here or in the closing phase
+  // is latched by this guard itself.
   let selectionLost = false;
   const checkSelection = () => {
     if (selectionLost) held();

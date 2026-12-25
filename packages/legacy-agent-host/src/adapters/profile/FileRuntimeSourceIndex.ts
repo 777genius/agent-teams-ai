@@ -782,7 +782,10 @@ export function captureRuntimeSourceStructuralHistory(ports: {
     }
   };
   const assertCurrent = (): void => bracketedCheck(assertFrameCurrent, assertFrameCurrent);
-  /** Always a complete observation (never skipped by a bracket); for checks that compare the index itself. */
+  /**
+   * Never skipped by a check bracket (inside one verification pass the read itself is still shared,
+   * see passObservation); for checks that compare the index itself.
+   */
   const observeCurrent = () => {
     assertFrameCurrent();
     return verified;
