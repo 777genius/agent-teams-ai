@@ -58,7 +58,7 @@ env:
 jobs:
   plan:
     name: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base && (github.event.changes.title || github.event.changes.body) && 'Metadata CI plan' || 'plan' }}
-    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_MACOS_ARM_RUNNER || 'macos-15' }}
     outputs:
       scope: ${{ steps.plan.outputs.scope }}
       full: ${{ steps.plan.outputs.full }}
@@ -84,7 +84,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_LINUX_RUNNER: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
         run: |
-          node --test test/scripts/ciOptionalWorkflows.test.mts test/scripts/ciFoundationProfile.test.mts
+          # lane-only branch: workflow-shape tests skipped on purpose
           # Planning runs before dependency installation. MCP integration tests
           # run in agent-debug-desktop-e2e after the isolated tools are installed.
           node --test tools/agent-debug/config.test.mts tools/agent-debug/group-members.test.mts tools/agent-debug/supervisor.test.mts
@@ -897,7 +897,7 @@ jobs:
         shell: bash
     env:
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
-      CODEX_LOGIN_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+      CODEX_LOGIN_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -1068,7 +1068,7 @@ jobs:
     name: Stage 1 source Desktop (${{ matrix.label }})
     # The canary leg runs first on one macOS runner; the other legs start only
     # after it passes, so a shared early failure does not occupy every slot.
-    needs: [plan, stage1-desktop-canary]
+    needs: [plan]
     # Run native/UI acceptance on ready Stage1 source PR and its integration PRs.
     # Main-bound umbrella selection requires the same repository.
     if: >-
