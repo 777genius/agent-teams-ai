@@ -431,9 +431,14 @@ test('a return cannot select another run, checkpoint, source or revision', () =>
   assert.equal(JSON.stringify(f.state()), bytes);
   const plain = fixture();
   const first = plain.select('TEST-plain');
+  plain.observe(() => {
+    const record = emptySession(first.binding!, 'TEST-profile', 'TEST-host');
+    record.phase = 'closed';
+    return { record, attached: false, nativeReady: false };
+  });
   assert.throws(() => plain.select('TEST-return', first, 3, undefined, { replaces: first.binding!,
     member: { restore: { commandId: 'TEST-return', reference: first.restore!.reference,
-      sourceBinding: first.restore!.sourceBinding } } as ExpectedLaunchMember }), { code: 'hold' });
+      sourceBinding: first.restore!.sourceBinding } } as ExpectedLaunchMember }), { code: 'conflict' });
 });
 
 for (const [name, change] of [

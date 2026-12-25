@@ -84,6 +84,16 @@ for (const provider of ['claude', 'codex'] as const) {
     assert.equal(resumed.request.configRevision, context.request.configRevision);
     assert.equal(resumed.restored, undefined);
     assert.deepEqual(f.restored.at(-1), { history: ['TEST before', 'TEST after'] });
+    f.session().checkpoint = () => ({ ok: true, value: { history: ['TEST third'] } });
+    const last = await h.capture('TEST-before-second-change');
+    await stop();
+    await h.restore('TEST-second-change', { reference: last.reference!,
+      configuration: { model: 'TEST-third-model', effort: 'low' } });
+    const second = f.contexts.get('lead')!;
+    assert.equal(h.record()?.phase, 'allocated');
+    assert.equal(second.profile.model, 'TEST-third-model');
+    assert.equal(second.restored?.profile.model, configuration.model);
+    assert.equal(second.restored?.profile.configRevision, context.request.configRevision);
   });
 }
 
@@ -103,7 +113,12 @@ test('a failed change returns once to the original selection, only after its con
   assert.equal(h.record()?.custody, 'released');
   await assert.rejects(h.restore('TEST-return', { returnFromFailed: true,
     reference: `cp1-${'0'.repeat(64)}` }), { code: 'conflict' });
+  const attempt = () => h.lead().team.owner.runtimeSelection(h.lead().profile.principalId, 'lead-id',
+    h.checkpoint.reference)?.checkpointSource?.attemptId;
+  const originalAttempt = attempt();
   const returned = await h.restore('TEST-return', { returnFromFailed: true });
+  assert.ok(originalAttempt?.startsWith('initial-'));
+  assert.equal(attempt(), originalAttempt, 'the return keeps the exact original claimed attempt');
   assert.equal(h.record()?.phase, 'allocated');
   const context = f.contexts.get('lead')!;
   assert.equal(context.restored, undefined);

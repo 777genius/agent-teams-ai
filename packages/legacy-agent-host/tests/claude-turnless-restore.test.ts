@@ -236,7 +236,8 @@ async function setup(
               attachments: { model: base.model, revision: 'TEST-policy', mimeTypes: [] } } }
           : {}),
         request,
-        endpoint,
+        // Every launch has its own Team URL.
+        endpoint: selection ? { ...endpoint, url: `${endpoint.url}?TEST=${request.generation}` } : endpoint,
         connection,
         instructions: 'TEST lead instructions',
         isCurrent: () => true,
