@@ -99,6 +99,11 @@ export async function runDesktopOpenCodeV2ReviewUiSmoke(cdp: UiCdpPort, options:
   await poll(async () => model.probes, rows => rows.length > 0, 'original preflight model probe', remainingPreflightMs());
   assert.ok(model.probes.every(row => row.tools === 0));
   assert.equal(model.observations.length, 0, 'preflight never dispatches the business prompt');
+  // The model request arrives while the original probe still holds its native child; metadata
+  // correlation requires every probe/verification receipt to have finished its close.
+  await poll(() => files(join(fixture.root, 'hoststore/management-commands')),
+    receipts => receipts.every(receipt => receipt.resourceHeld === false),
+    'original preflight probe releases its native child', remainingPreflightMs());
   const selected = await captureDesktopOpenCodeProjectMetadata(fixture, options.group, globalMetadata,
     { remainingMs: remainingPreflightMs, assertOwnedRenderer: options.assertOwnedRenderer, beforePhysical: observePreflight });
   let metadata = selected.captured; proof.metadataSources = selected.metadataSources;
