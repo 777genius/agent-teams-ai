@@ -7,7 +7,7 @@ import { useStore } from '@renderer/store';
 export function useRelaunchWording(props: {
   mode: string;
   teamName?: string;
-  projectPermissionTeamName?: string;
+  projectPermissionTeamName?: string | null;
 }): boolean {
   // A project-scoped team opens the dialog by its logical name; the loaded data carries the scoped one.
   const { mode, teamName, projectPermissionTeamName } = props;
