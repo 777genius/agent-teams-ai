@@ -8,6 +8,8 @@ import { assertProjectReviewFlowIdle } from './HostProjectReviewFlow.js';
 import { activeProjectDefinitionPlan, readProjectDefinitionPlan, writeProjectDefinitionPlan,
   projectDefinitionFingerprint } from './projectDefinitionPlan.js';
 import { projectDefinitionSettings } from './projectLaunchSettings.js';
+import { isAuthoredRosterChange } from '../team/authoredRosterChanges.js';
+import type { TeamSavedSettings } from '../team/rosterContracts.js';
 import type { ProjectDefinitionPlan } from './projectDefinitionPlan.js';
 import type { HostProjectTarget } from './HostTeamProjectContexts.js';
 import type { LiveRosterOperation } from '../composition/executeLiveRosterMembership.js';
@@ -63,6 +65,20 @@ export class HostProjectDefinitionEdits {
     return { ...current, children };
   }
 
+  /** A running copy publishes authored text in place; changed member settings would need its restart. */
+  private requiresLiveRestart(child: HostedTeam, roster: ReturnType<HostedTeam['connection']['readRoster']>,
+    input: ProjectDefinitionPlan['payload'], savedSettings: TeamSavedSettings): boolean {
+    const kept = roster.members.filter(row => row.role === 'lead' || input.members.some(next => next.name === row.name))
+      .map(row => ({ memberId: row.memberId, name: row.name, role: row.role, settings: row.settings }));
+    const next = kept.map(row => {
+      if (row.role === 'lead') return row;
+      const { name: _name, ...settings } = input.members.find(value => value.name === row.name)!;
+      return { ...row, settings };
+    });
+    if (!input.memberSettingsRelaunch && isAuthoredRosterChange(kept, next, roster.savedSettings, savedSettings)) return false;
+    try { this.options.assertStopped(child); return false; } catch { return true; }
+  }
+
   private child(target: HostProjectTarget, plan: ProjectDefinitionPlan, captured: ProjectDefinitionPlan['children'][number]) {
     const root = this.current(target.team, true);
     if (root.authorityRevision !== plan.authorityRevision || plan.principalId !== this.options.principalId ||
@@ -99,16 +115,20 @@ export class HostProjectDefinitionEdits {
       this.options.assertNotLaunching(target);
       if (activeProjectDefinitionPlan(source.store) || source.roster.revision !== original.expectedRevision) throw new TeamOwnerError('conflict');
       if (original.savedSettings && original.savedSettings.projectContextMode !== 'per_project') throw new TeamOwnerError('invalid');
+      let restart = false;
       const children = source.children.map(row => {
         const child = this.options.teams.get(row.record.teamId);
         if (!child || digest(child.definition.scope) !== digest(row.record.binding.scope)) throw new TeamOwnerError('hold');
         const current = this.current(child, true);
+        const savedSettings = projectDefinitionSettings(original.savedSettings ?? source.roster.savedSettings,
+          current.roster.savedSettings, row.record.projectContext!.projectPath);
+        restart ||= this.requiresLiveRestart(child, current.roster, original, savedSettings);
         return { record: structuredClone(row.record), authorityRevision: current.authorityRevision,
           commandId: effectId('project-definition-child', target.team.definition.binding.teamId, input.commandId, row.record.teamId),
-          payload: { expectedRevision: current.roster.revision, members: original.members,
-            savedSettings: projectDefinitionSettings(original.savedSettings ?? source.roster.savedSettings,
-              current.roster.savedSettings, row.record.projectContext!.projectPath) } };
+          payload: { expectedRevision: current.roster.revision, members: original.members, savedSettings } };
       });
+      // Nothing is written yet: the definition must not outrun a running copy that needs a restart.
+      if (restart) return parseLiveRosterResponse({ ok: false, code: 'hold', outcome: 'rejected' });
       const intent = { schemaVersion: 1 as const, commandId: input.commandId, principalId: this.options.principalId,
         logicalHandleId: target.handleId, logicalScopeDigest: digest(target.team.definition.scope),
         authorityRevision: this.current(target.team, true).authorityRevision, payload: original, children,

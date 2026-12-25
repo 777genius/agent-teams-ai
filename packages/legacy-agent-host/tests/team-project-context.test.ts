@@ -246,6 +246,27 @@ test('definition fanout uses one root command and live authored edits preserve c
   assert.equal(f.definitions.lookup(target, 'TEST-edit', payload)?.commandId, 'TEST-edit');
 });
 
+test('a member model change is refused before the definition is written while a project copy runs', async t => {
+  let dispatches = 0;
+  const f = projectTeamFixture(t, { async executeLive() { dispatches++; return { ok: false, code: 'hold', outcome: 'unknown' }; } });
+  const logical = f.create().record; f.prepare(logical, 'TEST-launch');
+  const target = f.target(logical), child = f.child(logical), source = target.team.connection.readRoster();
+  const copy = f.teams.get(child.teamId)!.connection.readRoster();
+  f.live.add(child.teamId);
+  const input = { teamId: logical.teamId, commandId: 'TEST-model', method: 'team.roster.replace' as const,
+    payload: { expectedRevision: source.revision, members: [{ name: 'alice', role: 'Researcher', model: 'TEST-new' }] },
+    binding: { ...logical.binding, owner: f.profile.owner }, conversation: { phase: 'capture' as const, remainingMs: 10000 } };
+  assert.deepEqual(await f.definitions.execute(target, input), { ok: false, code: 'hold', outcome: 'rejected' });
+  assert.deepEqual(target.team.connection.readRoster(), source);
+  assert.deepEqual(f.teams.get(child.teamId)!.connection.readRoster(), copy);
+  assert.equal(target.team.connection.lookupRoster('TEST-model') ?? null, null);
+  assert.equal(f.definitions.lookup(target, 'TEST-model'), undefined, 'no plan is left behind');
+  assert.equal(dispatches, 0);
+  f.live.delete(child.teamId);
+  await f.definitions.execute(target, input);
+  assert.equal(dispatches, 1, 'the same edit is admitted once the copy is stopped');
+});
+
 test('a pending original definition journal cannot acknowledge its already committed logical receipt', async t => {
   let dispatches = 0;
   const f = projectTeamFixture(t, { async executeLive() { dispatches++; return { ok: false, code: 'hold', outcome: 'unknown' }; } });
