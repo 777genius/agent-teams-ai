@@ -3,7 +3,8 @@ import { RuntimeTeamCoordinator } from '../../dist/composition/RuntimeTeamCoordi
 import { restoreMemberSession } from '../../dist/composition/restoreMemberSession.js';
 import { runtimeDigest } from '../../dist/runtime/identity.js';
 import type { RuntimeBinding } from '../../dist/runtime/contracts.js';
-import type { MemberEntry } from '../../dist/composition/MemberEntry.js';
+import type { TeamSavedSettings } from '../../dist/team/rosterContracts.js';
+import type { HostedTeam, MemberEntry } from '../../dist/composition/MemberEntry.js';
 import type { RuntimeOwner } from '../../dist/runtime/RuntimeOwner.js';
 import type { TeamLaunchOwner } from '../../dist/team-launch/TeamLaunchOwner.js';
 
@@ -12,10 +13,27 @@ interface Owners {
   runtime: RuntimeOwner;
   launches: Map<string, TeamLaunchOwner>;
 }
+/** Records one lead-only restart, exactly as its executor does before the stop and after readiness. */
+export function recordLeadRuntime(team: HostedTeam, source: RuntimeBinding, commandId: string,
+  saved: { model?: string; effort?: string }): TeamSavedSettings {
+  const roster = team.connection.readRoster(), savedSettings = { ...roster.savedSettings!, ...saved } as TeamSavedSettings;
+  const lead = roster.members.find(row => row.role === 'lead')!, principal = team.operatorPrincipalId ?? 'human';
+  const input = { commandId, expectedRevision: roster.revision, savedSettings,
+    members: roster.members.filter(row => row !== lead).map(row => ({ name: row.name, ...row.settings })),
+    memberSettingsRelaunch: { memberName: lead.name, targetKind: 'lead' as const,
+      expectedFingerprint: lead.settingsFingerprint!, expectedTeamSettingsFingerprint: roster.revision,
+      baseline: roster.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })),
+      model: savedSettings.model ?? null, effort: savedSettings.effort ?? null } };
+  const transitions = team.owner.nativeRoster;
+  transitions.beginLeadRuntime(principal, input, source);
+  transitions.publishLeadRuntime(principal, input, source, { ...source, generation: `TEST-${commandId}` });
+  return savedSettings;
+}
+
 export const configuration = { model: 'TEST-next-model', effort: 'high' };
 
 /** The real Host's private owners, observed on its own Runtime calls. */
-export function leadOwners(t: TestContext) {
+export function leadOwners(t: TestContext, leadId = 'lead-id') {
   let owners: Owners | undefined;
   const execute = RuntimeTeamCoordinator.prototype.execute;
   t.mock.method(RuntimeTeamCoordinator.prototype, 'execute', function (
@@ -23,9 +41,10 @@ export function leadOwners(t: TestContext) {
     owners = this as unknown as Owners;
     return execute.apply(this, args);
   });
-  const lead = () => [...owners!.entries.values()].find((entry) => entry.profile.memberId === 'lead-id')!;
+  const lead = () => [...owners!.entries.values()].find((entry) => entry.profile.memberId === leadId)!;
   return {
     lead,
+    entries: () => [...owners!.entries.values()],
     runtime: () => owners!.runtime,
     /** The restore of one command with a new selection, or its return. */
     restore(commandId: string, reference: string, options: { configuration?: typeof configuration;

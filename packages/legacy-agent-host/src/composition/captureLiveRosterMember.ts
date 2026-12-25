@@ -14,6 +14,7 @@ import {
   liveMemberSeedRecipe as seedRecipe,
   compileLiveRosterMember,
   compileLiveProfile,
+  inheritedLeadSettings,
   liveRosterHostedTeam,
 } from './nativeMemberRuntimeCapture.js';
 export { compileLiveRosterMember, liveRosterTargetTeam } from './nativeMemberRuntimeCapture.js';
@@ -86,16 +87,11 @@ const held = (reason = 'live-roster-capture'): never => {
 };
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as JsonValue;
 
-/** A lead-only restart changes the model and effort that new members inherit after this launch's capture. */
 function currentLeadRuntime(captured: TeamSavedSettings, team: HostedTeam, original: LiveRosterReceipt): TeamSavedSettings {
   const current = team.connection.readRoster().savedSettings;
   // The settings this edit was admitted with; its Team fence keeps them unchanged until it ends.
   if (!current || teamDigest(current) !== original.liveMembership.savedSettingsDigest) return held('live-roster-saved-settings');
-  const settings = structuredClone(captured);
-  delete settings.model;
-  delete settings.effort;
-  return { ...settings, ...(current.model === undefined ? {} : { model: current.model }),
-    ...(current.effort === undefined ? {} : { effort: current.effort }) };
+  return inheritedLeadSettings(captured, current);
 }
 
 /** Retain the original actual-cwd source before Main policy and before any target Runtime allocation. */

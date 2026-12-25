@@ -321,8 +321,9 @@ export function isNativeRuntimeSuccessor(options: {
   readSource(): import('./runtimeCaptureSource.js').RuntimeCaptureSource;
 }): boolean {
   const { team, registration } = options;
-  const record = options.readRecord();
-  if (!record?.nativeAdditions?.length && !record?.liveMembership?.length) return false;
+  // Which edits lie between the capture and now is proved by the Team lineage below: an in-place edit
+  // of the lead or of authored text leaves no row in the launch record.
+  if (!options.readRecord()) return false;
   const source = options.readSource(),
     lead = source.members.find((member) => member.role === 'lead');
   const selected = registration.members.find((member) => member.memberId === lead?.memberId);
