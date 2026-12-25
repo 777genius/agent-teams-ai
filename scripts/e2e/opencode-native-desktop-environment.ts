@@ -59,6 +59,7 @@ export async function prepareNativeDesktopEnvironment() {
     mode: 0o600,
   });
   env.OPENCODE_DISABLE_AUTOUPDATE = '1';
+  env.AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN = '1';
   return { root, projectPath, teamName, env };
 }
 

@@ -3,10 +3,11 @@
  *
  * Encryption strategy (in priority order):
  * 1. Electron safeStorage (OS keychain: macOS Keychain / Windows DPAPI / Linux gnome-libsecret/kwallet)
- * 2. AES-256-GCM with machine-derived key (Linux fallback when no keyring is available)
+ * 2. AES-256-GCM with machine-derived key (Linux fallback when no keyring is available).
+ *    The key comes from hostname/username/CPU, so this is weak obfuscation, not a secret.
  *
  * File permissions: 0o600 (owner read/write only) on Unix systems.
- * Storage file: ~/.claude/api-keys.json
+ * Storage file: ~/.claude/api-keys.json (sandbox mock keychain runs: <userData>/api-keys/api-keys.json)
  */
 
 import crypto from 'node:crypto';
@@ -20,10 +21,11 @@ import {
   captureClaudeConnectionFile,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 import { withFileLock } from '@main/services/team/fileLock';
+import { AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV } from '@main/utils/electronDevPathOverrides';
 import { atomicWriteAsync, syncDirectoryDurably } from '@main/utils/atomicWrite';
 import { syncFile } from '@main/utils/durableFileSync';
 import { createLogger } from '@shared/utils/logger';
-import { safeStorage } from 'electron';
+import { app, safeStorage } from 'electron';
 
 import type { AtomicWriteOptions } from '@main/utils/atomicWrite';
 import type {
@@ -65,19 +67,42 @@ const PBKDF2_ITERATIONS = 100_000;
 const PBKDF2_KEY_BYTES = 32;
 const PBKDF2_SALT = 'claude-apikey-storage-v1';
 
+/**
+ * True only for the sandbox mock keychain enabled by electronDevPathOverrides: the same
+ * opt-in env and unpackaged app, so a manual CLI switch never changes the backend.
+ */
+function isMockKeychain(): boolean {
+  try {
+    return (
+      process.env[AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV] === '1' &&
+      app.isPackaged === false &&
+      app.commandLine.hasSwitch('use-mock-keychain')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export class ApiKeyService {
-  private readonly filePath: string;
   private cache: StoredApiKey[] | null = null;
   private mutations = Promise.resolve();
   private aesKey: Buffer | null = null;
   private readonly reportedDecryptFailures = new Set<string>();
 
   constructor(
-    claudeDir?: string,
+    private readonly claudeDir?: string,
     private readonly policy: ApiKeyStoragePolicy = {}
-  ) {
-    const baseDir = claudeDir ?? path.join(os.homedir(), '.claude');
-    this.filePath = path.join(baseDir, 'api-keys.json');
+  ) {}
+
+  // Resolved lazily: constructing the service must not touch Electron `app`.
+  private get filePath(): string {
+    // The sandbox mock keychain must never put keys into the real ~/.claude.
+    const baseDir =
+      this.claudeDir ??
+      (isMockKeychain()
+        ? path.join(app.getPath('userData'), 'api-keys')
+        : path.join(os.homedir(), '.claude'));
+    return path.join(baseDir, 'api-keys.json');
   }
 
   // ── Public API ──────────────────────────────────────────────────────────
@@ -340,6 +365,7 @@ export class ApiKeyService {
    * backend (hardcoded password), so we must check the actual backend name.
    */
   private isSecureBackend(): boolean {
+    if (isMockKeychain()) return false;
     try {
       if (!safeStorage.isEncryptionAvailable()) return false;
       if (process.platform === 'linux') {
@@ -353,6 +379,7 @@ export class ApiKeyService {
   }
 
   private getBackendName(): string {
+    if (isMockKeychain()) return 'mock keychain (sandbox, AES fallback)';
     if (process.platform === 'darwin') return 'macOS Keychain';
     if (process.platform === 'win32') return 'Windows DPAPI';
     try {
