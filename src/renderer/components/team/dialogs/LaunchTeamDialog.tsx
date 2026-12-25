@@ -2132,10 +2132,11 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       setLocalError(null);
       void resume
         .submit()
-        .then(({ ready, message }) => {
-          // An accepted launch that is still starting is progress, not an error: the team page
-          // shows its launch status, so the dialog gives way to it.
-          if (!ready && message === HOST_LAUNCH_PENDING.starting) {
+        .then(({ ready, message, accepted }) => {
+          // Only an owner-confirmed restoration that is still starting is progress: the team page
+          // shows its launch status, so the dialog gives way to it. Otherwise nothing was started
+          // and the dialog keeps its notice.
+          if (!ready && message === HOST_LAUNCH_PENDING.starting && accepted) {
             openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
             closeDialog();
           } else if (message) setLocalError(t(message));

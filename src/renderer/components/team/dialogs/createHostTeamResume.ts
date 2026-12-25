@@ -314,7 +314,27 @@ export function createHostTeamResume(input: {
         )
       )
     );
-    return { restorations, ready, failed, queryOnly: true as const };
+    // The owner confirmed at least one requested restoration as live: the launch was accepted.
+    const accepted = Boolean(
+      preparation &&
+      restorations.restorations.some(
+        (row) =>
+          row.current &&
+          row.phase === 'allocated' &&
+          row.custody === 'owned' &&
+          row.attached &&
+          preparation.members.some(
+            (choice) =>
+              choice.requested &&
+              !choice.refused &&
+              choice.memberId === row.memberId &&
+              choice.commandId === row.commandId &&
+              choice.reference === row.reference &&
+              choice.sourceGeneration === row.sourceGeneration
+          )
+      )
+    );
+    return { restorations, ready, failed, accepted, queryOnly: true as const };
   }
   async function read(): Promise<HostTeamResumeSource> {
     assertCurrent();

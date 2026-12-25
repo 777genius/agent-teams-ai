@@ -281,7 +281,11 @@ export function useHostTeamResume(input: {
         hydrated: form.hydrated,
         changed,
       });
-      async function submit(): Promise<{ ready: boolean; message: HostLaunchPending | null }> {
+      async function submit(): Promise<{
+        ready: boolean;
+        message: HostLaunchPending | null;
+        accepted?: boolean;
+      }> {
         if (
           plan !== 'resume' ||
           !active ||
@@ -315,6 +319,7 @@ export function useHostTeamResume(input: {
           return {
             ready: false,
             message: result.failed ? HOST_LAUNCH_PENDING.failed : HOST_LAUNCH_PENDING.starting,
+            accepted: result.accepted,
           };
         } catch (error) {
           if (!active.current()) return { ready: false, message: null };
