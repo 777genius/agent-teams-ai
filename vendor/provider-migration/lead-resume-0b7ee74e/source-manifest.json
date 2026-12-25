@@ -88,12 +88,16 @@
     "sha256": "6b5902a50bb68780eef1af030f63852bb0df7c7136bcd1b18dc11c2f906dadc3"
   },
   {
+    "path": "packages/provider-implementations/CHANGELOG.md",
+    "sha256": "611d9287a24cd0ed47bb47fbf7ece167b408630e3f4f41974861cc9062aeb217"
+  },
+  {
     "path": "packages/provider-implementations/LICENSE",
     "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
   },
   {
     "path": "packages/provider-implementations/README.md",
-    "sha256": "8c3404eedacc82e94aa0498ebf4cc427b931da526a0efba8f65d922a01a718a5"
+    "sha256": "904be74e90d875a0a7eeab3cc7cbdcfab35290412c246e142e408812870e926f"
   },
   {
     "path": "packages/provider-implementations/package.json",
@@ -125,7 +129,7 @@
   },
   {
     "path": "packages/provider-implementations/src/claude.ts",
-    "sha256": "e7b1913a4a5b01721be30daa86d875e5fcc28f6e00ab92e6ead2039be5d70564"
+    "sha256": "c6abe9184c2942b624958a503f288a85592d8f6eaf9ad2592c2921be8ca58f6c"
   },
   {
     "path": "packages/provider-implementations/src/codex-mcp-catalog.ts",
@@ -133,7 +137,7 @@
   },
   {
     "path": "packages/provider-implementations/src/codex.ts",
-    "sha256": "4c5b02608d6ade9160c1e49b307c671965958fcf12c6f472c19b533f132e4372"
+    "sha256": "74a3eb7e8ae8f2118b6be99766da2248e69dcc4a12ec02faa85b8c1206515226"
   },
   {
     "path": "packages/provider-implementations/src/composition.ts",
@@ -169,7 +173,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/README.md",
-    "sha256": "43cd7c9c3b2b92b177dc47b0f6c1f7a48f0fe0a141137ff9cf5f13ea94521bda"
+    "sha256": "51b08209aa701ebd333e34a49f9e4237c103fb0b7adb373e04036bf6838655ae"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/capture.ts",
@@ -181,7 +185,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/config.ts",
-    "sha256": "2783499f28c25c3ddc2c0cfa42c23a25a50dd5c8359aac78c1832e0adb21a91e"
+    "sha256": "55032b013d16736087e247c905154870a88bd07b2bdcf8a01b7e97fc05f3005e"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/factory.ts",
@@ -197,7 +201,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/model-probe.ts",
-    "sha256": "a31604b67d23bca22e1e7de97a4168c2541296ac82b067c4af26b0bcf8606c1f"
+    "sha256": "a16187731f90fe3106c155e910817fd072c60a35288be72634220cc130aff2c5"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/native-management-config.ts",
@@ -209,7 +213,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/open-session.ts",
-    "sha256": "24bc298ec9617f89006bef2ba29c26cc1965380e3c16b5efb38c7be0b9ecfa24"
+    "sha256": "f865d794539762f5ca58bec7eb0967d075d271d542b0af2889da3db7b4f5dcc4"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/primitives.ts",
@@ -217,7 +221,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/session.ts",
-    "sha256": "1eed213d5b01e4857f70a2ea98b15855ede7ebaf7b796816347fac3e6615c1f8"
+    "sha256": "d09a8918c228553309d83fbdfa6de4f7e7f6a1081ab81c6a6487f8caa4c551a4"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/subagents.ts",
@@ -229,7 +233,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/README.md",
-    "sha256": "9fa1056cfd51a6d24da4e4573139baa8eb540b5559f76182b96a6845c13159e8"
+    "sha256": "4d1fa517918c54f4bef9ca85de73aaedb64f47c2523b6c3850a79dd745716c40"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/account-login.ts",
@@ -253,7 +257,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/driver-config.ts",
-    "sha256": "7162d3b7c01cb27a451519337de0991c3399fedbd8e38ad3a9d8c5016172bd6a"
+    "sha256": "80fab006573ba59c7ea436abe6e85a8dbc8751bbe6a8d00ce41f277e13157fbb"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/driver-factory.ts",
@@ -269,7 +273,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/driver-session.ts",
-    "sha256": "5086b0b6551da1775330366a82a83c28785cd3183fadfef74d81dbc67c670388"
+    "sha256": "d851ef3b8058d6a89ef22684da48e204c564aec1578eab7a46daea7df73f532f"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/exec-jsonl.ts",
@@ -305,11 +309,11 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/model-probe-config.ts",
-    "sha256": "db9ddd3d114e15f18237336f6a492420805aede453da4fcc0e04bd3ba1eb2f79"
+    "sha256": "ae306415de3b50be48bb5ae0a1cb76a4b9869867dc777e5d93712896e37a9f26"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/model-probe.ts",
-    "sha256": "293f896ca8e855533590a64242748d98f947899364323925ff32aa65d12fee7c"
+    "sha256": "7f243fc02b38a0a4073418bd2052be3d56116b9ea6e426e2b63e46508419f220"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/notification-items.ts",
@@ -317,7 +321,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/notification-mapper.ts",
-    "sha256": "3f16f36d32f66daffa23197dadbf2fe7afee1f33220960812bff9e84306e0935"
+    "sha256": "5f198d8ff43d7e2e4168da4d58ee91f4c2f26b464082cbf105d9554f37bed62a"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/rate-limits.ts",
@@ -333,11 +337,11 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/session-types.ts",
-    "sha256": "244b21be8eb79d707336bf903c2aeda7753d320d51decbbaf9d6af0bf92c2a56"
+    "sha256": "687271094d90e249794ed60ecada5d99660cc4212842a13163f1aa2ef1b1b1d9"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/thread-session.ts",
-    "sha256": "c44ccd4a77725f431aa0c54dd1dbbc9f59697d85f2272011e3048ba2cffd0f13"
+    "sha256": "a7f1babad1f8ee16084e14c5f0e018be03609ad61fedf3ba11528c88f179a8f6"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/codex-protocol/user-questions.ts",
@@ -394,6 +398,10 @@
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/driver-session.ts",
     "sha256": "0085cf52cfee83f14cfc84cc6c0c8e7a56f464f4a3a48344776f1cc701f0fb69"
+  },
+  {
+    "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/failure-reason.ts",
+    "sha256": "f355aebe2343d3b6ea1eefbe0835108630d93c0d6a3141b0cd64a13a076550b9"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts",
@@ -513,11 +521,11 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v2-driver-backend.ts",
-    "sha256": "91de6a8efa7a56a4b392278dc707f34c901414642f52c485b80b6a8bff724e98"
+    "sha256": "b8bbe2548ca21bb726ecd28f28eb0b9c5ca1d3eb83119fd94244dcb6d5f36dd3"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v2-driver-config.ts",
-    "sha256": "13dc5b287bf15dc095e80879a462ee42e89774991afb3623ec2dfdbf22333b17"
+    "sha256": "e22bd16c3b40dd634f830056aacef0d5011e7aad96cc240dca967109056b14e3"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v2-driver-factory.ts",
@@ -589,7 +597,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v2-projection-types.ts",
-    "sha256": "378feb0fb0681eb2310f2b06452ddfd38727fe477b5afd4c8fdc1654b590c6c3"
+    "sha256": "93afdfd35154c07507b4a4f79fa845ae1da97b1bf777829c511c32897264c7aa"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v2-protocol-version.ts",
@@ -605,7 +613,7 @@
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v2-turn-projection.ts",
-    "sha256": "b5839dde3de3f99a9cb4dc055946a3b0e5c20c859dfe761c5bd5e8bcce552d79"
+    "sha256": "0e1bfd0e7aabdfc696ae203ee5dfe187dacaa073364722432ba0f7ed5c75e21b"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/provider-session-io/README.md",
@@ -620,6 +628,10 @@
     "sha256": "a54969867233a9c4ca29e835e9b77e6e4bc4aed0c9a0094a347826af31455ee6"
   },
   {
+    "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/provider-session-io/failure-reason.ts",
+    "sha256": "08ba29be24d9cc0daa2e15ff634a75d7e19d336e5696c54bf50dd63ce4c87f2a"
+  },
+  {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/provider-session-io/io.ts",
     "sha256": "220262032c00ce58ba2d52931b07f7b1ed727d034e5ef40f8895deafccfdab81"
   },
@@ -628,28 +640,36 @@
     "sha256": "64dc22731aaf14f3e838af021c9c7c42c5305264c8560e997a7a3a992b7f9ed7"
   },
   {
+    "path": "packages/provider-implementations/src/features/provider-session-implementation/adapters/provider-session-io/restore-selection.ts",
+    "sha256": "2fd9fba10554d0bcc225f1db20307eef41c7e2d29922ca5a6a69a843566a6143"
+  },
+  {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/contracts/codex-approval.ts",
     "sha256": "3c35e07a2bd9caaa2b4fea1f81e7ae8ee75bab3f52323d44b9e2ceeb7287f264"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/contracts/codex-events.ts",
-    "sha256": "118c30b61ea1d2c8863c8236d709e966dc9a24fe4553d2b475bc6ce60d1f236e"
+    "sha256": "144d7dbc305706768c3e5922e4f8ee139f5273f4fc03eb84cb7e4adb3ec6c6ea"
+  },
+  {
+    "path": "packages/provider-implementations/src/features/provider-session-implementation/contracts/failure-reason.ts",
+    "sha256": "04b408e5451611627a3dee0cfee6943d51f17bf2e20e0099a0a75583da31e18b"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/index.ts",
-    "sha256": "1281ec3430dc50ad9d379f79656c11a8cd79b18030ed811d779680b4c7c6ec9b"
+    "sha256": "8e31ab9987073e2307cfdeffe2df1f4767925fe94dcfb4626bea6ed5338bf241"
   },
   {
     "path": "packages/provider-implementations/src/features/provider-session-implementation/internal.ts",
-    "sha256": "02af22e4dbce5ba060a320fedc32d2c57717936fcc78e77539fa7d90ce9dd79f"
+    "sha256": "d2553db0a16aaf9cfeee6d55d5d713d64c5fcc9d8ea2c99936841a8069c8378f"
   },
   {
     "path": "packages/provider-implementations/src/index.ts",
-    "sha256": "8416c97b6138d2c0b99f3828945f8ca2b073a2e9ab8ddc8cadfe7ec281238904"
+    "sha256": "4373df4b17fe60c46f206e99542fbea882fc0529f7bfb64917e88050bc03fc54"
   },
   {
     "path": "packages/provider-implementations/src/opencode.ts",
-    "sha256": "72eefe983460409497bd2ad7861cfcc9a2296969744a3f92934a67605db66bc8"
+    "sha256": "6cd6d17c7363e39bafa9a456e0342e1412ca67ca163f90cf4cf0cd9c0fd0b31b"
   },
   {
     "path": "packages/provider-implementations/src/prompt-suggestions.ts",
@@ -697,7 +717,7 @@
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/claude-sdk/factory.test.ts",
-    "sha256": "05670cc40a13ddd7a47b356a83c1ed69138251d3840e2742f227cd8e31b69186"
+    "sha256": "542f7c1b18d2a587c8302eaaeb75d69a22571c9ccc0a4206d97f80373ec726ab"
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/claude-sdk/fixtures/commands-0.3.305.json",
@@ -713,7 +733,7 @@
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/claude-sdk/model-probe.test.ts",
-    "sha256": "79c15f836f9bda55a23ff6d693a6a4fdfa2c717a0d0b29e1f1fe519859ca9a19"
+    "sha256": "1f4f2b2743358e358dc3ff649680c3943d90314e41b6e95102950bd38b1d563a"
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/claude-sdk/normalize.test.ts",
@@ -745,7 +765,7 @@
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/codex-protocol/app-server.test.ts",
-    "sha256": "8769d467d7ffd910ae1f30e66016f1828abe6c341bcbf5fb60fc39d63e0f4d06"
+    "sha256": "111be56331dd9521ef72ed8eae1d8708c3e2d4e45714d48f26327f2355dcd4fb"
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/codex-protocol/attachments.test.ts",
@@ -757,7 +777,7 @@
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/codex-protocol/driver-factory.test.ts",
-    "sha256": "07ff01a4042cecf4163a168123fa564ef5750fa723b62ebf2e443981ac97d5ad"
+    "sha256": "78d9843ab3cb5170eea8768c29410c62dfee15bfe3b31d8c345ab8357c02f915"
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/codex-protocol/driver-limits.test.ts",
@@ -805,7 +825,7 @@
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/codex-protocol/model-probe.test.ts",
-    "sha256": "3e6a512d7e2aa51477d2769e65ab16c80111d7e2bfbc894e54558fb73804b184"
+    "sha256": "5ac6c132a07996067595609ca454957847f93d2a29bc50379d4021bc246bb3c0"
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/codex-protocol/protocol.test.ts",
@@ -909,7 +929,7 @@
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v2-driver-session.test.ts",
-    "sha256": "44bf59f66742cf345927b4f54201d1e5116bd83f088fa151d81029b01e75ae43"
+    "sha256": "118ee2ab505b4c2fa4f2cd47702847eb6761649f032f947c732f6a38559ff543"
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v2-driver-support.ts",
@@ -949,7 +969,7 @@
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v2-projection.test.ts",
-    "sha256": "799601f0ff069aef6f47ba724c33e65bf1c6dc572f1926fb8819dc66f42e029c"
+    "sha256": "442288a453502c5c743a45879f26ef476afa56b4a257791f32651c15bd9bdadc"
   },
   {
     "path": "packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v2-read-cut-settlement.test.ts",
