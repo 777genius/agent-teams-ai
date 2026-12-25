@@ -137,9 +137,7 @@ export class CapturedHostTeamReads {
    */
   async teamIdentity(selection: string) {
     const binding = this.connection(selection);
-    let pending = this.identities.get(selection);
-    if (!pending) {
-      pending = (async () => {
+    const pending = this.shared(this.identities, selection, async () => {
         const result = await this.invoke({
           handle: binding.handle,
           commandId: randomUUID(),
@@ -155,9 +153,7 @@ export class CapturedHostTeamReads {
         )
           throw new Error('Host team identity unavailable');
         return Object.freeze({ ...result.value });
-      })();
-      this.identities.set(selection, pending);
-    }
+    });
     const value = await pending;
     this.assertCurrent();
     return { data: value, assertCurrent: () => this.assertCurrent() };
@@ -165,12 +161,11 @@ export class CapturedHostTeamReads {
 
   product(selection: string): ReturnType<typeof readHostPagedSnapshot> {
     const binding = this.connection(selection);
-    let promise = this.products.get(selection);
-    if (!promise) {
-      const backend: Pick<AgentBackendApi, 'invoke'> = {
-        invoke: (request) => this.invoke(request),
-      };
-      promise = readHostPagedSnapshot(
+    const backend: Pick<AgentBackendApi, 'invoke'> = {
+      invoke: (request) => this.invoke(request),
+    };
+    const promise = this.shared(this.products, selection, () =>
+      readHostPagedSnapshot(
         backend,
         binding,
         () => {
@@ -178,9 +173,8 @@ export class CapturedHostTeamReads {
           return true;
         },
         this.order
-      );
-      this.products.set(selection, promise);
-    }
+      )
+    );
     return promise.then((value) => {
       this.assertCurrent();
       value.assertCurrent();
@@ -190,11 +184,9 @@ export class CapturedHostTeamReads {
 
   savedConfiguration(selection: string): ReturnType<CapturedHostTeamReads['readConfiguration']> {
     this.connection(selection);
-    let promise = this.configurations.get(selection);
-    if (!promise) {
-      promise = this.readConfiguration(selection);
-      this.configurations.set(selection, promise);
-    }
+    const promise = this.shared(this.configurations, selection, () =>
+      this.readConfiguration(selection)
+    );
     return promise.then((value) => {
       value.assertCurrent();
       return value;
@@ -268,9 +260,7 @@ export class CapturedHostTeamReads {
 
   groupNames(selection: string): Promise<Record<string, string>> {
     const connection = this.connection(selection);
-    let promise = this.groups.get(selection);
-    if (!promise) {
-      promise = (async () => {
+    const promise = this.shared(this.groups, selection, async () => {
         const rows = await readHostGroupCatalog(
           async (cursor) => {
             const result = await this.invoke({
@@ -285,13 +275,23 @@ export class CapturedHostTeamReads {
           () => this.assertCurrent()
         );
         return Object.fromEntries(rows.map((group) => [group.id, group.name]));
-      })();
-      this.groups.set(selection, promise);
-    }
+    });
     return promise.then((value) => {
       this.assertCurrent();
       return value;
     });
+  }
+
+  /** One in-flight read per key is shared; a refusal is never cached, so the next call reads again. */
+  private shared<T>(cache: Map<string, Promise<T>>, key: string, start: () => Promise<T>): Promise<T> {
+    const existing = cache.get(key);
+    if (existing) return existing;
+    const pending = start();
+    cache.set(key, pending);
+    pending.catch(() => {
+      if (cache.get(key) === pending) cache.delete(key);
+    });
+    return pending;
   }
 
   private async invoke(request: BackendOperationRequest) {
