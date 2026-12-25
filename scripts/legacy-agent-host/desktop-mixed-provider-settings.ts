@@ -183,8 +183,8 @@ export async function createMixedProviderSettingsProof(options: {
     options.assertCurrent();
     assertNoBusinessInputs();
   };
-  const wait = async <T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string) => {
-    const deadline = Date.now() + 30_000;
+  const wait = async <T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string, budgetMs = 30_000) => {
+    const deadline = Date.now() + budgetMs;
     do {
       options.assertCurrent();
       try {
@@ -237,7 +237,7 @@ export async function createMixedProviderSettingsProof(options: {
     let last = '';
     let receipt: StoredModelProbe | undefined;
     try {
-      receipt = await wait(async () => {
+      const readProbe = async () => {
         const rows = await journal(root);
         const selected = rows.filter(row => !before.has(row.command.commandId) &&
           row.command.kind === 'model.probe' && row.command.providerId === models.openCodeProviderId);
@@ -249,7 +249,11 @@ export async function createMixedProviderSettingsProof(options: {
           phases.push({ atMs: Date.now() - clickStartedAt, phase: command?.phase ?? 'absent', resourceHeld: command?.resourceHeld ?? false });
         }
         return command;
-      }, row => row?.phase === 'completed' && row.ok && !row.resourceHeld, label + ' actual completion');
+      };
+      // The Host creates the check only after the capture and two serialized catalog reads (the second may start a cold
+      // metadata child), so its start is bounded separately; the check itself keeps its 30s from that start.
+      await wait(readProbe, row => row !== undefined, label + ' check start', 60_000);
+      receipt = await wait(readProbe, row => row?.phase === 'completed' && row.ok && !row.resourceHeld, label + ' actual completion');
     } catch (error) {
       const group = options.capturedGroup();
       proof.probeTimeoutSnapshot = { step, clickStartedAt, timedOutAfterMs: Date.now() - clickStartedAt, phases,
