@@ -19,7 +19,8 @@ interface Owners {
 const configuration = { model: 'TEST-next-model', effort: 'high' };
 
 /** The real Host with its private owners; only the provider boundary is controlled. */
-async function leadHost(t: TestContext, provider: 'claude' | 'codex') {
+async function leadHost(t: TestContext, provider: 'claude' | 'codex',
+  cleanup: 'completed' | 'failed' = 'completed') {
   let owners: Owners | undefined;
   const execute = RuntimeTeamCoordinator.prototype.execute;
   t.mock.method(RuntimeTeamCoordinator.prototype, 'execute', function (
@@ -27,9 +28,11 @@ async function leadHost(t: TestContext, provider: 'claude' | 'codex') {
     owners = this as unknown as Owners;
     return execute.apply(this, args);
   });
-  let refuse: Error | undefined;
-  const f = await goalHost(t, { provider, beforeOpened(context) {
-    if (context.request.checkpointRef && refuse) throw refuse;
+  let refuse: Error | 'unready' | undefined;
+  const f = await goalHost(t, { provider, cleanup, beforeOpened(context, session) {
+    if (!context.request.checkpointRef || !refuse) return;
+    if (refuse !== 'unready') throw refuse;
+    session.checkReadiness = async () => ({ ok: false, code: 'provider-failure' });
   } });
   await f.open('lead');
   const { profile, request } = f.contexts.get('lead')!, original = structuredClone({ profile, request });
@@ -60,7 +63,7 @@ async function leadHost(t: TestContext, provider: 'claude' | 'codex') {
     });
   };
   return { f, lead, record, stop, restore, original, checkpoint,
-    refuseWith: (error: Error | undefined) => { refuse = error; } };
+    refuseWith: (error: typeof refuse) => { refuse = error; } };
 }
 
 for (const provider of ['claude', 'codex'] as const) {
@@ -85,11 +88,18 @@ for (const provider of ['claude', 'codex'] as const) {
     await eventually(() => f.session().submits.length === 1, 'the new generation receives new work');
     f.session().finish(0);
     await eventually(() => h.record()?.inputs[0]?.phase === 'terminal', 'the new turn settles');
+    f.session().checkpoint = () => ({ ok: true, value: { history: ['TEST before', 'TEST after'] } });
+    const next = success<{ reference: string }>(await f.rpc('runtime.checkpoint',
+      { memberId: 'lead-id', checkpointId: 'TEST-after-change' }));
     await stop();
     await f.restart();
-    success(await f.rpc('runtime.read', { memberId: 'lead-id' }));
-    assert.equal(h.lead().profile.model, configuration.model, 'a new Host reads the selected model');
-    assert.equal(h.lead().binding.generation, changed.binding.generation);
+    success(await f.rpc('runtime.restore', { memberId: 'lead-id', reference: next.reference,
+      expectedGeneration: changed.binding.generation }, 'TEST-ordinary-restore'));
+    const resumed = f.contexts.get('lead')!;
+    assert.equal(resumed.profile.model, configuration.model, 'a new Host resumes the selected model');
+    assert.equal(resumed.request.configRevision, context.request.configRevision);
+    assert.equal(resumed.restored, undefined);
+    assert.deepEqual(f.restored.at(-1), { history: ['TEST before', 'TEST after'] });
   });
 }
 
@@ -97,11 +107,11 @@ test('a failed change returns once to the original selection, only after its con
   const h = await leadHost(t, 'claude'), { f, stop } = h;
   const source = structuredClone(h.lead().binding);
   await assert.rejects(h.restore('TEST-not-failed', { returnFromFailed: true }));
-  h.refuseWith(new Error('TEST lost native open'));
+  h.refuseWith('unready');
   await h.restore('TEST-change', { configuration }).catch(() => undefined);
   const failed = structuredClone(h.lead().binding);
   assert.notEqual(failed.generation, source.generation);
-  assert.notEqual(h.record()?.custody, 'released', 'an unknown open is not a confirmed close');
+  assert.equal(h.record()?.custody, 'owned');
   h.refuseWith(undefined);
   await assert.rejects(h.restore('TEST-return', { returnFromFailed: true }), { code: 'hold' });
   assert.equal(h.lead().binding.generation, failed.generation);
@@ -124,9 +134,22 @@ test('a failed change returns once to the original selection, only after its con
   await stop();
   await assert.rejects(h.restore('TEST-second-return', { returnFromFailed: true }));
   await f.restart();
-  success(await f.rpc('runtime.read', { memberId: 'lead-id' }));
-  assert.equal(h.lead().binding.generation, returned.binding.generation);
-  assert.equal(h.lead().profile.model, 'TEST-controlled-model');
+  const read = success<{ generation: string }>(await f.rpc('runtime.read', { memberId: 'lead-id' }));
+  assert.equal(read.generation, returned.binding.generation, 'a new Host reads the returned generation');
+});
+
+test('an open lost after its launch never returns, because nothing confirms its close', async (t) => {
+  const h = await leadHost(t, 'claude', 'failed');
+  h.refuseWith(new Error('TEST lost native open'));
+  await h.restore('TEST-change', { configuration }).catch(() => undefined);
+  h.refuseWith(undefined);
+  assert.equal(h.record()?.custody, 'unknown');
+  const failed = h.lead().binding.generation;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(h.restore('TEST-return', { returnFromFailed: true }), { code: 'hold' });
+    await h.stop().catch(() => undefined);
+  }
+  assert.equal(h.lead().binding.generation, failed);
 });
 
 test('a change refused before its native open returns without a manual stop', async (t) => {

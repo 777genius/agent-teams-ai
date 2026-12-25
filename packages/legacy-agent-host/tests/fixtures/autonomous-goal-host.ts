@@ -153,7 +153,7 @@ export async function goalHost(t: TestContext, options: {
   review?: boolean;
   provider?: 'claude' | 'codex';
   /** Runs after the checkpoint is read and before the native session is returned. */
-  beforeOpened?(context: MemberProviderContext): void;
+  beforeOpened?(context: MemberProviderContext, session: GoalSession): void;
   /** A test that loses a retained original leaves its release unproven, so disposal fails. */
   cleanup?: 'completed' | 'failed';
 } = {}) {
@@ -207,7 +207,7 @@ export async function goalHost(t: TestContext, options: {
           opens++;
           if (context.request.checkpointRef)
             restored.push(await context.readCheckpoint(context.request.checkpointRef, context.request));
-          options.beforeOpened?.(context);
+          options.beforeOpened?.(context, session);
           return { driver: session, capabilities: [...context.request.requiredCapabilities] };
         } },
         isReady: current,
