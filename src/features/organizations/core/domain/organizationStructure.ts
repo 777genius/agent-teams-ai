@@ -234,6 +234,34 @@ function isTeamUnitFor(unit: OrgUnitModel, teamName: string): boolean {
   return unit.kind === 'team' && (unit.teamName ?? unit.id.replace(/^team:/, '')) === teamName;
 }
 
+/** Moves team placements and their relations to new team names; unit ids stay the same. */
+export function replaceOrganizationTeamNames(
+  structure: OrgStructureModel,
+  names: ReadonlyMap<string, string>
+): OrgStructureModel {
+  if (names.size === 0) return structure;
+  const next = cloneStructure(structure);
+  const unitIds = new Set(next.units.map((unit) => unit.id));
+  const byNodeId = new Map([...names].map(([from, to]) => [getTeamUnitId(from), to]));
+  const endpoint = (id: string): string =>
+    unitIds.has(id) ? id : (names.get(id) ?? byNodeId.get(id) ?? id);
+  return {
+    ...next,
+    units: next.units.map((unit) => {
+      const teamName =
+        unit.kind === 'team'
+          ? names.get(unit.teamName ?? unit.id.replace(/^team:/, ''))
+          : undefined;
+      return teamName ? { ...unit, teamName } : unit;
+    }),
+    relations: next.relations?.map((relation) => ({
+      ...relation,
+      sourceNodeId: endpoint(relation.sourceNodeId),
+      targetNodeId: endpoint(relation.targetNodeId),
+    })),
+  };
+}
+
 function touch(structure: OrgStructureModel, updatedAt: string): OrgStructureModel {
   return {
     ...structure,

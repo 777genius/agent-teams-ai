@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest } from '../team/identity.js';
 import { MAX_HOST_TEAMS, teamRegistryRecordSchema } from '../team-registry/contracts.js';
+import { importedRecord } from './prepareStoppedImport.js';
 import type { ImportIntent, ProductFile } from './prepareStoppedImport.js';
 import { prepareImportedProjectFamily, importedProducts, sameImportedProducts } from '../team-project-context/importedProjectFamily.js';
 import { createFilesystemTeamOwner } from '../adapters/team/createFilesystemTeamOwner.js';
@@ -301,10 +302,10 @@ export class FileStoppedTeamImport {
     return structuredClone({
       commandId: intent.commandId,
       phase: held ? 'held' : 'published',
-      record: intent.record,
+      record: importedRecord(intent),
       source: { sourceId: intent.request.sourceId, snapshotDigest: intent.request.snapshotDigest,
         sourceTeamName: intent.snapshot.header.sourceTeamName },
-      ...(intent.children ? { family: intent.children.map(child => ({ record: child.record,
+      ...(intent.children ? { family: intent.children.map(child => ({ record: importedRecord(child),
         source: { sourceId: child.request.sourceId, snapshotDigest: child.request.snapshotDigest,
           sourceTeamName: child.snapshot.header.sourceTeamName } })) } : {}),
     });
@@ -670,7 +671,7 @@ export class FileStoppedTeamImport {
   catalog() {
     const broken: BrokenImport[] = [];
     const rows = this.readAll(false, broken).map((row) => ({
-      row,
+      row: { commandId: row.commandId, record: importedRecord(row) },
       listed: this.options.isRetired?.(row.definition) || this.isPublished(row),
     }));
     const held = (row: { commandId: string; record: TeamRegistryRecord }) => ({

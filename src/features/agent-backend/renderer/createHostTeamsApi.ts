@@ -32,6 +32,7 @@ import {
   hasHostTeamDestination,
   hostTeamSelectionKey,
   isHostTeamSelectionKey,
+  visibleLegacyRows,
 } from './hostTeamRouting';
 import { projectHostRuntimeMembers } from './projectHostRuntimeMembers';
 import { projectHostSavedTeamRequest } from './projectHostSavedTeamRequest';
@@ -157,13 +158,15 @@ export function createHostTeamsApi(
   async function connections(
     check: CurrentScope,
     unavailable?: TeamReadUnavailable[],
-    read = observeConnections
+    read = observeConnections,
+    imported?: Set<string>
   ): Promise<Connection[]> {
     const state = await read(backend);
     current(check);
     if (state.state !== 'ready' && state.state !== 'unconfigured')
       throw new Error('Host teams unavailable');
     unavailable?.push(...(state.unavailableOwners ?? []));
+    state.importedTeams?.forEach((team) => imported?.add(team.teamName));
     return state.bindings;
   }
   async function snapshot(
@@ -234,9 +237,10 @@ export function createHostTeamsApi(
   async function list() {
     const check = captureScope();
     const unavailable: TeamReadUnavailable[] = [];
+    const imported = new Set<string>();
     const [oldTeams, bindings] = await Promise.all([
       legacy.list(),
-      connections(check, unavailable),
+      connections(check, unavailable, undefined, imported),
     ]);
     if (!Array.isArray(oldTeams)) throw new Error('Unexpected legacy Team aggregate');
     const observed: (() => void)[] = [];
@@ -297,9 +301,8 @@ export function createHostTeamsApi(
     }
     current(check);
     for (const assertCurrent of observed) assertCurrent();
-    // Reserved keys cannot be treated as real legacy filesystem team names.
     const items = [
-      ...oldTeams.filter((team) => !isHostTeamSelectionKey(team.teamName)),
+      ...visibleLegacyRows(oldTeams, imported),
       ...projectHostTeamSummaries(hostTeams, bindings),
     ];
     return unavailable.length ? { items, unavailable } : items;
@@ -307,9 +310,10 @@ export function createHostTeamsApi(
   async function getAllTasks() {
     const check = captureScope();
     const unavailable: TeamReadUnavailable[] = [];
+    const imported = new Set<string>();
     const [oldTasks, bindings] = await Promise.all([
       legacy.getAllTasks(),
-      connections(check, unavailable),
+      connections(check, unavailable, undefined, imported),
     ]);
     if (!Array.isArray(oldTasks)) throw new Error('Unexpected legacy Task aggregate');
     const observed: (() => void)[] = [];
@@ -348,10 +352,7 @@ export function createHostTeamsApi(
     }
     current(check);
     for (const assertCurrent of observed) assertCurrent();
-    const items = [
-      ...oldTasks.filter((task) => !isHostTeamSelectionKey(task.teamName)),
-      ...hostTasks.flat(),
-    ];
+    const items = [...visibleLegacyRows(oldTasks, imported), ...hostTasks.flat()];
     return unavailable.length ? { items, unavailable } : items;
   }
   const reads = {
