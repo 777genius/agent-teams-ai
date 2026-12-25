@@ -1123,6 +1123,23 @@ describe('actual legacy source owners and existing fences', () => {
     }
   });
 
+  it('treats unsent comment reminders of a stopped Team as history but refuses an unreadable record', async () => {
+    const f = fixture();
+    const notifications = vi.spyOn(f.data, 'readStoppedTeamImportNotificationFacts');
+    try {
+      notifications.mockResolvedValue({ known: true, pending: 3, revision: 'TEST-revision' });
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({
+        sourceTeamName: f.teamName,
+      });
+      notifications.mockResolvedValue({ known: false, pending: 0, revision: 'TEST-revision' });
+      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({
+        reason: 'delivery-unknown',
+      });
+    } finally {
+      notifications.mockRestore();
+    }
+  });
+
   it('preserves a frozen original Hold and omits boundary for a reused error identity', async () => {
     const f = fixture();
     const original = Object.freeze(new LegacyStoppedImportHold('source-unreadable'));

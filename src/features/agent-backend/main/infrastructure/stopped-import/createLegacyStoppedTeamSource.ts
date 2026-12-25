@@ -342,7 +342,9 @@ export function createLegacyStoppedTeamSource(
         const notifications = await owners.data.readStoppedTeamImportNotificationFacts(
           binding.teamName
         );
-        if (!notifications.known || notifications.pending) return hold('delivery-unknown');
+        // An unsent comment reminder only wakes a lead, and a stopped team has none: it is history
+        // (the comment itself lives in the task and is moved). An unreadable record stays a refusal.
+        if (!notifications.known) return hold('delivery-unknown');
         // Sent cross-team messages of a stopped Team are history and archive as they are
         // (owner decision 2026-12-18); released versions did not record their delivery.
         boundary = 'command-facts';
