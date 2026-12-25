@@ -73,7 +73,8 @@ function failedStatus(
 export function createOpenCodeRuntimeActions(
   set: (state: Partial<RuntimeState>) => void,
   get: () => RuntimeState,
-  refreshProviderStatus: () => Promise<void>,
+  /** `attempts` bounds the provider model refresh; omitted means the default retry budget. */
+  refreshProviderStatus: (attempts?: number) => Promise<void>,
   detachProviderReads: () => void
 ): RuntimeActions {
   let revision = 0;
@@ -357,7 +358,8 @@ export function createOpenCodeRuntimeActions(
                 void startOptionalStatus(status, confirmedRevision, contextEpoch);
               try {
                 traceOpenCodeInstallStage('provider-refresh-started');
-                await refreshProviderStatus();
+                // The same ready source keeps its models: one read confirms it, retrying only waits.
+                await refreshProviderStatus(repairReadySource ? 1 : undefined);
                 traceOpenCodeInstallStage('provider-refresh-returned');
               } catch (error) {
                 traceOpenCodeInstallStage('provider-refresh-failed');

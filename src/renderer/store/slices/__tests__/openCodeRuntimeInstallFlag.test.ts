@@ -84,3 +84,39 @@ describe('OpenCode runtime actions during a background status read', () => {
     expect(store.getState().openCodeRuntimeStatus?.sourceRevision).toBe('b'.repeat(64));
   });
 });
+
+describe('provider model refresh after an OpenCode support install', () => {
+  async function attemptsFor(previousRevision: string, installedRevision: string) {
+    const invalidate = vi.fn(async () => undefined);
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true,
+      value: {
+        openCodeRuntime: {
+          getStatus: vi.fn(async () => ready(installedRevision)),
+          install: vi.fn(async () => ready(installedRevision)),
+          invalidateStatus: vi.fn(async () => undefined),
+        },
+        cliInstaller: {
+          invalidateStatus: invalidate,
+          // No model list ever arrives, so every allowed attempt is used.
+          getProviderStatus: vi.fn(async () => createLoadingMultimodelCliStatus().providers[0]),
+          verifyProviderModels: vi.fn(),
+        },
+      } as unknown as ElectronAPI,
+    });
+    const store = createStore<CliInstallerSlice>()(
+      createCliInstallerSlice as unknown as StateCreator<CliInstallerSlice>
+    );
+    store.setState({
+      cliStatus: { ...createLoadingMultimodelCliStatus(), installed: true },
+      openCodeRuntimeStatus: ready(previousRevision),
+    });
+    await store.getState().installOpenCodeRuntime({ generation: 'v2', supportOnly: true });
+    return invalidate.mock.calls.length;
+  }
+
+  it('reads once when repairing the same ready source, three times for any other install', async () => {
+    expect(await attemptsFor('a'.repeat(64), 'a'.repeat(64))).toBe(1);
+    expect(await attemptsFor('a'.repeat(64), 'b'.repeat(64))).toBe(3);
+  });
+});

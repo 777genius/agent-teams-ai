@@ -664,13 +664,12 @@ function recordProviderReadinessObservation(input: {
 }
 
 export async function refreshOpenCodeProviderStatusAfterRuntimeInstall(
-  get: () => Pick<CliInstallerSlice, 'cliStatus' | 'fetchCliProviderStatus'>
+  get: () => Pick<CliInstallerSlice, 'cliStatus' | 'fetchCliProviderStatus'>,
+  attempts = OPENCODE_PROVIDER_INSTALL_REFRESH_ATTEMPTS
 ): Promise<void> {
-  if (!api.cliInstaller) {
-    return;
-  }
+  if (!api.cliInstaller) return;
 
-  for (let attempt = 1; attempt <= OPENCODE_PROVIDER_INSTALL_REFRESH_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
     await api.cliInstaller.invalidateStatus();
     clearCliProviderStatusInFlight('opencode');
     const refreshed = await get().fetchCliProviderStatus('opencode', {
@@ -683,7 +682,7 @@ export async function refreshOpenCodeProviderStatusAfterRuntimeInstall(
       return;
     }
 
-    if (attempt < OPENCODE_PROVIDER_INSTALL_REFRESH_ATTEMPTS) {
+    if (attempt < attempts) {
       await sleep(OPENCODE_PROVIDER_INSTALL_REFRESH_RETRY_DELAY_MS);
     }
   }
@@ -1572,7 +1571,7 @@ export const createCliInstallerSlice: StateCreator<AppState, [], [], CliInstalle
   ...createOpenCodeRuntimeActions(
     set,
     get,
-    () => refreshOpenCodeProviderStatusAfterRuntimeInstall(get),
+    (attempts) => refreshOpenCodeProviderStatusAfterRuntimeInstall(get, attempts),
     () => clearCliProviderStatusInFlight('opencode')
   ),
 
