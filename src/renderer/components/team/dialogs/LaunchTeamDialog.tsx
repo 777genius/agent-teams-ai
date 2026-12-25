@@ -3080,10 +3080,9 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
           {activeError ? (
             <LaunchDialogError
               error={activeError}
-              onOpenTeam={() => {
-                openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
-                closeDialog();
-              }}
+              teamName={effectiveTeamName}
+              cwd={effectiveCwd || defaultProjectPath}
+              onClose={closeDialog}
             />
           ) : null}
           <DialogFooter

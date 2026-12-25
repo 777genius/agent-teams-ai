@@ -1,5 +1,6 @@
 import { useAppTranslation } from '@features/localization/renderer';
 import { Button } from '@renderer/components/ui/button';
+import { useStore } from '@renderer/store';
 import {
   describeMemberLaunchFailureReason,
   TEAM_LAUNCH_UNCONFIRMED_MESSAGE,
@@ -10,16 +11,20 @@ import { HOST_LAUNCH_PENDING } from './useHostTeamResume';
 
 interface LaunchDialogErrorProps {
   error: string;
-  /** Opens the team page: a launch whose start is not confirmed may be running already. */
-  onOpenTeam: () => void;
+  teamName: string;
+  cwd: string;
+  onClose: () => void;
 }
 
 /** The launch error of the dialog; an unconfirmed start also offers the team page to check it. */
 export const LaunchDialogError = ({
   error,
-  onOpenTeam,
+  teamName,
+  cwd,
+  onClose,
 }: LaunchDialogErrorProps): React.JSX.Element => {
   const { t } = useAppTranslation('team');
+  const openTeamTab = useStore((s) => s.openTeamTab);
   const unconfirmed =
     error === TEAM_LAUNCH_UNCONFIRMED_MESSAGE || error === t(HOST_LAUNCH_PENDING.starting);
   return (
@@ -27,7 +32,16 @@ export const LaunchDialogError = ({
       <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
       <span className="flex-1">{describeMemberLaunchFailureReason(error, t)}</span>
       {unconfirmed ? (
-        <Button type="button" size="sm" variant="outline" onClick={onOpenTeam}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            // A launch whose start is not confirmed may be running already.
+            openTeamTab(teamName, cwd);
+            onClose();
+          }}
+        >
           {t('launch.errors.openTeam')}
         </Button>
       ) : null}
