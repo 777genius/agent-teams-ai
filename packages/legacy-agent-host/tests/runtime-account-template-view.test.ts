@@ -431,28 +431,16 @@ test('cold restoration proves a retained reference through its selected original
       },
     },
   };
-  const source = {
-    commandId: 'TEST-capture',
-    rosterCommandId: 'TEST-roster',
-    configurationRevision: 'd'.repeat(64),
-    savedSettings: {
-      cwd: root,
-      providerId: 'opencode' as const,
-      model: 'test/TEST-model',
-      prompt: 'TEST prompt',
-    },
-    members: [{ memberId: 'lead', name: 'team-lead', role: 'lead' as const, settings: {} }],
-    recipeSources: [{ ...reference, memberId: 'lead' }],
-  };
-  const restored = await prepareRuntimeCaptureProfiles({
+  const common = {
     team,
     sources,
-    profile,
-    mode: 'restore',
-    source,
-    readOriginal: () => source,
     captureFingerprintIdentity: () => header,
-    prepareTemplates: async (_providers, current, _descriptor, selected) =>
+    prepareTemplates: async (
+      _providers: readonly ('claude' | 'codex' | 'opencode')[],
+      current: () => void,
+      _descriptor: unknown,
+      selected?: ReturnType<typeof captureRuntimeAccountTemplateView>
+    ) =>
       PreparedRuntimeRecipeTemplates.prepare({
         templates: selected!.templates,
         identity: header,
@@ -461,6 +449,31 @@ test('cold restoration proves a retained reference through its selected original
       }),
     assertStableOriginal() {},
     assertPreparationCurrent() {},
+  };
+  const view = captureRuntimeAccountTemplateView(profile, 'managed');
+  const fresh = await prepareRuntimeCaptureProfiles({
+    ...common,
+    profile: view.profile,
+    mode: 'model-preflight',
+    source: {
+      commandId: 'TEST-capture',
+      rosterCommandId: 'TEST-roster',
+      configurationRevision: 'd'.repeat(64),
+      savedSettings: {
+        cwd: root,
+        providerId: 'opencode',
+        model: 'test/TEST-model',
+        prompt: 'TEST prompt',
+      },
+      members: [{ memberId: 'lead', name: 'team-lead', role: 'lead', settings: {} }],
+    },
+  });
+  const restored = await prepareRuntimeCaptureProfiles({
+    ...common,
+    profile,
+    mode: 'restore',
+    source: fresh.source,
+    readOriginal: () => fresh.source,
   });
   assert.equal(restored.profiles.length, 1);
   assert.equal(legacyReads, 0);

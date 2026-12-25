@@ -36,14 +36,14 @@ import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.j
 import { runtimeRecipeRawSelection, resolveRuntimeRecipe, runtimeRecipeSelection } from './runtimeRecipe.js';
 import { bracketedCheck, withCheckBracket } from '../adapters/fs/verificationPass.js';
 import { captureRuntimeTemplateIdentity } from './runtimeTemplateIdentity.js';
+import { selectedReferenceAvailability } from './selectedReferenceAvailability.js';
 import {
   compileRuntimeCapture,
   sameRuntimeCaptureSource,
   runtimeCaptureBaseRecipes,
   runtimeCaptureMaterialRecipes,
   runtimeCaptureCwd,
-  type RuntimeCaptureSource,
-  type RuntimeCaptureMaterial,
+  type RuntimeCaptureSource, type RuntimeCaptureMaterial,
 } from './runtimeCaptureSource.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
@@ -574,32 +574,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
       stable();
       return resolved;
     },
-    // A restore asks whether each retained reference is still usable. The selected originals were
-    // just prepared above, so they answer it; the global legacy reader needs an all-history
-    // initialization that no cold start performs, and would hold every cold restore.
-    ...(sourceOwner.assertReferenceAvailable
-      ? {
-          assertReferenceAvailable(reference, scope, cwd) {
-            const row = selected.find(
-              (value) =>
-                value.original !== undefined &&
-                managementValuesEqual(value.original.reference, {
-                  sourceId: reference.sourceId,
-                  revision: reference.revision,
-                }) &&
-                cwd === runtimeCaptureCwd({ savedSettings: source.savedSettings }, value.member)
-            );
-            if (
-              !row ||
-              scope.teamId !== teamId ||
-              scope.projectId !== team.definition.scope.projectId ||
-              scope.workspaceId !== team.definition.scope.workspaceId
-            )
-              return held();
-            stable();
-          },
-        }
-      : {}),
+    assertReferenceAvailable: selectedReferenceAvailability({ sources: sourceOwner, selected, scope: { teamId, projectId: team.definition.scope.projectId, workspaceId: team.definition.scope.workspaceId }, savedSettings: source.savedSettings, held, stable }),
   };
   const references = retainedSelection
     ? ((selectionOriginal ?? source).recipeSources ?? [])
