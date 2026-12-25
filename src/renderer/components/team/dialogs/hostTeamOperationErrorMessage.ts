@@ -31,14 +31,8 @@ const HOST_TEAM_OPERATION_ERROR_KEYS = {
   unsupported: 'editTeam.hostErrors.unsupported',
 } as const;
 
-/** Codes whose text already says what happened to the change, so no outcome sentence follows. */
-const SELF_DESCRIBING_CODES = new Set([
-  'context-changed',
-  'saved-config-changed',
-  'save-unresolved',
-  'budget-blocked',
-  'shutting-down',
-]);
+/** Codes whose text already says the change was not applied, so no outcome sentence follows. */
+const SELF_DESCRIBING_CODES = new Set(['saved-config-changed', 'save-unresolved']);
 
 /**
  * Readable text for a failed Host team operation, or null when the error is not one.

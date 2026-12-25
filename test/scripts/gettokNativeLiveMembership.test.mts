@@ -417,7 +417,7 @@ await test('zero-cost live requests remain fully qualified by the final financia
 
 await test('native Add dialog evidence projects only finite state and exact Host refusal enums', () => {
   const privateValue = 'PRIVATE_ADD_DIALOG_SENTINEL';
-  const documentFor = (fieldErrors: string[]) => {
+  const documentFor = (fieldErrors: string[], marker: [string, string][] = []) => {
     const button = (textContent: string) => ({
       textContent,
       hasAttribute: (name: string) => name === 'disabled',
@@ -433,6 +433,10 @@ await test('native Add dialog evidence projects only finite state and exact Host
       querySelectorAll: (selector: string) => {
         if (selector === '[data-testid="add-members-submit"]') return [submit];
         if (selector === 'button') return [submit, cancel];
+        if (selector === '[data-host-code]')
+          return marker.map(([code, outcome]) => ({
+            getAttribute: (name: string) => (name === 'data-host-code' ? code : outcome),
+          }));
         assert.equal(selector, 'p[style*="--field-error-text"]');
         return fieldErrors.map((textContent) => ({ textContent }));
       },
@@ -469,22 +473,22 @@ await test('native Add dialog evidence projects only finite state and exact Host
   ]) {
     for (const outcome of ['not-dispatched', 'rejected', 'unknown']) {
       const value = observeNativeAddDialog(
-        documentFor([`Host team operation ${code} (${outcome})`])
+        documentFor(['Translated refusal text'], [[code, outcome]])
       );
       assert.equal(value.fieldError, 'backend');
       assert.equal(value.backendCode, code);
       assert.equal(value.backendOutcome, outcome);
     }
   }
-  for (const fields of [
-    [privateValue],
-    [`Host team operation hold (unknown) ${privateValue}`],
-    [`Host team operation ${privateValue} (unknown)`],
-    [`Host team operation hold (${privateValue})`],
-    ['Host team operation hold (unknown)', privateValue],
-    [privateValue.repeat(20)],
-  ]) {
-    const value = observeNativeAddDialog(documentFor(fields));
+  for (const [fields, markers] of [
+    [[privateValue], []],
+    [[privateValue], [[privateValue, 'unknown']]],
+    [[privateValue], [['hold', privateValue]]],
+    [[privateValue], [['hold', 'unknown'], ['hold', 'unknown']]],
+    [['Translated refusal text', privateValue], [['hold', 'unknown']]],
+    [[privateValue.repeat(20)], []],
+  ] as [string[], [string, string][]][]) {
+    const value = observeNativeAddDialog(documentFor(fields, markers));
     assert.equal(value.fieldError, 'unknown');
     assert.equal(value.backendCode, 'unknown');
     assert.equal(value.backendOutcome, 'unknown');

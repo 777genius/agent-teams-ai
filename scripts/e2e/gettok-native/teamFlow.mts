@@ -1293,10 +1293,12 @@ export function observeNativeAddDialog(root: Document = document) {
   const fields = dialog.querySelectorAll('p[style*="--field-error-text"]');
   // BackendOperationResult's roster refusal code and outcome, exposed by the dialog as data
   // attributes (the visible text is translated and never carries the raw code).
-  const field = fields.length === 1 ? fields[0]! : undefined;
-  const code = field?.getAttribute('data-host-code') ?? '';
-  const outcome = field?.getAttribute('data-host-outcome') ?? '';
+  const markers = dialog.querySelectorAll('[data-host-code]');
+  const marker = markers.length === 1 ? markers[0]! : undefined;
+  const code = marker?.getAttribute('data-host-code') ?? '';
+  const outcome = marker?.getAttribute('data-host-outcome') ?? '';
   const refusal =
+    fields.length === 1 &&
     /^(invalid|conflict|forbidden|hold|busy|unavailable|budget-blocked|shutting-down)$/.test(
       code
     ) &&

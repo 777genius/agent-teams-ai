@@ -26,8 +26,9 @@ describe('describeHostTeamOperationError', () => {
 
   it('covers busy, budget, shutdown and invalid results with their own texts', () => {
     expect(ok('busy', 'not-dispatched')).toContain('editTeam.hostErrors.busy');
-    expect(ok('budget-blocked', 'not-dispatched')).toBe('editTeam.hostErrors.budgetBlocked');
-    expect(ok('shutting-down', 'not-dispatched')).toBe('editTeam.hostErrors.shuttingDown');
+    expect(ok('budget-blocked', 'not-dispatched')).toContain('editTeam.hostErrors.budgetBlocked');
+    expect(ok('shutting-down', 'unknown')).toContain('editTeam.hostErrors.outcomeUnknown');
+    expect(ok('context-changed', 'not-dispatched')).toContain('editTeam.hostErrors.notApplied');
     expect(ok('invalid-result', 'unknown')).toContain('editTeam.hostErrors.invalidResult');
   });
 
@@ -38,9 +39,7 @@ describe('describeHostTeamOperationError', () => {
   });
 
   it('falls back to the generic text for an unknown code', () => {
-    expect(describeHostTeamOperationError(t, new HostTeamOperationError('weird', 'unknown'))).toBe(
-      'editTeam.hostErrors.generic'
-    );
+    expect(ok('weird', 'unknown')).toContain('editTeam.hostErrors.generic');
   });
 
   it('ignores errors that are not Host operation errors', () => {

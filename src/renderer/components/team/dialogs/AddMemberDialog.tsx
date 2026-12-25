@@ -35,7 +35,10 @@ import type {
   TeamProviderId,
 } from '@shared/types';
 
-type HostRefusal = { code: string; outcome: string };
+interface HostRefusal {
+  code: string;
+  outcome: string;
+}
 
 export interface AddMemberEntry {
   name: string;
@@ -262,24 +265,10 @@ export const AddMemberDialog = ({
         </DialogHeader>
 
         <div className="max-h-[60vh] overflow-y-auto py-2">
-          <MembersEditorSection
-            members={members}
-            onChange={setMembers}
-            teamName={teamName}
-            gatewayBindings={gatewayBindings}
-            fieldError={error ?? undefined}
-            fieldErrorRefusal={errorRefusal ?? undefined}
-            validateMemberName={validateName}
-            showWorkflow
-            showJsonEditor={false}
-            draftKeyPrefix={`addMember:${teamName}`}
-            projectPath={projectPath}
-            existingMembers={existingMembers}
-            showWorktreeIsolationControls
-            teammateWorktreeDefault={teammateWorktreeDefault}
-            onTeammateWorktreeDefaultChange={setTeammateWorktreeDefault}
-            disableGeminiOption={isGeminiUiFrozen()}
-          />
+          {/* Host refusal behind the error text, read by automated checks. */}
+          <div data-host-code={errorRefusal?.code} data-host-outcome={errorRefusal?.outcome}>
+            <MembersEditorSection              members={members}              onChange={setMembers}              teamName={teamName}              gatewayBindings={gatewayBindings}              fieldError={error ?? undefined}              validateMemberName={validateName}              showWorkflow              showJsonEditor={false}              draftKeyPrefix={`addMember:${teamName}`}              projectPath={projectPath}              existingMembers={existingMembers}              showWorktreeIsolationControls              teammateWorktreeDefault={teammateWorktreeDefault}              onTeammateWorktreeDefaultChange={setTeammateWorktreeDefault}              disableGeminiOption={isGeminiUiFrozen()}            />
+          </div>
         </div>
 
         <DialogFooter>
