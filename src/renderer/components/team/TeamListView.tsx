@@ -798,7 +798,6 @@ export const TeamListView = memo(function TeamListView({
             members: buildCopiedTeamMembers(data.config.members, data.members),
           });
         } catch {
-          // The settings may be unreadable; say so instead of doing nothing.
           void confirm({
             title: t('list.copyFailed.title'),
             message: t('list.copyFailed.message'),
