@@ -411,7 +411,16 @@ export function createLiveRosterCleanup(ports: {
       assertFlight(options, flight);
       const row = flight.owner.original(flight.original);
       if (row.liveMembership.publication) {
-        if (row.liveMembership.delta.kind === 'remove') return hold(flight);
+        const kind = row.liveMembership.delta.kind;
+        if (kind === 'remove') return hold(flight);
+        // Restart of an updated member needs its published launch selection and registered wrapper.
+        if (
+          kind === 'update' &&
+          (!flight.entry ||
+            options.entries.get(runtimeDigest(flight.entry.binding)) !== flight.entry ||
+            flight.launch.read(flight.original.commandId).phase !== 'selected')
+        )
+          return hold(flight);
         if (flight.entry) {
           const summary = flight.retained.launch.read(),
             attempt = summary.members.find(
@@ -432,6 +441,14 @@ export function createLiveRosterCleanup(ports: {
           if (flight.openingInvoked || !flight.captured?.expected.binding) return hold(flight);
           const observed = options.runtime.readCapturedSession(flight.captured.expected.binding);
           if (observed.attached || observed.record) return hold(flight);
+        }
+        if (kind === 'update') {
+          // The settings are saved and the previous generation is gone: keep the closed target as a
+          // failed attempt that Restart can replace, never as a removed member.
+          flight.launch.failUnclaimed(flight.original.commandId);
+          const saved = flight.owner.complete(flight.original);
+          options.onProgress();
+          return saved;
         }
         flight.owner.compensating(flight.original);
         const result = flight.owner.rejectReleased(flight.original, code(error));

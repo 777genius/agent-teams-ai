@@ -211,7 +211,8 @@ function assertFlight(
 
 function selectedLiveLead(
   options: LiveRosterExecutionOptions,
-  team: HostedTeam
+  team: HostedTeam,
+  openCodeLead: () => undefined = held
 ): { retained: RetainedNativeLaunch; lead: MemberEntry } | undefined {
   const current = options.capturedTeams.get(team.definition.binding.teamId);
   if (!current || current.owner !== team.owner) return undefined;
@@ -236,7 +237,7 @@ function selectedLiveLead(
     observed.record.sealed
   )
     return undefined;
-  if (lead.profile.provider === 'opencode') return held(); // Original alive OpenCode-led edit refusal.
+  if (lead.profile.provider === 'opencode') return openCodeLead(); // Original alive OpenCode-led edit refusal.
   assertCapturedRosterCurrent(current);
   return { retained, lead };
 }
@@ -405,6 +406,13 @@ async function continueFirst(
     entry.readProcessOrigin = captured.readProcessOrigin;
     flight.entry = entry;
     if (options.entries.has(runtimeDigest(entry.binding))) return held();
+    // Only the selected wrapper changes in the array already closed over by the original launch.
+    options.entries.set(runtimeDigest(entry.binding), entry);
+    const previous = flight.retained.entries.findIndex(
+      (row) => row.profile.memberId === entry.profile.memberId
+    );
+    if (previous < 0) flight.retained.entries.push(entry);
+    else flight.retained.entries[previous] = entry;
     assertMemberModelReadinessFileHandoffsAvailable([entry]);
     if (captured.profile.provider === 'opencode') {
       if (!flight.prepared || !options.modelReadiness) return held();
@@ -435,13 +443,6 @@ async function continueFirst(
         authorized: (callback) => flight.owner.withOriginal(flight.original, callback),
       });
     }
-    // Only the selected wrapper changes in the array already closed over by the original launch.
-    options.entries.set(runtimeDigest(entry.binding), entry);
-    const previous = flight.retained.entries.findIndex(
-      (row) => row.profile.memberId === entry.profile.memberId
-    );
-    if (previous < 0) flight.retained.entries.push(entry);
-    else flight.retained.entries[previous] = entry;
     closing();
     const pairs = readMemberProfilePairs(entry);
     const attempt = flight.prepared?.fileKey
@@ -659,10 +660,19 @@ export async function executeLiveRosterMembership(
     );
   }
   if (known) return known;
-  const authored = team.owner.nativeRoster.replaceAuthored(options.profile.principalId, original);
-  if (authored) return parseLiveRosterResponse({ ok: true, value: authored });
-  const preview = owner.preview(options.profile.principalId, original);
-  const selected = selectedLiveLead(options, team);
+  // A live member's settings editor restarts that member even for role/workflow, which its context
+  // captured at start; authored publication would save them without a restart.
+  const restartLead =
+    original.memberSettingsRelaunch?.targetKind === 'member'
+      ? selectedLiveLead(options, team, () => undefined)
+      : undefined;
+  const update = restartLead && owner.preview(options.profile.principalId, original);
+  if (!update) {
+    const authored = team.owner.nativeRoster.replaceAuthored(options.profile.principalId, original);
+    if (authored) return parseLiveRosterResponse({ ok: true, value: authored });
+  }
+  const preview = update ?? owner.preview(options.profile.principalId, original);
+  const selected = restartLead ?? selectedLiveLead(options, team);
   const targets = preview ? targetEntries(options, team, preview.delta.targetId) : [];
   // An original Remove must retire retained target debt even when mutable Team is no longer alive.
   const retainedRemove = preview?.delta.kind === 'remove' && targets.length > 0;

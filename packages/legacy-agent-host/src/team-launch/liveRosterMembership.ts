@@ -25,7 +25,7 @@ export const liveExpectedMemberSchema = z.object({
 const intentSchema = z.object({
   commandId: id, requestDigest: hash, originalFingerprint: hash, authorityRevision: z.number().int().positive(),
   principalId: id, launchId: id, sourceCaptureDigest: hash, expectedRevision: hash,
-  hostIncarnation: id, cutoff: z.number().int().positive(), kind: z.enum(['add', 'remove', 'restore']),
+  hostIncarnation: id, cutoff: z.number().int().positive(), kind: z.enum(['add', 'remove', 'restore', 'update']),
   memberId: id, source: liveExpectedMemberSchema.nullable(),
   previous: liveExpectedMemberSchema.nullable(),
 }).strict();
@@ -161,8 +161,12 @@ export function validateLiveRosterLaunch(record: LiveLaunchRecord): void {
         fail('live-roster-restore-source');
       if (intent.kind === 'remove' && removed.get(intent.memberId) === true)
         fail('live-roster-remove-source');
+      if (intent.kind === 'update' && removed.get(intent.memberId) === true)
+        fail('live-roster-update-source');
     }
     if (intent.kind === 'remove' && !intent.previous) fail('live-roster-remove-source');
+    if (intent.kind === 'update' && (!intent.source || !intent.previous || row.phase === 'compensated'))
+      fail('live-roster-update-source');
     if ((row.seed === undefined) !== (row.seedDigest === undefined) || row.seed !== undefined &&
         (Buffer.byteLength(JSON.stringify(row.seed)) > 512 * 1024 || digest(row.seed) !== row.seedDigest))
       fail('live-roster-seed');
@@ -411,6 +415,19 @@ export function createLiveRosterLaunch(journal: LiveLaunchJournal) {
         }
         row.phase = 'selected'; row.rosterRevision = rosterRevision; recalculate(record); write(record);
         return structuredClone(member);
+      });
+    },
+    /** A selected target that never claimed an allocation stays failed, so Restart may retry it. */
+    failUnclaimed(commandId: string): void {
+      journal.authorized(() => {
+        const { record, row } = read(commandId);
+        const member = record.members.find(value => value.memberId === row.intent.memberId);
+        const attempt = member?.attempts.at(-1);
+        if (row.phase !== 'selected' || attempt?.attemptId !== `live-${digest(commandId)}`)
+          fail('live-roster-failed-attempt');
+        if (attempt.claimed) return;
+        attempt.status = 'failed'; attempt.reason = 'preparation-unavailable'; attempt.noAllocation = true;
+        write(record);
       });
     },
     rejectReleased(commandId: string, rosterRevision?: string): void {

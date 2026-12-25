@@ -3214,6 +3214,168 @@ test('NDJSON roster replacement refuses live allocation, then saves only after c
   assert.equal(live.opens(), initialOpens + 2, 'cold retained outcomes cannot repeat native attachment');
 });
 
+/** A live Anthropic lead (alice) with one edited member (bob); `failing` models never become ready. */
+async function liveMemberEditFixture(t: TestContext, failing: Record<string, CloseReceipt['cleanup']> = {}) {
+  const live: Awaited<ReturnType<typeof fixture>> = await fixture(t, {
+    independentProviders: true,
+    onOpen(context) {
+      const cleanup = failing[context.profile.model];
+      if (!cleanup) return;
+      const session = live.sessions[live.contexts.indexOf(context)]!;
+      session.cleanup = cleanup;
+      session.checkReadiness = async () => ({ ok: false, code: 'unavailable' });
+    },
+    changeProfile(selected) {
+      const team = selected.teams[0]!, original = selected.runtime!.members[0]!;
+      original.limits = { ...original.limits, timeoutMs: 30000 };
+      original.capturedMcpServers = {};
+      team.members[0]!.role = 'lead';
+      team.savedSettings = { cwd: original.cwd, providerId: 'anthropic' };
+      team.members[1]!.delivery = { ...team.members[0]!.delivery!, memberId: 'bob-id' };
+      team.grants.push({ principalId: 'TEST-bob-session', memberName: 'bob',
+        permissions: ['read', 'task.write', 'message.write'] });
+      selected.runtime!.members.push({ ...structuredClone(original), memberId: 'bob-id',
+        principalId: 'TEST-bob-session', sessionId: 'TEST-bob-session' });
+      selected.runtime!.providerTemplates = [structuredClone(original)];
+    },
+  });
+  for (const memberId of ['alice-id', 'bob-id'])
+    assert.equal((await live.rpc('runtime.open', { memberId }) as { ok: boolean }).ok, true);
+  const roster = async () => (await live.rpc('team.roster.read', {}) as { value: TeamRosterConfiguration }).value;
+  const bob = async () => (await roster()).members.find(row => row.memberId === 'bob-id')!;
+  const edit = (value: TeamRosterConfiguration, settings: { model?: string; role?: string }, relaunch = true) => ({
+    expectedRevision: value.revision,
+    members: value.members.filter(row => row.role !== 'lead')
+      .map(row => ({ name: row.name, ...row.settings, ...(row.name === 'bob' ? settings : {}) })),
+    ...(relaunch ? { memberSettingsRelaunch: {
+      memberName: 'bob', targetKind: 'member' as const,
+      expectedFingerprint: value.members.find(row => row.name === 'bob')!.settingsFingerprint!,
+      expectedTeamSettingsFingerprint: value.revision,
+      baseline: value.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })),
+      model: settings.model ?? value.members.find(row => row.name === 'bob')!.settings.model ?? null, effort: null,
+    } } : {}),
+  });
+  const command = async (commandId: string, payload: unknown, liveRoster: LiveRosterPrivateInput) =>
+    await live.rpc(['read', 'settle'].includes(liveRoster.phase) ? 'team.roster.lookup' : 'team.roster.replace',
+      ['read', 'settle'].includes(liveRoster.phase) ? { expected: payload } : payload,
+      { commandId, liveRoster }) as LiveRosterResponse;
+  const capture = async (commandId: string, payload: unknown) => {
+    const captured = await command(commandId, payload, { phase: 'capture', remainingMs: 100_000 });
+    assert.ok(captured.ok && 'liveRosterCapture' in captured, JSON.stringify(captured));
+    return captured.liveRosterCapture;
+  };
+  const resume = (commandId: string, payload: unknown, captureDigest: string) =>
+    command(commandId, payload, { phase: 'continue', captureDigest, remainingMs: 100_000 });
+  const launch = async () => (await live.rpc('team.launch.read', {}) as { value: { launchId: string;
+    rosterRevision: string; members: { memberId: string; binding: RuntimeBinding | null;
+      attempt: { attemptId: string; status: string; noAllocation: boolean } }[] } }).value;
+  const restartBob = async (commandId: string) => {
+    const current = await launch(), target = current.members.find(row => row.memberId === 'bob-id')!;
+    const action = { launchId: current.launchId, rosterRevision: current.rosterRevision, memberId: 'bob-id',
+      expectedGeneration: target.binding!.generation, action: 'restart' };
+    for (const operation of ['prepare', 'execute']) {
+      const result = await live.rpc('team.member.action.' + operation, action, { commandId }) as { ok: boolean };
+      assert.equal(result.ok, true, operation + ': ' + JSON.stringify(result));
+    }
+  };
+  return { live, roster, bob, edit, command, capture, resume, launch, restartBob };
+}
+
+test('live settings edit restarts only the edited member and refuses stale intent before any effect', async t => {
+  const f = await liveMemberEditFixture(t), { live } = f;
+  const stale = await f.roster(), opens = live.opens();
+  // Authored text without a relaunch intent saves in place, exactly as an ordinary role edit.
+  const authored = await f.command('TEST-role-only', f.edit(stale, { role: 'Reviewer' }, false),
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(authored.ok && 'value' in authored, JSON.stringify(authored));
+  assert.equal(live.opens(), opens); assert.equal(live.sessions[1]!.closeCalls, 0);
+  const first = await f.roster();
+  const refused = [
+    f.edit(stale, { model: 'TEST-stale' }),
+    // A current revision cannot carry fingerprints read before the other edit.
+    { ...f.edit(first, { model: 'TEST-stale' }),
+      memberSettingsRelaunch: f.edit(stale, { model: 'TEST-stale' }).memberSettingsRelaunch },
+  ];
+  for (const [index, payload] of refused.entries())
+    assert.deepEqual(await f.command('TEST-stale-' + index, payload, { phase: 'capture', remainingMs: 100_000 }),
+      { ok: false, code: 'conflict', outcome: 'rejected' });
+  assert.deepEqual(await f.roster(), first); assert.equal(live.sessions[1]!.closeCalls, 0);
+
+  const payload = f.edit(first, { model: 'TEST-new-model' }), id = 'TEST-live-update';
+  const captured = await f.capture(id, payload);
+  assert.equal(live.sessions[1]!.closeCalls, 0, 'capture leaves the current generation running');
+  const accepted = await f.resume(id, payload, captured.captureDigest);
+  assert.ok(accepted.ok && 'value' in accepted, JSON.stringify(accepted));
+  assert.deepEqual(await f.resume(id, payload, captured.captureDigest), accepted, 'replay repeats no restart');
+  assert.equal(live.opens(), opens + 1);
+  assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-new-model');
+  assert.equal(live.sessions[1]!.closeCalls, 1); assert.equal(live.sessions[0]!.closeCalls, 0);
+  const saved = await f.bob();
+  assert.equal(saved.settings.model, 'TEST-new-model'); assert.equal(saved.settings.role, 'Reviewer');
+  assert.equal((await f.launch()).members.find(row => row.memberId === 'bob-id')!.attempt.status, 'ready');
+  const receipt = await live.rpc('team.roster.lookup', { expected: payload }, { commandId: id }) as {
+    ok: boolean; value: { settingsFingerprint?: string } };
+  assert.equal(receipt.value.settingsFingerprint, saved.settingsFingerprint,
+    'the editor can confirm its save from the original receipt');
+
+  // A second edit starts from the updated generation, and a captured one survives a Host replacement.
+  const next = f.edit(await f.roster(), { model: 'TEST-second-model' });
+  const second = await f.capture('TEST-second-update', next);
+  await live.restart();
+  const settled = await f.command('TEST-second-update', next, { phase: 'settle', captureDigest: second.captureDigest });
+  assert.equal(!settled.ok && settled.outcome, 'rejected', JSON.stringify(settled));
+  assert.equal((await f.bob()).settings.model, 'TEST-new-model', 'an uncontinued edit keeps the old settings');
+  assert.equal(live.opens(), opens + 1);
+});
+
+test('a live settings edit refused before publication keeps old settings and leaves Restart available', async t => {
+  const f = await liveMemberEditFixture(t), before = await f.bob();
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' }), id = 'TEST-refused-update';
+  const captured = await f.capture(id, payload);
+  const publish = t.mock.method(TeamLiveRosterMembership.prototype, 'publishTarget', () => {
+    throw new Error('TEST publication refused');
+  });
+  const refused = await f.resume(id, payload, captured.captureDigest);
+  publish.mock.restore();
+  assert.equal(!refused.ok && refused.outcome, 'rejected', JSON.stringify(refused));
+  assert.deepEqual(await f.bob(), before);
+  assert.equal(f.live.sessions[1]!.closeCalls, 1); assert.equal(f.live.sessions[0]!.closeCalls, 0);
+  await f.restartBob('TEST-restart-after-refusal');
+  await eventually(() => f.live.opens() === 3, 'Restart opens the original settings again');
+  assert.equal(f.live.contexts.at(-1)!.profile.model, f.live.contexts[1]!.profile.model);
+});
+
+test('a failed start after a live settings edit keeps the new settings, a failed attempt and Restart', async t => {
+  const failing: Record<string, CloseReceipt['cleanup']> = { 'TEST-broken-model': 'confirmed' };
+  const f = await liveMemberEditFixture(t, failing);
+  const payload = f.edit(await f.roster(), { model: 'TEST-broken-model' }), id = 'TEST-failed-update';
+  const captured = await f.capture(id, payload);
+  const saved = await f.resume(id, payload, captured.captureDigest);
+  assert.ok(saved.ok && 'value' in saved, JSON.stringify(saved));
+  assert.equal((await f.bob()).settings.model, 'TEST-broken-model');
+  assert.equal((await f.launch()).members.find(row => row.memberId === 'bob-id')!.attempt.status, 'failed');
+  assert.equal(f.live.sessions[0]!.closeCalls, 0);
+  const opens = f.live.opens();
+  delete failing['TEST-broken-model'];
+  await f.restartBob('TEST-restart-after-failure');
+  await eventually(() => f.live.opens() === opens + 1, 'Restart replaces the failed attempt');
+  const again = f.edit(await f.roster(), { model: 'TEST-working-model' });
+  const next = await f.capture('TEST-fixed-update', again);
+  const fixed = await f.resume('TEST-fixed-update', again, next.captureDigest);
+  assert.ok(fixed.ok && 'value' in fixed, JSON.stringify(fixed));
+  assert.equal(f.live.contexts.at(-1)!.profile.model, 'TEST-working-model');
+});
+
+test('a live settings edit whose failed target never confirms closure stays held', async t => {
+  const f = await liveMemberEditFixture(t, { 'TEST-broken-model': 'unknown' });
+  const payload = f.edit(await f.roster(), { model: 'TEST-broken-model' }), id = 'TEST-unconfirmed-update';
+  const captured = await f.capture(id, payload);
+  const result = await f.resume(id, payload, captured.captureDigest);
+  assert.ok(result.ok && 'liveRosterPending' in result, JSON.stringify(result));
+  assert.equal(result.liveRosterPending.phase, 'held');
+  assert.equal(f.live.sessions[0]!.closeCalls, 0);
+});
+
 function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<typeof fixture>>,
   coordinator: RuntimeTeamCoordinator, isCurrent: () => boolean): void {
   // Observe the actual first flight retained by the NDJSON composition, not a fabricated receipt.

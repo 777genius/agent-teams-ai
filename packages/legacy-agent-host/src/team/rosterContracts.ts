@@ -105,7 +105,8 @@ export interface StoredRosterReceipt extends TeamRosterReceipt {
 type StoredRemovedMember = NonNullable<OwnerState['removedMembers']>[number];
 
 export interface LiveRosterDelta {
-  kind: 'add' | 'remove' | 'restore';
+  /** `update` replaces one member's settings and restarts only that member. */
+  kind: 'add' | 'remove' | 'restore' | 'update';
   targetId: string;
   position: number;
   before: TeamMember | null;

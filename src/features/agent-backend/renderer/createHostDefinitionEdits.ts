@@ -1,5 +1,7 @@
 import { hasEditableMemberSettingsValueChanges } from '@features/team-provisioning/contracts';
 
+import { isLaunchMemberLive } from '../contracts/launch';
+
 import { HostTeamOperationError } from './createHostTeamMutations';
 import { createHostTeamRoster } from './createHostTeamRoster';
 import { readHostRosterConfiguration } from './readHostRosterConfiguration';
@@ -124,6 +126,26 @@ export function createHostDefinitionEdits(options: Options) {
       members,
       ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
     };
+  }
+  /** The Host restarts an edited member only under its live, non-OpenCode lead. */
+  async function restartsLiveMember({ handle, configuration }: Awaited<ReturnType<typeof capture>>) {
+    const lead = configuration.members.find((row) => row.role === 'lead');
+    if (!lead || configuration.savedSettings?.providerId === 'opencode') return false;
+    // The settings are already saved: an unavailable launch only withholds the restart notice.
+    const response = await options.backend
+      .invoke({
+        handle: { ...handle },
+        commandId: crypto.randomUUID(),
+        operation: 'team.launch.read',
+        payload: {},
+      })
+      .catch(() => undefined);
+    return (
+      !!response?.ok &&
+      !!response.value &&
+      'retryCapability' in response.value &&
+      isLaunchMemberLive(response.value, lead.memberId)
+    );
   }
   return {
     async updateConfig(key: string, raw: TeamUpdateConfigRequest): Promise<TeamConfig> {
@@ -334,11 +356,16 @@ export function createHostDefinitionEdits(options: Options) {
           !/^[a-f0-9]{64}$/.test(response.value.settingsFingerprint)
         )
           throw new HostTeamOperationError('hold', 'unknown', request.commandId);
+        const effect = !hasEditableMemberSettingsValueChanges(before, next)
+          ? 'no_changes'
+          : request.targetKind === 'member' && (await restartsLiveMember(original))
+            ? next.providerId === 'opencode'
+              ? 'opencode_lane_restart_started'
+              : 'member_restart_started'
+            : 'persisted_only';
         return {
           outcome: 'completed',
-          effect: hasEditableMemberSettingsValueChanges(before, next)
-            ? 'persisted_only'
-            : 'no_changes',
+          effect,
           memberName: member.name,
           previousFingerprint,
           currentFingerprint: response.value.settingsFingerprint,

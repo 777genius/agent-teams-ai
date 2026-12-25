@@ -155,6 +155,34 @@ function settingsIntent(
   };
 }
 
+test('a live settings update checks its intent in preview and begin and keeps its original member identity', t => {
+  const f = fixture(t, options => {
+    options.members[1]!.delivery = { ...options.binding, runId: 'TEST-run', memberId: 'alice-id', generation: '1' };
+  });
+  const live = f.owner.nativeRoster.liveMembership(), roster = f.human.readRoster();
+  const input = { ...f.request('TEST-update', [{ name: 'alice', model: 'TEST-next' }, { name: 'bob' }]),
+    memberSettingsRelaunch: settingsIntent(roster, 'alice', 'TEST-next', null) };
+  const source = { launchId: 'TEST-run', sourceCaptureDigest: '1'.repeat(64), hostIncarnation: 'TEST-host',
+    cutoff: Date.now() + 60_000, assertCurrent() {} };
+  const stale = { ...input, memberSettingsRelaunch: { ...input.memberSettingsRelaunch, expectedFingerprint: 'f'.repeat(64) } };
+  const before = f.state();
+  assert.throws(() => live.preview('human', stale), code('conflict'));
+  assert.throws(() => live.begin('human', stale, '2'.repeat(64), source), code('conflict'));
+  assert.deepEqual(f.state(), before);
+  // Only the intended member may differ.
+  assert.equal(live.preview('human', { ...input, members: [input.members[0]!, { name: 'bob', role: 'TEST-other' }] }), undefined);
+  const { delta } = live.preview('human', input)!;
+  assert.equal(delta.kind, 'update');
+  assert.deepEqual(delta.before, before.members[1]); assert.equal(delta.after!.delivery, undefined);
+  const { record } = live.begin('human', input, '2'.repeat(64), source);
+  assert.equal(record.settingsMemberId, 'alice-id');
+  f.store.fenced(() => {
+    const state = f.state();
+    state.rosterCommands!.at(-1)!.settingsMemberId = 'bob-id'; f.store.write('state.json', state);
+  });
+  assert.throws(() => f.human.readRoster(), code('hold'));
+});
+
 for (const targetKind of ['lead', 'member'] as const) {
   test(`member-settings ${targetKind} intent saves, clears, and replays the original decision`, (t) => {
     const f = fixture(t, (options) => {

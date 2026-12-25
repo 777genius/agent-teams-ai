@@ -96,6 +96,10 @@ export class TeamRosterTransitions {
   liveMembership(): TeamLiveRosterMembership {
     return new TeamLiveRosterMembership({ ...this.options,
       validate: state => this.validate(state), members: (state, input) => this.members(state, input),
+      settings: (state, input) => {
+        validateMemberSettingsRelaunch(this.options.binding, state, input, input.expectedRevision);
+        return this.settingsReceiptMember(state, input);
+      },
       assertNoPending: commandId => this.assertNoPendingCommands(commandId),
       project: controllerProjection, recover: state => this.recover(state) });
   }

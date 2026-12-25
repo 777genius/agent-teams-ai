@@ -114,3 +114,9 @@ export interface BackendLaunchSnapshot {
     reason: string;
   }[];
 }
+
+/** The member's original session is attached and still controllable in this launch. */
+export function isLaunchMemberLive(launch: BackendLaunchSnapshot, memberId: string): boolean {
+  const member = launch.members.find((row) => row.memberId === memberId);
+  return !!member && (member.controlAvailable || member.status === 'pending-human');
+}

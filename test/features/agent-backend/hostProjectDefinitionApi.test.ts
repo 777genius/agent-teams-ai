@@ -183,6 +183,24 @@ describe('Host project definition boundary', () => {
       call.operation === 'team.roster.replace')).toHaveLength(1);
   });
 
+  it.each([
+    ['anthropic', true, 'member_restart_started'],
+    ['opencode', true, 'opencode_lane_restart_started'],
+    ['anthropic', false, 'persisted_only'],
+  ] as const)('reports a %s member edit under a live=%s lead as %s', async (providerId, live, effect) => {
+    const f = fixture(), invoke = vi.mocked(f.backend.invoke).getMockImplementation()!;
+    vi.mocked(f.backend.invoke).mockImplementation(async (request) =>
+      request.operation === 'team.launch.read'
+        ? { ok: true, value: { launchId: 'TEST-launch', rosterRevision: revision, status: 'partial', ready: 0, expected: 1,
+            retryCapability: 'same-binding-no-allocation-only', members: [{ memberId: 'TEST-lead', generation: '1',
+              attemptId: 'TEST-attempt', status: live ? 'ready' : 'failed', nativeReady: live, usable: live,
+              controlAvailable: live, noAllocation: false, reason: live ? 'ready' : 'stopped' }] } }
+        : invoke(request));
+    const request = settingsRequest();
+    expect(await f.teams.updateMemberSettings({ ...request, settings: { ...request.settings, providerId } }))
+      .toMatchObject({ outcome: 'completed', effect });
+  });
+
   it('conflicting same-command settings calls are refused before any overlapping capture can replace intent', async () => {
     const f = fixture(); let resolve!: () => void;
     const wait = new Promise<void>(done => { resolve = done; });

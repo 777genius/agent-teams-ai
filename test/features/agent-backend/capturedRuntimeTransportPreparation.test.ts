@@ -170,6 +170,50 @@ it('a changed-provider draft refreshes only its new Codex source and retains the
   expect(f.request.mock.calls.filter(row => row[1].method === 'team.roster.read')).toHaveLength(2);
 });
 
+it.each(['live', 'stopped', 'foreign-change'] as const)(
+  'a %s member settings update prepares only its new provider source for a live lead', async mode => {
+  const f = fixture(true), owner = f.definition.owner;
+  vi.mocked(f.router.startOwner).mockResolvedValue({ protocolVersion: 1, buildId: 'TEST-build',
+    hostIncarnation: 'TEST-incarnation', capabilities: ['runtime.sources'], limits: DEFAULT_HOST_LIMITS });
+  const client = f.context.clients.get(ownerKey(owner))!.client;
+  const nativeSource = vi.spyOn(client, 'request').mockImplementation(async (method, params): Promise<JsonValue> => {
+    const grant = (params as { grant: { runtimeId: string; targetId: string } }).grant;
+    if (method === 'runtime.source.current') return { ok: true, value: { sourceId: grant.targetId,
+      revision: 'd'.repeat(64), profileId: 'TEST-' + grant.runtimeId, configRevision: 'TEST-base', sourceKind: 'captured' } };
+    return { ok: true, value: null };
+  });
+  const roster = { revision: 'c'.repeat(64), members: [
+    { memberId: 'TEST-lead', name: 'captain', role: 'lead', settings: {} },
+    { memberId: 'TEST-member', name: 'worker', role: 'member', settings: { providerId: 'anthropic' } },
+    { memberId: 'TEST-peer', name: 'peer', role: 'member', settings: {} },
+  ], removedMembers: [], savedSettings: { cwd: f.project, providerId: 'anthropic' } };
+  const live = mode !== 'stopped';
+  const launch = { launchId: f.view.launchId, rosterRevision: roster.revision, status: 'partial', ready: 0, expected: 1,
+    retryCapability: 'same-binding-no-allocation-only', members: [{ memberId: 'TEST-lead',
+      binding: { memberId: 'TEST-lead', generation: '1' }, attempt: { attemptId: 'TEST-attempt',
+        status: live ? 'pending-bootstrap' : 'failed', nativeReady: live, usable: false, controlAvailable: live,
+        noAllocation: false, reason: live ? 'opening' : 'stopped' } }] };
+  const original = { ...f.view, rosterRevision: roster.revision, rows: [{ ...f.view.rows[0]!, memberId: 'TEST-lead',
+    provider: 'claude', source: { sourceId: 'a'.repeat(64), revision: 'b'.repeat(64) } }] };
+  f.request.mockImplementation(async (_handle, command): Promise<JsonValue> => {
+    if (command.method === 'team.roster.read') return { ok: true, value: structuredClone(roster) };
+    if (command.runtimeSourceOriginals) return { ok: true, value: null, runtimeSourceOriginals: original };
+    if (command.method === 'team.launch.read') return { ok: true, value: launch };
+    throw new Error('TEST unexpected request ' + command.method);
+  });
+  const command = { ...f.command, method: 'team.roster.replace', payload: { expectedRevision: roster.revision,
+    members: [{ name: 'worker', providerId: 'codex' }, { name: 'peer', ...(mode === 'foreign-change' ? { model: 'TEST-other' } : {}) }],
+    memberSettingsRelaunch: { memberName: 'worker', targetKind: 'member', expectedFingerprint: 'e'.repeat(64),
+      expectedTeamSettingsFingerprint: roster.revision, baseline: ['captain', 'worker', 'peer'].map(memberName =>
+        ({ memberName, expectedFingerprint: 'e'.repeat(64) })), model: null, effort: null } } };
+  const result = await prepareCapturedRuntimeTransport(f.context, f.router, f.handle, command, f.definition);
+  expect(result.payload).toBe(command.payload);
+  const captured = nativeSource.mock.calls.filter(row => row[0] === 'runtime.source.captureTransport')
+    .map(row => (row[1] as { grant: { runtimeId: string } }).grant.runtimeId);
+  expect(captured.includes('codex')).toBe(mode === 'live');
+  expect(f.request.mock.calls.filter(row => row[1].method === 'team.roster.read')).toHaveLength(2);
+});
+
 it.each(['anthropic', 'codex'] as const)(
   'saved %s probe preserves transport budget without inventing OpenCode readiness',
   async (providerId) => {
