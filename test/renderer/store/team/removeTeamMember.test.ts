@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const removeMember = vi.fn();
-const processSend = vi.fn();
+const { removeMember, processSend } = vi.hoisted(() => ({
+  removeMember: vi.fn(),
+  processSend: vi.fn(),
+}));
 vi.mock('@renderer/api', () => ({ api: { teams: { removeMember, processSend } } }));
 vi.mock('@renderer/utils/unwrapIpc', () => ({
   unwrapIpc: async (_name: string, call: () => Promise<unknown>) => call(),
