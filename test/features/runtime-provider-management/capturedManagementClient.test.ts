@@ -3,7 +3,10 @@ import { expect, it, vi } from 'vitest';
 
 import { CapturedRuntimeSourceError } from '../../../src/features/agent-backend/main';
 import { captureProviderManagement } from '../../../src/features/agent-backend/main/infrastructure/CapturedProviderManagement';
-import { managementValue, parseManagementCatalog } from '../../../src/features/runtime-provider-management/main/adapters/output/capturedManagementCatalog';
+import {
+  managementValue,
+  parseManagementCatalog,
+} from '../../../src/features/runtime-provider-management/main/adapters/output/capturedManagementCatalog';
 import * as managementPreferences from '../../../src/features/runtime-provider-management/main/adapters/output/capturedManagementPreferences';
 import { createCapturedRuntimeProviderManagementClient } from '../../../src/features/runtime-provider-management/main/adapters/output/CapturedRuntimeProviderManagementClient';
 import { createRuntimeProviderManagementFeature } from '../../../src/features/runtime-provider-management/main/composition/createRuntimeProviderManagementFeature';
@@ -426,33 +429,36 @@ it.each([
     'kept',
     'The provider did not respond in time. The previous key is unchanged.',
   ],
-])('shows the settled cause %s and the fate of the earlier key', async (reason, previousKey, text) => {
-  const f = fixture(undefined, 'v2');
-  const nativeRequest = f.target.request.bind(f.target);
-  f.target.request = async (operation, payload): Promise<JsonValue> => {
-    const reply = await nativeRequest(operation, payload);
-    return operation === 'credential'
-      ? {
-          ok: true,
-          value: {
-            ...binding,
-            commandId: payload.commandId!,
-            providerId: payload.providerId!,
-            kind: payload.kind!,
-            phase: 'held',
-            reason,
-            previousKey,
-          },
-        }
-      : reply;
-  };
-  const result = await f.port.connectWithApiKey({
-    runtimeId: 'opencode',
-    providerId: 'TEST-provider',
-    apiKey: 'TEST-key',
-  });
-  expect(result.error).toMatchObject({ code: 'auth-failed', message: text });
-});
+])(
+  'shows the settled cause %s and the fate of the earlier key',
+  async (reason, previousKey, text) => {
+    const f = fixture(undefined, 'v2');
+    const nativeRequest = f.target.request.bind(f.target);
+    f.target.request = async (operation, payload): Promise<JsonValue> => {
+      const reply = await nativeRequest(operation, payload);
+      return operation === 'credential'
+        ? {
+            ok: true,
+            value: {
+              ...binding,
+              commandId: payload.commandId!,
+              providerId: payload.providerId!,
+              kind: payload.kind!,
+              phase: 'held',
+              reason,
+              previousKey,
+            },
+          }
+        : reply;
+    };
+    const result = await f.port.connectWithApiKey({
+      runtimeId: 'opencode',
+      providerId: 'TEST-provider',
+      apiKey: 'TEST-key',
+    });
+    expect(result.error).toMatchObject({ code: 'auth-failed', message: text });
+  }
+);
 
 it('never trusts an unknown cause or earlier-key fate from the Host', async () => {
   const f = fixture(undefined, 'v2');
@@ -499,7 +505,11 @@ it('refuses a definitely rejected Anthropic key before anything reaches the Host
   expect(refused.error?.message).toContain('not saved');
   expect(f.calls.filter((call) => call.operation.startsWith('credential'))).toHaveLength(0);
   verifyAnthropicKey.mockResolvedValue({ state: 'unknown' });
-  await port.connectWithApiKey({ runtimeId: 'opencode', providerId: 'anthropic', apiKey: 'TEST-key' });
+  await port.connectWithApiKey({
+    runtimeId: 'opencode',
+    providerId: 'anthropic',
+    apiKey: 'TEST-key',
+  });
   expect(f.calls.some((call) => call.operation === 'credential')).toBe(true);
 });
 
@@ -533,28 +543,58 @@ it('cancels only the original model-load subscribers and hides their late catalo
 
 type DirectoryInput = Parameters<ReturnType<typeof fixture>['port']['loadProviderDirectory']>[0];
 const directoryRefreshInput: DirectoryInput = {
-  runtimeId: 'opencode', projectPath: null, summary: true, filter: 'all',
-  query: null, limit: 100, cursor: null, refresh: true,
+  runtimeId: 'opencode',
+  projectPath: null,
+  summary: true,
+  filter: 'all',
+  query: null,
+  limit: 100,
+  cursor: null,
+  refresh: true,
 };
 function holdDirectoryCatalog(f: ReturnType<typeof fixture>): () => void {
   let release!: () => void;
-  f.setBarrier(new Promise<void>((resolve) => { release = resolve; }));
+  f.setBarrier(
+    new Promise<void>((resolve) => {
+      release = resolve;
+    })
+  );
   return () => release();
 }
 
 it.each(['dashboard', 'nullish defaults'] as const)(
   'joins one original directory response for %s without observing unused caller fields',
   async (shape) => {
-    const f = fixture(), release = holdDirectoryCatalog(f);
-    const input: DirectoryInput = shape === 'dashboard'
-      ? { ...directoryRefreshInput } : { runtimeId: 'opencode' };
+    const f = fixture(),
+      release = holdDirectoryCatalog(f);
+    const input: DirectoryInput =
+      shape === 'dashboard' ? { ...directoryRefreshInput } : { runtimeId: 'opencode' };
     // These two literal orders match the existing catalog and quick-connect UI callers.
-    const joinedInput: DirectoryInput = shape === 'dashboard'
-      ? { runtimeId: 'opencode', summary: true, projectPath: null, query: null,
-          filter: 'all', limit: 100, cursor: null, refresh: true }
-      : { runtimeId: 'opencode', summary: null, projectPath: null, query: null,
-          filter: null, limit: null, cursor: null, refresh: null };
-    const toJSON = vi.fn(() => { throw new Error('TEST-unused-private-value'); });
+    const joinedInput: DirectoryInput =
+      shape === 'dashboard'
+        ? {
+            runtimeId: 'opencode',
+            summary: true,
+            projectPath: null,
+            query: null,
+            filter: 'all',
+            limit: 100,
+            cursor: null,
+            refresh: true,
+          }
+        : {
+            runtimeId: 'opencode',
+            summary: null,
+            projectPath: null,
+            query: null,
+            filter: null,
+            limit: null,
+            cursor: null,
+            refresh: null,
+          };
+    const toJSON = vi.fn(() => {
+      throw new Error('TEST-unused-private-value');
+    });
     Object.assign(joinedInput, { unused: { toJSON } });
     const first = f.port.loadProviderDirectory(input);
     input.filter = 'connected'; // Original DTO was captured before the first await.
@@ -566,7 +606,12 @@ it.each(['dashboard', 'nullish defaults'] as const)(
       release();
       const [left, right] = await Promise.all([first, joined]);
       expect(left).toEqual(right);
-      expect(left.directory).toMatchObject({ filter: 'all', query: null, limit: 100, cursor: null });
+      expect(left.directory).toMatchObject({
+        filter: 'all',
+        query: null,
+        limit: 100,
+        cursor: null,
+      });
       expect(typeof left.directory?.fetchedAt).toBe('string');
       expect((await f.port.loadProviderDirectory(joinedInput)).directory).toBeDefined();
       expect(f.calls).toHaveLength(2);
@@ -579,7 +624,8 @@ it.each(['dashboard', 'nullish defaults'] as const)(
 );
 
 const directorySeparations: [
-  string, Partial<Pick<CapturedProviderManagement, 'targetId' | 'profileId' | 'configRevision'>>,
+  string,
+  Partial<Pick<CapturedProviderManagement, 'targetId' | 'profileId' | 'configRevision'>>,
   Partial<DirectoryInput>,
 ][] = [
   ['targetId', { targetId: 'b'.repeat(64) }, {}],
@@ -594,38 +640,44 @@ const directorySeparations: [
   ['cursor', {}, { cursor: '' }],
   ['refresh', {}, { refresh: false }],
 ];
-it.each(directorySeparations)('does not join directory calls across changed %s', async (name, owner, options) => {
-  const f = fixture(), release = holdDirectoryCatalog(f);
-  const changed: CapturedProviderManagement = { ...f.target, ...owner };
-  const capture = vi.fn().mockResolvedValueOnce(f.target).mockResolvedValueOnce(changed);
-  const port = createCapturedRuntimeProviderManagementClient({ capture });
-  const first = port.loadProviderDirectory(directoryRefreshInput);
-  const second = port.loadProviderDirectory({ ...directoryRefreshInput, ...options });
-  try {
-    // Directory projections stay separate; only an identical raw catalog read is shared.
-    const shared = !['targetId', 'profileId', 'configRevision'].includes(name);
-    await vi.waitFor(() => expect(f.calls).toHaveLength(shared ? 1 : 2));
-    await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(2));
-    release();
-    const [left, right] = await Promise.all([first, second]);
-    expect(left.directory).toBeDefined();
-    if (name === 'profileId' || name === 'configRevision') {
-      expect(right.directory).toBeUndefined();
-      assertExpectedNativeCatalogReports([{ operation: 'provider_directory', sourceProviderId: null,
-        error: right.error }]);
-    } else {
-      expect(right.directory).toBeDefined();
-      if (name === 'query') expect(right.directory?.query).toBe(' ');
-      if (name === 'cursor') expect(right.directory?.cursor).toBe('');
+it.each(directorySeparations)(
+  'does not join directory calls across changed %s',
+  async (name, owner, options) => {
+    const f = fixture(),
+      release = holdDirectoryCatalog(f);
+    const changed: CapturedProviderManagement = { ...f.target, ...owner };
+    const capture = vi.fn().mockResolvedValueOnce(f.target).mockResolvedValueOnce(changed);
+    const port = createCapturedRuntimeProviderManagementClient({ capture });
+    const first = port.loadProviderDirectory(directoryRefreshInput);
+    const second = port.loadProviderDirectory({ ...directoryRefreshInput, ...options });
+    try {
+      // Directory projections stay separate; only an identical raw catalog read is shared.
+      const shared = !['targetId', 'profileId', 'configRevision'].includes(name);
+      await vi.waitFor(() => expect(f.calls).toHaveLength(shared ? 1 : 2));
+      await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(2));
+      release();
+      const [left, right] = await Promise.all([first, second]);
+      expect(left.directory).toBeDefined();
+      if (name === 'profileId' || name === 'configRevision') {
+        expect(right.directory).toBeUndefined();
+        assertExpectedNativeCatalogReports([
+          { operation: 'provider_directory', sourceProviderId: null, error: right.error },
+        ]);
+      } else {
+        expect(right.directory).toBeDefined();
+        if (name === 'query') expect(right.directory?.query).toBe(' ');
+        if (name === 'cursor') expect(right.directory?.cursor).toBe('');
+      }
+    } finally {
+      release();
+      await Promise.allSettled([first, second]);
     }
-  } finally {
-    release();
-    await Promise.allSettled([first, second]);
   }
-});
+);
 
 it('does not join a noncanonical raw cursor to an accepted original cursor', async () => {
-  const f = fixture(), release = holdDirectoryCatalog(f);
+  const f = fixture(),
+    release = holdDirectoryCatalog(f);
   const first = f.port.loadProviderDirectory({ ...directoryRefreshInput, cursor: '0' });
   const second = f.port.loadProviderDirectory({ ...directoryRefreshInput, cursor: ' 0 ' });
   try {
@@ -634,8 +686,9 @@ it('does not join a noncanonical raw cursor to an accepted original cursor', asy
     expect((await first).directory?.cursor).toBe('0');
     const refused = await second;
     expect(refused.directory).toBeUndefined();
-    assertExpectedNativeCatalogReports([{ operation: 'provider_directory', sourceProviderId: null,
-      error: refused.error }]);
+    assertExpectedNativeCatalogReports([
+      { operation: 'provider_directory', sourceProviderId: null, error: refused.error },
+    ]);
   } finally {
     release();
     await Promise.allSettled([first, second]);
@@ -645,8 +698,10 @@ it('does not join a noncanonical raw cursor to an accepted original cursor', asy
 it.each(['subscriber-before', 'subscriber-after', 'origin-after'] as const)(
   'keeps original directory currentness when %s changes',
   async (when) => {
-    const f = fixture(), release = holdDirectoryCatalog(f);
-    let originalCurrent = true, subscriberCurrent = when !== 'subscriber-before';
+    const f = fixture(),
+      release = holdDirectoryCatalog(f);
+    let originalCurrent = true,
+      subscriberCurrent = when !== 'subscriber-before';
     f.target.isCurrent = () => originalCurrent;
     const subscriber = { ...f.target, isCurrent: () => subscriberCurrent };
     const capture = vi.fn().mockResolvedValueOnce(f.target).mockResolvedValueOnce(subscriber);
@@ -663,9 +718,15 @@ it.each(['subscriber-before', 'subscriber-after', 'origin-after'] as const)(
       if (when !== 'origin-after') expect(results[0].directory).toBeDefined();
       else expect(results[0].directory).toBeUndefined();
       expect(results[1].directory).toBeUndefined();
-      assertExpectedNativeCatalogReports(results.filter((result) => result.error).map((result) => ({
-        operation: 'provider_directory' as const, sourceProviderId: null, error: result.error,
-      })));
+      assertExpectedNativeCatalogReports(
+        results
+          .filter((result) => result.error)
+          .map((result) => ({
+            operation: 'provider_directory' as const,
+            sourceProviderId: null,
+            error: result.error,
+          }))
+      );
     } finally {
       release();
       await Promise.allSettled([first, joined]);
@@ -674,7 +735,8 @@ it.each(['subscriber-before', 'subscriber-after', 'origin-after'] as const)(
 );
 
 it('retires a rejected directory read before the next original request without exposing private errors', async () => {
-  const f = fixture(), release = holdDirectoryCatalog(f);
+  const f = fixture(),
+    release = holdDirectoryCatalog(f);
   const request = f.target.request;
   let reject = true;
   f.target.request = async (...args) => {
@@ -691,9 +753,13 @@ it('retires a rejected directory read before the next original request without e
     const results = await Promise.all([first, joined]);
     for (const result of results) expect(result.error?.code).toBe('runtime-unhealthy');
     expect(JSON.stringify(results)).not.toContain('TEST-private-directory-error');
-    assertExpectedNativeCatalogReports(results.map((result) => ({
-      operation: 'provider_directory' as const, sourceProviderId: null, error: result.error,
-    })));
+    assertExpectedNativeCatalogReports(
+      results.map((result) => ({
+        operation: 'provider_directory' as const,
+        sourceProviderId: null,
+        error: result.error,
+      }))
+    );
     reject = false;
     expect((await f.port.loadProviderDirectory(directoryRefreshInput)).directory).toBeDefined();
     expect(f.calls).toHaveLength(2);
@@ -707,7 +773,8 @@ it.each(['retired', 'current'] as const)(
   'retains only pending directory responses after A-B-A with the %s request settling first',
   async (settlesFirst) => {
     const f = fixture();
-    let selection = {}, draining = false;
+    let selection = {},
+      draining = false;
     const releases: (() => void)[] = [];
     const request = vi.fn(async (method: string, payload?: JsonValue): Promise<JsonValue> => {
       expect(method).toBe('management.catalog');
@@ -718,8 +785,11 @@ it.each(['retired', 'current'] as const)(
     const capture = vi.fn(async () => {
       const original = selection;
       return captureProviderManagement({
-        ...binding, targetId: f.target.targetId, client: { request },
-        start: async () => undefined, ownerAvailable: () => true,
+        ...binding,
+        targetId: f.target.targetId,
+        client: { request },
+        start: async () => undefined,
+        ownerAvailable: () => true,
         foregroundCurrent: () => original === selection,
       });
     });
@@ -754,8 +824,9 @@ it.each(['retired', 'current'] as const)(
         expect((await joining).directory).toBeDefined();
       }
       expect((await next).directory).toBeDefined();
-      assertExpectedNativeCatalogReports([{ operation: 'provider_directory', sourceProviderId: null,
-        error: (await retired).error }]);
+      assertExpectedNativeCatalogReports([
+        { operation: 'provider_directory', sourceProviderId: null, error: (await retired).error },
+      ]);
     } finally {
       draining = true;
       for (const release of releases) release();
@@ -1676,33 +1747,50 @@ it('captures the original OAuth caller context before a blocked Main journal rea
   }
 });
 
-
 it.each([
   ['held', 'native-outcome-unknown', 'held', 'native-outcome-unknown'],
   ['TEST-private-token', '/TEST/private-account', 'unavailable', 'unavailable'],
-])('management diagnostics keep finite outer outcomes without exposing private fields (%s)',
+])(
+  'management diagnostics keep finite outer outcomes without exposing private fields (%s)',
   (code, reason, expectedCode, expectedReason) => {
     const entries: logging.LogSinkEntry[] = [];
-    const remove = logging.addLogSink(entry => {
+    const remove = logging.addLogSink((entry) => {
       if (entry.namespace === 'RuntimeProvider:Management') entries.push(entry);
     });
     const secret = 'TEST-private-token /TEST/private-account';
     try {
-      expect(() => parseManagementCatalog({ ok: false, code, reason,
-        message: secret, payload: { token: secret }, profileId: secret }, binding))
-        .toThrow('Provider management outcome unavailable');
-      expect(entries.map(entry => entry.args)).toEqual([
-        ['Management outcome', { operation: 'catalog', stage: 'outcome',
-          code: expectedCode, reason: expectedReason }],
+      expect(() =>
+        parseManagementCatalog(
+          {
+            ok: false,
+            code,
+            reason,
+            message: secret,
+            payload: { token: secret },
+            profileId: secret,
+          },
+          binding
+        )
+      ).toThrow('Provider management outcome unavailable');
+      expect(entries.map((entry) => entry.args)).toEqual([
+        [
+          'Management outcome',
+          { operation: 'catalog', stage: 'outcome', code: expectedCode, reason: expectedReason },
+        ],
       ]);
       expect(JSON.stringify(entries)).not.toContain(secret);
       expect(JSON.stringify(entries)).not.toContain('TEST-private-token');
       expect(JSON.stringify(entries)).not.toContain('/TEST/private-account');
-    } finally { remove(); }
-  });
+    } finally {
+      remove();
+    }
+  }
+);
 
 it('management observation ignores getters and preserves original configuration refusal and success', () => {
-  const getter = vi.fn(() => { throw new Error('TEST private getter'); });
+  const getter = vi.fn(() => {
+    throw new Error('TEST private getter');
+  });
   const raw = { ok: false, reason: 'configuration-changed' };
   Object.defineProperty(raw, 'code', { get: getter });
   expect(() => managementValue(raw)).toThrow(CapturedRuntimeSourceError);
