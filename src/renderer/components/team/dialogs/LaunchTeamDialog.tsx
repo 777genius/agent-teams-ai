@@ -177,7 +177,7 @@ import { TeamRelaunchNotice } from './TeamRelaunchNotice';
 import { useCapturedTeamLaunchReadiness } from './useCapturedTeamLaunchReadiness';
 import { useCustomProjectFolder } from './useCustomProjectFolder';
 import { useDialogMemberModelScope } from './useDialogMemberModelScope';
-import { useHostTeamResume } from './useHostTeamResume';
+import { HOST_LAUNCH_PENDING, useHostTeamResume } from './useHostTeamResume';
 import {
   useLaunchDialogAdvancedSettings,
   useLaunchDialogPrompt,
@@ -2132,8 +2132,13 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       setLocalError(null);
       void resume
         .submit()
-        .then(({ message }) => {
-          if (message) setLocalError(t(message));
+        .then(({ ready, message }) => {
+          // An accepted launch that is still starting is progress, not an error: the team page
+          // shows its launch status, so the dialog gives way to it.
+          if (!ready && message === HOST_LAUNCH_PENDING.starting) {
+            openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
+            closeDialog();
+          } else if (message) setLocalError(t(message));
         })
         .catch((error: unknown) =>
           setLocalError(error instanceof Error ? error.message : 'Team launch status unavailable.')
@@ -3059,37 +3064,41 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
             {/* Launch-only: CLI warm-up status */}
             {isLaunchMode ? (
               <div className="min-w-0">
-                <ProviderActivityStatusStrip
-                  cliStatus={effectiveCliStatus}
-                  providerStatusOverride={effectiveCwd ? projectScopedOpenCodeStatus : null}
-                  sourceCliStatus={loadingCliStatus}
-                  cliStatusLoading={cliStatusLoading}
-                  cliProviderStatusLoading={cliProviderStatusLoading}
-                  multimodelEnabled={multimodelEnabled}
-                  codexSnapshotPending={codexSnapshotPending}
-                  hasCapturedTeamReadiness={capturedReadiness.permits}
-                  openCodePreparationEvidence={openCodePreparationEvidence}
-                  providerIds={selectedMemberProviders}
-                  label={t('create.prepare.selectedProvidersLabel')}
-                  layout="stacked"
-                  // A pending owner read or form hydration precedes the preflight; until it
-                  // settles, and while a ready check is re-verified, a provider is "checking".
-                  forceLoadingProviderIds={[
-                    ...optionalPreflight.getPendingProviderPreflightIds(
-                      prepareState,
-                      selectedMemberProviders,
-                      prepareChecks,
-                      (resumeSource.canFreshPreflight || resume.plan === 'pending') &&
-                        (launchPreflightSelectionReady || ownerHydrationPending)
-                    ),
-                    ...prepareChecks.flatMap((check) =>
-                      check.refreshing ? [check.providerId] : []
-                    ),
-                  ]}
-                  showReadyProviders
-                  readyStatusText={t('create.prepare.readyStatus')}
-                  className="mb-2"
-                />
+                {/* A Host resume runs no fresh preflight, so a provider chip here would only say "needs
+                    attention" without any check behind it; the Host verifies the providers on launch. */}
+                {resume.selected ? null : (
+                  <ProviderActivityStatusStrip
+                    cliStatus={effectiveCliStatus}
+                    providerStatusOverride={effectiveCwd ? projectScopedOpenCodeStatus : null}
+                    sourceCliStatus={loadingCliStatus}
+                    cliStatusLoading={cliStatusLoading}
+                    cliProviderStatusLoading={cliProviderStatusLoading}
+                    multimodelEnabled={multimodelEnabled}
+                    codexSnapshotPending={codexSnapshotPending}
+                    hasCapturedTeamReadiness={capturedReadiness.permits}
+                    openCodePreparationEvidence={openCodePreparationEvidence}
+                    providerIds={selectedMemberProviders}
+                    label={t('create.prepare.selectedProvidersLabel')}
+                    layout="stacked"
+                    // A pending owner read or form hydration precedes the preflight; until it
+                    // settles, and while a ready check is re-verified, a provider is "checking".
+                    forceLoadingProviderIds={[
+                      ...optionalPreflight.getPendingProviderPreflightIds(
+                        prepareState,
+                        selectedMemberProviders,
+                        prepareChecks,
+                        (resumeSource.canFreshPreflight || resume.plan === 'pending') &&
+                          (launchPreflightSelectionReady || ownerHydrationPending)
+                      ),
+                      ...prepareChecks.flatMap((check) =>
+                        check.refreshing ? [check.providerId] : []
+                      ),
+                    ]}
+                    showReadyProviders
+                    readyStatusText={t('create.prepare.readyStatus')}
+                    className="mb-2"
+                  />
+                )}
                 <LaunchTeamPreparationStatus
                   t={t}
                   presentedPrepareState={presentedPrepareState}

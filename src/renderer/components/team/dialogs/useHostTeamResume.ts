@@ -54,7 +54,7 @@ export const HOST_LAUNCH_NOTICES = {
 export type HostLaunchNotice = (typeof HOST_LAUNCH_NOTICES)[keyof typeof HOST_LAUNCH_NOTICES];
 
 /** Translation keys (`team` namespace) of a launch that was submitted but is not ready yet. */
-const HOST_LAUNCH_PENDING = {
+export const HOST_LAUNCH_PENDING = {
   failed: 'launch.hostResume.membersFailed',
   starting: 'launch.hostResume.stillStarting',
 } as const;
