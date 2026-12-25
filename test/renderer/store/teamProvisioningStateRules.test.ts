@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { hostTeamRunId } from '../../../src/features/agent-backend/contracts';
+
 import {
   isActiveProvisioningState,
   isTerminalProvisioningState,
+  shouldIgnoreProgressRegression,
   shouldIgnoreProvisioningProgressRegression,
 } from '../../../src/renderer/store/team/teamProvisioningStateRules';
 
@@ -57,5 +60,43 @@ describe('teamProvisioningStateRules', () => {
     expect(shouldIgnoreProvisioningProgressRegression('cancelled', 'spawning')).toBe(true);
     expect(shouldIgnoreProvisioningProgressRegression('disconnected', 'disconnected')).toBe(false);
     expect(shouldIgnoreProvisioningProgressRegression('disconnected', 'ready')).toBe(true);
+  });
+});
+
+describe('a retried Host run that keeps its id', () => {
+  const hostRun = hostTeamRunId('TEST-handle', 'TEST-launch', 'TEST-revision');
+  const progress = (
+    state: ProgressState,
+    second: number,
+    runId = hostRun
+  ): TeamProvisioningProgress => ({
+    runId,
+    teamName: 'TEST-team',
+    state,
+    message: state,
+    startedAt: '2026-12-25T10:00:00.000Z',
+    updatedAt: `2026-12-25T10:00:${String(second).padStart(2, '0')}.000Z`,
+  });
+
+  it('lets strictly newer progress move on from failed', () => {
+    expect(shouldIgnoreProgressRegression(progress('failed', 5), progress('assembling', 6))).toBe(
+      false
+    );
+    expect(shouldIgnoreProgressRegression(progress('failed', 5), progress('ready', 6))).toBe(false);
+  });
+
+  it('never lets older or equal progress replace a failure, nor a failure replace ready', () => {
+    expect(shouldIgnoreProgressRegression(progress('failed', 5), progress('ready', 5))).toBe(true);
+    expect(shouldIgnoreProgressRegression(progress('failed', 5), progress('ready', 4))).toBe(true);
+    expect(shouldIgnoreProgressRegression(progress('ready', 5), progress('failed', 6))).toBe(true);
+  });
+
+  it('keeps the legacy rule for non-Host runs', () => {
+    expect(
+      shouldIgnoreProgressRegression(
+        progress('failed', 5, 'TEST-legacy'),
+        progress('ready', 6, 'TEST-legacy')
+      )
+    ).toBe(true);
   });
 });

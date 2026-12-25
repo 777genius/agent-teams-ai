@@ -193,7 +193,7 @@ import {
 import {
   isActiveProvisioningState,
   isTerminalProvisioningState,
-  shouldIgnoreProvisioningProgressRegression,
+  shouldIgnoreProgressRegression,
 } from '../team/teamProvisioningStateRules';
 import {
   clearAllTeamRefreshBurstDiagnostics,
@@ -4589,7 +4589,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     if (
       existingProgress &&
       currentRunId === progress.runId &&
-      shouldIgnoreProvisioningProgressRegression(existingProgress.state, progress.state)
+      shouldIgnoreProgressRegression(existingProgress, progress)
     ) {
       return;
     }
