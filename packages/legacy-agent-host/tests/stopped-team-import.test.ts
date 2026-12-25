@@ -1091,6 +1091,11 @@ test('cold retry uses only original detached bytes; no source reread or unfinish
   const published = cold.retry('TEST-retry', 'TEST-context')!;
   assert.equal(published.phase, 'published');
   assert.deepEqual(published.record, held.record);
+  // Desktop hides the legacy original by this link, so the receipt and the list must agree on it.
+  assert.deepEqual(published.record.importedFrom, {
+    sourceOwnerId: f.header.sourceOwnerId, teamName: f.header.sourceTeamName,
+  });
+  assert.deepEqual(cold.catalog().teams, [published.record]);
   assert.equal(f.captures(), 2);
   assert.deepEqual(cold.retry('TEST-retry', 'TEST-context'), published);
 });
@@ -1745,7 +1750,11 @@ function assertRetainedStoppedV1Compatibility(
   assert.equal(heldIntent.commandId, commandId);
   assert.equal(JSON.stringify(heldIntent.snapshot), original.json);
   assert.deepEqual(heldIntent.request, request);
-  assert.deepEqual(heldIntent.record, held.record);
+  // The link to the legacy original is added on read; stored records keep their bytes.
+  const { importedFrom, ...storedRecord } = held.record;
+  assert.deepEqual(heldIntent.record, storedRecord);
+  assert.deepEqual(importedFrom, { sourceOwnerId: snapshot.header.sourceOwnerId,
+    teamName: snapshot.header.sourceTeamName });
   assert.match(String(heldIntent.fingerprint), /^[a-f0-9]{64}$/);
 
   const censusPath = join(
@@ -2178,7 +2187,9 @@ for (const projected of [false, true]) {
     (t) => {
       const originalJson = retainedImportJson(projected);
       const f = retainedImportFixture(t, originalJson);
-      const { commandId, request, record } = f.intent;
+      const { commandId, request, snapshot: { header } } = f.intent;
+      const record = { ...f.intent.record,
+        importedFrom: { sourceOwnerId: header.sourceOwnerId, teamName: header.sourceTeamName } };
       const receipt = {
         commandId,
         phase: 'published',
@@ -2209,7 +2220,9 @@ for (const projected of [false, true]) {
 test('retained schema1 installed import requires explicit retry and retains its pre-projection census', (t) => {
   const originalJson = retainedImportJson(false, true);
   const f = retainedImportFixture(t, originalJson);
-  const { commandId, request, record } = f.intent;
+  const { commandId, request, snapshot: { header } } = f.intent;
+  const record = { ...f.intent.record,
+    importedFrom: { sourceOwnerId: header.sourceOwnerId, teamName: header.sourceTeamName } };
   const held = {
     commandId,
     phase: 'held',

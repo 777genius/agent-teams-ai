@@ -38,6 +38,8 @@ export class CapturedHostTeamReads {
   readonly contextId: string;
   readonly bindings: readonly Connection[];
   readonly unavailableOwners: NonNullable<BackendConnectionSnapshot['unavailableOwners']>;
+  /** Legacy Team name to the selection of its Host copy, which represents it in every list. */
+  readonly importedSelections: ReadonlyMap<string, string>;
   private readonly signature: string;
   private readonly state: BackendConnectionSnapshot['state'];
   private readonly order = new TeamProductReadOrder();
@@ -62,6 +64,9 @@ export class CapturedHostTeamReads {
     this.contextId = scope.contextId;
     this.bindings = structuredClone(snapshot.bindings);
     this.unavailableOwners = structuredClone(snapshot.unavailableOwners ?? []);
+    this.importedSelections = new Map(
+      snapshot.importedTeams?.map((team) => [team.teamName, hostTeamSelectionKey(team.handleId)])
+    );
     this.signature = fingerprint(snapshot);
     this.state = snapshot.state;
     if (new Set(this.bindings.map((row) => row.handle.handleId)).size !== this.bindings.length)

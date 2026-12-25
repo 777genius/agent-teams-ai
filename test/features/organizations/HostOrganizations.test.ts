@@ -12,17 +12,18 @@ import { registerOrganizationsHttp } from '../../../src/features/organizations/m
 import { HostRoutedOrganizationSource } from '../../../src/features/organizations/main/adapters/output/HostRoutedOrganizationSource';
 import { createOrganizationsFeature } from '../../../src/features/organizations/main/composition/createOrganizationsFeature';
 import { JsonOrganizationStructureRepository } from '../../../src/features/organizations/main/infrastructure/JsonOrganizationStructureRepository';
-import { setClaudeBasePathOverride } from '../../../src/main/utils/pathDecoder';
+import { setAppDataBasePath, setClaudeBasePathOverride } from '../../../src/main/utils/pathDecoder';
 import { capturedHostTeamReadsFixture } from '../agent-backend/fixtures/capturedHostTeamReadsFixture';
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-  setClaudeBasePathOverride(null); vi.restoreAllMocks();
+  setClaudeBasePathOverride(null); setAppDataBasePath(null); vi.restoreAllMocks();
 });
 function fixture() {
   const host = capturedHostTeamReadsFixture(); cleanups.push(() => host.dispose());
   setClaudeBasePathOverride(join(host.root, '.claude'));
+  setAppDataBasePath(join(host.root, 'app-data'));
   const teamDataService = {
     listTeams: vi.fn(async () => [{ teamName: 'legacy', displayName: 'Legacy', description: '', memberCount: 0, taskCount: 0, lastActivity: null }]),
     getAllTasks: vi.fn(async () => []), listAliveProcessTeams: vi.fn(async () => []),
@@ -163,6 +164,31 @@ it('saves the current original organization command and retains opaque team assi
   expect(assigned.units).toContainEqual(expect.objectContaining({ teamName: team.key }));
   const cold = createOrganizationsFeature(f.deps);
   expect((await cold.getOrganizationStructure()).units).toContainEqual(expect.objectContaining({ teamName: team.key }));
+});
+
+it('moves the placement and relations of a legacy team to its Host copy without a second node', async () => {
+  const f = fixture();
+  const legacyFeature = createOrganizationsFeature({ ...f.deps, captureHost: async () => undefined });
+  f.teamDataService.listTeams.mockResolvedValue(['legacy', 'other'].map(teamName => ({
+    teamName, displayName: teamName, description: '', memberCount: 0, taskCount: 0, lastActivity: null })));
+  const created = await legacyFeature.createOrganization({ name: 'TEST Organization' });
+  const { id: organizationId, rootNodeId: parentUnitId } = created.organizations.at(-1)!;
+  for (const teamName of ['legacy', 'other'])
+    await legacyFeature.assignTeamToUnit({ organizationId, parentUnitId, teamName });
+  await legacyFeature.upsertOrganizationRelation({ organizationId, kind: 'delegates',
+    sourceNodeId: 'team:legacy', targetNodeId: 'team:other' });
+
+  const team = f.addTeam({ name: 'moved' });
+  f.snapshot().importedTeams = [{ teamName: 'legacy', handleId: team.connection.handle.handleId }];
+  for (const scope of [{ scope: 'all' as const }, { organizationId }]) {
+    const map = await f.feature.getOrganizationMap(normalizeOrganizationMapRequest(scope));
+    const placed = map.nodes.filter(node => node.team);
+    expect(placed.map(node => node.team!.teamName).sort()).toEqual([team.key, 'other'].sort());
+    expect(map.nodes.some(node => node.description?.includes('was not found'))).toBe(false);
+    const source = placed.find(node => node.team!.teamName === team.key)!;
+    expect(map.relations).toContainEqual(
+      expect.objectContaining({ kind: 'delegates', sourceNodeId: source.id }));
+  }
 });
 
 it('preserves the legacy route when no Host scope is selected', async () => {
