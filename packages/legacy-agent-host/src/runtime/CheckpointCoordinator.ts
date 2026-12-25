@@ -297,6 +297,8 @@ export class CheckpointCoordinator {
     return this.options.store.fenced(payload.sourceBinding, (tx) => {
       this.authorize(payload.sourceBinding, 'read');
       this.source(tx, payload);
+      // Everything but the revision, which only the target's own record may name.
+      this.compatible(payload, config, payload.sourceConfig.configRevision);
       const targets = tx
         .siblings()
         .filter(
