@@ -83,6 +83,7 @@
         "action": "Xóa các tin nhắn đang chờ",
         "alreadyDelivered": "Không có gì bị xóa: những tin nhắn đó đã được chuyển đến \"{{member}}\".",
         "cancelLabel": "Hủy bỏ",
+        "changed": "Hàng đợi đã thay đổi trước khi các tin nhắn kịp bị hủy. Hãy đóng lại, kiểm tra hàng đợi rồi thử lại.",
         "confirmLabel": "Xóa",
         "count": "{{count}} đang chờ",
         "count_few": "{{count}} đang chờ",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Đã xóa {{discarded}}. Vẫn đang chờ: {{remaining}}.",
         "resultTitle": "Tin nhắn đang chờ",
+        "taskNote": "Thông báo giao việc đang chờ trong hàng đợi cũng bị hủy; bản thân các công việc vẫn nằm trên bảng.",
         "title": "Xóa các tin nhắn đang chờ",
         "tooltip": "Xóa các tin nhắn đang chờ của thành viên này"
       }
@@ -284,6 +286,25 @@
       "name": "Tên"
     },
     "leadTeamRelaunchWarning": "Khi lưu, toàn bộ nhóm sẽ dừng và khởi chạy lại để áp dụng mô hình hoặc effort mới của trưởng nhóm. Mỗi tác nhân sẽ bắt đầu cuộc trò chuyện mới. Nhiệm vụ và tin nhắn trên bảng được giữ nguyên.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "Việc lưu sẽ khởi động lại thành viên này để áp dụng các thay đổi về vai trò, quy trình, cô lập worktree, nhà cung cấp, mô hình, mức độ nỗ lực hoặc quyền truy cập MCP.",
     "displayedRuntimeHint": "Trên thẻ thành viên: {{runtime}}. Cài đặt đã lưu khác với thông tin này.",
     "useDisplayedRuntime": "Dùng cài đặt từ thẻ",
@@ -1602,12 +1623,20 @@
       "description": "Giữ luồng khởi chạy tập trung vào đường dẫn dự án và chỉ mở rộng phần này khi bạn muốn kiểm soát thêm."
     },
     "hostResume": {
-      "waiting": "Một thành viên vẫn đang dừng. Bạn có thể khởi chạy sau vài giây.",
-      "stuck": "Một thành viên dừng quá lâu. Nhóm sẽ bắt đầu lại từ đầu, không có cuộc trò chuyện trước đó.",
+      "waiting": "Một thành viên vẫn đang dừng. Hãy chạy ngay, nhóm sẽ tiếp tục ngay khi thành viên đó dừng xong.",
+      "stuck": "Việc dừng chưa hoàn tất. Hãy thử dừng lại, hoặc bắt đầu lại từ đầu.",
       "unavailable": "Không có cuộc trò chuyện trước đó của nhóm. Nhóm sẽ bắt đầu lại từ đầu.",
       "edited": "Bạn đã thay đổi cài đặt, nên nhóm sẽ bắt đầu lại từ đầu, không có cuộc trò chuyện trước đó.",
       "membersFailed": "Một số thành viên nhóm không khởi động được. Hãy xem chẩn đoán khởi chạy nhóm.",
-      "stillStarting": "Nhóm vẫn đang khởi động. Hãy khởi chạy lại để kiểm tra trạng thái."
+      "stillStarting": "Nhóm vẫn đang khởi động. Hãy khởi chạy lại để kiểm tra trạng thái.",
+      "continuing": "Cuộc trò chuyện trước sẽ được tiếp tục.",
+      "startFresh": "Bắt đầu lại từ đầu",
+      "queued": "Chờ dừng xong rồi tiếp tục",
+      "retryStop": "Thử dừng lại",
+      "waitingEdited": "Một thành viên vẫn đang dừng. Bạn đã đổi cài đặt, nên sau khi dừng nhóm sẽ bắt đầu lại, không có cuộc trò chuyện trước.",
+      "waitingFresh": "Một thành viên vẫn đang dừng. Hãy chạy ngay, nhóm sẽ bắt đầu lại ngay khi thành viên đó dừng xong.",
+      "queuedFresh": "Chờ dừng xong rồi bắt đầu lại",
+      "queueDropped": "Chưa có gì được chạy: việc chạy đã đổi từ tiếp tục cuộc trò chuyện sang bắt đầu lại. Xem ghi chú ở trên và chạy lại."
     }
   },
   "teamImport": {
@@ -1756,6 +1785,11 @@
       "emptyTasks": "Không có nhiệm vụ đã tải nào khớp với chế độ xem này.",
       "openTeam": "Mở {{name}}",
       "refresh": "Làm mới"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2753,6 +2787,7 @@
     "actions": {
       "openDashboard": "Mở Bảng điều khiển",
       "openTeam": "Mở đội ngũ",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Hủy"
     },
     "membersJson": {
@@ -3469,7 +3504,12 @@
     "retryConfirm": "Thử lại",
     "retryCancel": "Đóng",
     "outcomeUnknown": "Không thể xác nhận đội ngũ đã được chuyển sang Host hay chưa. Chưa có gì được khởi chạy. Hãy mở lại Khởi chạy để kiểm tra.",
-    "liveProcess": "Chưa thể chuyển đội ngũ này sang Host: lần chạy trước có thể vẫn đang hoạt động, có thể đang mở một cửa sổ Agent Teams khác, hoặc không thể kiểm tra các tiến trình đang chạy. Hãy đợi đội ngũ hoàn tất, đóng các cửa sổ ứng dụng khác rồi khởi chạy lại.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Chưa thể chuyển đội ngũ này sang Host: lần chạy trước có thể vẫn đang hoạt động, có thể đang mở một cửa sổ Agent Teams khác, hoặc không thể kiểm tra các tiến trình đang chạy. Hãy đợi đội ngũ hoàn tất, đóng các cửa sổ ứng dụng khác rồi khởi chạy lại.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Không thể chuyển đội ngũ này sang Host vì một số dữ liệu của nó chưa được hỗ trợ. Các tệp của đội ngũ vẫn giữ nguyên.",
       "invalid": "Không thể chuyển đội ngũ này sang Host vì một số tệp của nó bị hỏng hoặc không đầy đủ. Các tệp của đội ngũ vẫn giữ nguyên.",
@@ -3479,6 +3519,8 @@
       "sourceUnreadable": "Không thể đọc các tệp của đội ngũ. Hãy đảm bảo có thể truy cập chúng rồi mở lại Khởi chạy.",
       "paused": "Việc chuyển đội ngũ này sang Host đang tạm dừng. Hãy mở lại Khởi chạy để kiểm tra trạng thái.",
       "unknown": "Đã xảy ra sự cố khi chuyển đội ngũ này sang Host. Các tệp của đội ngũ vẫn giữ nguyên. Hãy mở lại Khởi chạy để thử lại."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import './desktop-native-quit-command-snapshot.test.mjs';
 import { cleanupCapturedDesktopApp } from './desktop-captured-app.ts';
+import { readProcessBirth, sameChildAfterAncestryRead } from './desktop-child-identity.ts';
 import { observeDesktopGroupLiveness } from './desktop-group-liveness.ts';
 
 test('requested Quit lets the original child report its natural exit before the cleanup census', {
@@ -197,4 +198,21 @@ test('unanswered-CDP liveness reads an actual busy group member', {
   const rows = value.members as Record<string, unknown>[];
   assert.equal(rows.length, 1); assert.equal(rows[0]!.pid, busy.pid); assert.equal(rows[0]!.ppid, process.pid);
   assert.equal(typeof rows[0]!.state, 'string'); assert.equal(typeof rows[0]!.cpuMsInWindow, 'number');
+});
+
+test('a child that exited between birth reads is skipped, a changed birth still fails', () => {
+  assert.equal(sameChildAfterAncestryRead('Mon Dec 25 07:00:00 2026', undefined), false);
+  assert.equal(sameChildAfterAncestryRead('Mon Dec 25 07:00:00 2026', 'Mon Dec 25 07:00:00 2026'), true);
+  assert.throws(
+    () => sameChildAfterAncestryRead('Mon Dec 25 07:00:00 2026', 'Mon Dec 25 07:00:01 2026'),
+    /same original child/
+  );
+});
+
+test('process birth is undefined only for an absent pid; empty or failed reads of a live pid throw', () => {
+  assert.equal(readProcessBirth(1, () => true, () => 'Mon Dec 25 07:00:00 2026'), 'Mon Dec 25 07:00:00 2026');
+  assert.equal(readProcessBirth(1, () => false, () => ''), undefined);
+  assert.equal(readProcessBirth(1, () => false, () => { throw new Error('gone'); }), undefined);
+  assert.throws(() => readProcessBirth(1, () => true, () => ''), /empty process start time/);
+  assert.throws(() => readProcessBirth(1, () => true, () => { throw new Error('ps failed'); }), /ps failed/);
 });

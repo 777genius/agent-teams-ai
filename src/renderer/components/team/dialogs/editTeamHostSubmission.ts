@@ -65,7 +65,7 @@ export function createEditTeamHostSubmission(options: {
             (saved.prompt ?? '').trim() !== baseline.prompt.trim()) ||
           hostRosterSnapshot(saved.members) !== hostRosterSnapshot(baseline.members)
         )
-          throw new Error('The saved team configuration changed. Refresh the team before editing.');
+          throw new HostTeamOperationError('saved-config-changed', 'not-dispatched');
         return saved;
       },
       (error: unknown) => {
@@ -84,7 +84,7 @@ export function createEditTeamHostSubmission(options: {
     | undefined;
   const isCurrent = () => options.isCurrent() && isContextScopedRequestEpochCurrent(epoch);
   const current = () => {
-    if (!isCurrent()) throw new Error('Team context changed. Save outcome is unavailable.');
+    if (!isCurrent()) throw new HostTeamOperationError('context-changed', 'unknown');
   };
   return {
     assertCurrent: current,
@@ -130,9 +130,7 @@ export function createEditTeamHostSubmission(options: {
       };
       const signature = JSON.stringify(payload);
       if (submitted && submitted.signature !== signature)
-        throw new Error(
-          'The previous save is unresolved. Retry its original settings before making another change.'
-        );
+        throw new HostTeamOperationError('save-unresolved', 'not-dispatched');
       if (!submitted) {
         const commandId = crypto.randomUUID();
         submitted = {

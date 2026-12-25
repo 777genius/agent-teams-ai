@@ -83,6 +83,7 @@
         "action": "Supprimer les messages en attente",
         "alreadyDelivered": "Rien n'a été supprimé : ces messages avaient déjà été remis à \"{{member}}\".",
         "cancelLabel": "Annuler",
+        "changed": "La file a changé avant que les messages puissent être supprimés. Fermez ceci, vérifiez la file et réessayez.",
         "confirmLabel": "Supprimer",
         "count": "{{count}} en attente",
         "count_few": "{{count}} en attente",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Messages supprimés : {{discarded}}. Toujours en attente : {{remaining}}.",
         "resultTitle": "Messages en attente",
+        "taskNote": "Les avis d'attribution de tâche en attente dans la file sont aussi supprimés ; les tâches elles-mêmes restent sur le tableau.",
         "title": "Supprimer les messages en attente",
         "tooltip": "Supprimer les messages en attente de ce membre"
       }
@@ -284,6 +286,25 @@
       "name": "Dénomination"
     },
     "leadTeamRelaunchWarning": "L'enregistrement arrêtera et relancera toute l'équipe pour appliquer le nouveau modèle ou effort du lead. Chaque agent commencera une nouvelle conversation. Les tâches et les messages du tableau sont conservés.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "L'enregistrement redémarrera ce coéquipier pour appliquer le rôle, le flux de travail, l'isolement des worktree, le fournisseur, le modèle, l'effort, ou MCP les changements d'accès.",
     "displayedRuntimeHint": "Sur la fiche du membre : {{runtime}}. Les paramètres enregistrés sont différents.",
     "useDisplayedRuntime": "Utiliser les paramètres de la fiche",
@@ -1602,12 +1623,20 @@
       "description": "Gardez le flux de lancement concentré sur le chemin du projet et élargissez-le seulement lorsque vous voulez un contrôle supplémentaire."
     },
     "hostResume": {
-      "waiting": "Un membre de l'équipe est encore en train de s'arrêter. Vous pourrez lancer dans quelques secondes.",
-      "stuck": "Un membre de l'équipe met trop de temps à s'arrêter. L'équipe repartira de zéro, sans sa conversation précédente.",
+      "waiting": "Un membre est encore en cours d’arrêt. Lancez maintenant, l’équipe reprendra dès qu’il sera arrêté.",
+      "stuck": "L’arrêt n’a pas abouti. Réessayez l’arrêt ou repartez de zéro.",
       "unavailable": "Il n'y a pas de conversation précédente pour l'équipe. L'équipe repartira de zéro.",
       "edited": "Vous avez modifié les paramètres, l'équipe repartira donc de zéro, sans sa conversation précédente.",
       "membersFailed": "Certains coéquipiers n'ont pas démarré. Consultez le diagnostic de lancement de l'équipe.",
-      "stillStarting": "L'équipe est encore en cours de démarrage. Relancez pour vérifier son état."
+      "stillStarting": "L'équipe est encore en cours de démarrage. Relancez pour vérifier son état.",
+      "continuing": "La conversation précédente sera poursuivie.",
+      "startFresh": "Repartir de zéro",
+      "queued": "On attend l’arrêt, puis on continue",
+      "retryStop": "Réessayer l’arrêt",
+      "waitingEdited": "Un membre est encore en cours d’arrêt. Vous avez modifié les réglages : une fois arrêté, l’équipe repartira de zéro, sans sa conversation précédente.",
+      "waitingFresh": "Un membre est encore en cours d’arrêt. Lancez maintenant, l’équipe repartira de zéro dès qu’il sera arrêté.",
+      "queuedFresh": "On attend l’arrêt, puis on repart de zéro",
+      "queueDropped": "Rien n’a été lancé : le lancement est passé de la reprise de la conversation à un départ de zéro. Lisez la note ci-dessus et relancez."
     }
   },
   "teamImport": {
@@ -1756,6 +1785,11 @@
       "emptyTasks": "Aucune tâche chargée ne correspond à cette vue.",
       "openTeam": "Ouvrir {{name}}",
       "refresh": "Actualiser"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2753,6 +2787,7 @@
     "actions": {
       "openDashboard": "Ouvrir le tableau de bord",
       "openTeam": "Équipe ouverte",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Annuler"
     },
     "membersJson": {
@@ -3469,7 +3504,12 @@
     "retryConfirm": "Réessayer",
     "retryCancel": "Fermer",
     "outcomeUnknown": "Impossible de confirmer si l'équipe a été transférée vers Host. Rien n'a été lancé. Rouvrez Lancer pour vérifier.",
-    "liveProcess": "Cette équipe ne peut pas encore être transférée vers Host : son exécution précédente est peut-être encore active, une autre fenêtre Agent Teams est peut-être ouverte, ou les processus en cours n'ont pas pu être vérifiés. Attendez que l'équipe ait terminé, fermez les autres fenêtres de l'application, puis relancez-la.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Cette équipe ne peut pas encore être transférée vers Host : son exécution précédente est peut-être encore active, une autre fenêtre Agent Teams est peut-être ouverte, ou les processus en cours n'ont pas pu être vérifiés. Attendez que l'équipe ait terminé, fermez les autres fenêtres de l'application, puis relancez-la.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Cette équipe ne peut pas être transférée vers Host, car certaines de ses données ne sont pas encore prises en charge. Les fichiers de l'équipe restent inchangés.",
       "invalid": "Cette équipe ne peut pas être transférée vers Host, car certains de ses fichiers sont endommagés ou incomplets. Les fichiers de l'équipe restent inchangés.",
@@ -3479,6 +3519,8 @@
       "sourceUnreadable": "Impossible de lire les fichiers de l'équipe. Vérifiez qu'ils sont accessibles, puis rouvrez Lancer.",
       "paused": "Le transfert de cette équipe vers Host est en pause. Rouvrez Lancer pour vérifier son état.",
       "unknown": "Un problème est survenu lors du transfert de cette équipe vers Host. Les fichiers de l'équipe restent inchangés. Rouvrez Lancer pour réessayer."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

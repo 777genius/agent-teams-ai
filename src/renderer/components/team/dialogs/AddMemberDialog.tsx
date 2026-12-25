@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { HostTeamOperationError } from '@features/agent-backend/renderer';
 import { useGatewayMemberBindings } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { getNextSuggestedMemberName } from '@renderer/components/team/members/memberNameSets';
@@ -23,6 +24,8 @@ import { useOpenCodePassiveStatusPrefetch } from '@renderer/hooks/useOpenCodePas
 import { isGeminiUiFrozen } from '@renderer/utils/geminiUiFreeze';
 import { Loader2 } from 'lucide-react';
 
+import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
+
 import type { MemberDraft } from '@renderer/components/team/members/membersEditorTypes';
 import type {
   EffortLevel,
@@ -31,6 +34,11 @@ import type {
   TeamProviderBackendId,
   TeamProviderId,
 } from '@shared/types';
+
+interface HostRefusal {
+  code: string;
+  outcome: string;
+}
 
 export interface AddMemberEntry {
   name: string;
@@ -118,6 +126,11 @@ export const AddMemberDialog = ({
     buildInitialDrafts(existingNames, existingWorktreeDefault)
   );
   const [error, setError] = useState<string | null>(null);
+  const [errorRefusal, setErrorRefusal] = useState<HostRefusal | null>(null);
+  const showError = (message: string | null, refusal: HostRefusal | null = null): void => {
+    setError(message);
+    setErrorRefusal(refusal);
+  };
   const [addedNames, setAddedNames] = useState<readonly string[]>([]);
   // Names of the in-flight submission: the refreshed roster may list them before Add resolves.
   const [submittedNames, setSubmittedNames] = useState<readonly string[]>([]);
@@ -170,14 +183,14 @@ export const AddMemberDialog = ({
     // Validate all entries
     const invalid = built.find((m) => validateName(m.name));
     if (invalid) {
-      setError(validateName(invalid.name));
+      showError(validateName(invalid.name));
       return;
     }
     if (built.length === 0) {
-      setError(t('memberDraft.addMembers.errorEmpty'));
+      showError(t('memberDraft.addMembers.errorEmpty'));
       return;
     }
-    setError(null);
+    showError(null);
     setSubmittedNames(built.map((m) => m.name.trim().toLowerCase()));
     void gatewayBindings
       .run(
@@ -205,7 +218,13 @@ export const AddMemberDialog = ({
       )
       .catch((error) => {
         setSubmittedNames([]);
-        setError(error instanceof Error ? error.message : String(error));
+        showError(
+          describeHostTeamOperationError(t, error) ??
+            (error instanceof Error ? error.message : String(error)),
+          error instanceof HostTeamOperationError
+            ? { code: error.code, outcome: error.outcome }
+            : null
+        );
       });
   };
 
@@ -214,7 +233,7 @@ export const AddMemberDialog = ({
       setMembers(buildInitialDrafts(existingNames, teammateWorktreeDefault));
       setAddedNames([]);
       setSubmittedNames([]);
-      setError(null);
+      showError(null);
       onClose();
     }
   };
@@ -226,7 +245,7 @@ export const AddMemberDialog = ({
       setMembers(buildInitialDrafts(existingNames, existingWorktreeDefault));
       setAddedNames([]);
       setSubmittedNames([]);
-      setError(null);
+      showError(null);
     }
     wasOpenRef.current = open;
   }, [existingNames, existingWorktreeDefault, open]);
@@ -246,23 +265,26 @@ export const AddMemberDialog = ({
         </DialogHeader>
 
         <div className="max-h-[60vh] overflow-y-auto py-2">
-          <MembersEditorSection
-            members={members}
-            onChange={setMembers}
-            teamName={teamName}
-            gatewayBindings={gatewayBindings}
-            fieldError={error ?? undefined}
-            validateMemberName={validateName}
-            showWorkflow
-            showJsonEditor={false}
-            draftKeyPrefix={`addMember:${teamName}`}
-            projectPath={projectPath}
-            existingMembers={existingMembers}
-            showWorktreeIsolationControls
-            teammateWorktreeDefault={teammateWorktreeDefault}
-            onTeammateWorktreeDefaultChange={setTeammateWorktreeDefault}
-            disableGeminiOption={isGeminiUiFrozen()}
-          />
+          {/* Host refusal behind the error text, read by automated checks. */}
+          <div data-host-code={errorRefusal?.code} data-host-outcome={errorRefusal?.outcome}>
+            <MembersEditorSection
+              members={members}
+              onChange={setMembers}
+              teamName={teamName}
+              gatewayBindings={gatewayBindings}
+              fieldError={error ?? undefined}
+              validateMemberName={validateName}
+              showWorkflow
+              showJsonEditor={false}
+              draftKeyPrefix={`addMember:${teamName}`}
+              projectPath={projectPath}
+              existingMembers={existingMembers}
+              showWorktreeIsolationControls
+              teammateWorktreeDefault={teammateWorktreeDefault}
+              onTeammateWorktreeDefaultChange={setTeammateWorktreeDefault}
+              disableGeminiOption={isGeminiUiFrozen()}
+            />
+          </div>
         </div>
 
         <DialogFooter>

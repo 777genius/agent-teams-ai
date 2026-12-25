@@ -1,7 +1,7 @@
 import { settledRuntimeAdmission } from './settledRuntimeAdmission.js';
 import { formatTeamMessage } from './formatTeamMessage.js';
 import { cancelRetainedDeliveries } from './cancelRetainedDeliveries.js';
-import { classifyProof, deliveryIdentity } from './DeliveryRecovery.js';
+import { capturedBinding, classifyProof, deliveryIdentity } from './DeliveryRecovery.js';
 import { queuedDiscardInput, validateQueuedDiscardReceipt } from './queuedDiscardContracts.js';
 import { listProductCommandReceipts, teamCommandPath } from './commandEntries.js';
 import { listQueuedUserMessagesFromRows } from './queuedUserMessageRows.js';
@@ -27,33 +27,40 @@ export class TeamQueuedMessages {
     if (checked.commandId !== commandId || digest(checked.binding) !== digest(this.options.binding)) throw new TeamOwnerError('hold');
     return checked;
   }
+  /** Provable Host-queued rows. */
   private candidates(member: string) {
+    return this.scan(member).rows;
+  }
+  /** Queued user rows with an admitted Host intent whose original command does not prove ownership of it. */
+  private scan(member: string) {
     safeSegment(member);
+    const unproven: string[] = [];
     const inbox = this.options.policy.readInbox(member);
     const rows = listQueuedUserMessagesFromRows(inbox);
     const outbox = this.options.store.list<DeliveryIntent>('outbox');
     const receipts = listProductCommandReceipts(this.options.store);
-    return rows.flatMap(row => {
+    const proven = rows.flatMap(row => {
       const intents = outbox.filter(intent => intent.messageId === row.messageId);
       if (!intents.length) return []; // Imported/history-only rows have no proven Host queue admission and cannot be discarded here.
       if (intents.length !== 1) throw new TeamOwnerError('hold');
       const intent = intents[0]!, receipt = receipts.find(entry => entry.commandId === intent.commandId);
-      if (!receipt || receipt.phase !== 'completed' || receipt.effects.messageId !== row.messageId ||
+      if (receipt?.phase !== 'completed' ||
         intent.inputId !== intent.deliveryId || intent.binding.backendId !== this.options.binding.backendId ||
         intent.binding.teamId !== this.options.binding.teamId || intent.binding.teamName !== this.options.binding.teamName) throw new TeamOwnerError('hold');
       const original = receipt.result && typeof receipt.result === 'object' && !Array.isArray(receipt.result) ? receipt.result.message : undefined;
       if (receipt.command.operation === 'message.send') {
-        if (receipt.command.payload.to !== member || !original || typeof original !== 'object' || Array.isArray(original) ||
-          original.from !== 'user' || original.messageId !== row.messageId || original.text !== row.text) throw new TeamOwnerError('hold');
-      } else if (!this.options.ownsTaskIntent(intent, receipt)) throw new TeamOwnerError('hold');
+        if (receipt.effects.messageId !== row.messageId || receipt.command.payload.to !== member || !original || typeof original !== 'object' ||
+          Array.isArray(original) || original.from !== 'user' || original.messageId !== row.messageId || original.text !== row.text) throw new TeamOwnerError('hold');
+      } else if (!this.options.ownsTaskIntent(intent, receipt)) { unproven.push(row.messageId); return []; } // Never cancelled; never blocks the other rows.
       const source = inbox.find(value => value && typeof value === 'object' && !Array.isArray(value) && value.messageId === row.messageId);
       if (!source) throw new TeamOwnerError('hold');
       if (receipt.command.operation === 'message.send' && (digest({ ...(source as Record<string, unknown>), read: false }) !== digest(original) ||
         receipt.effects.deliveryId !== intent.deliveryId || receipt.principalId !== intent.principalId || receipt.authorityRevision !== intent.authorityRevision ||
-        digest(receipt.deliveryBinding) !== digest(intent.binding) ||
+        digest(receipt.deliveryBinding) !== digest(capturedBinding(intent)) ||
         formatTeamMessage(receipt.command.payload, 'user', receipt.effects.messageId, receipt.messageRecipientRole, receipt.crossTeam, receipt.group, receipt.leadRoster) !== intent.content)) throw new TeamOwnerError('hold');
       return [{ row, rowDigest: digest(source), intent: structuredClone(intent) }];
     });
+    return { rows: proven, unproven };
   }
   private async visible(member: string, runtime: TeamRuntimeDeliveryPort) {
     const captured = this.options.store.fenced(() => this.candidates(member));
@@ -76,6 +83,8 @@ export class TeamQueuedMessages {
     const rows = await this.visible(member, runtime);
     return this.options.store.fenced(() => {
       this.options.authorize(principalId, 'read'); this.options.authorize(principalId, 'admin');
+      // Only rows that cannot be proven Host-owned: an empty list would read as "already delivered".
+      if (!rows.length && this.scan(member).unproven.length) throw new TeamOwnerError('hold');
       return { member, messages: rows.map(value => value.row) };
     });
   }
@@ -89,7 +98,10 @@ export class TeamQueuedMessages {
       const prior = this.receipt(input.commandId);
       if (prior) { if (prior.principalId !== principalId || prior.fingerprint !== fingerprint) throw new TeamOwnerError('conflict'); return prior; }
       if (this.options.reserved(input.commandId)) throw new TeamOwnerError('conflict');
-      const selected = this.candidates(input.member).filter(row => input.messageIds.includes(row.row.messageId));
+      const scanned = this.scan(input.member);
+      // A requested row that cannot be proven Host-owned is refused before any receipt, never reported as already delivered.
+      if (input.messageIds.some(id => scanned.unproven.includes(id))) throw new TeamOwnerError('hold');
+      const selected = scanned.rows.filter(row => input.messageIds.includes(row.row.messageId));
       const rows = selected.map(value => ({ messageId: value.row.messageId, digest: value.rowDigest }));
       const targets = selected.map(value => ({ intent: value.intent }));
       const receipt: QueuedDiscardReceipt = { schemaVersion: 1, family: 'queued-discard', binding: structuredClone(this.options.binding),
@@ -153,7 +165,7 @@ export class TeamQueuedMessages {
       receipt.discardedMessageIds = selected;
       this.options.store.write(teamCommandPath(input.commandId), receipt); // Same original decision precedes its recoverable inbox projection.
       if (kept.length !== before.length) this.options.store.write(`../inboxes/${safeSegment(input.member)}.json`, kept);
-      receipt.remainingQueued = remaining.filter(value => !selected.includes(value.row.messageId)).length;
+      receipt.remainingQueued = remaining.filter(value => !selected.includes(value.row.messageId)).length + this.scan(input.member).unproven.length;
       receipt.phase = 'completed';
       this.options.store.write(teamCommandPath(input.commandId), receipt);
       this.options.invalidate();

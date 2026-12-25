@@ -83,6 +83,7 @@
         "action": "Itapon ang mga naka-queue na mensahe",
         "alreadyDelivered": "Walang naitapon: naihatid na ang mga mensaheng iyon kay \"{{member}}\".",
         "cancelLabel": "Kanselahin",
+        "changed": "Nagbago ang pila bago maalis ang mga mensahe. Isara ito, tingnan ang pila, at subukan ulit.",
         "confirmLabel": "Itapon",
         "count": "{{count}} naka-queue",
         "count_few": "{{count}} naka-queue",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} ang naitapon. Naka-queue pa rin: {{remaining}}.",
         "resultTitle": "Mga naka-queue na mensahe",
+        "taskNote": "Aalisin din ang mga abiso ng pagtatalaga ng gawain na naghihintay sa pila; mananatili sa board ang mga gawain.",
         "title": "Itapon ang mga naka-queue na mensahe",
         "tooltip": "Itapon ang mga naka-queue na mensahe ng miyembrong ito"
       }
@@ -284,6 +286,25 @@
       "name": "Pangalan"
     },
     "leadTeamRelaunchWarning": "Kapag nag-save, ihihinto at muling ilulunsad ang buong team para mailapat ang bagong model o effort ng lead. Magsisimula ng bagong usapan ang bawat agent. Mananatili ang mga gawain at mensahe sa board.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "Ang pag-save ay magre-restart sa teammate na ito para ilapat ang mga pagbabago sa role, workflow, worktree isolation, provider, model, effort, o MCP access.",
     "displayedRuntimeHint": "Sa card ng miyembro: {{runtime}}. Iba ang mga naka-save na setting.",
     "useDisplayedRuntime": "Gamitin ang mga setting sa card",
@@ -1602,12 +1623,20 @@
       "description": "Panatilihing nakatuon ang launch flow sa project path at i-expand lang ito kapag gusto mo ng karagdagang kontrol."
     },
     "hostResume": {
-      "waiting": "Humihinto pa ang isang kasapi ng team. Maaari kang maglunsad sa loob ng ilang segundo.",
-      "stuck": "Masyadong matagal huminto ang isang kasapi ng team. Magsisimula ulit ang team, nang wala ang dating usapan nito.",
+      "waiting": "May miyembrong humihinto pa. I-launch na, magpapatuloy ang team kapag huminto na ito.",
+      "stuck": "Hindi natapos ang paghinto. Subukan ulit ang paghinto, o magsimula sa malinis na pahina.",
       "unavailable": "Walang dating usapan ang team. Magsisimula ulit ang team.",
       "edited": "Binago mo ang mga setting, kaya magsisimula ulit ang team, nang wala ang dating usapan nito.",
       "membersFailed": "May ilang kasapi ng team na hindi nakapagsimula. Suriin ang diagnostics ng paglulunsad ng team.",
-      "stillStarting": "Nagsisimula pa ang team. Ilunsad muli para tingnan ang status nito."
+      "stillStarting": "Nagsisimula pa ang team. Ilunsad muli para tingnan ang status nito.",
+      "continuing": "Ipagpapatuloy ang nakaraang usapan.",
+      "startFresh": "Magsimula sa malinis na pahina",
+      "queued": "Hinihintay ang paghinto, saka magpapatuloy",
+      "retryStop": "Subukan ulit ang paghinto",
+      "waitingEdited": "May miyembrong humihinto pa. Binago mo ang settings, kaya pagkahinto nito ay magsisimula ang team nang bago, nang wala ang dating usapan.",
+      "waitingFresh": "May miyembrong humihinto pa. I-launch na, magsisimula nang bago ang team kapag huminto na ito.",
+      "queuedFresh": "Hinihintay ang paghinto, saka magsisimula nang bago",
+      "queueDropped": "Walang nasimulan: nagbago ang launch mula sa pagpapatuloy ng usapan tungo sa bagong simula. Basahin ang tala sa itaas at i-launch ulit."
     }
   },
   "teamImport": {
@@ -1756,6 +1785,11 @@
       "emptyTasks": "Walang na-load na task na tugma sa view na ito.",
       "openTeam": "Buksan ang {{name}}",
       "refresh": "I-refresh"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2753,6 +2787,7 @@
     "actions": {
       "openDashboard": "Buksan ang Dashboard",
       "openTeam": "Buksan ang team",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Kanselahin"
     },
     "membersJson": {
@@ -3469,7 +3504,12 @@
     "retryConfirm": "Subukan ulit",
     "retryCancel": "Isara",
     "outcomeUnknown": "Hindi makumpirma kung nailipat na ang team sa Host. Walang inilunsad. Buksan muli ang Ilunsad para tingnan.",
-    "liveProcess": "Hindi pa maililipat sa Host ang team na ito: maaaring aktibo pa ang dati nitong pagtakbo, maaaring may iba pang bukas na window ng Agent Teams, o hindi masuri ang mga tumatakbong proseso. Hintaying matapos ang team, isara ang ibang window ng app, at saka ito ilunsad muli.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Hindi pa maililipat sa Host ang team na ito: maaaring aktibo pa ang dati nitong pagtakbo, maaaring may iba pang bukas na window ng Agent Teams, o hindi masuri ang mga tumatakbong proseso. Hintaying matapos ang team, isara ang ibang window ng app, at saka ito ilunsad muli.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Hindi maililipat sa Host ang team na ito dahil may bahagi ng data nito na hindi pa suportado. Hindi nagbabago ang mga file ng team.",
       "invalid": "Hindi maililipat sa Host ang team na ito dahil may mga file nito na sira o kulang. Hindi nagbabago ang mga file ng team.",
@@ -3479,6 +3519,8 @@
       "sourceUnreadable": "Hindi mabasa ang mga file ng team. Tiyaking naa-access ang mga ito, at saka buksan muli ang Ilunsad.",
       "paused": "Naka-pause ang paglipat ng team na ito sa Host. Buksan muli ang Ilunsad para tingnan ang estado nito.",
       "unknown": "Nagkaproblema habang inililipat ang team na ito sa Host. Hindi nagbabago ang mga file ng team. Buksan muli ang Ilunsad para subukan ulit."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

@@ -251,16 +251,16 @@ export default interface Resources {
       "sessionsCount_one": "{{count}} session",
       "sessionsCount_other": "{{count}} sessions"
     },
+    "composerTips": {
+      "delegate": "Tip: Don't overload the team lead with tasks - ask them to delegate to teammates",
+      "mention": "Tip: Use @ for members/files and # for tasks",
+      "task": "Tip: Mention \"create a task\" to add it to the kanban"
+    },
     "context": {
       "loadingWorkspace": "Loading workspace",
       "local": "Local",
       "switchWorkspace": "Switch Workspace",
       "switchingTo": "Switching to {{workspace}}"
-    },
-    "composerTips": {
-      "delegate": "Tip: Don't overload the team lead with tasks - ask them to delegate to teammates",
-      "mention": "Tip: Use @ for members/files and # for tasks",
-      "task": "Tip: Mention \"create a task\" to add it to the kanban"
     },
     "contextBadge": {
       "badge": "Context",
@@ -3873,6 +3873,7 @@ export default interface Resources {
           "action": "Discard queued messages",
           "alreadyDelivered": "Nothing was discarded: those messages had already been delivered to \"{{member}}\".",
           "cancelLabel": "Cancel",
+          "changed": "The queue changed before the messages could be discarded. Close this and check the queue, then try again.",
           "confirmLabel": "Discard",
           "count": "{{count}} queued",
           "count_few": "{{count}} queued",
@@ -3889,6 +3890,7 @@ export default interface Resources {
           "okLabel": "OK",
           "remaining": "Discarded {{discarded}}. Still queued: {{remaining}}.",
           "resultTitle": "Queued messages",
+          "taskNote": "Task assignment notices waiting in the queue are discarded as well; the tasks themselves stay on the board.",
           "title": "Discard queued messages",
           "tooltip": "Discard this member's queued messages"
         },
@@ -4627,6 +4629,10 @@ export default interface Resources {
       },
       "invalidTab": "Invalid team tab",
       "kanbanSafeData": "Failed to fully load kanban. Displaying safe data.",
+      "launchStarting": {
+        "message": "A teammate is still starting up, so the team could not be stopped yet. Press Stop again in a moment.",
+        "title": "The team is still starting"
+      },
       "loadFailed": "Failed to load team",
       "loading": "Loading team",
       "loadingSidebar": "Loading team sidebar",
@@ -4634,7 +4640,9 @@ export default interface Resources {
         "offline": "Team is offline",
         "partialFailed": "Last launch failed partway",
         "partialMissing": "Last launch failed partway - {{missing}}/{{expected}} teammates did not join",
-        "reconciling": "Last launch is still reconciling"
+        "recheck": "Check again",
+        "reconciling": "Last launch is still reconciling",
+        "unknown": "Team state is unknown. Check again."
       },
       "previous": "Previous: {{paths}}",
       "removeMember": {
@@ -4678,7 +4686,8 @@ export default interface Resources {
       "actions": {
         "cancel": "Cancel",
         "openDashboard": "Open Dashboard",
-        "openTeam": "Open team"
+        "openTeam": "Open team",
+        "openTeamFailed": "Couldn't open this team. Try again in a moment."
       },
       "membersJson": {
         "hide": "Hide JSON"
@@ -4726,6 +4735,25 @@ export default interface Resources {
         "description": "Description",
         "leadPrompt": "Lead instructions (optional)",
         "name": "Name"
+      },
+      "hostErrors": {
+        "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+        "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+        "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+        "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+        "forbidden": "You don't have permission to change this team.",
+        "generic": "The team could not apply this change. Try again, or stop the team first.",
+        "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+        "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+        "invalidResult": "The team service sent an unexpected response.",
+        "notApplied": "Nothing was changed.",
+        "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+        "refused": "The team refused this change.",
+        "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+        "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+        "shuttingDown": "The app is shutting down.",
+        "unavailable": "The team service is not available right now. Try again in a moment.",
+        "unsupported": "This change is not supported for this team yet."
       },
       "leadPromptHint": "Used the next time the team starts in any project. A prompt typed in the launch dialog applies to that start only; afterwards the team goes back to these saved instructions (or to none, if this field is empty).",
       "leadRestartWarning": "Saving will restart the lead to apply model or effort changes. Teammate processes will keep running.",
@@ -5136,12 +5164,20 @@ export default interface Resources {
         "stoppedTeamUnavailable": "Couldn't load this team. Try selecting it again."
       },
       "hostResume": {
+        "continuing": "Continuing the previous conversation.",
         "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
         "membersFailed": "Some teammates failed to start. Review the team launch diagnostics.",
+        "queueDropped": "Nothing was started: the launch changed from continuing the conversation to a clean start. Check the note above and launch again.",
+        "queued": "Waiting for the stop, then continuing",
+        "queuedFresh": "Waiting for the stop, then starting fresh",
+        "retryStop": "Retry stop",
+        "startFresh": "Start with a clean slate",
         "stillStarting": "The team is still starting. Launch again to check its status.",
-        "stuck": "A teammate is taking too long to stop. The team will start fresh, without its previous conversation.",
-        "unavailable": "The team's previous conversation could not be loaded. The team will start fresh.",
-        "waiting": "A teammate is still stopping. You can launch in a few seconds."
+        "stuck": "The stop did not finish. Retry the stop, or start with a clean slate.",
+        "unavailable": "There is no previous conversation for this team. The team will start fresh.",
+        "waiting": "A teammate is still stopping. Launch now and the team will continue as soon as it has stopped.",
+        "waitingEdited": "A teammate is still stopping. You changed the settings, so once it has stopped the team will start fresh, without its previous conversation.",
+        "waitingFresh": "A teammate is still stopping. Launch now and the team will start fresh as soon as it has stopped."
       },
       "optionalSettings": {
         "description": "Keep the launch flow focused on the project path and only expand this when you want extra control.",
@@ -5266,6 +5302,11 @@ export default interface Resources {
         "unavailableTeams": "These teams didn't load:",
         "unknown": "Unknown",
         "unknownTasks": "Tasks not loaded"
+      },
+      "copyFailed": {
+        "close": "Close",
+        "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+        "title": "Couldn't copy the team"
       },
       "deleteDraft": {
         "cancelLabel": "Cancel",
@@ -5561,7 +5602,31 @@ export default interface Resources {
         "turn": "turn"
       },
       "launchFailure": {
-        "graceTimeout": "Teammate did not join within the launch grace window."
+        "graceTimeout": "Teammate did not join within the launch grace window.",
+        "host": {
+          "binding-mismatch": "The teammate's saved settings no longer match its runtime. Relaunch the team.",
+          "bootstrap-timeout": "The teammate did not finish starting in time. Retry the teammate. If it repeats, check the provider connection.",
+          "context-applied": "The team context was received and the teammate is ready.",
+          "context-unconfirmed": "The teammate did not confirm that it received the team context. Retry the teammate.",
+          "custody-unresolved": "The previous session of this teammate has not been released yet. Wait a moment and retry.",
+          "dependency-unavailable": "A service this teammate needs (provider, tools or the team service) is unavailable. Check the connection and retry.",
+          "explicit-stop": "The teammate was stopped manually.",
+          "generic": "The teammate could not be started. Retry the teammate.",
+          "human-decision": "Waiting for your decision on a tool approval or question.",
+          "interaction-expired": "A question or tool approval expired before it was answered.",
+          "launch-policy": "The launch was blocked by the team's launch settings. Review the permission and provider settings.",
+          "no-allocation": "The teammate was not started and nothing was allocated. Retry the teammate.",
+          "not-started": "The teammate has not started yet.",
+          "observation-unavailable": "The teammate's state could not be read. Refresh the status and retry.",
+          "opening": "Opening the teammate's session.",
+          "preparation-unavailable": "The teammate's model readiness could not be checked. Check the provider connection and retry.",
+          "preparation-unsettled": "The teammate's model readiness is still being checked.",
+          "preparing": "Preparing the teammate to start.",
+          "retained-interaction-unavailable": "A pending question or tool approval for this teammate is no longer available.",
+          "runtime-lost": "The teammate's process stopped unexpectedly. Retry the teammate.",
+          "runtime-unconfigured": "The teammate's runtime is not set up. Check its provider and model in the team settings.",
+          "stopped": "The teammate was stopped."
+        }
       },
       "leadModel": {
         "anthropicContextLimit": "The 200K context limit is team-wide for Anthropic runtimes in this launch, including custom Anthropic teammates.",
@@ -7269,17 +7334,39 @@ export default interface Resources {
     },
     "stoppedImport": {
       "held": {
-        "commandUnknown": "Host couldn't find the earlier move of this team. Open Launch again to check its state.",
+        "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
         "invalid": "This team can't be moved to Host because some of its files are damaged or incomplete. The team's files stay unchanged.",
-        "ownerActive": "Host is still finishing another operation for this team. Wait a moment, then open Launch again.",
-        "paused": "Moving this team to Host is paused. Open Launch again to check its state.",
+        "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+        "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
         "sourceChanged": "The team's files changed while it was being moved to Host. Open Launch again to retry.",
         "sourceUnreadable": "The team's files couldn't be read. Make sure they're accessible, then open Launch again.",
         "unknown": "Something went wrong while moving this team to Host. The team's files stay unchanged. Open Launch again to retry.",
         "unsupported": "This team can't be moved to Host because some of its data isn't supported yet. The team's files stay unchanged."
       },
-      "liveProcess": "This team can't be moved to Host yet: its previous run may still be active, another Agent Teams window may be open, or running processes couldn't be checked. Wait for the team to finish and close other app windows, then launch it again.",
+      "launchHold": {
+        "close": "Close",
+        "configurationUnavailable": "The moved team's configuration is unavailable. Open Launch again to check the move.",
+        "contextChangedLaunch": "The team context changed. Open Launch again.",
+        "contextChangedRecover": "The team context changed. Open Launch again to check the move of this team.",
+        "contextChangedSchedule": "The team context changed. Open Schedule again.",
+        "hostContextUnavailable": "The Host context is unavailable. Open Launch again to check the move of this team.",
+        "importUnavailable": "Moving this team to Host is unavailable.",
+        "importUnavailableHere": "Moving this team to Host is unavailable in this window.",
+        "legacyMemberSettings": "Member settings of a legacy team can't be changed before it is moved to Host. Launch the team once to move it to Host, then change its settings again.",
+        "legacyRunning": "This team is still running in the legacy runtime. Stop it, then launch it again to move it to Host.",
+        "scheduleStateUnavailable": "The stopped team's state is unavailable. Open Schedule again.",
+        "selectionUnavailable": "The moved team couldn't be opened. Open Launch again.",
+        "title": "Team Launch unavailable"
+      },
+      "liveProcess": {
+        "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+        "generic": "This team can't be moved to Host yet: its previous run may still be active, another Agent Teams window may be open, or running processes couldn't be checked. Wait for the team to finish and close other app windows, then launch it again.",
+        "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+        "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+      },
       "outcomeUnknown": "Couldn't confirm whether the team was moved to Host. Nothing was launched. Open Launch again to check.",
+      "recreateConfirm": "Create again",
+      "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
       "retryCancel": "Close",
       "retryConfirm": "Try again",
       "retryMessage": "Moving this team to Host stopped before it finished. Try again? The team's files stay unchanged.",

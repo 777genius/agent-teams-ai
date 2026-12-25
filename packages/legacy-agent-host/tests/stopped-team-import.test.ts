@@ -285,6 +285,21 @@ test('actual saved-draft layout exports and detached-validates without manufactu
   await assert.rejects(exportStoppedTeam(f.source), /hold/);
 });
 
+test('a source that changes between the two reads is named as a short race', async (t) => {
+  const f = fixture(t);
+  const original = f.source.describe;
+  let calls = 0;
+  f.source.describe = async () => {
+    const header = await original();
+    if (++calls > 1) header.gaps = [...header.gaps, { category: 'tasks', resourceId: 'x', reason: 'already-missing' }];
+    return header;
+  };
+  await assert.rejects(
+    exportStoppedTeam(f.source),
+    (error: { code?: string; reason?: string }) => error.code === 'hold' && error.reason === 'source-changed'
+  );
+});
+
 test('saved project context mode survives publication and a cold import catalog read', async (t) => {
   for (const projectContextMode of [undefined, 'shared', 'per_project'] as const) {
     const f = fixture(t);

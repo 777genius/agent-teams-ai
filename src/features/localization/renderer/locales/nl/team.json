@@ -83,6 +83,7 @@
         "action": "Wachtende berichten verwijderen",
         "alreadyDelivered": "Er is niets verwijderd: die berichten waren al bezorgd bij \"{{member}}\".",
         "cancelLabel": "Annuleren",
+        "changed": "De wachtrij is veranderd voordat de berichten konden worden verwijderd. Sluit dit, controleer de wachtrij en probeer het opnieuw.",
         "confirmLabel": "Verwijderen",
         "count": "{{count}} in wachtrij",
         "count_few": "{{count}} in wachtrij",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} verwijderd. Nog in wachtrij: {{remaining}}.",
         "resultTitle": "Wachtende berichten",
+        "taskNote": "Ook meldingen over taaktoewijzing in de wachtrij worden verwijderd; de taken zelf blijven op het bord staan.",
         "title": "Wachtende berichten verwijderen",
         "tooltip": "Wachtende berichten van dit lid verwijderen"
       }
@@ -284,6 +286,25 @@
       "name": "Naam"
     },
     "leadTeamRelaunchWarning": "Opslaan stopt en herstart het hele team om het nieuwe model of de nieuwe effort van de lead toe te passen. Elke agent begint een nieuw gesprek. Taken en berichten op het bord blijven behouden.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "Door op te slaan wordt dit teamlid opnieuw gestart om wijzigingen in rol, workflow, worktree-isolatie, provider, model, inspanning of MCP-toegang toe te passen.",
     "displayedRuntimeHint": "Op de ledenkaart: {{runtime}}. De opgeslagen instellingen wijken af.",
     "useDisplayedRuntime": "Instellingen van de kaart gebruiken",
@@ -1602,12 +1623,20 @@
       "description": "Houd de startflow gericht op het projectpad en klap dit alleen uit wanneer je extra controle wilt."
     },
     "hostResume": {
-      "waiting": "Een teamlid wordt nog gestopt. Je kunt over een paar seconden starten.",
-      "stuck": "Een teamlid doet er te lang over om te stoppen. Het team begint opnieuw, zonder het eerdere gesprek.",
+      "waiting": "Een teamlid wordt nog gestopt. Start nu, het team gaat verder zodra het gestopt is.",
+      "stuck": "Het stoppen is niet afgerond. Probeer het opnieuw of begin met een schone lei.",
       "unavailable": "Er is geen eerder gesprek van het team. Het team begint opnieuw.",
       "edited": "Je hebt de instellingen gewijzigd, dus het team begint opnieuw, zonder het eerdere gesprek.",
       "membersFailed": "Sommige teamleden zijn niet gestart. Bekijk de startdiagnose van het team.",
-      "stillStarting": "Het team wordt nog gestart. Start opnieuw om de status te controleren."
+      "stillStarting": "Het team wordt nog gestart. Start opnieuw om de status te controleren.",
+      "continuing": "Het vorige gesprek wordt voortgezet.",
+      "startFresh": "Met een schone lei beginnen",
+      "queued": "Wachten op het stoppen, dan verder",
+      "retryStop": "Stoppen opnieuw proberen",
+      "waitingEdited": "Een teamlid wordt nog gestopt. U hebt de instellingen gewijzigd, dus daarna start het team opnieuw, zonder het vorige gesprek.",
+      "waitingFresh": "Een teamlid wordt nog gestopt. Start nu, het team begint opnieuw zodra het gestopt is.",
+      "queuedFresh": "Wachten op het stoppen, dan opnieuw beginnen",
+      "queueDropped": "Er is niets gestart: de start veranderde van het gesprek voortzetten naar opnieuw beginnen. Lees de opmerking hierboven en start opnieuw."
     }
   },
   "teamImport": {
@@ -1756,6 +1785,11 @@
       "emptyTasks": "Geen geladen taken passen bij deze weergave.",
       "openTeam": "{{name}} openen",
       "refresh": "Vernieuwen"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2753,6 +2787,7 @@
     "actions": {
       "openDashboard": "Dashboard openen",
       "openTeam": "Team openen",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Annuleren"
     },
     "membersJson": {
@@ -3469,7 +3504,12 @@
     "retryConfirm": "Opnieuw proberen",
     "retryCancel": "Sluiten",
     "outcomeUnknown": "Kon niet bevestigen of het team naar Host is verplaatst. Er is niets gestart. Open Starten opnieuw om dit te controleren.",
-    "liveProcess": "Dit team kan nog niet naar Host worden verplaatst: de vorige run is mogelijk nog actief, er is mogelijk een ander Agent Teams-venster open, of lopende processen konden niet worden gecontroleerd. Wacht tot het team klaar is, sluit andere app-vensters en start het daarna opnieuw.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Dit team kan nog niet naar Host worden verplaatst: de vorige run is mogelijk nog actief, er is mogelijk een ander Agent Teams-venster open, of lopende processen konden niet worden gecontroleerd. Wacht tot het team klaar is, sluit andere app-vensters en start het daarna opnieuw.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Dit team kan niet naar Host worden verplaatst omdat sommige gegevens nog niet worden ondersteund. De bestanden van het team blijven ongewijzigd.",
       "invalid": "Dit team kan niet naar Host worden verplaatst omdat sommige bestanden beschadigd of onvolledig zijn. De bestanden van het team blijven ongewijzigd.",
@@ -3479,6 +3519,8 @@
       "sourceUnreadable": "De bestanden van het team konden niet worden gelezen. Zorg dat ze toegankelijk zijn en open Starten daarna opnieuw.",
       "paused": "Het verplaatsen van dit team naar Host is gepauzeerd. Open Starten opnieuw om de status te controleren.",
       "unknown": "Er ging iets mis bij het verplaatsen van dit team naar Host. De bestanden van het team blijven ongewijzigd. Open Starten opnieuw om het nog eens te proberen."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

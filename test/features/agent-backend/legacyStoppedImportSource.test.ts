@@ -969,6 +969,74 @@ describe('actual legacy source owners and existing fences', () => {
     );
   });
 
+  describe('config-only Team without projectPath', () => {
+    const configOnly = (
+      lead: Record<string, unknown>,
+      configName?: string,
+      extra: Record<string, unknown> = {}
+    ) => {
+      const f = fixture();
+      rmSync(join(f.team, 'team.meta.json'));
+      rmSync(join(f.team, 'members.meta.json'));
+      writeFileSync(
+        join(f.team, 'config.json'),
+        JSON.stringify({
+          name: configName ?? f.teamName,
+          leadSessionId: 'TEST-old-lead-session',
+          ...extra,
+          members: [
+            { name: 'team-lead', agentType: 'team-lead', model: 'TEST-model', ...lead },
+            { name: 'alice', agentType: 'teammate', model: 'TEST-model' },
+          ],
+        })
+      );
+      return f;
+    };
+
+    it('takes the project path from the lead, as the legacy runtime does', async () => {
+      const f = configOnly({ cwd: '/TEST/lead-workspace' });
+      const snapshot = await exportStoppedTeam(f.source);
+      expect(snapshot.header.savedSettings.cwd).toBe('/TEST/lead-workspace');
+    });
+
+    it('carries createdAt of a configuration without native identity and refuses one without it', async () => {
+      const withTime = configOnly({ cwd: '/TEST/lead-workspace' }, undefined, {
+        leadSessionId: undefined,
+        createdAt: 1_761_000_000_000,
+      });
+      await expect(exportStoppedTeam(withTime.source)).resolves.toBeDefined();
+      const withoutTime = configOnly({ cwd: '/TEST/lead-workspace' }, undefined, {
+        leadSessionId: undefined,
+      });
+      await expect(exportStoppedTeam(withoutTime.source)).rejects.toThrow();
+    });
+
+    it('prefers the recorded projectPath over the lead path', async () => {
+      const f = configOnly({ cwd: '/TEST/lead-workspace' }, undefined, {
+        projectPath: '/TEST/recorded-workspace',
+      });
+      const snapshot = await exportStoppedTeam(f.source);
+      expect(snapshot.header.savedSettings.cwd).toBe('/TEST/recorded-workspace');
+    });
+
+    it('still refuses a configuration name with surrounding spaces', async () => {
+      const f = configOnly({ cwd: '/TEST/lead-workspace' }, ' TEST Display Label ');
+      await expect(exportStoppedTeam(f.source)).rejects.toThrow();
+    });
+
+    it('leaves the project to be chosen when no path is recorded anywhere', async () => {
+      const f = configOnly({});
+      const snapshot = await exportStoppedTeam(f.source);
+      expect(snapshot.header.savedSettings.cwd).toBe('');
+    });
+
+    it('keeps a configuration name that differs from the directory as a display label', async () => {
+      const f = configOnly({ cwd: '/TEST/lead-workspace' }, 'TEST Display Label');
+      const snapshot = await exportStoppedTeam(f.source);
+      expect(snapshot.header.savedSettings.displayName).toBe('TEST Display Label');
+    });
+  });
+
   it('imports task attachments the controller stored inside the team directory', async () => {
     const f = fixture();
     const stored = join(f.team, 'task-attachments', 'TEST-task', 'TEST-att--notes.txt');
@@ -1026,6 +1094,7 @@ describe('actual legacy source owners and existing fences', () => {
       await once(child, 'spawn');
       await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({
         reason: 'native-custody-unverified',
+        detail: 'team-process',
       });
     } finally {
       child.kill('SIGKILL');
@@ -1063,6 +1132,23 @@ describe('actual legacy source owners and existing fences', () => {
       expect(Object.hasOwn(error as object, 'sourceBoundary')).toBe(false);
       expect(readLegacyStoppedSourceBoundary(error)).toBe(sourceBoundary);
       expect(readFileSync(join(f.team, file), 'utf8')).toBe(contents);
+    }
+  });
+
+  it('treats unsent comment reminders of a stopped Team as history but refuses an unreadable record', async () => {
+    const f = fixture();
+    const notifications = vi.spyOn(f.data, 'readStoppedTeamImportNotificationFacts');
+    try {
+      notifications.mockResolvedValue({ known: true, pending: 3, revision: 'TEST-revision' });
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({
+        sourceTeamName: f.teamName,
+      });
+      notifications.mockResolvedValue({ known: false, pending: 0, revision: 'TEST-revision' });
+      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({
+        reason: 'delivery-unknown',
+      });
+    } finally {
+      notifications.mockRestore();
     }
   });
 

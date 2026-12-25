@@ -83,6 +83,7 @@
         "action": "வரிசையில் உள்ள செய்திகளை நீக்கு",
         "alreadyDelivered": "எதுவும் நீக்கப்படவில்லை: அந்தச் செய்திகள் ஏற்கனவே \"{{member}}\" க்கு வழங்கப்பட்டுவிட்டன.",
         "cancelLabel": "ரத்து",
+        "changed": "செய்திகளை நீக்குவதற்கு முன் வரிசை மாறிவிட்டது. இதை மூடி வரிசையைப் பார்த்து மீண்டும் முயலுங்கள்.",
         "confirmLabel": "நீக்கு",
         "count": "வரிசையில் {{count}}",
         "count_few": "வரிசையில் {{count}}",
@@ -99,6 +100,7 @@
         "okLabel": "சரி",
         "remaining": "{{discarded}} நீக்கப்பட்டன. இன்னும் வரிசையில்: {{remaining}}.",
         "resultTitle": "வரிசையில் உள்ள செய்திகள்",
+        "taskNote": "வரிசையில் காத்திருக்கும் பணி ஒதுக்கீட்டு அறிவிப்புகளும் நீக்கப்படும்; பணிகள் பலகையில் அப்படியே இருக்கும்.",
         "title": "வரிசையில் உள்ள செய்திகளை நீக்கு",
         "tooltip": "இந்த உறுப்பினரின் வரிசையில் உள்ள செய்திகளை நீக்கு"
       }
@@ -284,6 +286,25 @@
       "name": "பெயர்"
     },
     "leadTeamRelaunchWarning": "தலைவரின் புதிய மாடல் அல்லது effort-ஐப் பயன்படுத்த, சேமிக்கும்போது முழு குழுவும் நிறுத்தப்பட்டு மீண்டும் தொடங்கப்படும். ஒவ்வொரு ஏஜென்ட்டும் புதிய உரையாடலைத் தொடங்கும். போர்டில் உள்ள பணிகளும் செய்திகளும் அப்படியே இருக்கும்.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "சேமித்தல் role, workflow, worktree தனிமைப்படுத்தல், provider, model, effort அல்லது MCP அணுகல் மாற்றங்களைப் பயன்படுத்த இந்த teammate ஐ மறுதொடக்கம் செய்யும்.",
     "displayedRuntimeHint": "உறுப்பினர் அட்டையில்: {{runtime}}. சேமிக்கப்பட்ட அமைப்புகள் வேறுபடுகின்றன.",
     "useDisplayedRuntime": "அட்டையின் அமைப்புகளைப் பயன்படுத்து",
@@ -1602,12 +1623,20 @@
       "description": "launch flow ஐ project path இல் கவனம் செலுத்தி வைத்திருங்கள், கூடுதல் கட்டுப்பாடு வேண்டும்போது மட்டுமே இதை விரிவாக்கவும்."
     },
     "hostResume": {
-      "waiting": "குழு உறுப்பினர் ஒருவர் இன்னும் நிறுத்தப்படுகிறார். சில விநாடிகளில் நீங்கள் தொடங்கலாம்.",
-      "stuck": "குழு உறுப்பினர் ஒருவர் நிற்க அதிக நேரம் எடுக்கிறார். குழு முந்தைய உரையாடல் இல்லாமல் புதிதாகத் தொடங்கும்.",
+      "waiting": "ஒரு உறுப்பினர் இன்னும் நிற்கிறார். இப்போதே தொடங்குங்கள், அவர் நின்றதும் குழு தொடரும்.",
+      "stuck": "நிறுத்தம் முடியவில்லை. நிறுத்தத்தை மீண்டும் முயலுங்கள், அல்லது புதிதாகத் தொடங்குங்கள்.",
       "unavailable": "குழுவின் முந்தைய உரையாடல் இல்லை. குழு புதிதாகத் தொடங்கும்.",
       "edited": "நீங்கள் அமைப்புகளை மாற்றியதால், குழு முந்தைய உரையாடல் இல்லாமல் புதிதாகத் தொடங்கும்.",
       "membersFailed": "சில குழு உறுப்பினர்கள் தொடங்கவில்லை. குழு தொடக்க கண்டறிதல்களைப் பாருங்கள்.",
-      "stillStarting": "குழு இன்னும் தொடங்கிக்கொண்டிருக்கிறது. அதன் நிலையைச் சரிபார்க்க மீண்டும் தொடங்குங்கள்."
+      "stillStarting": "குழு இன்னும் தொடங்கிக்கொண்டிருக்கிறது. அதன் நிலையைச் சரிபார்க்க மீண்டும் தொடங்குங்கள்.",
+      "continuing": "முந்தைய உரையாடல் தொடரும்.",
+      "startFresh": "புதிதாகத் தொடங்கு",
+      "queued": "நிற்கும் வரை காத்திருந்து தொடர்கிறது",
+      "retryStop": "நிறுத்தத்தை மீண்டும் முயல்",
+      "waitingEdited": "ஒரு உறுப்பினர் இன்னும் நிற்கிறார். அமைப்புகளை மாற்றியுள்ளீர்கள், எனவே நின்றபின் குழு முந்தைய உரையாடல் இல்லாமல் புதிதாகத் தொடங்கும்.",
+      "waitingFresh": "ஒரு உறுப்பினர் இன்னும் நிற்கிறார். இப்போதே தொடங்குங்கள், அவர் நின்றதும் குழு புதிதாகத் தொடங்கும்.",
+      "queuedFresh": "நிற்கும் வரை காத்திருந்து புதிதாகத் தொடங்குகிறது",
+      "queueDropped": "எதுவும் தொடங்கவில்லை: தொடக்கம் உரையாடலைத் தொடர்வதிலிருந்து புதிய தொடக்கமாக மாறியது. மேலே உள்ள குறிப்பைப் பார்த்து மீண்டும் தொடங்குங்கள்."
     }
   },
   "teamImport": {
@@ -1756,6 +1785,11 @@
       "emptyTasks": "இந்தக் காட்சியுடன் பொருந்தும் ஏற்றப்பட்ட பணி எதுவும் இல்லை.",
       "openTeam": "{{name}} ஐத் திற",
       "refresh": "புதுப்பி"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2753,6 +2787,7 @@
     "actions": {
       "openDashboard": "Dashboard ஐத் திற",
       "openTeam": "team ஐத் திற",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "ரத்துசெய்"
     },
     "membersJson": {
@@ -3469,7 +3504,12 @@
     "retryConfirm": "மீண்டும் முயற்சி",
     "retryCancel": "மூடு",
     "outcomeUnknown": "team Host க்கு மாற்றப்பட்டதா என்பதை உறுதிப்படுத்த முடியவில்லை. எதுவும் தொடங்கப்படவில்லை. சரிபார்க்க தொடங்கு சாளரத்தை மீண்டும் திறக்கவும்.",
-    "liveProcess": "இந்த team ஐ இன்னும் Host க்கு மாற்ற முடியாது: அதன் முந்தைய இயக்கம் இன்னும் செயலில் இருக்கலாம், வேறொரு Agent Teams சாளரம் திறந்திருக்கலாம், அல்லது இயங்கும் செயல்முறைகளைச் சரிபார்க்க முடியவில்லை. team முடியும் வரை காத்திருந்து, பிற செயலி சாளரங்களை மூடி, பின்னர் மீண்டும் தொடங்கவும்.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "இந்த team ஐ இன்னும் Host க்கு மாற்ற முடியாது: அதன் முந்தைய இயக்கம் இன்னும் செயலில் இருக்கலாம், வேறொரு Agent Teams சாளரம் திறந்திருக்கலாம், அல்லது இயங்கும் செயல்முறைகளைச் சரிபார்க்க முடியவில்லை. team முடியும் வரை காத்திருந்து, பிற செயலி சாளரங்களை மூடி, பின்னர் மீண்டும் தொடங்கவும்.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "இந்த team இன் சில தரவு இன்னும் ஆதரிக்கப்படாததால் அதை Host க்கு மாற்ற முடியாது. team இன் கோப்புகள் மாறாமல் இருக்கும்.",
       "invalid": "இந்த team இன் சில கோப்புகள் சேதமடைந்துள்ளதால் அல்லது முழுமையற்றதால் அதை Host க்கு மாற்ற முடியாது. team இன் கோப்புகள் மாறாமல் இருக்கும்.",
@@ -3479,6 +3519,8 @@
       "sourceUnreadable": "team இன் கோப்புகளைப் படிக்க முடியவில்லை. அவை அணுகக்கூடியவை என உறுதிசெய்து, தொடங்கு சாளரத்தை மீண்டும் திறக்கவும்.",
       "paused": "இந்த team ஐ Host க்கு மாற்றும் செயல் இடைநிறுத்தப்பட்டுள்ளது. அதன் நிலையைச் சரிபார்க்க தொடங்கு சாளரத்தை மீண்டும் திறக்கவும்.",
       "unknown": "இந்த team ஐ Host க்கு மாற்றும்போது ஏதோ தவறு நடந்தது. team இன் கோப்புகள் மாறாமல் இருக்கும். மீண்டும் முயற்சிக்க தொடங்கு சாளரத்தை மீண்டும் திறக்கவும்."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

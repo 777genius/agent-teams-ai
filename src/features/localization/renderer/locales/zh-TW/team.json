@@ -90,6 +90,7 @@
         "action": "丟棄排隊中的訊息",
         "alreadyDelivered": "未丟棄任何內容：這些訊息已經送達「{{member}}」。",
         "cancelLabel": "取消",
+        "changed": "在捨棄訊息之前佇列已發生變化。請關閉此視窗，檢查佇列後再試一次。",
         "confirmLabel": "丟棄",
         "count": "排隊 {{count}} 則",
         "count_few": "排隊 {{count}} 則",
@@ -106,6 +107,7 @@
         "okLabel": "確定",
         "remaining": "已丟棄 {{discarded}} 則。仍在排隊：{{remaining}} 則。",
         "resultTitle": "排隊中的訊息",
+        "taskNote": "佇列中等待的任務指派通知也會一併捨棄；任務本身仍保留在看板上。",
         "title": "丟棄排隊中的訊息",
         "tooltip": "丟棄該成員排隊中的訊息"
       }
@@ -329,6 +331,25 @@
       "description": "描述",
       "leadPrompt": "負責人指示（選填）",
       "name": "姓名"
+    },
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
     },
     "leadRestartWarning": "儲存後會重新啟動負責人，以套用模型或推理強度的變更。隊友處理程序會繼續執行。",
     "leadTeamRelaunchWarning": "儲存後，整個團隊將停止並重新啟動，以套用負責人的新模型或推理強度。每個代理都會開始新的對話。看板上的任務和訊息會保留。",
@@ -1812,12 +1833,20 @@
       "description": "將啟動流程集中在專案路徑上，並且僅在需要額外控制時才擴充功能此流程。"
     },
     "hostResume": {
-      "waiting": "有一名成員仍在停止中。幾秒後即可啟動。",
-      "stuck": "有一名成員停止時間過長。團隊將重新開始，不保留先前的對話。",
+      "waiting": "有成員仍在停止中。現在啟動，成員停止後團隊會立即繼續。",
+      "stuck": "停止尚未完成。請重試停止，或重新開始。",
       "unavailable": "沒有團隊先前的對話。團隊將重新開始。",
       "edited": "你變更了設定，因此團隊將重新開始，不保留先前的對話。",
       "membersFailed": "部分團隊成員啟動失敗。請查看團隊啟動診斷。",
-      "stillStarting": "團隊仍在啟動中。請再次啟動以檢查其狀態。"
+      "stillStarting": "團隊仍在啟動中。請再次啟動以檢查其狀態。",
+      "continuing": "將繼續先前的對話。",
+      "startFresh": "重新開始",
+      "queued": "等待停止後繼續",
+      "retryStop": "重試停止",
+      "waitingEdited": "有成員仍在停止中。你已變更設定，因此停止後團隊會重新開始，不保留先前的對話。",
+      "waitingFresh": "有成員仍在停止中。現在啟動，成員停止後團隊會立即重新開始。",
+      "queuedFresh": "等待停止後重新開始",
+      "queueDropped": "尚未啟動任何內容：啟動方式已從延續對話變為重新開始。請查看上方說明後再次啟動。"
     }
   },
   "teamImport": {
@@ -1966,6 +1995,11 @@
       "emptyTasks": "沒有符合此檢視的已載入任務。",
       "openTeam": "開啟 {{name}}",
       "refresh": "重新整理"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3102,6 +3136,7 @@
     "actions": {
       "openDashboard": "開啟儀表板",
       "openTeam": "開放組隊",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "取消"
     },
     "membersJson": {
@@ -3934,7 +3969,12 @@
     "retryConfirm": "重試",
     "retryCancel": "關閉",
     "outcomeUnknown": "無法確認團隊是否已移轉到 Host。未啟動任何內容。請重新開啟「啟動」進行檢查。",
-    "liveProcess": "此團隊暫時無法移轉到 Host：它先前的執行可能仍在進行，可能還開著另一個 Agent Teams 視窗，或無法檢查正在執行的處理程序。請等待團隊完成並關閉其他應用程式視窗，然後重新啟動它。",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "此團隊暫時無法移轉到 Host：它先前的執行可能仍在進行，可能還開著另一個 Agent Teams 視窗，或無法檢查正在執行的處理程序。請等待團隊完成並關閉其他應用程式視窗，然後重新啟動它。",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "此團隊無法移轉到 Host，因為它的部分資料尚不受支援。團隊檔案保持不變。",
       "invalid": "此團隊無法移轉到 Host，因為它的部分檔案已損壞或不完整。團隊檔案保持不變。",
@@ -3944,6 +3984,8 @@
       "sourceUnreadable": "無法讀取團隊檔案。請確認檔案可以存取，然後重新開啟「啟動」。",
       "paused": "此團隊移轉到 Host 的過程已暫停。請重新開啟「啟動」檢查其狀態。",
       "unknown": "移轉此團隊到 Host 時發生問題。團隊檔案保持不變。請重新開啟「啟動」以重試。"
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

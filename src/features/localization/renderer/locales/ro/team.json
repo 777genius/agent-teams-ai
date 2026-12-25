@@ -83,6 +83,7 @@
         "action": "Renunță la mesajele din coadă",
         "alreadyDelivered": "Nu s-a eliminat nimic: acele mesaje fuseseră deja livrate către \"{{member}}\".",
         "cancelLabel": "Anulează",
+        "changed": "Coada s-a schimbat înainte ca mesajele să poată fi eliminate. Închide aceasta, verifică coada și încearcă din nou.",
         "confirmLabel": "Renunță",
         "count": "{{count}} în coadă",
         "count_few": "{{count}} în coadă",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Eliminate: {{discarded}}. Rămân în coadă: {{remaining}}.",
         "resultTitle": "Mesaje în coadă",
+        "taskNote": "Sunt eliminate și notificările de atribuire a sarcinilor din coadă; sarcinile în sine rămân pe tablă.",
         "title": "Renunță la mesajele din coadă",
         "tooltip": "Renunță la mesajele din coadă ale acestui membru"
       }
@@ -284,6 +286,25 @@
       "name": "Nume"
     },
     "leadTeamRelaunchWarning": "Salvarea va opri și va relansa întreaga echipă pentru a aplica noul model sau effort al liderului. Fiecare agent începe o conversație nouă. Sarcinile și mesajele de pe panou se păstrează.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "Salvarea va reporni acest coechipier pentru a aplica modificările de rol, flux de lucru, izolare worktree, furnizor, model, efort sau acces MCP.",
     "displayedRuntimeHint": "Pe fișa membrului: {{runtime}}. Setările salvate sunt diferite.",
     "useDisplayedRuntime": "Folosește setările din fișă",
@@ -1602,12 +1623,20 @@
       "description": "Menține fluxul de lansare concentrat pe calea proiectului și extinde acest lucru doar când vrei control suplimentar."
     },
     "hostResume": {
-      "waiting": "Un membru al echipei încă se oprește. Vei putea porni în câteva secunde.",
-      "stuck": "Un membru al echipei se oprește prea greu. Echipa va porni de la zero, fără conversația anterioară.",
+      "waiting": "Un membru încă se oprește. Lansează acum, iar echipa va continua imediat ce se oprește.",
+      "stuck": "Oprirea nu s-a încheiat. Reîncearcă oprirea sau începe de la zero.",
       "unavailable": "Nu există o conversație anterioară a echipei. Echipa va porni de la zero.",
       "edited": "Ai modificat setările, așa că echipa va porni de la zero, fără conversația anterioară.",
       "membersFailed": "Unii membri ai echipei nu au pornit. Verifică diagnosticul de lansare al echipei.",
-      "stillStarting": "Echipa încă pornește. Lansează din nou pentru a-i verifica starea."
+      "stillStarting": "Echipa încă pornește. Lansează din nou pentru a-i verifica starea.",
+      "continuing": "Vom continua conversația anterioară.",
+      "startFresh": "Începe de la zero",
+      "queued": "Așteptăm oprirea, apoi continuăm",
+      "retryStop": "Reîncearcă oprirea",
+      "waitingEdited": "Un membru încă se oprește. Ai schimbat setările, așa că după oprire echipa va porni de la zero, fără conversația anterioară.",
+      "waitingFresh": "Un membru încă se oprește. Lansează acum, iar echipa va porni de la zero imediat ce se oprește.",
+      "queuedFresh": "Așteptăm oprirea, apoi pornim de la zero",
+      "queueDropped": "Nu a pornit nimic: lansarea a trecut de la continuarea conversației la o pornire de la zero. Citește nota de mai sus și lansează din nou."
     }
   },
   "teamImport": {
@@ -1756,6 +1785,11 @@
       "emptyTasks": "Nicio sarcină încărcată nu se potrivește cu această vizualizare.",
       "openTeam": "Deschide {{name}}",
       "refresh": "Reîmprospătează"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2753,6 +2787,7 @@
     "actions": {
       "openDashboard": "Deschide panoul",
       "openTeam": "Deschide echipa",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Anulează"
     },
     "membersJson": {
@@ -3469,7 +3504,12 @@
     "retryConfirm": "Încearcă din nou",
     "retryCancel": "Închide",
     "outcomeUnknown": "Nu s-a putut confirma dacă echipa a fost mutată în Host. Nu s-a lansat nimic. Deschide din nou Lansare pentru a verifica.",
-    "liveProcess": "Această echipă nu poate fi mutată încă în Host: rularea anterioară poate fi încă activă, poate fi deschisă o altă fereastră Agent Teams sau procesele în execuție nu au putut fi verificate. Așteaptă ca echipa să termine, închide celelalte ferestre ale aplicației, apoi lansează-o din nou.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Această echipă nu poate fi mutată încă în Host: rularea anterioară poate fi încă activă, poate fi deschisă o altă fereastră Agent Teams sau procesele în execuție nu au putut fi verificate. Așteaptă ca echipa să termine, închide celelalte ferestre ale aplicației, apoi lansează-o din nou.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Această echipă nu poate fi mutată în Host deoarece unele dintre datele ei nu sunt încă acceptate. Fișierele echipei rămân neschimbate.",
       "invalid": "Această echipă nu poate fi mutată în Host deoarece unele dintre fișierele ei sunt deteriorate sau incomplete. Fișierele echipei rămân neschimbate.",
@@ -3479,6 +3519,8 @@
       "sourceUnreadable": "Fișierele echipei nu au putut fi citite. Asigură-te că sunt accesibile, apoi deschide din nou Lansare.",
       "paused": "Mutarea acestei echipe în Host este întreruptă temporar. Deschide din nou Lansare pentru a-i verifica starea.",
       "unknown": "A apărut o problemă la mutarea acestei echipe în Host. Fișierele echipei rămân neschimbate. Deschide din nou Lansare pentru a reîncerca."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

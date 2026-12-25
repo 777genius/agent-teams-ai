@@ -3329,6 +3329,104 @@ test('live settings edit restarts only the edited member and refuses stale inten
   assert.equal(live.opens(), opens + 1);
 });
 
+interface InboxNotice { from: string; text: string }
+for (const mode of ['settings edit', 'Restart'] as const)
+  test(`messages still queued behind a busy turn follow the member through a live ${mode} exactly once`, async t => {
+    const f = await liveMemberEditFixture(t), { live } = f, old = live.sessions[1]!;
+    const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+    const outbox = (id: string) => store.fenced(() =>
+      store.list<DeliveryIntent>('outbox').find(row => row.commandId === id))!;
+    const send = async (id: string, request: object = { operation: 'message.send', payload: { to: 'bob', text: id } }) =>
+      assert.equal((await live.rpc('team.execute', request, { commandId: id }) as { ok: boolean }).ok, true, id);
+    await send('TEST-busy');
+    await eventually(() => old.submits.length === 1, 'the first message occupies the old session');
+    for (const id of ['TEST-queued-1', 'TEST-discarded', 'TEST-queued-2']) {
+      await send(id);
+      await eventually(() => outbox(id).phase === 'admitted', id + ' is queued in Runtime');
+    }
+    const discarded = await live.rpc('team.queue.discard',
+      { member: 'bob', messageIds: [outbox('TEST-discarded').messageId] }) as { ok: boolean };
+    assert.equal(discarded.ok, true, JSON.stringify(discarded));
+    // A task assignment notifies through the same queue.
+    await send('TEST-queued-3', { operation: 'task.create', payload: { subject: 'TEST-queued-3', owner: 'bob' } });
+    await eventually(() => outbox('TEST-queued-3').phase === 'admitted', 'the assignment is queued in Runtime');
+    if (mode === 'Restart') await f.restartBob('TEST-transfer-restart');
+    else {
+      const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+      const captured = await f.capture('TEST-transfer-edit', payload);
+      // Any other member's work passes over bob's paused queue between the two phases.
+      await send('TEST-between', { operation: 'message.send', payload: { to: 'alice', text: 'TEST-between' } });
+      await eventually(() => live.sessions[0]!.submits.length === 1, 'alice keeps working');
+      const saved = await f.resume('TEST-transfer-edit', payload, captured.captureDigest);
+      assert.ok(saved.ok && 'value' in saved, JSON.stringify(saved));
+    }
+    await eventually(() => live.sessions[2]?.submits.length === 1, 'the new session receives the first queued message');
+    const next = live.sessions[2]!;
+    next.finish(0);
+    await eventually(() => next.submits.length === 2, 'the second queued message follows');
+    next.finish(1);
+    await eventually(() => next.submits.length === 3, 'the assignment follows');
+    next.finish(2);
+    await send('TEST-after');
+    await eventually(() => next.submits.length === 4, 'later work continues');
+    assert.deepEqual(next.submits.map(row => /TEST-(queued-\d|discarded|busy|after)/.exec(row.content)?.[0]),
+      ['TEST-queued-1', 'TEST-queued-2', 'TEST-queued-3', 'TEST-after']);
+    assert.equal(old.submits.length, 1);
+    const moved = outbox('TEST-queued-1'), generation = (await f.launch()).members
+      .find(row => row.memberId === 'bob-id')!.binding!.generation;
+    assert.equal(moved.binding.generation, generation);
+    const receipt = await live.rpc('team.lookup', {}, { commandId: 'TEST-queued-1' }) as {
+      value: { transferredBinding?: RuntimeBinding } };
+    assert.equal(receipt.value.transferredBinding?.generation, generation, 'delivery status follows the message');
+    assert.equal(outbox('TEST-busy').transferredFrom, undefined, 'uncertain work is not repeated');
+    const page = await live.rpc('team.messages.page', {}) as { value: { messages: InboxNotice[] } };
+    const notices = page.value.messages.filter(row => row.from === 'system');
+    assert.equal(notices.length, 1, 'the user is told once');
+    assert.match(notices[0]!.text, /^bob restarted before confirming[^]*TEST-busy$/);
+    assert.equal(outbox('TEST-discarded').phase, 'not_admitted');
+  });
+
+test('a refused live edit leaves the paused queue with the running session', async t => {
+  const f = await liveMemberEditFixture(t), { live } = f, bob = live.sessions[1]!;
+  const send = async (id: string, to: string) => assert.equal((await live.rpc('team.execute',
+    { operation: 'message.send', payload: { to, text: id } }, { commandId: id }) as { ok: boolean }).ok, true, id);
+  await send('TEST-busy', 'bob');
+  await eventually(() => bob.submits.length === 1, 'the first message occupies the session');
+  await send('TEST-queued', 'bob');
+  const inputs = () => new FileRuntimeStore(live.root).fenced({ ...live.runtimeBinding, memberId: 'bob-id' }, tx => tx.get())!.inputs;
+  await eventually(() => inputs().length === 2, 'the second one is queued in Runtime');
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+  const captured = await f.capture('TEST-refused-edit', payload);
+  await send('TEST-other', 'alice');
+  await eventually(() => live.sessions[0]!.submits.length === 1, 'alice keeps working');
+  bob.finish(0);
+  await eventually(() => inputs()[0]!.phase === 'terminal', 'the running turn ends while bob is paused');
+  assert.equal(inputs()[1]!.phase, 'admitted', 'a pause is not a refusal');
+  assert.equal(bob.submits.length, 1, 'nothing starts while bob is paused');
+  await f.command('TEST-refused-edit', payload, { phase: 'settle', captureDigest: captured.captureDigest });
+  await send('TEST-after', 'alice');
+  await eventually(() => bob.submits.length === 2, 'the queue continues in the same session');
+  assert.match(bob.submits[1]!.content, /TEST-queued/);
+});
+
+test('a message to a member whose process is gone reaches its restarted session', async t => {
+  const f = await liveMemberEditFixture(t), { live } = f;
+  live.sessions[1]!.die();
+  await eventually(() => {
+    const record = new FileRuntimeStore(live.root).fenced({ ...live.runtimeBinding, memberId: 'bob-id' }, tx => tx.get());
+    return record?.diagnostic === 'observe-ended';
+  }, 'Runtime sees the process end');
+  assert.equal((await live.rpc('team.execute', { operation: 'message.send', payload: { to: 'bob', text: 'TEST-late' } },
+    { commandId: 'TEST-late' }) as { ok: boolean }).ok, true);
+  const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+  await eventually(() => store.fenced(() => store.list<DeliveryIntent>('outbox'))[0]?.phase === 'admitted',
+    'the message is settled as not sent');
+  await f.restartBob('TEST-restart-dead');
+  await eventually(() => live.sessions[2]?.submits.length === 1, 'the new session receives it');
+  assert.match(live.sessions[2]!.submits[0]!.content, /TEST-late/);
+  assert.equal(live.sessions[1]!.submits.length, 0);
+});
+
 test('a live settings edit refused before publication keeps old settings and leaves Restart available', async t => {
   const f = await liveMemberEditFixture(t), before = await f.bob();
   const payload = f.edit(await f.roster(), { model: 'TEST-new-model' }), id = 'TEST-refused-update';
@@ -3473,6 +3571,89 @@ for (const phase of ['published', 'held', 'preparing'] as const)
     await eventually(() => f.live.opens() === opens + 1, 'Restart remains available');
     assert.equal(f.live.contexts.at(-1)!.profile.model,
       phase === 'preparing' ? f.live.contexts[1]!.profile.model : 'TEST-new-model');
+  });
+
+test('a live settings edit interrupted inside a durable artifact write stays held', async t => {
+  const f = await liveMemberEditFixture(t), id = 'TEST-artifact-interrupted';
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+  const original = TeamOwnerStore.prototype.write;
+  let failed = 0;
+  const write = t.mock.method(TeamOwnerStore.prototype, 'write', function(this: TeamOwnerStore,
+    ...args: Parameters<typeof original>) {
+    if (args[0].startsWith('launches/mcp-recipes/')) { failed++; throw new Error('TEST artifact write interrupted'); }
+    return original.apply(this, args);
+  });
+  const result = await f.command(id, payload, { phase: 'capture', remainingMs: 100_000 });
+  write.mock.restore();
+  assert.equal(failed, 1);
+  assert.ok(result.ok && 'liveRosterPending' in result, JSON.stringify(result));
+  assert.equal(result.liveRosterPending.phase, 'held');
+  assert.equal(f.live.sessions[1]!.closeCalls, 0);
+});
+
+/** A change that ended without its target ever opening must not block the next Launch of the team. */
+for (const [kind, stop] of [['refused', 'stop'], ['settled', 'restart'], ['add', 'stop'], ['next Host', 'restart'],
+  ['refused Restart', 'stop'], ['refused Restart', 'restart'],
+  ['unclaimed', 'stop'], ['unclaimed', 'restart'], ['unclaimed then retried', 'restart'], ['unreleased', 'restart']] as const)
+  test(`Launch after a live change that ended as ${kind} (${stop})`, async t => {
+    const f = await liveMemberEditFixture(t), { live } = f, id = 'TEST-ended', before = await f.roster();
+    const payload = kind !== 'add' ? f.edit(before, { model: 'TEST-new-model' }) : { expectedRevision: before.revision,
+      members: [...before.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })),
+        { name: 'carol', role: 'Reviewer' }] };
+    const captured = kind === 'refused Restart' ? undefined : await f.capture(id, payload);
+    if (!captured) {
+      const current = await f.launch(), target = current.members.find(row => row.memberId === 'bob-id')!;
+      const action = { launchId: current.launchId, rosterRevision: current.rosterRevision, memberId: 'bob-id',
+        expectedGeneration: target.binding!.generation, action: 'restart' };
+      const prepared = await live.rpc('team.member.action.prepare', action, { commandId: id }) as { ok: boolean };
+      assert.equal(prepared.ok, true, JSON.stringify(prepared));
+      // Restart refuses a session it cannot account for before it closes or selects anything.
+      const read = RuntimeOwner.prototype.readSession;
+      const unknown = t.mock.method(RuntimeOwner.prototype, 'readSession', function(this: RuntimeOwner,
+        binding: RuntimeBinding) {
+        const observed = read.call(this, binding);
+        return binding.memberId === 'bob-id' && observed.record
+          ? { ...observed, record: { ...observed.record, custody: 'unknown' as const } } : observed;
+      });
+      const refused = await live.rpc('team.member.action.execute', action, { commandId: id }) as { ok: boolean };
+      unknown.mock.restore();
+      assert.equal(refused.ok, false, JSON.stringify(refused));
+      assert.equal(live.sessions[1]!.closeCalls, 0); assert.equal(live.opens(), 2);
+    } else if (kind === 'refused' || kind === 'next Host') {
+      const methods = kind === 'refused' ? ['publishTarget'] as const : ['publishTarget', 'rejectReleased', 'hold'] as const;
+      const mocks = methods.map(method => t.mock.method(TeamLiveRosterMembership.prototype, method,
+        () => { throw new Error('TEST refused'); }));
+      await f.resume(id, payload, captured.captureDigest);
+      mocks.forEach(row => { row.mock.restore(); });
+    } else if (kind.startsWith('unclaimed')) {
+      const start = t.mock.method(TeamLaunchOwner.prototype, 'startMember', () => { throw new Error('TEST refused'); });
+      await f.resume(id, payload, captured.captureDigest);
+      start.mock.restore();
+      if (kind !== 'unclaimed') {
+        const current = await f.launch(), attempt = current.members.find(row => row.memberId === 'bob-id')!.attempt;
+        await live.rpc('team.launch.retry', { launchId: current.launchId, rosterRevision: current.rosterRevision,
+          attemptId: 'TEST-retry-attempt', memberIds: ['bob-id'], expectedAttemptId: attempt.attemptId },
+        { commandId: 'TEST-retry' });
+        await eventually(() => live.opens() === 3, 'Retry opens the saved settings');
+      }
+    } else await f.command(id, payload, { phase: 'settle', captureDigest: captured.captureDigest });
+    if (stop === 'restart') await live.restart();
+    else for (const memberId of ['alice-id', 'bob-id']) await live.rpc('runtime.stop', { memberId });
+    if (kind === 'unreleased') {
+      // Absence is accepted for the rejected target; a record that does exist still needs its release.
+      const binding = captured!.runtimeBinding!, store = new FileRuntimeStore(live.root);
+      const old = store.fenced(live.runtimeBinding, tx => tx.get())!;
+      delete old.conversation; delete old.explicitStop; delete old.checkpoints;
+      store.fenced(binding, tx => tx.put({ ...old, binding, phase: 'held', custody: 'unknown',
+        sealed: true, nativeReady: false }));
+    }
+    const now = await f.roster(), rosterCommandId = 'TEST-relaunch-roster';
+    const saved = await f.command(rosterCommandId, { expectedRevision: now.revision, savedSettings: now.savedSettings,
+      members: now.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })) },
+    { phase: 'capture', remainingMs: 100_000 });
+    assert.equal(saved.ok, true, JSON.stringify(saved));
+    const relaunch = await live.rpc('team.launch.capture', { rosterCommandId }, { commandId: 'TEST-relaunch' }) as { ok: boolean };
+    assert.equal(relaunch.ok, kind !== 'unreleased', JSON.stringify(relaunch));
   });
 
 function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<typeof fixture>>,
@@ -4390,6 +4571,11 @@ class ControlledSession implements Session {
     this.waiter?.();
     return { logicallyClosed: true, cleanup: this.cleanup };
   };
+  /** The native process goes away on its own. */
+  die(): void {
+    this.ended = true;
+    this.waiter?.();
+  }
   emit(event: Event): void {
     this.events.push(event);
     this.waiter?.();

@@ -1,4 +1,4 @@
-export { isHostUnavailableError } from '../contracts/connections';
+export { isHostLaunchStartingError, isHostUnavailableError } from '../contracts/connections';
 export {
   type AgentBackendHttpGet,
   type AgentBackendHttpPost,

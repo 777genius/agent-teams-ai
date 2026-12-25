@@ -233,6 +233,8 @@ export interface ImmutableDelivery {
 export interface DeliveryIntent {
   schemaVersion: 1;
   binding: DeliveryBinding;
+  /** Binding captured by the command receipt, kept once this unsent input follows its member to a newer generation. */
+  transferredFrom?: DeliveryBinding;
   commandId: string;
   principalId: string;
   messageId: string;
@@ -257,6 +259,8 @@ export interface TeamRuntimeDeliveryPort {
   lookupDelivery(intent: DeliveryIntent): Promise<DeliveryAdmission>;
   /** Official Runtime proof fingerprint, shared by its persisted input and admission receipt. */
   fingerprintDelivery(intent: ImmutableDelivery): string;
+  /** True only while this exact generation is ready for input; without it nothing is transferred. */
+  acceptsDelivery?(binding: RuntimeMemberBinding): boolean;
   /** Optional existing Runtime cancellation capability, used for Task notification retraction. */
   cancelDelivery?(intent: DeliveryIntent, withAuthority?: (commit: () => void) => void): Promise<DeliveryAdmission>;
 }

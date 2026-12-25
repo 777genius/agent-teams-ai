@@ -83,6 +83,7 @@
         "action": "دور انداختن پیام‌های در صف",
         "alreadyDelivered": "چیزی حذف نشد: این پیام‌ها پیش‌تر به \"{{member}}\" تحویل داده شده بودند.",
         "cancelLabel": "انصراف",
+        "changed": "صف پیش از حذف پیام‌ها تغییر کرد. این پنجره را ببندید، صف را بررسی کنید و دوباره تلاش کنید.",
         "confirmLabel": "دور انداختن",
         "count": "{{count}} در صف",
         "count_few": "{{count}} در صف",
@@ -99,6 +100,7 @@
         "okLabel": "تأیید",
         "remaining": "{{discarded}} مورد حذف شد. هنوز در صف: {{remaining}}.",
         "resultTitle": "پیام‌های در صف",
+        "taskNote": "اعلان‌های واگذاری وظیفه که در صف منتظرند هم حذف می‌شوند؛ خود وظیفه‌ها روی برد می‌مانند.",
         "title": "دور انداختن پیام‌های در صف",
         "tooltip": "دور انداختن پیام‌های در صف این عضو"
       }
@@ -284,6 +286,25 @@
       "name": "نام"
     },
     "leadTeamRelaunchWarning": "با ذخیره کردن، کل تیم متوقف و دوباره راه‌اندازی می‌شود تا مدل یا effort جدید سرپرست اعمال شود. همه عامل‌ها گفت‌وگوی جدیدی را شروع می‌کنند. وظایف و پیام‌های روی برد حفظ می‌شوند.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "ذخیره این هم‌تیمی را برای اعمال تغییرات نقش، گردش‌کار، جداسازی worktree، ارائه‌دهنده، مدل، تلاش یا دسترسی MCP راه‌اندازی مجدد می‌کند.",
     "displayedRuntimeHint": "در کارت عضو: {{runtime}}. تنظیمات ذخیره‌شده متفاوت است.",
     "useDisplayedRuntime": "استفاده از تنظیمات کارت",
@@ -1602,12 +1623,20 @@
       "description": "جریان راه‌اندازی را روی مسیر پروژه متمرکز نگه دارید و فقط زمانی این را گسترش دهید که کنترل بیشتری بخواهید."
     },
     "hostResume": {
-      "waiting": "یکی از اعضای تیم هنوز در حال توقف است. چند ثانیه دیگر می‌توانید اجرا کنید.",
-      "stuck": "توقف یکی از اعضای تیم بیش از حد طول کشیده است. تیم از نو شروع می‌کند، بدون گفت‌وگوی قبلی.",
+      "waiting": "یکی از اعضا هنوز در حال توقف است. اکنون اجرا کنید تا تیم بلافاصله پس از توقف ادامه دهد.",
+      "stuck": "توقف کامل نشد. توقف را دوباره امتحان کنید یا از نو شروع کنید.",
       "unavailable": "گفت‌وگوی قبلی برای تیم وجود ندارد. تیم از نو شروع می‌کند.",
       "edited": "تنظیمات را تغییر دادید، بنابراین تیم از نو شروع می‌کند، بدون گفت‌وگوی قبلی.",
       "membersFailed": "برخی از اعضای تیم راه‌اندازی نشدند. عیب‌یابی راه‌اندازی تیم را بررسی کنید.",
-      "stillStarting": "تیم هنوز در حال راه‌اندازی است. برای بررسی وضعیت آن دوباره راه‌اندازی کنید."
+      "stillStarting": "تیم هنوز در حال راه‌اندازی است. برای بررسی وضعیت آن دوباره راه‌اندازی کنید.",
+      "continuing": "گفتگوی قبلی ادامه پیدا می‌کند.",
+      "startFresh": "از نو شروع کن",
+      "queued": "منتظر توقف، سپس ادامه",
+      "retryStop": "تلاش مجدد برای توقف",
+      "waitingEdited": "یکی از اعضا هنوز در حال توقف است. تنظیمات را تغییر داده‌اید، بنابراین پس از توقف تیم از نو و بدون گفتگوی قبلی شروع می‌شود.",
+      "waitingFresh": "یکی از اعضا هنوز در حال توقف است. اکنون اجرا کنید تا تیم بلافاصله پس از توقف از نو شروع شود.",
+      "queuedFresh": "منتظر توقف، سپس شروع از نو",
+      "queueDropped": "چیزی اجرا نشد: اجرا از ادامهٔ گفتگو به شروع از نو تغییر کرد. یادداشت بالا را بخوانید و دوباره اجرا کنید."
     }
   },
   "teamImport": {
@@ -1756,6 +1785,11 @@
       "emptyTasks": "هیچ کار بارگیری‌شده‌ای با این نما مطابقت ندارد.",
       "openTeam": "باز کردن {{name}}",
       "refresh": "تازه‌سازی"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2753,6 +2787,7 @@
     "actions": {
       "openDashboard": "باز کردن داشبورد",
       "openTeam": "باز کردن تیم",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "لغو"
     },
     "membersJson": {
@@ -3469,7 +3504,12 @@
     "retryConfirm": "تلاش دوباره",
     "retryCancel": "بستن",
     "outcomeUnknown": "نمی‌توان تأیید کرد که تیم به Host منتقل شده است یا نه. چیزی راه‌اندازی نشد. برای بررسی، پنجره راه‌اندازی را دوباره باز کنید.",
-    "liveProcess": "این تیم هنوز قابل انتقال به Host نیست: ممکن است اجرای قبلی آن هنوز فعال باشد، پنجره دیگری از Agent Teams باز باشد، یا بررسی فرایندهای در حال اجرا ممکن نبوده است. صبر کنید تا کار تیم تمام شود، پنجره‌های دیگر برنامه را ببندید و سپس آن را دوباره راه‌اندازی کنید.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "این تیم هنوز قابل انتقال به Host نیست: ممکن است اجرای قبلی آن هنوز فعال باشد، پنجره دیگری از Agent Teams باز باشد، یا بررسی فرایندهای در حال اجرا ممکن نبوده است. صبر کنید تا کار تیم تمام شود، پنجره‌های دیگر برنامه را ببندید و سپس آن را دوباره راه‌اندازی کنید.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "این تیم قابل انتقال به Host نیست، زیرا بخشی از داده‌های آن هنوز پشتیبانی نمی‌شود. فایل‌های تیم بدون تغییر می‌مانند.",
       "invalid": "این تیم قابل انتقال به Host نیست، زیرا برخی از فایل‌های آن آسیب‌دیده یا ناقص هستند. فایل‌های تیم بدون تغییر می‌مانند.",
@@ -3479,6 +3519,8 @@
       "sourceUnreadable": "فایل‌های تیم خوانده نشدند. مطمئن شوید که در دسترس هستند و سپس پنجره راه‌اندازی را دوباره باز کنید.",
       "paused": "انتقال این تیم به Host موقتاً متوقف شده است. برای بررسی وضعیت آن، پنجره راه‌اندازی را دوباره باز کنید.",
       "unknown": "هنگام انتقال این تیم به Host مشکلی پیش آمد. فایل‌های تیم بدون تغییر می‌مانند. برای تلاش دوباره، پنجره راه‌اندازی را دوباره باز کنید."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

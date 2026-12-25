@@ -83,6 +83,7 @@
         "action": "Видалити повідомлення з черги",
         "alreadyDelivered": "Нічого не видалено: ці повідомлення вже доставлено учаснику \"{{member}}\".",
         "cancelLabel": "Скасувати",
+        "changed": "Черга змінилася, перш ніж повідомлення вдалося скасувати. Закрийте вікно, перевірте чергу й повторіть.",
         "confirmLabel": "Видалити",
         "count": "{{count}} у черзі",
         "count_few": "{{count}} у черзі",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Видалено: {{discarded}}. Ще в черзі: {{remaining}}.",
         "resultTitle": "Повідомлення в черзі",
+        "taskNote": "Сповіщення про призначення завдань, що чекають у черзі, також буде видалено; самі завдання залишаться на дошці.",
         "title": "Видалити повідомлення з черги",
         "tooltip": "Видалити повідомлення з черги цього учасника"
       }
@@ -312,6 +314,25 @@
       "name": "Назва"
     },
     "leadTeamRelaunchWarning": "Щоб застосувати нову модель або effort ліда, всю команду буде зупинено й запущено заново. Усі агенти почнуть нову розмову. Завдання та повідомлення на дошці збережуться.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "Збереження перезапустить цього учасника, щоб застосувати зміни ролі, робочого процесу, ізоляції worktree, провайдера, моделі, зусиль чи доступу до MCP.",
     "displayedRuntimeHint": "У картці учасника: {{runtime}}. Збережені налаштування відрізняються.",
     "useDisplayedRuntime": "Використати налаштування з картки",
@@ -1671,12 +1692,20 @@
       "description": "Тримайте процес запуску зосередженим на шляху проєкту й розгортайте це, лише коли хочете додатковий контроль."
     },
     "hostResume": {
-      "waiting": "Один з учасників ще зупиняється. Запуск буде доступний за кілька секунд.",
-      "stuck": "Учасник надто довго зупиняється. Команда почне заново, без попереднього листування.",
+      "waiting": "Один з учасників ще зупиняється. Натисніть «Запустити», і команда продовжить, щойно він зупиниться.",
+      "stuck": "Зупинка не завершилась. Повторіть зупинку або почніть з чистого аркуша.",
       "unavailable": "Попереднього листування немає. Команда почне заново.",
       "edited": "Ви змінили налаштування, тому команда почне заново, без попереднього листування.",
       "membersFailed": "Деякі учасники команди не запустилися. Перегляньте діагностику запуску команди.",
-      "stillStarting": "Команда ще запускається. Натисніть «Запустити» ще раз, щоб перевірити її стан."
+      "stillStarting": "Команда ще запускається. Натисніть «Запустити» ще раз, щоб перевірити її стан.",
+      "continuing": "Продовжимо попередню розмову.",
+      "startFresh": "Почати з чистого аркуша",
+      "queued": "Дочекаємося зупинки й продовжимо",
+      "retryStop": "Повторити зупинку",
+      "waitingEdited": "Один з учасників ще зупиняється. Ви змінили налаштування, тому після зупинки команда почне заново, без попередньої переписки.",
+      "waitingFresh": "Один з учасників ще зупиняється. Натисніть «Запустити», і команда почне з чистого аркуша, щойно він зупиниться.",
+      "queuedFresh": "Дочекаємося зупинки й почнемо з чистого аркуша",
+      "queueDropped": "Нічого не запущено: запуск змінився з продовження розмови на старт з чистого аркуша. Прочитайте примітку вище й запустіть знову."
     }
   },
   "teamImport": {
@@ -1825,6 +1854,11 @@
       "emptyTasks": "Немає завантажених завдань для цього вигляду.",
       "openTeam": "Відкрити {{name}}",
       "refresh": "Оновити"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2916,6 +2950,7 @@
     "actions": {
       "openDashboard": "Відкрити панель",
       "openTeam": "Відкрити команду",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Скасувати"
     },
     "membersJson": {
@@ -3622,7 +3657,12 @@
     "retryConfirm": "Спробувати ще раз",
     "retryCancel": "Закрити",
     "outcomeUnknown": "Не вдалося підтвердити, чи перенесено команду в Host. Нічого не запущено. Відкрийте вікно запуску знову, щоб перевірити.",
-    "liveProcess": "Цю команду поки не можна перенести в Host: можливо, її попередній запуск ще активний, відкрито інше вікно Agent Teams або не вдалося перевірити запущені процеси. Дочекайтеся завершення роботи команди, закрийте інші вікна застосунку й запустіть її знову.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Цю команду поки не можна перенести в Host: можливо, її попередній запуск ще активний, відкрито інше вікно Agent Teams або не вдалося перевірити запущені процеси. Дочекайтеся завершення роботи команди, закрийте інші вікна застосунку й запустіть її знову.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Цю команду не можна перенести в Host, бо частина її даних поки не підтримується. Файли команди залишаються без змін.",
       "invalid": "Цю команду не можна перенести в Host, бо деякі її файли пошкоджені або неповні. Файли команди залишаються без змін.",
@@ -3632,6 +3672,8 @@
       "sourceUnreadable": "Не вдалося прочитати файли команди. Переконайтеся, що вони доступні, і знову відкрийте вікно запуску.",
       "paused": "Перенесення цієї команди в Host призупинено. Відкрийте вікно запуску знову, щоб перевірити її стан.",
       "unknown": "Під час перенесення цієї команди в Host щось пішло не так. Файли команди залишаються без змін. Відкрийте вікно запуску знову, щоб повторити."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

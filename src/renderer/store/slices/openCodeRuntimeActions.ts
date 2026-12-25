@@ -13,6 +13,7 @@ import {
 } from '../utils/contextScopedRequestEpoch';
 
 import { revokeProviderLaunchAuthority } from './cliInstallerStatusReconciliation';
+import { traceOpenCodeInstallStage } from './openCodeInstallTrace';
 import { beginOpenCodeRuntimeReplacement } from './openCodeMetadataPublication';
 
 import type { CliInstallerSlice } from './cliInstallerSlice';
@@ -72,7 +73,8 @@ function failedStatus(
 export function createOpenCodeRuntimeActions(
   set: (state: Partial<RuntimeState>) => void,
   get: () => RuntimeState,
-  refreshProviderStatus: () => Promise<void>,
+  /** `attempts` bounds the provider model refresh; omitted means the default retry budget. */
+  refreshProviderStatus: (attempts?: number) => Promise<void>,
   detachProviderReads: () => void
 ): RuntimeActions {
   let revision = 0;
@@ -302,6 +304,7 @@ export function createOpenCodeRuntimeActions(
         .then(async () => {
           let status: OpenCodeRuntimeStatus;
           try {
+            traceOpenCodeInstallStage('install-requested');
             status = await api.openCodeRuntime.install(options);
           } catch (error) {
             const message =
@@ -309,6 +312,7 @@ export function createOpenCodeRuntimeActions(
             logger.error('Failed to install OpenCode runtime:', error);
             status = failedStatus(get().openCodeRuntimeStatus, message, options?.supportOnly);
           }
+          traceOpenCodeInstallStage('install-returned');
           applyProgress(status);
           const success =
             status.installed && status.state === 'ready' && status.v2Support !== 'required';
@@ -323,6 +327,7 @@ export function createOpenCodeRuntimeActions(
             const installStatusRevision = revision;
             try {
               await api.openCodeRuntime.invalidateStatus();
+              traceOpenCodeInstallStage('invalidate-returned');
               const confirmedRevision = revision;
               if (
                 installStatusRevision === revision &&
@@ -352,7 +357,13 @@ export function createOpenCodeRuntimeActions(
               if (!repairReadySource)
                 void startOptionalStatus(status, confirmedRevision, contextEpoch);
               try {
-                await refreshProviderStatus();
+                traceOpenCodeInstallStage('provider-refresh-started');
+                // The same ready source keeps its models: one read confirms it, retrying only waits.
+                await refreshProviderStatus(repairReadySource ? 1 : undefined);
+                traceOpenCodeInstallStage('provider-refresh-returned');
+              } catch (error) {
+                traceOpenCodeInstallStage('provider-refresh-failed');
+                throw error;
               } finally {
                 if (repairReadySource)
                   void startOptionalStatus(status, confirmedRevision, contextEpoch);
@@ -367,6 +378,7 @@ export function createOpenCodeRuntimeActions(
           if (installInFlight === request) installInFlight = null;
           if (recovery?.install === request && !recovery.continuation) recovery = null;
           if (installEvidence?.install === request) installEvidence = null;
+          traceOpenCodeInstallStage('install-settled');
           finishReplacement();
           // Notify once after the bounded follow-up settles, including failure,
           // so selected projects read the installed runtime after all retries.

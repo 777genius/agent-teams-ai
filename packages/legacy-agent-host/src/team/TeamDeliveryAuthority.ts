@@ -1,15 +1,15 @@
 import { assertGroupOriginal } from '../group-chats/groupDelivery.js';
 import { assertTeamExecutionAllowed, teamExecutionAllowed } from './teamLifecycleAdmission.js';
 import { TeamOwnerError } from './contracts.js';
-import { digest, safeSegment } from './identity.js';
+import { digest, effectId, safeSegment } from './identity.js';
 import { verifiedHumanDirectSuggestionSource, verifiedRetainedHumanDirectSource } from './verifiedHumanDirectSuggestionSource.js';
-import { deliveryIdentity, memberBinding } from './DeliveryRecovery.js';
+import { capturedBinding, deliveryIdentity, memberBinding } from './DeliveryRecovery.js';
 import { readProductCommand } from './commandEntries.js';
 import { formatTeamMessage } from './formatTeamMessage.js';
 import { teamCommandFingerprint } from './teamCommandFingerprint.js';
 import { deliveryFingerprint } from '../runtime/identity.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
-import type { TeamStore, TeamRuntimeBindings } from './ports.js';
+import type { TeamInputPreflight, TeamStore, TeamRuntimeBindings } from './ports.js';
 import type { JsonValue } from '../contracts.js';
 import type { OwnerState } from './ownerState.js';
 import type { TaskRecovery } from './TaskRecovery.js';
@@ -52,6 +52,7 @@ export function createTeamDeliveryAuthority(options: {
   hasRuntimeCapture?(principalId: string, binding: RuntimeMemberBinding): boolean;
   taskRecovery: Pick<TaskRecovery, 'authorizeRetraction' | 'retracting' | 'owns'>;
   taskAuthorityCurrent(receipt: CommandReceipt): boolean;
+  inputPreflight: TeamInputPreflight;
   authorizeRetainedCancellation?(raw: ImmutableDelivery): boolean;
   retractingRetainedDelivery?(raw: ImmutableDelivery): boolean;
   crossTeamSourceAuthority?: ((intent: CapturedCrossTeamIntent) => boolean) | undefined;
@@ -117,6 +118,8 @@ export function createTeamDeliveryAuthority(options: {
     action: 'read' | 'admit' | 'dispatch' | 'control' = 'admit'
   ): boolean {
     return options.store.fenced(() => {
+      // A refusal here is final for a queued input, so a pause of its member must hold it instead.
+      if (action === 'dispatch' && memberPaused(raw.binding)) throw new RuntimeOwnerError('hold');
       try {
         if (
           (action === 'control' || action === 'read') &&
@@ -140,6 +143,17 @@ export function createTeamDeliveryAuthority(options: {
         return false;
       }
     });
+  }
+
+  /** A live edit, Restart or Skip in progress; an unreadable launch says no more than that either. */
+  function memberPaused(binding: RuntimeMemberBinding): boolean {
+    const delivery = options.state().members.find((member) => member.memberId === binding.memberId)?.delivery;
+    if (!delivery || digest(memberBinding(delivery)) !== digest(memberBinding(binding))) return false;
+    try {
+      return options.runtimeBindings?.current(memberBinding(delivery))?.workAllowed === false;
+    } catch {
+      return true;
+    }
   }
 
   function memberAuthorized(
@@ -227,7 +241,7 @@ export function createTeamDeliveryAuthority(options: {
         ) !== intent.content ||
         digest(intent.attachments ?? []) !== digest(receipt.command.payload.attachments ?? []) ||
         !receipt.deliveryBinding ||
-        digest(receipt.deliveryBinding) !== digest(intent.binding) ||
+        digest(receipt.deliveryBinding) !== digest(capturedBinding(intent)) ||
         receipt.authorityRevision !== intent.authorityRevision ||
         receipt.fingerprint !== teamCommandFingerprint(receipt)
       )
@@ -247,6 +261,39 @@ export function createTeamDeliveryAuthority(options: {
     } catch {
       return false;
     }
+  }
+
+  /** Same input addressed to its member's current generation of this launch, or nothing.
+   * An explicit cancellation keeps its own durable record, also when Runtime had already dropped the input; goal inputs and self-nudges have their own continuation. */
+  function transferredDelivery(intent: DeliveryIntent): DeliveryIntent | undefined {
+    const delivery = options.state().members
+      .find((member) => member.memberId === intent.binding.memberId)?.delivery;
+    if (!delivery || delivery.runId !== intent.binding.runId ||
+        delivery.generation === intent.binding.generation) return undefined;
+    const receipt = readProductCommand(options.store, intent.commandId);
+    if (receipt?.phase !== 'completed' || receipt.goal || receipt.workSyncNudge ||
+        options.taskRecovery.retracting(intent) || options.authorizeRetainedCancellation?.(intent)) return undefined;
+    const { runtimeReceipt: _receipt, ...original } = intent;
+    const moved: DeliveryIntent = { ...original, phase: 'pending', binding: structuredClone(delivery),
+      transferredFrom: capturedBinding(intent) };
+    return deliveryAuthorized(moved) && options.inputPreflight(moved) ? moved : undefined;
+  }
+
+  /** The user alone decides whether an interrupted message is worth sending again; Host never repeats it. */
+  function noteUnconfirmed(intent: DeliveryIntent): void {
+    const receipt = readProductCommand(options.store, intent.commandId);
+    if (receipt?.command.operation !== 'message.send' || receipt.group || receipt.crossTeam ||
+        options.state().grants.find((grant) => grant.principalId === receipt.principalId)?.memberName !== 'user')
+      return;
+    const { to, text } = receipt.command.payload, inbox = options.readInbox?.('user') ?? [];
+    const messageId = effectId('delivery-unconfirmed', intent.deliveryId);
+    if (inbox.some((row) => (row as { messageId?: string } | null)?.messageId === messageId)) return;
+    const excerpt = text.length > 200 ? text.slice(0, 200) + '...' : text;
+    options.store.write('../inboxes/user.json', [...inbox, {
+      from: 'system', to: 'user', messageId, timestamp: new Date().toISOString(), read: false,
+      source: 'system_notification', summary: `Delivery to ${to} not confirmed`,
+      text: `${to} restarted before confirming this message. Send it again if it is still needed:\n\n${excerpt}`,
+    }]);
   }
 
   /** Trusted Host-only read, fully fenced on original saved Team/Runtime delivery facts. */
@@ -385,6 +432,13 @@ export function createTeamDeliveryAuthority(options: {
       memberAuthorizedInState(state, binding, 'admit') &&
       runtimeAccessInState(state, grant, binding, 'control'),
     crossTeamOriginalAuthorized,
+    admissible: (intent: DeliveryIntent) =>
+      !options.taskRecovery.retracting(intent) && deliveryAuthorized(intent),
+    transfers: {
+      current: () => options.state().members.flatMap(({ delivery }) => delivery ?? []),
+      transferred: transferredDelivery,
+      unconfirmed: noteUnconfirmed,
+    },
     deliveryAuthorized: (intent: DeliveryIntent) =>
       options.store.fenced(() => deliveryAuthorized(intent)),
   };

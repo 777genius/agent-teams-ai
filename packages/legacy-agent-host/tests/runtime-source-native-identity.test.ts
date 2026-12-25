@@ -20,7 +20,7 @@ import { FileManagementCommandStore } from '../dist/adapters/providers/FileManag
 import { CodexManagementHost } from '../dist/adapters/providers/CodexManagementHost.js';
 import { createCodexMemberProvider } from '../dist/adapters/providers/CodexMemberProvider.js';
 import { RuntimeSourceNativeVersion } from '../dist/adapters/providers/RuntimeSourceNativeVersion.js';
-import { createTestRuntimeSourceIndex } from './fixtures/protected-runtime-source-index.ts';
+import { createTestRuntimeSourceIndex, productionWriter } from './fixtures/protected-runtime-source-index.ts';
 import { PreparedRuntimeSourceSeed } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import type { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { applyLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
@@ -129,7 +129,7 @@ function fixture(t: TestContext, provider: 'codex' | 'claude' | 'opencode' = 'co
     configRevision: 'TEST-config',
     teamScopes: [],
   };
-  const assertWriter = () => lease.assertCurrent();
+  const assertWriter = productionWriter(lease);
   const index = createTestRuntimeSourceIndex(profile, assertWriter),
     store = new FileManagementCommandStore(root);
   const candidate = (

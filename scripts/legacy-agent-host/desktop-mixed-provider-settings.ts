@@ -353,7 +353,17 @@ export async function createMixedProviderSettingsProof(options: {
   const configureMember = async (cdp: UiCdpPort, ui: Controls) => {
     noBusiness();
     const row = '[data-testid="create-team-page"] [data-role="member-row"]:has(input[aria-label="Member 2"])';
-    assert.equal(await cdp.evaluate(`document.querySelector(${desktopJsLiteral(row + ' input[aria-label="Member 2"]')})?.value`), 'carol');
+    // The row can be re-rendered right after the JSON edit; wait on the same deadline as the other reads
+    // and keep proof of whether (and for how long) the value was absent, since a lost value would be a product defect.
+    const memberValue = `document.querySelector(${desktopJsLiteral(row + ' input[aria-label="Member 2"]')})?.value`;
+    const first = await cdp.evaluate(memberValue), missedAt = performance.now();
+    try {
+      await ui.waitRead(`${memberValue}==='carol'`, 'original Member 2 row holds carol');
+    } catch (error) {
+      const rows = await cdp.evaluate(`JSON.stringify([...document.querySelectorAll('[data-testid="create-team-page"] [data-role="member-row"] input')].map(input => [input.getAttribute('aria-label'), input.value]))`);
+      throw new Error(`Member 2 row never held carol (first read ${JSON.stringify(first)}); member-row inputs: ${rows}`, { cause: error });
+    }
+    proof.memberRowAbsentMs = first === 'carol' ? 0 : Math.round(performance.now() - missedAt);
     // Hide the original JSON editor before using the same visible member controls.
     if (await cdp.evaluate(`Boolean(document.querySelector('[data-testid="create-team-page"] .cm-editor'))`)) {
       await ui.scrollTo('[data-testid="create-team-page"] button', 'original member JSON close', 'Hide JSON');

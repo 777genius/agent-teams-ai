@@ -712,7 +712,15 @@ export async function runDesktopF08ReadTimingProof(
     );
     await cdp.evaluate('window.__TEST_f08.watchTarget=null;true');
     await ui.clickSidebar(options.seed.subject, { waitForRenderFrames: true });
-    await ui.waitRead(state(selection), 'source remains readable through original Team controls');
+    try {
+      await ui.waitRead(state(selection), 'source remains readable through original Team controls');
+    } catch (error) {
+      // Passive: "Open team" shows a short refusal code on its button when the read was refused.
+      const refusal = await cdp.evaluate(
+        `document.querySelector('[role="dialog"] button[data-open-team-error]')?.getAttribute('data-open-team-error')??null`
+      ).catch(() => null);
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; Open team refusal: ${JSON.stringify(refusal)}`, { cause: error });
+    }
     await ui.waitRead(
       `(() => {const s=window.__agentTeamsDevStore.getState();return s.selectedTeamData?.tasks.find(t=>t.id===${desktopJsLiteral(options.seed.taskId)})?.comments?.filter(c=>c.text===${desktopJsLiteral(text)}).length===1;})()`,
       'already committed source comment survives late former-target response'

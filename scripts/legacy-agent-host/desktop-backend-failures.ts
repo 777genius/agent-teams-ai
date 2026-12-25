@@ -535,7 +535,8 @@ export function projectDesktopSelectionTargetFailure(value: unknown) {
 }
 
 interface StoppedImportCopy {
-  liveProcess: string; retryMessage: string; outcomeUnknown: string;
+  liveProcess: Record<'generic' | 'teamProcess' | 'appInstance' | 'processTable', string>;
+  retryMessage: string; outcomeUnknown: string;
   held: Record<'unsupported' | 'invalid' | 'sourceChanged' | 'ownerActive' | 'commandUnknown' |
     'sourceUnreadable' | 'paused' | 'unknown', string>;
 }
@@ -566,7 +567,7 @@ export function projectHistoryScheduleImportFailure(body: unknown) {
     if (body.includes(copy.held[key])) matches.add('import:' + reason);
   }
   for (const [text, message] of [
-    [copy.liveProcess, 'import:native-custody-unverified'],
+    ...Object.values(copy.liveProcess).map((text) => [text, 'import:native-custody-unverified'] as const),
     [copy.retryMessage, 'retry-original-import'],
     ['Team context changed. Reopen Schedule.', 'context-changed'],
     ['Team context changed. Reopen Launch.', 'context-changed'],

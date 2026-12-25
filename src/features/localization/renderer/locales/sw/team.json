@@ -83,6 +83,7 @@
         "action": "Tupa ujumbe uliopo foleni",
         "alreadyDelivered": "Hakuna kilichotupwa: ujumbe huo ulikuwa tayari umewasilishwa kwa \"{{member}}\".",
         "cancelLabel": "Ghairi",
+        "changed": "Foleni ilibadilika kabla ujumbe haujaondolewa. Funga hii, angalia foleni, kisha jaribu tena.",
         "confirmLabel": "Tupa",
         "count": "{{count}} kwenye foleni",
         "count_few": "{{count}} kwenye foleni",
@@ -99,6 +100,7 @@
         "okLabel": "Sawa",
         "remaining": "Umetupa {{discarded}}. Bado kwenye foleni: {{remaining}}.",
         "resultTitle": "Ujumbe uliopo foleni",
+        "taskNote": "Arifa za kukabidhi kazi zinazosubiri kwenye foleni pia huondolewa; kazi zenyewe hubaki kwenye ubao.",
         "title": "Tupa ujumbe uliopo foleni",
         "tooltip": "Tupa ujumbe uliopo foleni wa mwanachama huyu"
       }
@@ -284,6 +286,25 @@
       "name": "Jina"
     },
     "leadTeamRelaunchWarning": "Kuhifadhi kutasimamisha na kuzindua upya timu nzima ili kutumia modeli au effort mpya ya kiongozi. Kila wakala ataanza mazungumzo mapya. Kazi na ujumbe kwenye ubao zitabaki.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "Kuhifadhi kutaanzisha upya mwenzako huyu wa timu ili kutumia mabadiliko ya jukumu, mtiririko wa kazi, kutengana kwa worktree, mtoa huduma, modeli, juhudi, au ufikiaji wa MCP.",
     "displayedRuntimeHint": "Kwenye kadi ya mshiriki: {{runtime}}. Mipangilio iliyohifadhiwa ni tofauti.",
     "useDisplayedRuntime": "Tumia mipangilio ya kadi",
@@ -1604,12 +1625,20 @@
       "description": "Weka mtiririko wa uzinduzi ukilenga njia ya mradi na ufungue hii tu unapotaka udhibiti wa ziada."
     },
     "hostResume": {
-      "waiting": "Mwanatimu mmoja bado anasimamishwa. Utaweza kuzindua baada ya sekunde chache.",
-      "stuck": "Mwanatimu mmoja anachukua muda mrefu sana kusimama. Timu itaanza upya, bila mazungumzo yake ya awali.",
+      "waiting": "Mwanachama bado anasimama. Zindua sasa, timu itaendelea mara tu atakaposimama.",
+      "stuck": "Kusimamisha hakukukamilika. Jaribu tena kusimamisha, au anza upya kabisa.",
       "unavailable": "Hakuna mazungumzo ya awali ya timu. Timu itaanza upya.",
       "edited": "Umebadilisha mipangilio, kwa hiyo timu itaanza upya, bila mazungumzo yake ya awali.",
       "membersFailed": "Baadhi ya wanachama wa timu hawakuanza. Kagua uchunguzi wa uzinduzi wa timu.",
-      "stillStarting": "Timu bado inaanza. Zindua tena ili kuangalia hali yake."
+      "stillStarting": "Timu bado inaanza. Zindua tena ili kuangalia hali yake.",
+      "continuing": "Mazungumzo ya awali yataendelea.",
+      "startFresh": "Anza upya kabisa",
+      "queued": "Tunasubiri kusimama, kisha tunaendelea",
+      "retryStop": "Jaribu tena kusimamisha",
+      "waitingEdited": "Mwanachama bado anasimama. Ulibadilisha mipangilio, kwa hivyo akisimama timu itaanza upya bila mazungumzo ya awali.",
+      "waitingFresh": "Mwanachama bado anasimama. Zindua sasa, timu itaanza upya mara tu atakaposimama.",
+      "queuedFresh": "Tunasubiri kusimama, kisha tunaanza upya",
+      "queueDropped": "Hakuna kilichoanza: uzinduzi umebadilika kutoka kuendeleza mazungumzo hadi kuanza upya. Soma maelezo hapo juu kisha zindua tena."
     }
   },
   "teamImport": {
@@ -1758,6 +1787,11 @@
       "emptyTasks": "Hakuna kazi iliyopakiwa inayolingana na mwonekano huu.",
       "openTeam": "Fungua {{name}}",
       "refresh": "Onyesha upya"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2755,6 +2789,7 @@
     "actions": {
       "openDashboard": "Fungua Dashibodi",
       "openTeam": "Fungua timu",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Ghairi"
     },
     "membersJson": {
@@ -3471,7 +3506,12 @@
     "retryConfirm": "Jaribu tena",
     "retryCancel": "Funga",
     "outcomeUnknown": "Haikuweza kuthibitisha kama timu imehamishiwa Host. Hakuna kilichozinduliwa. Fungua Zindua tena ili kuangalia.",
-    "liveProcess": "Timu hii bado haiwezi kuhamishiwa Host: huenda uendeshaji wake wa awali bado unaendelea, dirisha lingine la Agent Teams huenda liko wazi, au michakato inayoendelea haikuweza kukaguliwa. Subiri timu imalize, funga madirisha mengine ya programu, kisha uizindue tena.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Timu hii bado haiwezi kuhamishiwa Host: huenda uendeshaji wake wa awali bado unaendelea, dirisha lingine la Agent Teams huenda liko wazi, au michakato inayoendelea haikuweza kukaguliwa. Subiri timu imalize, funga madirisha mengine ya programu, kisha uizindue tena.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Timu hii haiwezi kuhamishiwa Host kwa sababu baadhi ya data zake bado hazitumiki. Faili za timu hazibadiliki.",
       "invalid": "Timu hii haiwezi kuhamishiwa Host kwa sababu baadhi ya faili zake zimeharibika au hazijakamilika. Faili za timu hazibadiliki.",
@@ -3481,6 +3521,8 @@
       "sourceUnreadable": "Faili za timu hazikuweza kusomwa. Hakikisha zinafikika, kisha ufungue Zindua tena.",
       "paused": "Kuhamisha timu hii kwenda Host kumesitishwa. Fungua Zindua tena ili kuangalia hali yake.",
       "unknown": "Hitilafu fulani imetokea wakati wa kuhamisha timu hii kwenda Host. Faili za timu hazibadiliki. Fungua Zindua tena ili kujaribu tena."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

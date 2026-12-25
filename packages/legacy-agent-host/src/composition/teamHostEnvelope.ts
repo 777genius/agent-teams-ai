@@ -389,7 +389,10 @@ function projectTeamHostReadNow(
   if (operation === 'lookup') {
     const project = projects!.review.lookup(target, input.commandId);
     const receipt = project === undefined ? connection.lookup(input.commandId) : project;
-    return { ok: true, value: receipt ? boundProductCommandReceipt(receipt) : null };
+    if (!receipt) return { ok: true, value: null };
+    const transferredBinding = project === undefined && connection.transferredBinding(input.commandId);
+    return { ok: true, value: { ...(boundProductCommandReceipt(receipt) as Record<string, JsonValue>),
+      ...(transferredBinding ? { transferredBinding: { ...transferredBinding } } : {}) } };
   }
   if (operation === 'listTasks') {
     if (input.payload && typeof input.payload === 'object' && 'inventory' in input.payload) {

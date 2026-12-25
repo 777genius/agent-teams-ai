@@ -243,7 +243,12 @@ export async function runDesktopNativeQuitMode(
       const hosts = table.filter(row =>
         row.pgid === Number(record(options.evidence.app).processGroup) &&
         command(row.pid) === `${String(paths.node)} ${String(paths.hostEntry)}`);
-      assert.equal(hosts.length, 1, 'same-profile original Host transport present');
+      if (hosts.length !== 1) {
+        // Passive diagnostic: every Host launcher candidate (argv only, no environment) and the app group.
+        const rows = table.map(row => ({ pid: row.pid, ppid: row.ppid, pgid: row.pgid, text: command(row.pid).slice(0, 200) }))
+          .filter(row => row.pgid === Number(record(options.evidence.app).processGroup) || row.text.includes('cli.js'));
+        assert.fail(`same-profile original Host transport present: found ${hosts.length}; app pgid ${String(record(options.evidence.app).processGroup)}; census ${JSON.stringify(rows.slice(0, 40))}`);
+      }
       assert.equal(table.filter(row => row.ppid === hosts[0]!.pid).length, 0,
         'no native child allocated during cold readback');
     }

@@ -83,6 +83,7 @@
         "action": "Buang mesej dalam baris gilir",
         "alreadyDelivered": "Tiada apa-apa dibuang: mesej itu sudah dihantar kepada \"{{member}}\".",
         "cancelLabel": "Batal",
+        "changed": "Baris gilir berubah sebelum mesej dapat dibuang. Tutup ini, semak baris gilir, kemudian cuba lagi.",
         "confirmLabel": "Buang",
         "count": "{{count}} dalam baris gilir",
         "count_few": "{{count}} dalam baris gilir",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} dibuang. Masih dalam baris gilir: {{remaining}}.",
         "resultTitle": "Mesej dalam baris gilir",
+        "taskNote": "Notis tugasan tugas yang menunggu dalam baris gilir turut dibuang; tugas itu sendiri kekal pada papan.",
         "title": "Buang mesej dalam baris gilir",
         "tooltip": "Buang mesej dalam baris gilir ahli ini"
       }
@@ -284,6 +286,25 @@
       "name": "Nama"
     },
     "leadTeamRelaunchWarning": "Menyimpan akan menghentikan dan melancarkan semula seluruh pasukan untuk menggunakan model atau effort baharu ketua. Setiap ejen memulakan perbualan baharu. Tugasan dan mesej pada papan dikekalkan.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "Menyimpan akan memulakan semula rakan pasukan ini untuk menerapkan perubahan peranan, aliran kerja, pengasingan worktree, pembekal, model, usaha, atau akses MCP.",
     "displayedRuntimeHint": "Pada kad ahli: {{runtime}}. Tetapan yang disimpan berbeza.",
     "useDisplayedRuntime": "Gunakan tetapan daripada kad",
@@ -1602,12 +1623,20 @@
       "description": "Kekalkan aliran pelancaran fokus pada laluan projek dan kembangkan ini hanya apabila anda mahukan kawalan tambahan."
     },
     "hostResume": {
-      "waiting": "Seorang ahli pasukan masih berhenti. Anda boleh mula dalam beberapa saat.",
-      "stuck": "Seorang ahli pasukan mengambil masa terlalu lama untuk berhenti. Pasukan akan bermula semula, tanpa perbualan sebelumnya.",
+      "waiting": "Seorang ahli masih sedang berhenti. Lancarkan sekarang, pasukan akan bersambung sebaik ia berhenti.",
+      "stuck": "Penghentian tidak selesai. Cuba hentikan semula, atau mula dari awal.",
       "unavailable": "Tiada perbualan pasukan sebelumnya. Pasukan akan bermula semula.",
       "edited": "Anda telah menukar tetapan, jadi pasukan akan bermula semula, tanpa perbualan sebelumnya.",
       "membersFailed": "Sesetengah ahli pasukan gagal bermula. Semak diagnostik pelancaran pasukan.",
-      "stillStarting": "Pasukan masih bermula. Lancarkan semula untuk menyemak statusnya."
+      "stillStarting": "Pasukan masih bermula. Lancarkan semula untuk menyemak statusnya.",
+      "continuing": "Perbualan sebelumnya akan diteruskan.",
+      "startFresh": "Mula dari awal",
+      "queued": "Menunggu berhenti, kemudian sambung",
+      "retryStop": "Cuba henti semula",
+      "waitingEdited": "Seorang ahli masih sedang berhenti. Anda menukar tetapan, jadi selepas berhenti pasukan akan bermula semula tanpa perbualan sebelumnya.",
+      "waitingFresh": "Seorang ahli masih sedang berhenti. Lancarkan sekarang, pasukan akan bermula semula sebaik ia berhenti.",
+      "queuedFresh": "Menunggu berhenti, kemudian mula semula",
+      "queueDropped": "Tiada apa dimulakan: pelancaran bertukar daripada menyambung perbualan kepada permulaan baharu. Baca nota di atas dan lancarkan semula."
     }
   },
   "teamImport": {
@@ -1756,6 +1785,11 @@
       "emptyTasks": "Tiada tugasan yang dimuatkan sepadan dengan paparan ini.",
       "openTeam": "Buka {{name}}",
       "refresh": "Segar semula"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2753,6 +2787,7 @@
     "actions": {
       "openDashboard": "Buka Papan Pemuka",
       "openTeam": "Buka pasukan",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Batal"
     },
     "membersJson": {
@@ -3469,7 +3504,12 @@
     "retryConfirm": "Cuba lagi",
     "retryCancel": "Tutup",
     "outcomeUnknown": "Tidak dapat mengesahkan sama ada pasukan telah dipindahkan ke Host. Tiada apa-apa yang dilancarkan. Buka Lancarkan sekali lagi untuk menyemak.",
-    "liveProcess": "Pasukan ini belum boleh dipindahkan ke Host: larian sebelumnya mungkin masih aktif, tetingkap Agent Teams lain mungkin terbuka, atau proses yang sedang berjalan tidak dapat disemak. Tunggu sehingga pasukan selesai, tutup tetingkap aplikasi lain, kemudian lancarkan semula.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Pasukan ini belum boleh dipindahkan ke Host: larian sebelumnya mungkin masih aktif, tetingkap Agent Teams lain mungkin terbuka, atau proses yang sedang berjalan tidak dapat disemak. Tunggu sehingga pasukan selesai, tutup tetingkap aplikasi lain, kemudian lancarkan semula.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Pasukan ini tidak boleh dipindahkan ke Host kerana sebahagian datanya belum disokong. Fail pasukan kekal tidak berubah.",
       "invalid": "Pasukan ini tidak boleh dipindahkan ke Host kerana sesetengah failnya rosak atau tidak lengkap. Fail pasukan kekal tidak berubah.",
@@ -3479,6 +3519,8 @@
       "sourceUnreadable": "Fail pasukan tidak dapat dibaca. Pastikan fail boleh diakses, kemudian buka Lancarkan sekali lagi.",
       "paused": "Pemindahan pasukan ini ke Host dijeda. Buka Lancarkan sekali lagi untuk menyemak keadaannya.",
       "unknown": "Berlaku masalah semasa memindahkan pasukan ini ke Host. Fail pasukan kekal tidak berubah. Buka Lancarkan sekali lagi untuk mencuba semula."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

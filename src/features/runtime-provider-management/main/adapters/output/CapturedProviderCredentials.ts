@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { managementValue } from './capturedManagementCatalog';
+import { CapturedCredentialActionUnsupported } from './capturedProviderFailure';
 
 import type { ProviderCredentialReceipt } from '@agent-teams/legacy-agent-host/management/contracts';
 import type { CapturedProviderManagement } from '@features/agent-backend/main';
@@ -103,7 +104,7 @@ export class CapturedProviderCredentials {
         selection.authMethodIndex != null ||
         (selection.authOptionId != null && selection.authOptionId !== 'api:native'))
     )
-      throw new Error('This OpenCode V2 credential action is unavailable');
+      throw new CapturedCredentialActionUnsupported(input.kind === 'credential.forget');
     let commandId: string = randomUUID();
     const retained = pending.receipt !== null;
     if (retained)

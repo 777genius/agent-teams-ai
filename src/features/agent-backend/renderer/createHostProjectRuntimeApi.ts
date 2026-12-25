@@ -1,12 +1,18 @@
-import { isHostUnavailableBinding, isHostUnavailableError } from '../contracts/connections';
+import {
+  isHostLaunchStartingError,
+  isHostUnavailableBinding,
+  isHostUnavailableError,
+} from '../contracts/connections';
 import { hostLaunchRunId } from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../contracts/teamSelection';
 
 import { observeConnections } from './coalesceConnectionReads';
+import { START_WAIT_MS } from './createHostTeamLifecycle';
 import { HostTeamOperationError } from './createHostTeamMutations';
 import { captureHostProjectFamily } from './hostProjectBindings';
 import { readHostLaunchConfiguration } from './readHostLaunchConfiguration';
-import { readHostPagedSnapshot } from './readHostPagedSnapshot';
+import { HostTeamReadUnavailableError, readHostPagedSnapshot } from './readHostPagedSnapshot';
+import { withLaunchStartingText } from './withLaunchStartingText';
 
 import type { BackendConnectionSnapshot } from '../contracts/connections';
 import type { AgentBackendApi } from '../contracts/operations';
@@ -27,6 +33,15 @@ export function createHostProjectRuntimeApi(options: {
     error.message = 'Host runtime state unavailable (not-dispatched)';
     return error;
   };
+  /**
+   * One Team's runtime that cannot be read right now (busy, hold, shutting down, a stale read) is
+   * that Team's unknown state. Only a refusal or a changed context fails the whole answer.
+   */
+  const isUnreadableRuntime = (error: unknown) =>
+    error instanceof HostTeamReadUnavailableError ||
+    (error instanceof HostTeamOperationError &&
+      error.code !== 'forbidden' &&
+      error.code !== 'context-changed');
   const check = (current: () => boolean) => {
     if (!current()) throw new HostTeamOperationError('context-changed', 'not-dispatched');
   };
@@ -119,6 +134,58 @@ export function createHostProjectRuntimeApi(options: {
       throw unavailable();
     return false;
   }
+  /**
+   * Running Teams plus the Teams whose runtime could not be read right now. An unreadable Team is
+   * unknown on its own: it is neither running nor stopped, and never hides the other Teams.
+   */
+  async function aliveStates(): Promise<{ alive: string[]; unknown: string[] }> {
+    const current = options.captureScope(),
+      snapshot = await catalog(current, true, true);
+    const observations = new Map<string, Awaited<ReturnType<typeof observe>>>();
+    const unreadable = new Map<string, unknown>();
+    // A stopped Host has no readable runtime: its teams are not reported as running.
+    for (const binding of snapshot.bindings)
+      if (!isHostUnavailableBinding(binding))
+        try {
+          observations.set(binding.handle.handleId, await observe(binding, current));
+        } catch (error) {
+          if (!isUnreadableRuntime(error)) throw error;
+          unreadable.set(binding.handle.handleId, error);
+        }
+    const latest: BackendConnectionSnapshot = await catalog(current, true),
+      running: string[] = [],
+      unknown: string[] = [];
+    if (latest.state !== snapshot.state)
+      throw new HostTeamOperationError('unavailable', 'not-dispatched');
+    for (const binding of snapshot.bindings) {
+      const key = hostTeamSelectionKey(binding.handle.handleId);
+      let family: ReturnType<typeof captureHostProjectFamily>;
+      try {
+        family = captureHostProjectFamily(snapshot, key);
+      } catch (error) {
+        if (isHostUnavailableError(error)) continue;
+        throw error;
+      }
+      family.assertSame(latest);
+      try {
+        const states = family.targets.map((target) => {
+          const selected = observations.get(target.handle.handleId);
+          if (!selected) {
+            // Rethrow the original read failure unchanged; its type is unknown by design.
+            const failure: unknown = unreadable.get(target.handle.handleId) ?? unavailable();
+            throw failure;
+          }
+          selected.assertCurrent();
+          return selected.state;
+        });
+        if (alive(states)) running.push(key);
+      } catch (error) {
+        if (!isUnreadableRuntime(error)) throw error;
+        unknown.push(key);
+      }
+    }
+    return { alive: running, unknown };
+  }
   return {
     async processAlive(key: string): Promise<boolean> {
       const original = await captured(key);
@@ -131,31 +198,54 @@ export function createHostProjectRuntimeApi(options: {
       if (original.observations.every((entry) => !entry.state))
         throw new HostTeamOperationError('unsupported', 'not-dispatched');
       let effectStarted = false;
+      // One wait budget for the whole user Stop, however many project Teams it covers.
+      const deadlineMs = Date.now() + START_WAIT_MS;
       for (const { connection } of original.observations)
         options.readOrder.invalidateReads(connection.handle.handleId);
       try {
+        // Every project passes once before any project waits for a starting member.
+        const phases: { settle(): Promise<void> }[] = [];
         for (const { connection, state } of original.observations) {
           if (!state) continue;
           try {
             original.family.assertSame(await catalog(original.current));
             effectStarted ||= state.launch.members.some((member) => member.generation !== null);
-            await options.lifecycle.stopCaptured(
+            const stop = options.lifecycle.captureStopPhases(
               connection,
               structuredClone(state.launch),
-              original.current
+              original.current,
+              { waitForStart: true, deadlineMs }
             );
+            phases.push(stop);
+            await stop.pass();
           } catch (error) {
             failures.push(error);
           }
         }
+        // Every project replays against the same deadline, so one slow project never spends it all.
+        const settled = await Promise.all(
+          phases.map((stop) =>
+            stop.settle().then(
+              () => undefined,
+              (error: unknown) => ({ error })
+            )
+          )
+        );
+        for (const outcome of settled) if (outcome) failures.push(outcome.error);
         original.family.assertSame(await catalog(original.current));
         if (failures.length) throw failures[0];
       } catch (error) {
         if (!effectStarted) throw error;
-        throw new HostTeamOperationError(
-          error instanceof HostTeamOperationError ? error.code : 'stop-unconfirmed',
-          'unknown',
-          error instanceof HostTeamOperationError ? error.commandId : undefined
+        // A launch still starting outranks every other failure, including a changed catalog.
+        const reported = failures.find(isHostLaunchStartingError) ?? error;
+        const code =
+          reported instanceof HostTeamOperationError ? reported.code : 'stop-unconfirmed';
+        throw withLaunchStartingText(
+          new HostTeamOperationError(
+            code,
+            'unknown',
+            reported instanceof HostTeamOperationError ? reported.commandId : undefined
+          )
         );
       } finally {
         if (original.current())
@@ -163,37 +253,12 @@ export function createHostProjectRuntimeApi(options: {
             options.readOrder.invalidateReads(connection.handle.handleId);
       }
     },
+    aliveStates,
+    /** Strict form: any unreadable Team makes the whole answer unavailable. */
     async aliveList(): Promise<string[]> {
-      const current = options.captureScope(),
-        snapshot = await catalog(current, true, true);
-      const observations = new Map<string, Awaited<ReturnType<typeof observe>>>();
-      // A stopped Host has no readable runtime: its teams are not reported as running.
-      for (const binding of snapshot.bindings)
-        if (!isHostUnavailableBinding(binding))
-          observations.set(binding.handle.handleId, await observe(binding, current));
-      const latest: BackendConnectionSnapshot = await catalog(current, true),
-        result: string[] = [];
-      if (latest.state !== snapshot.state)
-        throw new HostTeamOperationError('unavailable', 'not-dispatched');
-      for (const binding of snapshot.bindings) {
-        const key = hostTeamSelectionKey(binding.handle.handleId);
-        let family: ReturnType<typeof captureHostProjectFamily>;
-        try {
-          family = captureHostProjectFamily(snapshot, key);
-        } catch (error) {
-          if (isHostUnavailableError(error)) continue;
-          throw error;
-        }
-        family.assertSame(latest);
-        const states = family.targets.map((target) => {
-          const selected = observations.get(target.handle.handleId);
-          if (!selected) throw new HostTeamOperationError('runtime-unavailable', 'not-dispatched');
-          selected.assertCurrent();
-          return selected.state;
-        });
-        if (alive(states)) result.push(key);
-      }
-      return result;
+      const states = await aliveStates();
+      if (states.unknown.length) throw unavailable();
+      return states.alive;
     },
     async getTeamAgentRuntime(key: string): Promise<TeamAgentRuntimeSnapshot> {
       const original = await captured(key);

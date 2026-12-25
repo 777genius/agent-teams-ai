@@ -83,6 +83,7 @@
         "action": "قطار میں موجود پیغامات مسترد کریں",
         "alreadyDelivered": "کچھ بھی حذف نہیں ہوا: یہ پیغامات پہلے ہی \"{{member}}\" کو پہنچا دیے گئے تھے۔",
         "cancelLabel": "منسوخ کریں",
+        "changed": "پیغامات ہٹانے سے پہلے قطار بدل گئی۔ اسے بند کریں، قطار دیکھیں اور دوبارہ کوشش کریں۔",
         "confirmLabel": "مسترد کریں",
         "count": "{{count}} قطار میں",
         "count_few": "{{count}} قطار میں",
@@ -99,6 +100,7 @@
         "okLabel": "ٹھیک ہے",
         "remaining": "{{discarded}} مسترد ہوئے۔ اب بھی قطار میں: {{remaining}}۔",
         "resultTitle": "قطار کے پیغامات",
+        "taskNote": "قطار میں منتظر ٹاسک تفویض کی اطلاعات بھی ہٹا دی جاتی ہیں؛ ٹاسک خود بورڈ پر رہتے ہیں۔",
         "title": "قطار کے پیغامات مسترد کریں",
         "tooltip": "اس رکن کے قطار میں موجود پیغامات مسترد کریں"
       }
@@ -284,6 +286,25 @@
       "name": "نام"
     },
     "leadTeamRelaunchWarning": "محفوظ کرنے پر لیڈ کا نیا ماڈل یا effort لاگو کرنے کے لیے پوری ٹیم رک کر دوبارہ شروع ہوگی۔ ہر ایجنٹ نئی گفتگو شروع کرے گا۔ بورڈ پر موجود کام اور پیغامات برقرار رہیں گے۔",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "محفوظ کرنے سے اس ٹیم کا دوبارہ اطلاق ہو جائے گا کہ وہ کردار، کارکردگی، کاملیت علیحدگی، فراہم کرنے والا، ماڈل، کوشش یا کام کرے۔ MCP رسائی تبدیل.",
     "displayedRuntimeHint": "رکن کے کارڈ میں: {{runtime}}۔ محفوظ کردہ ترتیبات مختلف ہیں۔",
     "useDisplayedRuntime": "کارڈ کی ترتیبات استعمال کریں",
@@ -1602,12 +1623,20 @@
       "description": "لانچ بہاؤ کو منصوبے کے راستے پر مرکوز رکھیں اور صرف اس وقت توسیع کریں جب آپ اضافی کنٹرول چاہتے ہیں۔"
     },
     "hostResume": {
-      "waiting": "ٹیم کا ایک رکن ابھی رک رہا ہے۔ آپ چند سیکنڈ میں لانچ کر سکیں گے۔",
-      "stuck": "ٹیم کے ایک رکن کو رکنے میں بہت زیادہ وقت لگ رہا ہے۔ ٹیم اپنی پچھلی گفتگو کے بغیر نئے سرے سے شروع ہوگی۔",
+      "waiting": "ایک رکن ابھی رک رہا ہے۔ ابھی لانچ کریں، رکتے ہی ٹیم جاری رہے گی۔",
+      "stuck": "روکنا مکمل نہیں ہوا۔ دوبارہ روکنے کی کوشش کریں یا نئے سرے سے شروع کریں۔",
       "unavailable": "ٹیم کی کوئی پچھلی گفتگو نہیں ہے۔ ٹیم نئے سرے سے شروع ہوگی۔",
       "edited": "آپ نے ترتیبات بدل دی ہیں، اس لیے ٹیم اپنی پچھلی گفتگو کے بغیر نئے سرے سے شروع ہوگی۔",
       "membersFailed": "ٹیم کے کچھ ارکان شروع نہیں ہو سکے۔ ٹیم لانچ کی تشخیص دیکھیں۔",
-      "stillStarting": "ٹیم ابھی شروع ہو رہی ہے۔ اس کی حالت جانچنے کے لیے دوبارہ لانچ کریں۔"
+      "stillStarting": "ٹیم ابھی شروع ہو رہی ہے۔ اس کی حالت جانچنے کے لیے دوبارہ لانچ کریں۔",
+      "continuing": "پچھلی گفتگو جاری رہے گی۔",
+      "startFresh": "نئے سرے سے شروع کریں",
+      "queued": "رکنے کا انتظار، پھر جاری",
+      "retryStop": "روکنے کی دوبارہ کوشش",
+      "waitingEdited": "ایک رکن ابھی رک رہا ہے۔ آپ نے ترتیبات بدلی ہیں، اس لیے رکنے کے بعد ٹیم پچھلی گفتگو کے بغیر نئے سرے سے شروع ہوگی۔",
+      "waitingFresh": "ایک رکن ابھی رک رہا ہے۔ ابھی لانچ کریں، رکتے ہی ٹیم نئے سرے سے شروع ہوگی۔",
+      "queuedFresh": "رکنے کا انتظار، پھر نئے سرے سے",
+      "queueDropped": "کچھ شروع نہیں ہوا: لانچ گفتگو جاری رکھنے سے نئے سرے سے شروع کرنے میں بدل گیا۔ اوپر کا نوٹ دیکھیں اور دوبارہ لانچ کریں۔"
     }
   },
   "teamImport": {
@@ -1756,6 +1785,11 @@
       "emptyTasks": "اس منظر سے مطابقت رکھنے والا کوئی لوڈ شدہ ٹاسک نہیں۔",
       "openTeam": "{{name}} کھولیں",
       "refresh": "تازہ کریں"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2753,6 +2787,7 @@
     "actions": {
       "openDashboard": "ڈاک بورڈ کھولیں",
       "openTeam": "کھولیں",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "منسوخ"
     },
     "membersJson": {
@@ -3469,7 +3504,12 @@
     "retryConfirm": "دوبارہ کوشش کریں",
     "retryCancel": "بند کریں",
     "outcomeUnknown": "تصدیق نہیں ہو سکی کہ ٹیم Host پر منتقل ہوئی یا نہیں۔ کچھ بھی لانچ نہیں کیا گیا۔ جانچنے کے لیے لانچ دوبارہ کھولیں۔",
-    "liveProcess": "اس ٹیم کو ابھی Host پر منتقل نہیں کیا جا سکتا: ہو سکتا ہے اس کا پچھلا رن ابھی فعال ہو، Agent Teams کی کوئی اور ونڈو کھلی ہو، یا چلنے والے پروسیس جانچے نہ جا سکے ہوں۔ ٹیم کے مکمل ہونے کا انتظار کریں، ایپ کی دوسری ونڈوز بند کریں، پھر اسے دوبارہ لانچ کریں۔",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "اس ٹیم کو ابھی Host پر منتقل نہیں کیا جا سکتا: ہو سکتا ہے اس کا پچھلا رن ابھی فعال ہو، Agent Teams کی کوئی اور ونڈو کھلی ہو، یا چلنے والے پروسیس جانچے نہ جا سکے ہوں۔ ٹیم کے مکمل ہونے کا انتظار کریں، ایپ کی دوسری ونڈوز بند کریں، پھر اسے دوبارہ لانچ کریں۔",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "اس ٹیم کو Host پر منتقل نہیں کیا جا سکتا کیونکہ اس کا کچھ ڈیٹا ابھی سپورٹ نہیں ہوتا۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔",
       "invalid": "اس ٹیم کو Host پر منتقل نہیں کیا جا سکتا کیونکہ اس کی کچھ فائلیں خراب یا نامکمل ہیں۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔",
@@ -3479,6 +3519,8 @@
       "sourceUnreadable": "ٹیم کی فائلیں پڑھی نہیں جا سکیں۔ یقینی بنائیں کہ وہ قابل رسائی ہیں، پھر لانچ دوبارہ کھولیں۔",
       "paused": "اس ٹیم کو Host پر منتقل کرنے کا عمل موقوف ہے۔ اس کی حالت جانچنے کے لیے لانچ دوبارہ کھولیں۔",
       "unknown": "اس ٹیم کو Host پر منتقل کرتے وقت کچھ غلط ہو گیا۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔ دوبارہ کوشش کرنے کے لیے لانچ دوبارہ کھولیں۔"
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

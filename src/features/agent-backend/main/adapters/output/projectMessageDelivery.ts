@@ -28,7 +28,8 @@ export function projectMessageDelivery(
   )
     throw new Error('Wrong original message command');
   const binding = row(source.binding),
-    delivery = row(source.deliveryBinding);
+    // An unsent message follows its member to the generation that replaced the original one.
+    delivery = row(source.transferredBinding ?? source.deliveryBinding);
   for (const key of ['backendId', 'teamId', 'teamName'] as const)
     if (identity(binding[key]) !== identity(delivery[key]))
       throw new Error('Wrong original message delivery binding');

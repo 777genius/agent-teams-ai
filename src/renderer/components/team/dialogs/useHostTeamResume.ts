@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import { useStore } from '@renderer/store';
 
@@ -24,7 +25,7 @@ export type HostTeamLaunchPlan = 'pending' | 'blocked' | 'fresh' | 'resume';
 
 /** Re-read cadence while a stopping member has not released its newest checkpoint yet. */
 const HOST_CHECKPOINT_WAIT_POLL_MS = 2_000;
-/** After this the stop is treated as stuck and Launch may start without the saved history. */
+/** After this the stop is treated as stuck; the user may retry it or start with a clean slate. */
 export const HOST_CHECKPOINT_WAIT_LIMIT_MS = 60_000;
 /** Consecutive failed re-reads tolerated inside the wait limit before Launch stays blocked. */
 const HOST_CHECKPOINT_WAIT_READ_ATTEMPTS = 3;
@@ -48,6 +49,8 @@ export const HOST_LAUNCH_NOTICES = {
   waiting: 'launch.hostResume.waiting',
   stuck: 'launch.hostResume.stuck',
   unavailable: 'launch.hostResume.unavailable',
+  waitingEdited: 'launch.hostResume.waitingEdited',
+  waitingFresh: 'launch.hostResume.waitingFresh',
   edited: 'launch.hostResume.edited',
 } as const;
 
@@ -67,12 +70,28 @@ export interface HostTeamLaunchDecision {
   notice: HostLaunchNotice | null;
 }
 
+/** A resume click passes the provider block only after its checks ended; an admitted restore has none. */
+export function resumeAwaitsChecks(input: {
+  plan: HostTeamLaunchPlan;
+  committed: boolean;
+  prepareState: string;
+  selectionReady: boolean;
+}): boolean {
+  return (
+    input.plan === 'resume' &&
+    !input.committed &&
+    (!input.selectionReady || input.prepareState === 'idle' || input.prepareState === 'loading')
+  );
+}
+
 export function decideHostTeamLaunchPlan(input: {
   visible: boolean;
   settled: boolean;
   readFailed: boolean;
   continuation: HostCheckpointContinuation | undefined;
   committed: boolean;
+  /** The user asked for a clean slate instead of the previous conversation. */
+  startFresh: boolean;
   refused: boolean;
   /** The stop did not finish within the wait limit. */
   waitExpired: boolean;
@@ -89,12 +108,24 @@ export function decideHostTeamLaunchPlan(input: {
   // No launch history: the ordinary launch.
   if (!input.continuation) return decide('fresh');
   if (input.committed) return decide('resume');
+  // A launch of any kind needs the stopping teammate released; the Host refuses it before that.
+  // After the limit the previous conversation is never dropped silently: Launch stays blocked with
+  // the reason until the stop is retried, or the user chooses a clean slate.
+  if (input.continuation.kind === 'wait' && !input.refused) {
+    if (!input.waitExpired)
+      return decide(
+        'pending',
+        input.startFresh
+          ? HOST_LAUNCH_NOTICES.waitingFresh
+          : input.changed && input.hydrated
+            ? HOST_LAUNCH_NOTICES.waitingEdited
+            : HOST_LAUNCH_NOTICES.waiting
+      );
+    if (!input.startFresh) return decide('blocked', HOST_LAUNCH_NOTICES.stuck);
+  }
+  if (input.startFresh) return decide('fresh');
   // The refusal itself is reported as the launch error.
   if (input.refused) return decide('fresh');
-  if (input.continuation.kind === 'wait')
-    return input.waitExpired
-      ? decide('fresh', HOST_LAUNCH_NOTICES.stuck)
-      : decide('pending', HOST_LAUNCH_NOTICES.waiting);
   if (input.continuation.kind === 'unavailable')
     return decide('fresh', HOST_LAUNCH_NOTICES.unavailable);
   if (!input.hydrated) return decide('pending');
@@ -113,6 +144,7 @@ export function useHostTeamResume(input: {
   teamName: string;
   projectPath?: string;
 }) {
+  const { t } = useAppTranslation('team');
   const context = useStore((state) =>
     JSON.stringify([
       state.activeContextId,
@@ -139,10 +171,16 @@ export function useHostTeamResume(input: {
   const [readError, setReadError] = useState<string | null>(null);
   const [refusedScope, setRefusedScope] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [startFreshScope, setStartFreshScope] = useState<string | null>(null);
   const baseline = useRef<{ scope: string; signature: string } | null>(null);
   const busy = useRef<ReturnType<typeof createHostTeamResume> | null>(null);
   // The plan derives from the form in render; fresh preflight follows its committed value.
-  const [committedPlan, setCommittedPlan] = useState<HostTeamLaunchPlan>('pending');
+  const [committedPlan, setCommittedPlan] = useState<HostTeamLaunchPlan | 'admitted'>('pending');
+  const commitPlan = useCallback(
+    (plan: HostTeamLaunchPlan, admitted: boolean) =>
+      setCommittedPlan(plan === 'resume' && admitted ? 'admitted' : plan),
+    []
+  );
   const waitSince = useRef<{ scope: string; at: number } | null>(null);
   const waitFailures = useRef(0);
   const [waitTick, setWaitTick] = useState(0);
@@ -155,6 +193,7 @@ export function useHostTeamResume(input: {
     baseline.current = null;
     setObservation(null);
     setSubmitted(false);
+    setRetryingScope(null);
     setReadError(null);
     setSettledScope(null);
     setRefusedScope(null);
@@ -249,10 +288,36 @@ export function useHostTeamResume(input: {
     return () => clearTimeout(timer);
   }, [waiting, active, scope, waitTick]);
 
+  /** Stops the team again, then waits for the release from the start. */
+  const [retryingScope, setRetryingScope] = useState<string | null>(null);
+  const retrying = retryingScope === scope;
+  const retryStop = useCallback(async () => {
+    if (retryingScope === scope) return;
+    setRetryingScope(scope);
+    let failure: unknown;
+    try {
+      await api.teams.stop(input.teamName);
+    } catch (error) {
+      failure = error;
+    }
+    // Another team or dialog session took over meanwhile: nothing of this retry belongs to it.
+    if (latestScope.current !== scope) return;
+    // A failed Stop is reported, and the wait still starts over: the team may be stopping anyway.
+    waitSince.current = null;
+    waitFailures.current = 0;
+    setWaitOutcome(null);
+    setRetryingScope(null);
+    if (failure !== undefined)
+      throw failure instanceof Error ? failure : new Error('Team stop failed.');
+  }, [input.teamName, retryingScope, scope]);
+
   return {
+    retryStop,
     canFreshPreflight: !visible || committedPlan === 'fresh',
-    /** Stable: the dialog commits each rendered plan so fresh preflight follows it. */
-    commitPlan: setCommittedPlan,
+    /** Providers are checked for a fresh launch and for a resume that is not admitted yet. */
+    canPreflight: !visible || committedPlan === 'fresh' || committedPlan === 'resume',
+    /** Stable: the dialog commits each rendered plan so preflight follows it. */
+    commitPlan,
     error: visible && settled ? readError : null,
     qualify(form: {
       hydrated: boolean;
@@ -276,6 +341,7 @@ export function useHostTeamResume(input: {
         readFailed: Boolean(readError),
         continuation,
         committed,
+        startFresh: startFreshScope === scope,
         refused,
         waitExpired,
         hydrated: form.hydrated,
@@ -338,6 +404,47 @@ export function useHostTeamResume(input: {
         submit,
         plan,
         notice,
+        /** A stopping teammate has not released its checkpoint yet; a click waits for it. */
+        waiting:
+          plan === 'pending' &&
+          (notice === HOST_LAUNCH_NOTICES.waiting ||
+            notice === HOST_LAUNCH_NOTICES.waitingEdited ||
+            notice === HOST_LAUNCH_NOTICES.waitingFresh),
+        /**
+         * A queued resume passes the same provider block as a click: only after its checks ended,
+         * never before them. An admitted restore is just queried and has no checks of its own.
+         */
+        awaitsChecks: (prepareState: string, selectionReady: boolean) =>
+          resumeAwaitsChecks({ plan, committed, prepareState, selectionReady }),
+        /**
+         * Why a queued click was dropped, when the dialog's own reason would mislead: a plan that
+         * changed under it is explained by the note beside the button (nothing else for a stuck
+         * stop), never reported as an edited form or a failed provider.
+         */
+        dropMessage: (reason: string): string | undefined =>
+          plan === 'blocked'
+            ? ''
+            : reason === 'draft-changed' && plan === 'fresh' && notice !== null
+              ? t('launch.hostResume.queueDropped')
+              : undefined,
+        /** What a click made now will do once the wait is over; a queued click is kept only while it holds. */
+        continues: plan === 'resume' || notice === HOST_LAUNCH_NOTICES.waiting,
+        queuedLabel:
+          notice === HOST_LAUNCH_NOTICES.waiting
+            ? ('launch.hostResume.queued' as const)
+            : ('launch.hostResume.queuedFresh' as const),
+        retryStop,
+        retrying,
+        /** There is a previous conversation the user may leave behind. */
+        continuable: Boolean(
+          active &&
+          continuation &&
+          continuation.kind !== 'unavailable' &&
+          !committed &&
+          (continuation.kind === 'wait' || !changed)
+        ),
+        startFresh: startFreshScope === scope,
+        setStartFresh: (value: boolean) => setStartFreshScope(value ? scope : null),
         /** An admitted restore: Launch only queries its status from now on. */
         admitted: plan === 'resume' && committed,
         selected: plan === 'resume',

@@ -87,6 +87,10 @@ export function validateStoppedImportAction(value: unknown): StoppedTeamImportAc
     throw new TypeError('invalid');
   return { teamName: input.teamName, action: input.action as StoppedTeamImportAction['action'] };
 }
+/** The snapshot named a short race with a source change; nothing was published. */
+const isSourceChangedHold = (error: unknown): boolean =>
+  (error as { code?: unknown; reason?: unknown } | null)?.code === 'hold' &&
+  (error as { reason?: unknown }).reason === 'source-changed';
 /** Original detached publication only. No source mutation, native adoption or Launch effect. */
 export async function importStoppedLegacyTeam(options: {
   feature: DesktopBackendFeature;
@@ -236,12 +240,15 @@ export async function importStoppedLegacyTeam(options: {
       reason:
         error instanceof LegacyStoppedImportHold
           ? error.reason
-          : error instanceof TypeError
-            ? 'invalid'
-            : effect
-              ? 'unknown'
-              : 'held',
+          : isSourceChangedHold(error)
+            ? 'source-changed'
+            : error instanceof TypeError
+              ? 'invalid'
+              : effect
+                ? 'unknown'
+                : 'held',
       outcome: effect ? 'unknown' : 'not-dispatched',
+      ...(error instanceof LegacyStoppedImportHold && error.detail ? { detail: error.detail } : {}),
     };
   }
 }

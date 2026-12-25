@@ -83,6 +83,7 @@
         "action": "Buang pesan dalam antrean",
         "alreadyDelivered": "Tidak ada yang dibuang: pesan tersebut sudah terkirim ke \"{{member}}\".",
         "cancelLabel": "Batal",
+        "changed": "Antrean berubah sebelum pesan sempat dibuang. Tutup ini, periksa antrean, lalu coba lagi.",
         "confirmLabel": "Buang",
         "count": "{{count}} dalam antrean",
         "count_few": "{{count}} dalam antrean",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} dibuang. Masih dalam antrean: {{remaining}}.",
         "resultTitle": "Pesan dalam antrean",
+        "taskNote": "Pemberitahuan penugasan tugas yang menunggu di antrean juga dibuang; tugasnya sendiri tetap ada di papan.",
         "title": "Buang pesan dalam antrean",
         "tooltip": "Buang pesan dalam antrean anggota ini"
       }
@@ -284,6 +286,25 @@
       "name": "Nama"
     },
     "leadTeamRelaunchWarning": "Menyimpan akan menghentikan dan meluncurkan ulang seluruh tim untuk menerapkan model atau effort baru lead. Setiap agen memulai percakapan baru. Tugas dan pesan di papan tetap tersimpan.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "Menyimpan akan menghidupkan ulang rekan satu tim ini untuk menerapkan peran, alur kerja, isolasi worktree, penyedia, model, usaha, atau MCP Akses berubah.",
     "displayedRuntimeHint": "Di kartu anggota: {{runtime}}. Pengaturan tersimpan berbeda.",
     "useDisplayedRuntime": "Gunakan pengaturan dari kartu",
@@ -1602,12 +1623,20 @@
       "description": "Menjaga aliran peluncuran fokus pada jalur projek dan hanya memperluas ini ketika Anda ingin ekstra kontrol."
     },
     "hostResume": {
-      "waiting": "Seorang anggota tim masih berhenti. Anda bisa memulai dalam beberapa detik.",
-      "stuck": "Seorang anggota tim terlalu lama berhenti. Tim akan mulai dari awal, tanpa percakapan sebelumnya.",
+      "waiting": "Seorang anggota masih berhenti. Luncurkan sekarang, tim akan lanjut begitu ia berhenti.",
+      "stuck": "Penghentian belum selesai. Coba hentikan lagi, atau mulai dari awal.",
       "unavailable": "Tidak ada percakapan tim sebelumnya. Tim akan mulai dari awal.",
       "edited": "Anda mengubah pengaturan, jadi tim akan mulai dari awal, tanpa percakapan sebelumnya.",
       "membersFailed": "Beberapa anggota tim gagal dimulai. Tinjau diagnostik peluncuran tim.",
-      "stillStarting": "Tim masih dimulai. Luncurkan lagi untuk memeriksa statusnya."
+      "stillStarting": "Tim masih dimulai. Luncurkan lagi untuk memeriksa statusnya.",
+      "continuing": "Percakapan sebelumnya akan dilanjutkan.",
+      "startFresh": "Mulai dari awal",
+      "queued": "Menunggu berhenti, lalu lanjut",
+      "retryStop": "Coba hentikan lagi",
+      "waitingEdited": "Seorang anggota masih berhenti. Anda mengubah pengaturan, jadi setelah berhenti tim akan mulai dari awal tanpa percakapan sebelumnya.",
+      "waitingFresh": "Seorang anggota masih berhenti. Luncurkan sekarang, tim akan mulai dari awal begitu ia berhenti.",
+      "queuedFresh": "Menunggu berhenti, lalu mulai dari awal",
+      "queueDropped": "Tidak ada yang dimulai: peluncuran berubah dari melanjutkan percakapan menjadi mulai dari awal. Baca catatan di atas lalu luncurkan lagi."
     }
   },
   "teamImport": {
@@ -1756,6 +1785,11 @@
       "emptyTasks": "Tidak ada tugas yang dimuat yang cocok dengan tampilan ini.",
       "openTeam": "Buka {{name}}",
       "refresh": "Segarkan"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2753,6 +2787,7 @@
     "actions": {
       "openDashboard": "Buka Dashboard",
       "openTeam": "Buka tim",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Batal"
     },
     "membersJson": {
@@ -3469,7 +3504,12 @@
     "retryConfirm": "Coba lagi",
     "retryCancel": "Tutup",
     "outcomeUnknown": "Tidak dapat memastikan apakah tim sudah dipindahkan ke Host. Tidak ada yang diluncurkan. Buka Luncurkan lagi untuk memeriksa.",
-    "liveProcess": "Tim ini belum dapat dipindahkan ke Host: proses sebelumnya mungkin masih aktif, jendela Agent Teams lain mungkin terbuka, atau proses yang berjalan tidak dapat diperiksa. Tunggu hingga tim selesai, tutup jendela aplikasi lainnya, lalu luncurkan lagi.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Tim ini belum dapat dipindahkan ke Host: proses sebelumnya mungkin masih aktif, jendela Agent Teams lain mungkin terbuka, atau proses yang berjalan tidak dapat diperiksa. Tunggu hingga tim selesai, tutup jendela aplikasi lainnya, lalu luncurkan lagi.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Tim ini tidak dapat dipindahkan ke Host karena sebagian datanya belum didukung. File tim tidak berubah.",
       "invalid": "Tim ini tidak dapat dipindahkan ke Host karena beberapa filenya rusak atau tidak lengkap. File tim tidak berubah.",
@@ -3479,6 +3519,8 @@
       "sourceUnreadable": "File tim tidak dapat dibaca. Pastikan file dapat diakses, lalu buka Luncurkan lagi.",
       "paused": "Pemindahan tim ini ke Host dijeda. Buka Luncurkan lagi untuk memeriksa statusnya.",
       "unknown": "Terjadi masalah saat memindahkan tim ini ke Host. File tim tidak berubah. Buka Luncurkan lagi untuk mencoba ulang."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

@@ -83,6 +83,7 @@
         "action": "Kuyruktaki mesajları sil",
         "alreadyDelivered": "Hiçbir şey silinmedi: bu mesajlar \"{{member}}\" üyesine zaten teslim edilmişti.",
         "cancelLabel": "İptal",
+        "changed": "Mesajlar silinemeden kuyruk değişti. Bunu kapatıp kuyruğu kontrol edin ve tekrar deneyin.",
         "confirmLabel": "Sil",
         "count": "kuyrukta {{count}}",
         "count_few": "kuyrukta {{count}}",
@@ -99,6 +100,7 @@
         "okLabel": "Tamam",
         "remaining": "{{discarded}} silindi. Kuyrukta kalan: {{remaining}}.",
         "resultTitle": "Kuyruktaki mesajlar",
+        "taskNote": "Kuyrukta bekleyen görev atama bildirimleri de silinir; görevlerin kendisi panoda kalır.",
         "title": "Kuyruktaki mesajları sil",
         "tooltip": "Bu üyenin kuyruktaki mesajlarını sil"
       }
@@ -284,6 +286,25 @@
       "name": "Ad"
     },
     "leadTeamRelaunchWarning": "Kaydetmek, liderin yeni modelini veya effort ayarını uygulamak için tüm ekibi durdurup yeniden başlatır. Her ajan yeni bir konuşma başlatır. Panodaki görevler ve mesajlar korunur.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "Kaydetme; rol, iş akışı, worktree yalıtımı, sağlayıcı, model, çaba veya MCP erişim değişikliklerini uygulamak için bu takım arkadaşını yeniden başlatacak.",
     "displayedRuntimeHint": "Üye kartında: {{runtime}}. Kayıtlı ayarlar farklı.",
     "useDisplayedRuntime": "Karttaki ayarları kullan",
@@ -1602,12 +1623,20 @@
       "description": "Başlatma akışını proje yoluna odaklı tutun ve yalnızca ekstra kontrol istediğinizde bunu genişletin."
     },
     "hostResume": {
-      "waiting": "Bir ekip üyesi hâlâ duruyor. Birkaç saniye içinde başlatabilirsiniz.",
-      "stuck": "Bir ekip üyesinin durması çok uzun sürüyor. Ekip önceki konuşması olmadan baştan başlayacak.",
+      "waiting": "Bir üye hâlâ duruyor. Şimdi başlatın, durur durmaz ekip devam edecek.",
+      "stuck": "Durdurma tamamlanmadı. Durdurmayı yeniden deneyin veya temiz bir sayfayla başlayın.",
       "unavailable": "Ekibin önceki konuşması yok. Ekip baştan başlayacak.",
       "edited": "Ayarları değiştirdiniz, bu yüzden ekip önceki konuşması olmadan baştan başlayacak.",
       "membersFailed": "Bazı ekip üyeleri başlatılamadı. Ekip başlatma tanılamasını inceleyin.",
-      "stillStarting": "Ekip hâlâ başlatılıyor. Durumunu kontrol etmek için yeniden başlatın."
+      "stillStarting": "Ekip hâlâ başlatılıyor. Durumunu kontrol etmek için yeniden başlatın.",
+      "continuing": "Önceki konuşmaya devam edilecek.",
+      "startFresh": "Temiz bir sayfayla başla",
+      "queued": "Durmasını bekleyip devam edeceğiz",
+      "retryStop": "Durdurmayı yeniden dene",
+      "waitingEdited": "Bir üye hâlâ duruyor. Ayarları değiştirdiniz, bu yüzden durduktan sonra ekip önceki konuşma olmadan baştan başlayacak.",
+      "waitingFresh": "Bir üye hâlâ duruyor. Şimdi başlatın, durur durmaz ekip baştan başlayacak.",
+      "queuedFresh": "Durmasını bekleyip baştan başlayacağız",
+      "queueDropped": "Hiçbir şey başlatılmadı: başlatma, konuşmaya devam etmekten temiz bir başlangıca dönüştü. Yukarıdaki nota bakıp yeniden başlatın."
     }
   },
   "teamImport": {
@@ -1756,6 +1785,11 @@
       "emptyTasks": "Bu görünüme uyan yüklenmiş görev yok.",
       "openTeam": "{{name}} aç",
       "refresh": "Yenile"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -2753,6 +2787,7 @@
     "actions": {
       "openDashboard": "Panoyu Aç",
       "openTeam": "Ekibi aç",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "İptal"
     },
     "membersJson": {
@@ -3469,7 +3504,12 @@
     "retryConfirm": "Tekrar dene",
     "retryCancel": "Kapat",
     "outcomeUnknown": "Ekibin Host'a taşınıp taşınmadığı doğrulanamadı. Hiçbir şey başlatılmadı. Kontrol etmek için Başlat'ı yeniden açın.",
-    "liveProcess": "Bu ekip henüz Host'a taşınamıyor: önceki çalışması hâlâ etkin olabilir, başka bir Agent Teams penceresi açık olabilir veya çalışan işlemler kontrol edilemedi. Ekibin bitirmesini bekleyin, diğer uygulama pencerelerini kapatın ve ardından ekibi yeniden başlatın.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Bu ekip henüz Host'a taşınamıyor: önceki çalışması hâlâ etkin olabilir, başka bir Agent Teams penceresi açık olabilir veya çalışan işlemler kontrol edilemedi. Ekibin bitirmesini bekleyin, diğer uygulama pencerelerini kapatın ve ardından ekibi yeniden başlatın.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Bu ekip Host'a taşınamıyor çünkü bazı verileri henüz desteklenmiyor. Ekibin dosyaları değişmeden kalır.",
       "invalid": "Bu ekip Host'a taşınamıyor çünkü bazı dosyaları hasarlı veya eksik. Ekibin dosyaları değişmeden kalır.",
@@ -3479,6 +3519,8 @@
       "sourceUnreadable": "Ekibin dosyaları okunamadı. Erişilebilir olduklarından emin olun, ardından Başlat'ı yeniden açın.",
       "paused": "Bu ekibin Host'a taşınması duraklatıldı. Durumunu kontrol etmek için Başlat'ı yeniden açın.",
       "unknown": "Bu ekip Host'a taşınırken bir sorun oluştu. Ekibin dosyaları değişmeden kalır. Yeniden denemek için Başlat'ı tekrar açın."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

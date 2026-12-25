@@ -27,11 +27,38 @@ interface StoppedTeamLaunchOptions {
   memberSettingsDraft?: MemberSettingsRelaunchDraft;
 }
 
-/** Host mode never launches a legacy team with the legacy runtime; these holds explain the way out. */
-export const LEGACY_TEAM_RUNNING_HOLD_MESSAGE =
-  'This team is still running in the legacy runtime. Stop it, then launch it again to move it to Host, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.';
-export const LEGACY_TEAM_MEMBER_SETTINGS_HOLD_MESSAGE =
-  "Member settings of a legacy team can't be changed before it is moved to Host. Launch the team once to move it to Host, then change its settings again, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.";
+/**
+ * Host mode never launches a legacy team with the legacy runtime; these holds explain the way out.
+ * Texts are read at throw time so they follow the current app language.
+ */
+const LAUNCH_HOLD = {
+  title: () => getAppTranslator('team')('stoppedImport.launchHold.title'),
+  close: () => getAppTranslator('team')('stoppedImport.launchHold.close'),
+  legacyRunning: () => getAppTranslator('team')('stoppedImport.launchHold.legacyRunning'),
+  legacyMemberSettings: () =>
+    getAppTranslator('team')('stoppedImport.launchHold.legacyMemberSettings'),
+  configurationUnavailable: () =>
+    getAppTranslator('team')('stoppedImport.launchHold.configurationUnavailable'),
+  contextChangedLaunch: () =>
+    getAppTranslator('team')('stoppedImport.launchHold.contextChangedLaunch'),
+  contextChangedSchedule: () =>
+    getAppTranslator('team')('stoppedImport.launchHold.contextChangedSchedule'),
+  contextChangedRecover: () =>
+    getAppTranslator('team')('stoppedImport.launchHold.contextChangedRecover'),
+  hostContextUnavailable: () =>
+    getAppTranslator('team')('stoppedImport.launchHold.hostContextUnavailable'),
+  importUnavailableHere: () =>
+    getAppTranslator('team')('stoppedImport.launchHold.importUnavailableHere'),
+  selectionUnavailable: () =>
+    getAppTranslator('team')('stoppedImport.launchHold.selectionUnavailable'),
+  importUnavailable: () => getAppTranslator('team')('stoppedImport.launchHold.importUnavailable'),
+  scheduleStateUnavailable: () =>
+    getAppTranslator('team')('stoppedImport.launchHold.scheduleStateUnavailable'),
+} as const;
+const launchHoldText = (key: keyof typeof LAUNCH_HOLD): string => LAUNCH_HOLD[key]();
+export const legacyTeamRunningHoldMessage = (): string => launchHoldText('legacyRunning');
+export const legacyTeamMemberSettingsHoldMessage = (): string =>
+  launchHoldText('legacyMemberSettings');
 
 type StoppedImportHoldReason = Extract<StoppedTeamImportResult, { ok: false }>['reason'];
 const HELD_MESSAGE_KEYS = {
@@ -40,8 +67,8 @@ const HELD_MESSAGE_KEYS = {
   'source-changed': 'stoppedImport.held.sourceChanged',
   'owner-active': 'stoppedImport.held.ownerActive',
   'command-unknown': 'stoppedImport.held.commandUnknown',
-  // One text for a running team process, another app window, or an unreadable process table.
-  'native-custody-unverified': 'stoppedImport.liveProcess',
+  // The specific text by detail is chosen in stoppedImportHoldMessage; this is the generic one.
+  'native-custody-unverified': 'stoppedImport.liveProcess.generic',
   'source-unreadable': 'stoppedImport.held.sourceUnreadable',
   // Pending comment notifications settle on their own; the move is retried later.
   'delivery-unknown': 'stoppedImport.held.paused',
@@ -49,9 +76,27 @@ const HELD_MESSAGE_KEYS = {
   unknown: 'stoppedImport.held.unknown',
 } as const satisfies Record<StoppedImportHoldReason, string>;
 
+const LIVE_PROCESS_KEYS = {
+  'team-process': 'stoppedImport.liveProcess.teamProcess',
+  'app-instance': 'stoppedImport.liveProcess.appInstance',
+  'process-table': 'stoppedImport.liveProcess.processTable',
+} as const;
+/** Refusals that retrying cannot fix; the team can only be created again with the same settings. */
+const PERMANENT_HOLD_REASONS: ReadonlySet<StoppedImportHoldReason> = new Set([
+  'invalid',
+  'source-unreadable',
+]);
+
 /** Plain-language reason a legacy team was not moved to Host; internal codes stay in diagnostics. */
-export function stoppedImportHoldMessage(reason: StoppedImportHoldReason): string {
-  return getAppTranslator('team')(HELD_MESSAGE_KEYS[reason] ?? HELD_MESSAGE_KEYS.unknown);
+export function stoppedImportHoldMessage(
+  reason: StoppedImportHoldReason,
+  detail?: keyof typeof LIVE_PROCESS_KEYS
+): string {
+  const key =
+    reason === 'native-custody-unverified' && detail
+      ? LIVE_PROCESS_KEYS[detail]
+      : (HELD_MESSAGE_KEYS[reason] ?? HELD_MESSAGE_KEYS.unknown);
+  return getAppTranslator('team')(key);
 }
 
 export function resolveLaunchDialogMembers(
@@ -65,7 +110,46 @@ export function resolveLaunchDialogMembers(
   }));
 }
 
-export class StoppedTeamLaunchHold extends Error {}
+export class StoppedTeamLaunchHold extends Error {
+  constructor(
+    message: string,
+    /** Retrying cannot help; the team can be created again with the same settings. */
+    readonly recreatable = false
+  ) {
+    super(message);
+  }
+}
+
+/** A short race with a timer or a file change settles on its own; ask again before bothering the user. */
+const QUIET_RETRY_REASONS: ReadonlySet<StoppedImportHoldReason> = new Set([
+  'source-changed',
+  'owner-active',
+]);
+const QUIET_RETRY_ATTEMPTS = 5;
+const QUIET_RETRY_DELAY_MS = 2000;
+
+/**
+ * Prepare, repeating a full new prepare (all checks again) while the refusal is a nothing-sent race.
+ * An unknown outcome is never repeated: the original operation has to be read first.
+ */
+async function prepareStoppedImport(teamName: string, current: () => boolean) {
+  const prepare = () => api.agentBackend.stoppedImport!({ teamName, action: 'prepare' });
+  let result = await prepare();
+  for (
+    let attempt = 0;
+    attempt < QUIET_RETRY_ATTEMPTS &&
+    !result.ok &&
+    result.outcome === 'not-dispatched' &&
+    QUIET_RETRY_REASONS.has(result.reason) &&
+    current();
+    attempt++
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, QUIET_RETRY_DELAY_MS));
+    if (!current()) break;
+    result = await prepare();
+  }
+  return result;
+}
 
 async function loadImportedDialog(teamName: string, projectPath: string) {
   try {
@@ -77,9 +161,7 @@ async function loadImportedDialog(teamName: string, projectPath: string) {
       projectPath: data.config.projectPath ?? projectPath,
     };
   } catch {
-    throw new StoppedTeamLaunchHold(
-      'Imported Team configuration is unavailable. Reopen Launch to query the original import.'
-    );
+    throw new StoppedTeamLaunchHold(launchHoldText('configurationUnavailable'));
   }
 }
 /** Original list dialog hydration, including its draft fallback, with import refusal kept visible. */
@@ -87,12 +169,13 @@ export async function loadExistingTeamLaunchDialog(
   teamName: string,
   projectPath: string,
   mode: TeamLaunchDialogMode,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  recreate?: () => void
 ) {
   const epoch = captureContextScopedRequestEpoch();
   const current = () => !signal?.aborted && isContextScopedRequestEpochCurrent(epoch);
   const check = () => {
-    if (!current()) throw new StoppedTeamLaunchHold('Team context changed. Reopen Launch.');
+    if (!current()) throw new StoppedTeamLaunchHold(launchHoldText('contextChangedLaunch'));
   };
   const qualify = async (target: {
     teamName: string;
@@ -170,7 +253,7 @@ export async function loadExistingTeamLaunchDialog(
       projectPath: data.config.projectPath ?? projectPath,
     });
   } catch (error) {
-    if (!signal?.aborted) showStoppedTeamLaunchHold(error);
+    if (!signal?.aborted) showStoppedTeamLaunchHold(error, recreate);
     return null;
   }
 }
@@ -189,21 +272,19 @@ export async function stoppedTeamLaunchSelection(
   try {
     state = await api.agentBackend.getConnections();
   } catch {
-    throw new StoppedTeamLaunchHold(
-      'Captured Host context is unavailable. Reopen Launch to query the original import.'
-    );
+    throw new StoppedTeamLaunchHold(launchHoldText('hostContextUnavailable'));
   }
-  if (!current()) throw new StoppedTeamLaunchHold('Team context changed. Reopen Launch.');
+  if (!current()) throw new StoppedTeamLaunchHold(launchHoldText('contextChangedLaunch'));
   if (state.state === 'unconfigured') return teamName;
   // Host mode: only a stopped legacy team can move to Host. The legacy runtime is never started.
-  if (isAlive) throw new StoppedTeamLaunchHold(LEGACY_TEAM_RUNNING_HOLD_MESSAGE);
+  if (isAlive) throw new StoppedTeamLaunchHold(legacyTeamRunningHoldMessage());
   if (options.memberSettingsDraft)
-    throw new StoppedTeamLaunchHold(LEGACY_TEAM_MEMBER_SETTINGS_HOLD_MESSAGE);
+    throw new StoppedTeamLaunchHold(legacyTeamMemberSettingsHoldMessage());
   if (!api.agentBackend.stoppedImport)
-    throw new StoppedTeamLaunchHold('Stopped Team import is unavailable in this context.');
+    throw new StoppedTeamLaunchHold(launchHoldText('importUnavailableHere'));
   let result;
   try {
-    result = await api.agentBackend.stoppedImport({ teamName, action: 'prepare' });
+    result = await prepareStoppedImport(teamName, current);
     if (
       !result.ok &&
       result.reason === 'held' &&
@@ -223,23 +304,42 @@ export async function stoppedTeamLaunchSelection(
   } catch {
     throw new StoppedTeamLaunchHold(getAppTranslator('team')('stoppedImport.outcomeUnknown'));
   }
-  if (!current())
+  if (!current()) throw new StoppedTeamLaunchHold(launchHoldText('contextChangedRecover'));
+  if (!result.ok)
     throw new StoppedTeamLaunchHold(
-      'Team context changed. Reopen Launch to recover the original import.'
+      stoppedImportHoldMessage(result.reason, result.detail),
+      result.outcome === 'not-dispatched' && PERMANENT_HOLD_REASONS.has(result.reason)
     );
-  if (!result.ok) throw new StoppedTeamLaunchHold(stoppedImportHoldMessage(result.reason));
   try {
     parseHostTeamSelectionKey(result.selection);
   } catch {
-    throw new StoppedTeamLaunchHold('Imported Team selection is unavailable.');
+    throw new StoppedTeamLaunchHold(launchHoldText('selectionUnavailable'));
   }
   return result.selection;
 }
-export function showStoppedTeamLaunchHold(error: unknown): void {
+/**
+ * Explains why the team was not moved. With `recreate` a permanent refusal also offers to create the
+ * team again with the same settings (tasks and messages stay in the old team).
+ */
+export function showStoppedTeamLaunchHold(error: unknown, recreate?: () => void): void {
+  const message = error instanceof Error ? error.message : launchHoldText('importUnavailable');
+  if (error instanceof StoppedTeamLaunchHold && error.recreatable && recreate) {
+    const t = getAppTranslator('team');
+    void confirm({
+      title: launchHoldText('title'),
+      message: `${message} ${t('stoppedImport.recreateNote')}`,
+      confirmLabel: t('stoppedImport.recreateConfirm'),
+      cancelLabel: launchHoldText('close'),
+      variant: 'danger',
+    }).then((accepted) => {
+      if (accepted) recreate();
+    });
+    return;
+  }
   void confirm({
-    title: 'Team Launch unavailable',
-    message: error instanceof Error ? error.message : 'Stopped Team import is unavailable.',
-    confirmLabel: 'Close',
+    title: launchHoldText('title'),
+    message,
+    confirmLabel: launchHoldText('close'),
     variant: 'danger',
   });
 }
@@ -254,7 +354,7 @@ export async function stoppedTeamScheduleSelection(
   const epoch = captureContextScopedRequestEpoch();
   const current = () => !signal?.aborted && isContextScopedRequestEpochCurrent(epoch);
   const check = () => {
-    if (!current()) throw new StoppedTeamLaunchHold('Team context changed. Reopen Schedule.');
+    if (!current()) throw new StoppedTeamLaunchHold(launchHoldText('contextChangedSchedule'));
   };
   if (action === 'lookup') {
     const result = await api.agentBackend.stoppedImport?.({ teamName, action });
@@ -267,7 +367,7 @@ export async function stoppedTeamScheduleSelection(
   try {
     const data = await api.teams.getData(teamName, { includeMemberBranches: false });
     if (typeof data.isAlive !== 'boolean')
-      throw new StoppedTeamLaunchHold('Stopped team state is unavailable. Reopen Schedule.');
+      throw new StoppedTeamLaunchHold(launchHoldText('scheduleStateUnavailable'));
     alive = data.isAlive;
   } catch (error) {
     if (!(error instanceof Error && error.message.includes('TEAM_DRAFT'))) throw error;

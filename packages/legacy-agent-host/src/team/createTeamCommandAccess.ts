@@ -5,6 +5,7 @@ import { pageOwnerKanban } from './pageOwnerKanban.js';
 import { pageOwnerSnapshot } from './pageOwnerSnapshot.js';
 import { createTeamReadQueries } from './createTeamReadQueries.js';
 import { lookupCapturedTeamCommand } from './captureCommandSelection.js';
+import { lookupOwnedProductCommand } from './commandEntries.js';
 import { lookupEvidenceCause } from './lookupEvidenceCause.js';
 import { ordinarySubagentAllowed } from './ordinarySubagentPolicy.js';
 import { lookupRetainedTaskStartCause } from './lookupRetainedTaskStartCause.js';
@@ -352,6 +353,17 @@ export function createTeamProductAccess(options: {
     });
   }
 
+  /** Where an unsent message went after its member's generation was replaced; the receipt stays original. */
+  function transferredBinding(principalId: string, commandId: string) {
+    return options.store.fenced(() => {
+      options.authorize(principalId, 'read');
+      const original = lookupOwnedProductCommand(options.store, principalId, commandId);
+      if (original?.command.operation !== 'message.send') return undefined;
+      const intent = options.store.read<DeliveryIntent>(`outbox/${original.effects.deliveryId}.json`);
+      return intent?.transferredFrom ? structuredClone(intent.binding) : undefined;
+    });
+  }
+
   function readTaskInputCause(principalId: string, raw: ImmutableDelivery) {
     return options.withReadAuthority(principalId, () =>
       lookupRetainedTaskStartCause({
@@ -415,6 +427,7 @@ export function createTeamProductAccess(options: {
       ) => options.execute(principalId, command, prepare, nudge),
       lookup: (commandId: string, expected?: TeamCommand) =>
         lookupCommand(principalId, commandId, expected),
+      transferredBinding: (commandId: string) => transferredBinding(principalId, commandId),
       getTask: (taskId: string) => options.getTask(principalId, taskId),
       readTaskPage: (taskId: string, cursor?: string) =>
         options.store.fenced(() => {

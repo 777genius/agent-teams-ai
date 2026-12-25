@@ -4,6 +4,7 @@ import { useAppTranslation } from '@features/localization/renderer';
 import { TeamDisplayLabel } from '@features/team-project-context/renderer';
 import { api } from '@renderer/api';
 import { confirm } from '@renderer/components/common/ConfirmDialog';
+import { describeHostTeamOperationError } from '@renderer/components/team/dialogs/hostTeamOperationErrorMessage';
 import { ParticipantAvatar } from '@renderer/components/team/ParticipantAvatar';
 import { CARD_BG, CARD_BORDER_STYLE, CARD_ICON_MUTED } from '@renderer/constants/cssVariables';
 import { getTeamColorSet, getThemedBadge } from '@renderer/constants/teamColors';
@@ -102,10 +103,10 @@ export const PendingRepliesBlock = memo(function PendingRepliesBlock({
         }
         const confirmed = await confirm({
           title: t('activity.pendingReplies.discardQueued.title'),
-          message: t('activity.pendingReplies.discardQueued.message', {
+          message: `${t('activity.pendingReplies.discardQueued.message', {
             count: queuedCount,
             member: memberName,
-          }),
+          })} ${t('activity.pendingReplies.discardQueued.taskNote')}`,
           confirmLabel: t('activity.pendingReplies.discardQueued.confirmLabel'),
           cancelLabel: t('activity.pendingReplies.discardQueued.cancelLabel'),
           variant: 'danger',
@@ -145,9 +146,12 @@ export const PendingRepliesBlock = memo(function PendingRepliesBlock({
         void confirm({
           title: t('activity.pendingReplies.discardQueued.failedTitle'),
           message:
-            err instanceof Error
+            describeHostTeamOperationError(t, err, {
+              conflict: t('activity.pendingReplies.discardQueued.changed'),
+            }) ??
+            (err instanceof Error
               ? err.message
-              : t('activity.pendingReplies.discardQueued.failedFallbackMessage'),
+              : t('activity.pendingReplies.discardQueued.failedFallbackMessage')),
           confirmLabel: t('activity.pendingReplies.discardQueued.okLabel'),
           variant: 'danger',
         });

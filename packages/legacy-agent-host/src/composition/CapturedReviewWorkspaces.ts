@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { digest, safeSegment } from '../team/identity.js';
 import { teamCommandPath, validateCommandEntry } from '../team/commandEntries.js';
-import { deliveryIdentity } from '../team/DeliveryRecovery.js';
+import { capturedBinding, deliveryIdentity } from '../team/DeliveryRecovery.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import type { FileChangeSummary } from '@agent-teams/task-change-ledger/contracts';
@@ -233,8 +233,9 @@ export function resolveCapturedReviewWorkspaces(options: {
       throw new Error('Captured owner command mismatch');
     if (command.command.operation !== 'message.send') {
       const obligations = read(join(ownerRoot, commandPath.replace('commands/', 'task-obligations/')));
+      const original = digest(deliveryIdentity({ ...outbox, binding: capturedBinding(outbox) }));
       if (!Array.isArray(obligations.deliveries) || obligations.fingerprint !== command.fingerprint ||
-        obligations.deliveries.filter(value => digest(deliveryIdentity(value as DeliveryIntent)) === digest(deliveryIdentity(outbox))).length !== 1)
+        obligations.deliveries.filter(value => digest(deliveryIdentity(value as DeliveryIntent)) === original).length !== 1)
         throw new Error('Captured Task notification mismatch');
     }
     if (cause.taskId !== undefined) {
