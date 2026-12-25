@@ -303,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "টিম চলাকালীন এই পরিবর্তন নেওয়া যায় না। টিম বন্ধ করুন, পরিবর্তন করুন, তারপর আবার চালু করুন।",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },

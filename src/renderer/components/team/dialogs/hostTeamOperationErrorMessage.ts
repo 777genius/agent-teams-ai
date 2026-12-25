@@ -8,6 +8,7 @@ type TeamTranslator = TFunction<TranslationNamespace, undefined>;
 /** The text that explains a refused Host team operation, by the code the Host sent. */
 const HOST_TEAM_OPERATION_ERROR_KEYS = {
   hold: 'editTeam.hostErrors.hold',
+  'stop-required': 'editTeam.hostErrors.stopRequired',
   held: 'editTeam.hostErrors.hold',
   conflict: 'editTeam.hostErrors.conflict',
   invalid: 'editTeam.hostErrors.invalid',

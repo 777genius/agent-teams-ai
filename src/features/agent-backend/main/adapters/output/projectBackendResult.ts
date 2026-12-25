@@ -361,7 +361,14 @@ export function projectBackendResult(
     }
     return {
       ok: false,
-      code: oneOf(source.code, ['invalid', 'conflict', 'forbidden', 'hold', 'busy']),
+      code: oneOf(source.code, [
+        'invalid',
+        'conflict',
+        'forbidden',
+        'hold',
+        'busy',
+        'stop-required',
+      ]),
       outcome: oneOf(source.outcome, ['not-dispatched', 'rejected', 'unknown']),
       ...(typeof source.reason === 'string' && HOST_REFUSAL_REASON.test(source.reason)
         ? { reason: source.reason }
