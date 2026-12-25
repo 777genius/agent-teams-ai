@@ -1,6 +1,7 @@
 import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, type ChildProcess } from 'node:child_process';
+import { sameChildAfterAncestryRead } from './desktop-child-identity.ts';
 import { constants, realpathSync } from 'node:fs';
 import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
@@ -80,7 +81,8 @@ export function captureDesktopNativeExecutable(executable: string, group: number
         }
         assert.ok(roots.has(parent), 'new TEST runtime child descends from the original app, never path-only adoption');
         ancestry.push(parent);
-        assert.equal(birth(child.pid), started, 'same original child before and after ancestry read');
+        // birth() is undefined only for a vanished pid; a different birth still fails.
+        if (!sameChildAfterAncestryRead(started, birth(child.pid))) continue;
         originals.set(key, { ...child, birth: started, ancestry });
         assert.ok(originals.size <= 32, 'finite original runtime child census');
       }
