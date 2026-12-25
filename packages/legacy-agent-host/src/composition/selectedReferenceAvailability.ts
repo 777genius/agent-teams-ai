@@ -11,7 +11,7 @@ import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
 export function selectedReferenceAvailability(input: {
   sources: RuntimeRecipeSources;
   selected: readonly {
-    member: RuntimeCaptureSource['members'][number];
+    member: Parameters<typeof runtimeCaptureCwd>[1];
     original?: { reference?: { sourceId: string; revision: string } | undefined } | undefined;
   }[];
   scope: { teamId: string; projectId: string; workspaceId: string };
