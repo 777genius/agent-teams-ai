@@ -9,7 +9,7 @@ vi.mock('@renderer/utils/unwrapIpc', () => ({
 
 import { removeTeamMember } from '@renderer/store/team/removeTeamMember';
 
-const HOST_TEAM = 'host:TEST-team';
+const HOST_TEAM = 'host-team:TEST-team';
 const store = (isAlive: boolean) => {
   const refreshTeamData = vi.fn(async () => undefined);
   return {

@@ -53,7 +53,10 @@ function fixture(options?: {
         members = members.map((member) =>
           member.name === request.memberName ? { ...member, model: request.settings.model } : member
         );
-        return { outcome: options?.outcome ?? 'completed', effect: options?.effect ?? 'member_restart_started' };
+        return {
+          outcome: options?.outcome ?? 'completed',
+          effect: options?.effect ?? 'member_restart_started',
+        };
       }
     ),
     processSend: vi.fn(async () => undefined),
