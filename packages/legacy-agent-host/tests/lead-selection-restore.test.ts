@@ -32,7 +32,7 @@ async function leadHost(t: TestContext, provider: 'claude' | 'codex') {
     if (context.request.checkpointRef && refuse) throw refuse;
   } });
   await f.open('lead');
-  const original = structuredClone(f.contexts.get('lead')!);
+  const { profile, request } = f.contexts.get('lead')!, original = structuredClone({ profile, request });
   const session = f.session();
   success(await f.rpc('team.execute', { operation: 'message.send',
     payload: { to: 'lead', text: 'TEST before the change' } }));

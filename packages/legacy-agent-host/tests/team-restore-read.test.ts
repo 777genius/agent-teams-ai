@@ -375,7 +375,7 @@ function changed() {
 }
 
 test('one return replaces a closed failed selection and survives a cold read and a later Restart', () => {
-  const { f, original, failed, back } = changed();
+  const { f, original, failed, closed, back } = changed();
   const returned = back();
   const rows = f.state().restorations!;
   assert.deepEqual(rows[1]!.replaces, failed.binding);
@@ -388,6 +388,7 @@ test('one return replaces a closed failed selection and survives a cold read and
   assert.throws(() => back('TEST-return', original.binding!), { code: 'conflict' });
   assert.equal(f.cold().readRestorations().restorations.length, 2);
   assert.throws(() => back('TEST-second-return'), { code: 'conflict' });
+  closed(returned.binding!);
   assert.throws(() => back('TEST-second-return', returned.binding!), { code: 'conflict' });
   f.action('restart');
   assert.equal(f.cold().readRestorations().restorations.length, 2);
