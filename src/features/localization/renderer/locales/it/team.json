@@ -303,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Il team non può accettare questa modifica mentre è in esecuzione. Ferma il team, applica la modifica e riavvialo.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },

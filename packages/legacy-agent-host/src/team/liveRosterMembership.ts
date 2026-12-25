@@ -408,6 +408,22 @@ export class TeamLiveRosterMembership {
     });
   }
 
+  /** The read-only part of `begin`'s refusals that pass with time: an unsettled change, a full journal, a pending command. */
+  assertAdmissible(principalId: string): void {
+    this.options.store.fenced(() => {
+      this.options.authorize(principalId, 'admin');
+      this.options.authorize(principalId, 'read');
+      const state = this.options.state();
+      this.options.validate(state);
+      if (
+        (state.rosterCommands?.length ?? 0) >= 1024 ||
+        state.rosterCommands?.some((row) => row.liveMembership && !settled(row.liveMembership))
+      )
+        throw new TeamOwnerError('hold');
+      this.options.assertNoPending();
+    });
+  }
+
   /** Duplicate admission returns metadata only; no loaded record creates the original live continuation. */
   begin(
     principalId: string,

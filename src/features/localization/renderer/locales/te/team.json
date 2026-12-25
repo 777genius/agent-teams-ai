@@ -303,6 +303,7 @@
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
       "shuttingDown": "The app is shutting down.",
+      "stopRequired": "టీమ్ నడుస్తున్నప్పుడు ఈ మార్పును స్వీకరించదు. టీమ్‌ను ఆపి, మార్పు చేసి, మళ్లీ ప్రారంభించండి.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },

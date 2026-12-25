@@ -687,16 +687,16 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.equal(selectedB.selected.previousRevision, selectedA.selected.revision);
         assert.equal(originalLinuxProcessPresent(teamA.native), true, 'live A survives B source publication');
         assert.deepEqual(await launchRecord(teamA.executionName, text(teamA.registration.launchId)), teamA.launch);
-        const afterPublish = await session(text(teamA.registration.launchId), 1);
-        assert.deepEqual(sessionIdentity(afterPublish), sessionIdentity(teamA.runtime));
+        const afterPublish = await session(text(teamA.registration.launchId), 1); assert.deepEqual(sessionIdentity(afterPublish), sessionIdentity(teamA.runtime));
         assert.deepEqual(afterPublish.inputs, aInputs);
         if (v2) {
           const beforeRepair = await support(selectedB.selected);
           assert.deepEqual(beforeRepair, await support(selectedA.selected), 'healthy update retains the same support instance');
+          // The Update's own follow-up (provider catalog refresh) holds the install flag and hides Repair until it settles.
+          await poll(() => app!.cdp.evaluate<boolean>('window.__agentTeamsDevStore.getState().openCodeRuntimeInstallInFlight===true'), inFlight => !inFlight, 'original Update install follow-up settles');
           await maintenance('Reinstall V2 support', selectedB.selected.revision);
           await ui.waitRead("Boolean(document.querySelector('[data-testid=\"opencode-v2-reinstall-dialog\"]'))", 'original support Repair dialog');
           const beforeStatus = record(await status('repair-before-confirm')); assert.equal(beforeStatus.state, 'ready');
-          // A background status read may still be loading; only an owned install would swallow the click.
           assert.equal(await app.cdp.evaluate<boolean>("window.__agentTeamsDevStore.getState().openCodeRuntimeInstallInFlight===true"), false);
           assert.ok(Number.isSafeInteger(beforeStatus.scopeRevision));
           await ui.click('[data-testid="opencode-v2-reinstall-confirm"]', 'one original healthy support Repair confirmation');

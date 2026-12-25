@@ -4752,6 +4752,7 @@ export default interface Resources {
         "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
         "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
         "shuttingDown": "The app is shutting down.",
+        "stopRequired": "The team can't take this change while it is running. Stop the team, make the change, then launch it again.",
         "unavailable": "The team service is not available right now. Try again in a moment.",
         "unsupported": "This change is not supported for this team yet."
       },

@@ -904,6 +904,49 @@ describe('actual legacy source owners and existing fences', () => {
   });
 
   // Owner decision 2026-12-18: an existing Team of an earlier version imports as it is.
+  it('reads a saved OpenCode fast mode and old backend as the legacy runtime did', async () => {
+    const f = fixture();
+    const opencode = { providerId: 'opencode', providerBackendId: 'adapter', fastMode: 'off' };
+    writeFileSync(
+      join(f.team, 'config.json'),
+      JSON.stringify({
+        name: f.teamName,
+        projectPath: '/TEST/workspace',
+        leadSessionId: 'TEST-lead-session',
+        members: [
+          { name: 'team-lead', agentType: 'team-lead', model: 'TEST-model', ...opencode },
+          { name: 'alice', agentType: 'teammate', model: 'TEST-model' },
+        ],
+      })
+    );
+    writeFileSync(
+      join(f.team, 'team.meta.json'),
+      JSON.stringify({ version: 1, cwd: '/TEST/workspace', model: 'TEST-model', ...opencode })
+    );
+    writeFileSync(
+      join(f.team, 'members.meta.json'),
+      JSON.stringify({
+        version: 1,
+        members: [
+          { name: 'alice', agentType: 'teammate', model: 'TEST-model', fastMode: 'off' },
+          { name: 'bob', removedAt: 5, model: 'TEST-model', ...opencode },
+        ],
+      })
+    );
+    const { header } = await exportStoppedTeam(f.source);
+    expect(header.savedSettings).toMatchObject({
+      providerId: 'opencode',
+      providerBackendId: 'opencode-cli',
+    });
+    const rows = [
+      header.savedSettings,
+      ...header.members.map((m) => m.settings),
+      ...(header.removedMembers ?? []).map((m) => m.settings),
+    ];
+    expect(rows.length).toBeGreaterThanOrEqual(4);
+    for (const row of rows) expect(row).not.toHaveProperty('fastMode');
+  });
+
   it('imports an old stopped Team without stop marker, metadata or tasks as it is, without rewriting it', async () => {
     const f = fixture();
     // The shape earlier versions leave: config only, a last launch snapshot, retained

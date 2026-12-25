@@ -94,7 +94,10 @@ export async function runDesktopOpenCodeV2ReviewUiSmoke(cdp: UiCdpPort, options:
   const observePreflight = () => ui.waitRead(`[...document.querySelectorAll('[role="dialog"] button')].some(node=>node.textContent.trim()==='Launch team'&&!node.disabled)`,
     'original captured V2 readiness permits Launch', remainingPreflightMs(), Boolean, { deadline: preflightDeadline });
   await observePreflight();
-  assert.ok(model.probes.length > 0 && model.probes.every(row => row.tools === 0));
+  // Launch is enabled while provider status still loads and model checks start automatically
+  // (providerStatusLoading), so the probe may reach the model only after this point.
+  await poll(async () => model.probes, rows => rows.length > 0, 'original preflight model probe', remainingPreflightMs());
+  assert.ok(model.probes.every(row => row.tools === 0));
   assert.equal(model.observations.length, 0, 'preflight never dispatches the business prompt');
   const selected = await captureDesktopOpenCodeProjectMetadata(fixture, options.group, globalMetadata,
     { remainingMs: remainingPreflightMs, assertOwnedRenderer: options.assertOwnedRenderer, beforePhysical: observePreflight });

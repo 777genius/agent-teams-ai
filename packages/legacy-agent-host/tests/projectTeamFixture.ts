@@ -32,6 +32,8 @@ export function stoppedDefinitionMembers(members: HostedTeamDefinition['members'
 
 export function openProjectTeamFixture(root: string, options: {
   executeLive?(input: LiveRosterOperation): Promise<unknown>;
+  /** What a running copy does with an add/remove; a running copy needs a stop by default. */
+  liveMembershipAdmission?(teamId: string): 'admit' | 'stop-required' | 'hold';
   synchronizeHistory?(logical: HostedTeam, execution: HostedTeam, commandId: string): void;
   additionalCatalog?(): TeamRegistryList;
   readBoardReadiness?(team: HostedTeam): boolean;
@@ -74,6 +76,7 @@ export function openProjectTeamFixture(root: string, options: {
     reconcileDefinition: target => definitions.reconcileStopped(target) });
   const definitions = new HostProjectDefinitionEdits({ principalId, teams, stores, registry: () => registry,
     assertCurrent, assertStopped, assertNotLaunching: target => contexts.assertDefinitionAdmission(target),
+    liveMembershipAdmission: teamId => options.liveMembershipAdmission?.(teamId) ?? 'stop-required',
     executeLive: options.executeLive ?? (async input => {
       const team = teams.get(input.teamId)!;
       if (input.conversation.phase === 'read') return { ok: true,
