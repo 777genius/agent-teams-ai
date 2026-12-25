@@ -922,6 +922,38 @@ describe('teamSlice actions', () => {
     }
   });
 
+  describe('a Host run retried after a member failure', () => {
+    const handleId = 'TEST-retry-team';
+    const team = hostTeamSelectionKey(handleId);
+    const runId = hostTeamRunId(handleId, 'TEST-launch', 'TEST-revision');
+    const at = (state: TeamProvisioningProgress['state'], second: number) =>
+      projectHostProjectProgress(
+        {
+          runId,
+          teamName: team,
+          state,
+          message: state,
+          startedAt: '2026-12-25T10:00:00.000Z',
+          updatedAt: `2026-12-25T10:00:0${second}.000Z`,
+          ...(state === 'failed' ? { error: 'TEST member failed' } : {}),
+        },
+        { state: 'ready', bindings: [{ handle: { handleId }, label: 'TEST team', members: [] }] },
+        () => undefined
+      );
+
+    it('turns ready on newer progress, and then ignores an older failure', () => {
+      const store = createSliceStore(true);
+      store.getState().onProvisioningProgress(at('failed', 1));
+      expect(store.getState().provisioningRuns[runId]?.state).toBe('failed');
+      store.getState().onProvisioningProgress(at('ready', 3));
+      expect(store.getState().provisioningRuns[runId]?.state).toBe('ready');
+      expect(store.getState().currentProvisioningRunIdByTeam[team]).toBe(runId);
+      expect(store.getState().provisioningErrorByTeam[team] ?? null).toBeNull();
+      store.getState().onProvisioningProgress(at('failed', 2));
+      expect(store.getState().provisioningRuns[runId]?.state).toBe('ready');
+    });
+  });
+
   describe('a Host resume settling its launch card', () => {
     const team = 'TEST-resume-team';
     const run = (state: TeamProvisioningProgress['state']): TeamProvisioningProgress => ({
