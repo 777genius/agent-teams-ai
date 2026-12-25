@@ -211,7 +211,7 @@ function assertFlight(
   }
 }
 
-function selectedLiveLead(
+export function selectedLiveLead(
   options: LiveRosterExecutionOptions,
   team: HostedTeam,
   openCodeLead: () => undefined = held
