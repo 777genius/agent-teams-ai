@@ -53,6 +53,15 @@ describe('describeHostTeamOperationError', () => {
     expect(ok('weird', 'unknown')).toContain('editTeam.hostErrors.generic');
   });
 
+  it('recognizes a Host refusal that crossed IPC as a plain message', () => {
+    const wrapped = new Error(
+      "Error invoking remote method 'team:addMember': Error: Host team operation stop-required (rejected)"
+    );
+    const text = describeHostTeamOperationError(t, wrapped);
+    expect(text).toContain('editTeam.hostErrors.stopRequired');
+    expect(text).toContain('editTeam.hostErrors.notApplied');
+  });
+
   it('ignores errors that are not Host operation errors', () => {
     expect(describeHostTeamOperationError(t, new Error('boom'))).toBeNull();
   });

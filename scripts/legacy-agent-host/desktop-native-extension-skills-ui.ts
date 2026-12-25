@@ -34,6 +34,8 @@ export async function prepareDesktopNativeExtensionSkillsUi(
   // Existing saved Team selection resolves its cwd through customProjectPaths/repositoryGroups.
   await ui.clickSidebar(options.seed.subject);
   await runDesktopNativeExtensionsUiSmoke(cdp, { ...options, pluginPhase: 'install' });
+  // The install phase leaves the Extensions page scrolled to the plugin card.
+  await ui.scrollTo('[role="tab"]', 'reveal original Skills tab for the selected project', 'Skills');
   await ui.click('[role="tab"]', 'open original Skills tab for the selected project', 'Skills');
   const fill = async (selector: string, text: string) => {
     await ui.scrollTo(selector, 'reveal original skill field ' + selector);
