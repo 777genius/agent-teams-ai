@@ -986,7 +986,7 @@ describe('actual legacy source owners and existing fences', () => {
           ...extra,
           members: [
             { name: 'team-lead', agentType: 'team-lead', model: 'TEST-model', ...lead },
-            { name: 'alice', agentType: 'teammate', model: 'TEST-model', },
+            { name: 'alice', agentType: 'teammate', model: 'TEST-model' },
           ],
         })
       );
