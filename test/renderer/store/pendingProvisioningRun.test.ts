@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  addPendingProvisioningRun,
+  beginHostResumeHold,
+  endHostResumeHold,
+  holdFailedResumeProgress,
+  removePendingProvisioningRun,
+} from '../../../src/renderer/store/team/pendingProvisioningRun';
+
+import type { TeamProvisioningProgress } from '@shared/types';
+
+const progress = (state: TeamProvisioningProgress['state']): TeamProvisioningProgress => ({
+  runId: 'TEST-run',
+  teamName: 'TEST-team',
+  state,
+  message: state,
+  startedAt: '2026-12-25T10:00:00.000Z',
+  updatedAt: '2026-12-25T10:00:01.000Z',
+});
+
+describe('pending provisioning run', () => {
+  it('drops the card only while it is still the current one', () => {
+    const empty = { provisioningRuns: {}, currentProvisioningRunIdByTeam: {} };
+    const added = addPendingProvisioningRun(empty, 'TEST-team', 'pending:TEST-team:1', 'now');
+    expect(added.currentProvisioningRunIdByTeam['TEST-team']).toBe('pending:TEST-team:1');
+    expect(removePendingProvisioningRun(added, 'TEST-team', 'pending:TEST-team:1')).toEqual({
+      provisioningRuns: {},
+      currentProvisioningRunIdByTeam: {},
+    });
+    const replaced = { ...added, currentProvisioningRunIdByTeam: { 'TEST-team': 'TEST-run' } };
+    expect(removePendingProvisioningRun(replaced, 'TEST-team', 'pending:TEST-team:1')).toEqual({});
+  });
+
+  it('writes the fallback back when nothing real replaced the card', () => {
+    const empty = { provisioningRuns: {}, currentProvisioningRunIdByTeam: {} };
+    const added = addPendingProvisioningRun(empty, 'TEST-team', 'pending:TEST-team:3', 'now');
+    const back = removePendingProvisioningRun(
+      added,
+      'TEST-team',
+      'pending:TEST-team:3',
+      progress('failed')
+    );
+    expect(back.currentProvisioningRunIdByTeam).toEqual({ 'TEST-team': 'TEST-run' });
+    expect(back.provisioningRuns?.['TEST-run']?.state).toBe('failed');
+  });
+
+  it('lets a resume supersede a failed run of the same id, and keeps any other run', () => {
+    const at = (state: TeamProvisioningProgress['state']) => ({
+      provisioningRuns: { 'TEST-run': progress(state) },
+      currentProvisioningRunIdByTeam: { 'TEST-team': 'TEST-run' },
+    });
+    const card = 'pending:TEST-team:2';
+    expect(
+      addPendingProvisioningRun(at('failed'), 'TEST-team', card, 'now').provisioningRuns['TEST-run']
+    ).toBeUndefined();
+    expect(
+      addPendingProvisioningRun(at('assembling'), 'TEST-team', card, 'now').provisioningRuns[
+        'TEST-run'
+      ]
+    ).toBeDefined();
+  });
+
+  it('holds failures of a resume in flight and gives back only one that still stands', () => {
+    expect(holdFailedResumeProgress(progress('failed'))).toBe(false);
+    beginHostResumeHold('TEST-team');
+    expect(holdFailedResumeProgress(progress('failed'))).toBe(true);
+    expect(holdFailedResumeProgress(progress('assembling'))).toBe(false);
+    expect(endHostResumeHold('TEST-team')).toEqual({ runId: 'TEST-run' });
+    beginHostResumeHold('TEST-team');
+    expect(holdFailedResumeProgress(progress('failed'))).toBe(true);
+    expect(endHostResumeHold('TEST-team').held?.state).toBe('failed');
+    expect(holdFailedResumeProgress(progress('failed'))).toBe(false);
+  });
+});
