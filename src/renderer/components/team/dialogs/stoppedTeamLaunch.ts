@@ -94,6 +94,37 @@ export function resolveLaunchDialogMembers(
 
 export class StoppedTeamLaunchHold extends Error {}
 
+/** A short race with a timer or a file change settles on its own; ask again before bothering the user. */
+const QUIET_RETRY_REASONS: ReadonlySet<StoppedImportHoldReason> = new Set([
+  'source-changed',
+  'owner-active',
+]);
+const QUIET_RETRY_ATTEMPTS = 5;
+const QUIET_RETRY_DELAY_MS = 2000;
+
+/**
+ * Prepare, repeating a full new prepare (all checks again) while the refusal is a nothing-sent race.
+ * An unknown outcome is never repeated: the original operation has to be read first.
+ */
+async function prepareStoppedImport(teamName: string, current: () => boolean) {
+  const prepare = () => api.agentBackend!.stoppedImport!({ teamName, action: 'prepare' });
+  let result = await prepare();
+  for (
+    let attempt = 0;
+    attempt < QUIET_RETRY_ATTEMPTS &&
+    !result.ok &&
+    result.outcome === 'not-dispatched' &&
+    QUIET_RETRY_REASONS.has(result.reason) &&
+    current();
+    attempt++
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, QUIET_RETRY_DELAY_MS));
+    if (!current()) break;
+    result = await prepare();
+  }
+  return result;
+}
+
 async function loadImportedDialog(teamName: string, projectPath: string) {
   try {
     const data = await api.teams.getData(teamName, { includeMemberBranches: false });
@@ -226,7 +257,7 @@ export async function stoppedTeamLaunchSelection(
     throw new StoppedTeamLaunchHold(launchHoldText('importUnavailableHere'));
   let result;
   try {
-    result = await api.agentBackend.stoppedImport({ teamName, action: 'prepare' });
+    result = await prepareStoppedImport(teamName, current);
     if (
       !result.ok &&
       result.reason === 'held' &&

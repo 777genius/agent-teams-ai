@@ -245,6 +245,30 @@ describe('existing stopped Team Launch dialog handoff', () => {
       'context changed'
     );
   });
+  it('quietly repeats prepare for a not-dispatched race and never repeats an unknown outcome', async () => {
+    vi.useFakeTimers();
+    try {
+      f.stoppedImport
+        .mockResolvedValueOnce({ ok: false, reason: 'source-changed', outcome: 'not-dispatched' })
+        .mockResolvedValueOnce({ ok: false, reason: 'owner-active', outcome: 'not-dispatched' });
+      const selection = stoppedTeamLaunchSelection('TEST-legacy', false);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(await selection).toBe('host-team:TEST-import');
+      expect(f.stoppedImport.mock.calls.map((call) => call[0].action)).toEqual([
+        'prepare',
+        'prepare',
+        'prepare',
+      ]);
+      expect(f.confirm).not.toHaveBeenCalled();
+
+      f.stoppedImport.mockClear();
+      f.stoppedImport.mockResolvedValue({ ok: false, reason: 'source-changed', outcome: 'unknown' });
+      await expect(stoppedTeamLaunchSelection('TEST-legacy', false)).rejects.toThrow();
+      expect(f.stoppedImport).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('unconfigured legacy and already Host selections keep their existing dialog flow', async () => {
     f.getConnections.mockResolvedValueOnce({ state: 'unconfigured', bindings: [] });
     expect(await stoppedTeamLaunchSelection('TEST-legacy', false)).toBe('TEST-legacy');
