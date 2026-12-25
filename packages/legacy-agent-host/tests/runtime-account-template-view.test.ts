@@ -20,6 +20,7 @@ import {
   runtimeAccountTemplateProfileIdForRecipe,
   assertRuntimeAccountTemplateViewOriginal,
 } from '../dist/composition/runtimeAccountTemplateView.js';
+import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
 import type {
@@ -186,7 +187,10 @@ test('retained default-account reference preserves account-template role when by
     currentForRecipe: () => assert.fail('retained view must not read current pointer'),
     resolveRecipe: (_reference, _scope, _cwd, recipe) => recipe,
   };
-  assert.deepEqual(profile.runtime!.providerTemplates![0], profile.runtime!.accountTemplates![0]!.template);
+  assert.deepEqual(
+    profile.runtime!.providerTemplates![0],
+    profile.runtime!.accountTemplates![0]!.template
+  );
   const view = runtimeAccountTemplateViewForReference(profile, reference, sources)!;
   assert.equal(view.templates[0]!.accountBinding, 'native');
   assert.deepEqual(
@@ -386,6 +390,80 @@ test('fresh capture and cold restoration bind identical account recipes using on
   assert.equal(restored.profiles[0]!.environment.XDG_CONFIG_HOME, join(root, 'managed'));
   assert.deepEqual(restored.source, fresh.source);
   assert.ok(seen.every((slot) => slot.kind === 'account-template' && slot.profileId === 'managed'));
+});
+
+test('cold restoration proves a retained reference through its selected original, not the all-history reader', async (t) => {
+  const { profile, header, root } = fixture(t);
+  const { prepareRuntimeCaptureProfiles } =
+    await import('../dist/composition/createRuntimeTeamLaunch.js');
+  const reference = { sourceId: 'b'.repeat(64), revision: 'c'.repeat(64) };
+  let legacyReads = 0;
+  const sources: RuntimeRecipeSources = {
+    accountTemplateProfileId: () => 'managed',
+    captureRecipeSelection: () => ({ reference, assertCurrent() {} }),
+    assertRecipeSelection() {},
+    assertRecipeOriginal() {},
+    prepareRecipeSelection: () => ({
+      result: Promise.resolve({ assertCurrent() {} }),
+      settlement: Promise.resolve({ confirmed: true }),
+    }),
+    resolvePreparedRecipe: (_original, recipe) => structuredClone(recipe),
+    currentForRecipe: () => assert.fail('restore owns its original source'),
+    resolveRecipe: (_reference, _scope, _cwd, recipe) => structuredClone(recipe),
+    // The legacy reader holds on a cold Host: only a full all-history initialization releases it.
+    assertReferenceAvailable: () => {
+      legacyReads += 1;
+      throw new TeamLaunchError('hold', 'legacy-reader-uninitialized');
+    },
+  };
+  const team = {
+    definition: {
+      members: [],
+      grants: [],
+      binding: { backendId: 'TEST-owner', teamId: 'TEST-created', teamName: 'TEST-created' },
+      scope: {
+        teamId: 'TEST-created',
+        projectId: 'TEST-context',
+        workspaceId: 'TEST-context',
+        runId: 'TEST-run',
+        memberId: 'user',
+        generation: '1',
+      },
+    },
+  };
+  const source = {
+    commandId: 'TEST-capture',
+    rosterCommandId: 'TEST-roster',
+    configurationRevision: 'd'.repeat(64),
+    savedSettings: {
+      cwd: root,
+      providerId: 'opencode' as const,
+      model: 'test/TEST-model',
+      prompt: 'TEST prompt',
+    },
+    members: [{ memberId: 'lead', name: 'team-lead', role: 'lead' as const, settings: {} }],
+    recipeSources: [{ ...reference, memberId: 'lead' }],
+  };
+  const restored = await prepareRuntimeCaptureProfiles({
+    team,
+    sources,
+    profile,
+    mode: 'restore',
+    source,
+    readOriginal: () => source,
+    captureFingerprintIdentity: () => header,
+    prepareTemplates: async (_providers, current, _descriptor, selected) =>
+      PreparedRuntimeRecipeTemplates.prepare({
+        templates: selected!.templates,
+        identity: header,
+        assertCurrent: selected!.assertCurrent,
+        assertPreparationCurrent: current,
+      }),
+    assertStableOriginal() {},
+    assertPreparationCurrent() {},
+  });
+  assert.equal(restored.profiles.length, 1);
+  assert.equal(legacyReads, 0);
 });
 
 test('variant raw custody requires an exact publication and legacy template slots retain absence semantics', async (t) => {

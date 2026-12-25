@@ -574,7 +574,32 @@ export async function prepareRuntimeCaptureProfiles(options: {
       stable();
       return resolved;
     },
-    assertReferenceAvailable: (...args) => sourceOwner.assertReferenceAvailable?.(...args),
+    // A restore asks whether each retained reference is still usable. The selected originals were
+    // just prepared above, so they answer it; the global legacy reader needs an all-history
+    // initialization that no cold start performs, and would hold every cold restore.
+    ...(sourceOwner.assertReferenceAvailable
+      ? {
+          assertReferenceAvailable(reference, scope, cwd) {
+            const row = selected.find(
+              (value) =>
+                value.original !== undefined &&
+                managementValuesEqual(value.original.reference, {
+                  sourceId: reference.sourceId,
+                  revision: reference.revision,
+                }) &&
+                cwd === runtimeCaptureCwd({ savedSettings: source.savedSettings }, value.member)
+            );
+            if (
+              !row ||
+              scope.teamId !== teamId ||
+              scope.projectId !== team.definition.scope.projectId ||
+              scope.workspaceId !== team.definition.scope.workspaceId
+            )
+              return held();
+            stable();
+          },
+        }
+      : {}),
   };
   const references = retainedSelection
     ? ((selectionOriginal ?? source).recipeSources ?? [])
