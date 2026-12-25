@@ -135,11 +135,13 @@ for (const existing of [undefined, 'x'] as const) {
         Buffer.from(descriptor.salt, 'hex'), 32, work).toString('hex');
       const after = testOpenCodeAuthMaterial(f.profile, 'TEST-provider');
       assert.equal(progress.beforeAuthDigest, vector(before));
-      assert.equal(progress.authDigest, vector(after));
+      // Without an earlier key the unverifiable first key is removed again (no usable model).
+      if (existing) assert.equal(progress.authDigest, vector(after));
       assert.notEqual(progress.beforeAuthDigest, managementDigest(before));
       assert.notEqual(progress.authDigest, managementDigest(after));
       assert.notDeepEqual(descriptor, saved.fingerprintKdf, 'command and auth witness have independent original salts');
-      assert.equal(f.scope().readKey(), 'x');
+      assert.equal(f.scope().readKey(), existing ? 'x' : undefined);
+      if (!existing) assert.equal(receipt.reason, 'no-usable-model');
       assert.equal(calls.admitted, 1); assert.equal(calls.connected, 1); assert.equal(calls.catalog, 1);
       assert.equal(calls.rollback, 0); assert.ok(calls.checked >= 1, 'after-proof checks the original native deadline');
       const bytes = f.bytes(), publicValue = JSON.stringify(receipt);
