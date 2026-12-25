@@ -1,36 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
-import { restoreMemberSession } from '../dist/composition/restoreMemberSession.js';
+import { prepareRestoredProfile } from '../dist/composition/prepareRestoredProfile.js';
 import { RuntimeOpenNotDispatchedError } from '../dist/runtime/contracts.js';
-import { runtimeDigest } from '../dist/runtime/identity.js';
-import type { MemberEntry } from '../dist/composition/MemberEntry.js';
-import type { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
-import type { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import type { RuntimeBinding } from '../dist/runtime/contracts.js';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
-
-interface Owners {
-  entries: Map<string, MemberEntry>;
-  runtime: RuntimeOwner;
-  launches: Map<string, TeamLaunchOwner>;
-}
-const configuration = { model: 'TEST-next-model', effort: 'high' };
+import { configuration, leadOwners } from './fixtures/lead-owners.ts';
 
 /** The real Host with its private owners; only the provider boundary is controlled. */
 async function leadHost(t: TestContext, provider: 'claude' | 'codex',
   cleanup: 'completed' | 'failed' = 'completed') {
-  let owners: Owners | undefined;
-  const execute = RuntimeTeamCoordinator.prototype.execute;
-  t.mock.method(RuntimeTeamCoordinator.prototype, 'execute', function (
-    this: RuntimeTeamCoordinator, ...args: Parameters<typeof execute>) {
-    owners = this as unknown as Owners;
-    return execute.apply(this, args);
-  });
+  const owners = leadOwners(t), { lead } = owners;
   let refuse: Error | 'unready' | undefined;
   const f = await goalHost(t, { provider, cleanup, beforeOpened(context, session) {
-    if (!context.request.checkpointRef || !refuse) return;
+    const reference = context.request.checkpointRef;
+    if (!reference) return;
+    if (provider === 'claude')
+      assert.equal(context.readCheckpointSource!(reference, context.request).reference, reference);
+    if (!refuse) return;
     if (refuse !== 'unready') throw refuse;
     session.checkReadiness = async () => ({ ok: false, code: 'provider-failure' });
   } });
@@ -41,8 +28,7 @@ async function leadHost(t: TestContext, provider: 'claude' | 'codex',
     payload: { to: 'lead', text: 'TEST before the change' } }));
   await eventually(() => session.submits.length === 1, 'the first message is delivered');
   session.finish(0);
-  const lead = () => [...owners!.entries.values()].find((entry) => entry.profile.memberId === 'lead-id')!;
-  const record = (binding: RuntimeBinding = lead().binding) => owners!.runtime.readSession(binding).record;
+  const record = (binding: RuntimeBinding = lead().binding) => owners.runtime().readSession(binding).record;
   await eventually(() => record()?.inputs[0]?.phase === 'terminal', 'the first turn settles');
   const stop = async () => success(await f.rpc('runtime.stop',
     { memberId: 'lead-id', expectedGeneration: lead().binding.generation }));
@@ -50,20 +36,11 @@ async function leadHost(t: TestContext, provider: 'claude' | 'codex',
   const checkpoint = success<{ reference: string }>(await f.rpc('runtime.checkpoint',
     { memberId: 'lead-id', checkpointId: 'TEST-before-change' }));
   await stop();
-  const restore = (commandId: string, options: { configuration?: typeof configuration;
-    returnFromFailed?: boolean; expectedGeneration?: string; reference?: string } = {}) => {
-    const entry = lead();
-    return restoreMemberSession({
-      entry, runtime: owners!.runtime, launch: owners!.launches.get(entry.profile.teamId)!, commandId,
-      reference: checkpoint.reference, expectedGeneration: entry.binding.generation, ...options,
-      rekey(previous, selected) {
-        owners!.entries.delete(runtimeDigest(previous));
-        owners!.entries.set(runtimeDigest(selected.binding), selected);
-      },
-    });
-  };
+  const restore = (commandId: string,
+    { reference = checkpoint.reference, ...options }: Parameters<typeof owners.restore>[2] & { reference?: string } = {}) =>
+    owners.restore(commandId, reference, options);
   const capture = (checkpointId: string) =>
-    owners!.runtime.captureCheckpoint({ binding: lead().binding, checkpointId });
+    owners.runtime().captureCheckpoint({ binding: lead().binding, checkpointId });
   return { f, lead, record, stop, capture, restore, original, checkpoint,
     refuseWith: (error: typeof refuse) => { refuse = error; } };
 }
@@ -81,6 +58,12 @@ for (const provider of ['claude', 'codex'] as const) {
     assert.equal(context.restored?.profile.configRevision, h.original.request.configRevision);
     assert.equal(context.restored?.attachments.model, 'TEST-controlled-model');
     assert.deepEqual(f.restored, [{ history: ['TEST before the change'] }]);
+    assert.equal((await prepareRestoredProfile(h.lead(), () => {}))?.model, 'TEST-controlled-model');
+    const selection = h.lead().selection!;
+    for (const change of [{ configurationDigest: 'f'.repeat(64) }, { configRevision: 'TEST-foreign' },
+      { configuration: { model: 'TEST-foreign' } }])
+      await assert.rejects(prepareRestoredProfile({ ...h.lead(), selection: { ...selection,
+        restoreSource: { ...selection.restoreSource!, ...change } } }, () => {}), { code: 'hold' });
     assert.deepEqual((await h.restore('TEST-change',
       { configuration, expectedGeneration: source.generation })).binding, changed.binding);
     await assert.rejects(h.restore('TEST-change', { configuration: { ...configuration, model: 'TEST-other' },
