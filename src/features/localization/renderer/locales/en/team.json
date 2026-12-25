@@ -4003,6 +4003,21 @@
     "retryCancel": "Close",
     "outcomeUnknown": "Couldn't confirm whether the team was moved to Host. Nothing was launched. Open Launch again to check.",
     "liveProcess": "This team can't be moved to Host yet: its previous run may still be active, another Agent Teams window may be open, or running processes couldn't be checked. Wait for the team to finish and close other app windows, then launch it again.",
+    "launchHold": {
+      "title": "Team Launch unavailable",
+      "close": "Close",
+      "legacyRunning": "This team is still running in the legacy runtime. Stop it, then launch it again to move it to Host, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.",
+      "legacyMemberSettings": "Member settings of a legacy team can't be changed before it is moved to Host. Launch the team once to move it to Host, then change its settings again, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.",
+      "configurationUnavailable": "The moved team's configuration is unavailable. Open Launch again to check the move.",
+      "contextChangedLaunch": "The team context changed. Open Launch again.",
+      "contextChangedSchedule": "The team context changed. Open Schedule again.",
+      "contextChangedRecover": "The team context changed. Open Launch again to check the move of this team.",
+      "hostContextUnavailable": "The Host context is unavailable. Open Launch again to check the move of this team.",
+      "importUnavailableHere": "Moving this team to Host is unavailable in this window.",
+      "selectionUnavailable": "The moved team couldn't be opened. Open Launch again.",
+      "importUnavailable": "Moving this team to Host is unavailable.",
+      "scheduleStateUnavailable": "The stopped team's state is unavailable. Open Schedule again."
+    },
     "held": {
       "unsupported": "This team can't be moved to Host because some of its data isn't supported yet. The team's files stay unchanged.",
       "invalid": "This team can't be moved to Host because some of its files are damaged or incomplete. The team's files stay unchanged.",
