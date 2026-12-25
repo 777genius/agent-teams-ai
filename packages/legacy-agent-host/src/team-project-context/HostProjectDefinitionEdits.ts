@@ -85,7 +85,8 @@ export class HostProjectDefinitionEdits {
     if (!input.memberSettingsRelaunch && !membershipChanged && isAuthoredRosterChange(kept, next, roster.savedSettings, savedSettings)) return 'none';
     try { this.options.assertStopped(child); return 'none'; } catch {
       // A running copy keeps the change only when it takes the add/remove in place; that is read before any write.
-      if (!membershipChanged) return 'stop-required';
+      try { this.options.assertCurrent(); } catch { return 'hold'; } // A closing Host is a wait, not a reason to stop.
+      if (!membershipChanged) return 'stop-required'; // A settings change needs the copy's restart.
       const admission = this.options.liveMembershipAdmission(
         child.definition.binding.teamId, live.commandId, live.payload, live.remainingMs);
       return admission === 'admit' ? 'none' : admission;

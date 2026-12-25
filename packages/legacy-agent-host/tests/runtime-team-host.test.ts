@@ -3576,10 +3576,21 @@ test('a running team admits exactly the live add and remove, and says whether a 
   assert.equal(admission([...peers, { name: 'carol' }]), 'stop-required', 'an OpenCode lead');
   live.contexts[0]!.profile.provider = 'anthropic' as never;
   assert.equal(admission([...peers, { name: 'carol' }]), 'admit');
+  const lead = t.mock.method((coordinator as unknown as { runtime: { readCapturedSession(...args: never[]): unknown } }).runtime,
+    'readCapturedSession', () => ({ attached: false }));
+  assert.equal(admission([...peers, { name: 'carol' }]), 'stop-required', 'no live lead');
+  lead.mock.restore();
+  const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+  store.write('outbox/TEST-pending-delivery.json', { phase: 'pending' });
+  assert.equal(admission([...peers, { name: 'carol' }]), 'hold', 'a pending delivery passes with time');
+  rmSync(join(new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName).directory, 'outbox/TEST-pending-delivery.json'));
+  assert.equal(admission([...peers, { name: 'carol' }]), 'admit');
   // Whatever state the first change ends in (captured or held), its journal row blocks a second one until it settles.
   await f.command('TEST-admission-pending', { expectedRevision: current.revision, members: [...peers, { name: 'dave' }] },
     { phase: 'capture', remainingMs: 100_000 });
   assert.equal(admission([...peers, { name: 'carol' }], 'TEST-admission-other'), 'hold', 'another change in flight passes with time');
+  coordinator.seal();
+  assert.equal(admission([...peers, { name: 'carol' }], 'TEST-admission-sealed'), 'hold', 'a closing Host is a wait');
 });
 
 for (const phase of ['published', 'held', 'preparing'] as const)

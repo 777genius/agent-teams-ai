@@ -597,8 +597,10 @@ export function liveRosterAdmission(
       ...replaceRosterPayloadSchema.parse(input.payload),
       commandId: input.commandId,
     });
-    const preview = team.owner.nativeRoster.liveMembership().preview(options.profile.principalId, original);
+    const membership = team.owner.nativeRoster.liveMembership();
+    const preview = membership.preview(options.profile.principalId, original);
     if (!preview) return 'stop-required'; // Only exactly one add or remove runs live.
+    membership.assertAdmissible(options.profile.principalId); // Pending work passes with time.
     let openCodeLed = false;
     const selected = selectedLiveLead(options, team, () => {
       openCodeLed = true;
