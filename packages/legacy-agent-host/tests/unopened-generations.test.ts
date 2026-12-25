@@ -22,6 +22,8 @@ const cases: [name: string, rows: object, attempts: [id: string, claimed: boolea
   ['Restart and its Retry never claimed', restart('selected'), [[attemptId('action'), false], ['TEST-retry', false]], true],
   ['Restart claimed before an unclaimed Retry', restart('selected'), [[attemptId('action'), true], ['TEST-retry', false]], false],
   ['Restart refused', restart('refused'), [], true],
+  ['Restart prepared', restart('prepared'), [], false],
+  ['Restart requested', restart('requested'), [], false],
   ['Restart still closing its source', restart('closed'), [], false],
   ['Skip refused', restart('refused', 'skip'), [], false],
   ['restore never claimed', restore, [[attemptId('restore'), false]], true],
