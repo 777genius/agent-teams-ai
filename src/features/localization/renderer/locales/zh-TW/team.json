@@ -1228,7 +1228,12 @@
     "getTokFundingCheckRequired": "選擇模型前需要先檢查參與者的資金來源。請重新整理後再試。",
     "getTokFundingChangeBlocked": "變更此參與者前需要先檢查 Agent Teams AI 訂閱的資金來源。請重新整理後再試。",
     "getTokNameRequired": "選擇模型前，請先為團隊和參與者命名。",
-    "getTokRecoveryNeeded": "Agent Teams AI 訂閱的模型設定需要復原。請先重新整理參與者的資金來源。"
+    "getTokRecoveryNeeded": "Agent Teams AI 訂閱的模型設定需要復原。請先重新整理參與者的資金來源。",
+    "getTokUsageMode": "使用模式",
+    "getTokApplyMode": "請選擇模型以套用此模式。",
+    "getTokProfileNamesUnavailable": "無法取得設定檔名稱。請先重新整理目錄，再選擇模型。",
+    "getTokProfileReselect": "請先選擇使用模式，再為此參與者選擇模型。",
+    "getTokProfileNoModels": "此模式沒有可用的模型。"
   },
   "taskDetail": {
     "navigation": {
@@ -1772,7 +1777,8 @@
       "taskFirstTarget": "分配給",
       "taskFirstWholeTeam": "透過團隊負責人",
       "historicalPromptReviewRequired": "排程前請先檢查團隊已儲存的一次性指示。請先清除或分開舊的啟動提示詞。",
-      "historicalPromptAcknowledged": "我已檢查儲存的舊提示並分離長期指令。保留舊文字，但不要在定時任務中執行。"
+      "historicalPromptAcknowledged": "我已檢查儲存的舊提示並分離長期指令。保留舊文字，但不要在定時任務中執行。",
+      "executionLimitsNote": "這些限制僅適用於獨立的單次執行，不適用於指派給執行中團隊的任務。"
     },
     "title": {
       "createSchedule": "建立排程",
@@ -2032,6 +2038,11 @@
       "voiceToText": "語音轉文字",
       "send": "傳送",
       "sendingUnavailableLaunching": "團隊啟動時無法傳送"
+    },
+    "suggestions": {
+      "insert": "插入",
+      "dismiss": "關閉建議",
+      "tab": "Tab"
     }
   },
   "claudeLogs": {
@@ -2447,7 +2458,9 @@
     "status": {
       "active": "活躍",
       "paused": "已暫停",
-      "disabled": "已停用"
+      "disabled": "已停用",
+      "hostUnsupported": "Host 排程無法使用",
+      "saved": "已儲存"
     },
     "runStatus": {
       "pending": "待辦的",

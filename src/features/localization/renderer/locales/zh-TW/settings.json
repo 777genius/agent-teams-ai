@@ -369,7 +369,10 @@
         "stopped": "已停止",
         "disabled": "已停用",
         "restart-required": "需要重新啟動"
-      }
+      },
+      "copySetup": "複製設定",
+      "codexConfigInstructions": "若使用 Codex，請複製此設定，並將 TOML 區段加入您的使用者設定檔。請勿公開 Authorization 標頭。",
+      "authenticatedOtherInstructions": "請在您的用戶端中，使用此 URL 與 Authorization 標頭新增 Streamable HTTP 伺服器。複製設定時會包含私密的連線憑證。"
     }
   },
   "notifications": {
@@ -1140,6 +1143,11 @@
         "geminiTitle": "斷開 Gemini CLI？",
         "gemini": "這將清除本機 Gemini CLI 工作階段後設資料。外部 ADC 憑證和儲存的 API 金鑰不會被刪除。"
       }
+    },
+    "nativeNextPrompt": {
+      "title": "下一則訊息建議",
+      "description": "此供應商的團隊成員回覆後，在輸入框中建議下一則訊息。這會在您的帳戶上產生額外的模型請求。預設為開啟，可在此關閉。重新啟動 Agent Teams 後，套用於新的團隊成員工作階段。",
+      "error": "無法儲存此設定。"
     }
   },
   "cliRuntime": {
