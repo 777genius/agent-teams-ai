@@ -2239,7 +2239,31 @@
   },
   "members": {
     "launchFailure": {
-      "graceTimeout": "Teammate did not join within the launch grace window."
+      "graceTimeout": "Teammate did not join within the launch grace window.",
+      "host": {
+        "preparing": "Preparing the teammate to start.",
+        "preparation-unsettled": "The teammate's model readiness is still being checked.",
+        "preparation-unavailable": "The teammate's model readiness could not be checked. Check the provider connection and retry.",
+        "opening": "Opening the teammate's session.",
+        "runtime-unconfigured": "The teammate's runtime is not set up. Check its provider and model in the team settings.",
+        "observation-unavailable": "The teammate's state could not be read. Refresh the status and retry.",
+        "no-allocation": "The teammate was not started and nothing was allocated. Retry the teammate.",
+        "stopped": "The teammate was stopped.",
+        "explicit-stop": "The teammate was stopped manually.",
+        "binding-mismatch": "The teammate's saved settings no longer match its runtime. Relaunch the team.",
+        "retained-interaction-unavailable": "A pending question or tool approval for this teammate is no longer available.",
+        "custody-unresolved": "The previous session of this teammate has not been released yet. Wait a moment and retry.",
+        "interaction-expired": "A question or tool approval expired before it was answered.",
+        "human-decision": "Waiting for your decision on a tool approval or question.",
+        "context-applied": "The team context was received and the teammate is ready.",
+        "bootstrap-timeout": "The teammate did not finish starting in time. Retry the teammate. If it repeats, check the provider connection.",
+        "runtime-lost": "The teammate's process stopped unexpectedly. Retry the teammate.",
+        "dependency-unavailable": "A service this teammate needs (provider, tools or the team service) is unavailable. Check the connection and retry.",
+        "context-unconfirmed": "The teammate did not confirm that it received the team context. Retry the teammate.",
+        "launch-policy": "The launch was blocked by the team's launch settings. Review the permission and provider settings.",
+        "not-started": "The teammate has not started yet.",
+        "generic": "The teammate could not be started. Retry the teammate."
+      }
     },
     "badges": {
       "worktree": "worktree"

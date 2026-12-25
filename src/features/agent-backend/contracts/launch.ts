@@ -83,6 +83,31 @@ export interface BackendLaunchModelConfigurationView {
 }
 
 /** Application launch identities and progress; native/configuration identities stay private. */
+/** Closed reason codes the Host reports per launch member; the renderer owns their wording. */
+export const HOST_LAUNCH_MEMBER_REASONS = [
+  'preparing',
+  'preparation-unsettled',
+  'preparation-unavailable',
+  'opening',
+  'runtime-unconfigured',
+  'observation-unavailable',
+  'no-allocation',
+  'stopped',
+  'explicit-stop',
+  'binding-mismatch',
+  'retained-interaction-unavailable',
+  'custody-unresolved',
+  'interaction-expired',
+  'human-decision',
+  'context-applied',
+  'bootstrap-timeout',
+  'runtime-lost',
+  'dependency-unavailable',
+  'context-unconfirmed',
+  'launch-policy',
+  'not-started',
+] as const;
+
 export interface BackendLaunchSnapshot {
   launchId: string;
   rosterRevision: string;
