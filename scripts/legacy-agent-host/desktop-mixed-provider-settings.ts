@@ -20,6 +20,7 @@ import { replace } from './desktop-mixed-dialog-settings.ts';
 import { mixedDesktopTeamName } from './desktop-mixed-native-fixture.ts';
 import { OPENCODE_SETTINGS_MODELS_TAB, waitOpenCodeProjectScopeReady, waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
 import { desktopJsLiteral } from './desktop-ui-controls.ts';
+import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 import type { StoredModelProbe } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import type { TeamLaunchRecord } from '../../packages/legacy-agent-host/dist/team-launch/contracts.js';
@@ -229,14 +230,34 @@ export async function createMixedProviderSettingsProof(options: {
       .map(row => row.command.commandId));
     models.settingsProbes.begin(step); // One intent, before the original physical click.
     await ui.scrollTo(selector, label, text);
+    const clickStartedAt = Date.now();
     await ui.click(selector, label, text);
-    const receipt = await wait(async () => {
-      const rows = await journal(root);
-      const selected = rows.filter(row => !before.has(row.command.commandId) &&
-        row.command.kind === 'model.probe' && row.command.providerId === models.openCodeProviderId);
-      assert.ok(selected.length <= 1, 'one original OpenCode verification command per Settings action');
-      return selected[0]?.command as StoredModelProbe | undefined;
-    }, row => row?.phase === 'completed' && row.ok && !row.resourceHeld, label + ' actual completion');
+    // Names, phases and timings only (no environment, arguments or secrets); kept on timeout without changing the deadline.
+    const phases: Array<{ atMs: number; phase: string; resourceHeld: boolean }> = [];
+    let last = '';
+    let receipt: StoredModelProbe | undefined;
+    try {
+      receipt = await wait(async () => {
+        const rows = await journal(root);
+        const selected = rows.filter(row => !before.has(row.command.commandId) &&
+          row.command.kind === 'model.probe' && row.command.providerId === models.openCodeProviderId);
+        assert.ok(selected.length <= 1, 'one original OpenCode verification command per Settings action');
+        const command = selected[0]?.command as StoredModelProbe | undefined;
+        const signature = command ? command.phase + ':' + command.resourceHeld : 'absent';
+        if (signature !== last) {
+          last = signature;
+          phases.push({ atMs: Date.now() - clickStartedAt, phase: command?.phase ?? 'absent', resourceHeld: command?.resourceHeld ?? false });
+        }
+        return command;
+      }, row => row?.phase === 'completed' && row.ok && !row.resourceHeld, label + ' actual completion');
+    } catch (error) {
+      const group = options.capturedGroup();
+      proof.probeTimeoutSnapshot = { step, clickStartedAt, timedOutAfterMs: Date.now() - clickStartedAt, phases,
+        probeRequests: models.opencode.probes.map(row => row.settingsStep ?? null),
+        processes: processFacts().filter(row => row.groupId === group)
+          .map(row => ({ pid: row.pid, ppid: row.parentPid, pgid: row.groupId, birth: row.birth, command: row.command })) };
+      throw error;
+    }
     assert.ok(receipt);
     const source = await sourceIndex(root);
     const selected = source.records.filter(row =>
