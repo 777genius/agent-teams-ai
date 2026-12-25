@@ -133,7 +133,7 @@ const QUIET_RETRY_DELAY_MS = 2000;
  * An unknown outcome is never repeated: the original operation has to be read first.
  */
 async function prepareStoppedImport(teamName: string, current: () => boolean) {
-  const prepare = () => api.agentBackend!.stoppedImport!({ teamName, action: 'prepare' });
+  const prepare = () => api.agentBackend.stoppedImport!({ teamName, action: 'prepare' });
   let result = await prepare();
   for (
     let attempt = 0;

@@ -807,7 +807,7 @@ export const TeamListView = memo(function TeamListView({
         }
       })();
     },
-    [teams, openCopiedTeam]
+    [teams, openCopiedTeam, t]
   );
   const handleCopyTeam = useCallback(
     (teamName: string, e: React.MouseEvent) => {

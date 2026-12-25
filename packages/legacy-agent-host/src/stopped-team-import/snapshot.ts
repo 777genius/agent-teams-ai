@@ -31,6 +31,10 @@ const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('he
 const hold = (): never => {
   throw new TeamOwnerError('hold');
 };
+/** The source changed while it was read: a short race, named so the caller can ask again. */
+const sourceChanged = (): never => {
+  throw new TeamOwnerError('hold', 'source-changed');
+};
 export function safeImportPath(value: string): string {
   if (
     !value ||
@@ -277,7 +281,7 @@ function captureFiles(source: StoppedTeamSource): {
         try {
           const opened = fstatSync(fd);
           if (opened.dev !== info.dev || opened.ino !== info.ino || opened.size !== info.size)
-            hold();
+            sourceChanged();
           const bytes = boundedFd(fd, opened.size),
             after = fstatSync(fd);
           if (
@@ -286,7 +290,7 @@ function captureFiles(source: StoppedTeamSource): {
             after.ctimeMs !== opened.ctimeMs ||
             bytes.byteLength !== opened.size
           )
-            hold();
+            sourceChanged();
           total += bytes.length;
           if (total > STOPPED_IMPORT_LIMITS.totalBytes) hold();
           identities.push([
@@ -481,9 +485,7 @@ export async function exportStoppedTeam(source: StoppedTeamSource): Promise<Stop
       const product = validateProduct(body, source);
       const after = snapshotHeaderSchema.parse(await source.describe()),
         second = captureFiles(source);
-      // The source changed while it was read: a short race, named so the caller can ask again.
-      if (digest(header) !== digest(after) || digest(first) !== digest(second))
-        throw new TeamOwnerError('hold', 'source-changed');
+      if (digest(header) !== digest(after) || digest(first) !== digest(second)) sourceChanged();
       const complete = { ...body, ...product };
       return { ...complete, digest: digest(complete) };
     });
