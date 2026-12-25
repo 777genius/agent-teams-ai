@@ -83,6 +83,7 @@
         "action": "Itapon ang mga naka-queue na mensahe",
         "alreadyDelivered": "Walang naitapon: naihatid na ang mga mensaheng iyon kay \"{{member}}\".",
         "cancelLabel": "Kanselahin",
+        "changed": "Nagbago ang pila bago maalis ang mga mensahe. Isara ito, tingnan ang pila, at subukan ulit.",
         "confirmLabel": "Itapon",
         "count": "{{count}} naka-queue",
         "count_few": "{{count}} naka-queue",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} ang naitapon. Naka-queue pa rin: {{remaining}}.",
         "resultTitle": "Mga naka-queue na mensahe",
+        "taskNote": "Aalisin din ang mga abiso ng pagtatalaga ng gawain na naghihintay sa pila; mananatili sa board ang mga gawain.",
         "title": "Itapon ang mga naka-queue na mensahe",
         "tooltip": "Itapon ang mga naka-queue na mensahe ng miyembrong ito"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "Walang na-load na task na tugma sa view na ito.",
       "openTeam": "Buksan ang {{name}}",
       "refresh": "I-refresh"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "Subukan ulit",
     "retryCancel": "Isara",
     "outcomeUnknown": "Hindi makumpirma kung nailipat na ang team sa Host. Walang inilunsad. Buksan muli ang Ilunsad para tingnan.",
-    "liveProcess": "Hindi pa maililipat sa Host ang team na ito: maaaring aktibo pa ang dati nitong pagtakbo, maaaring may iba pang bukas na window ng Agent Teams, o hindi masuri ang mga tumatakbong proseso. Hintaying matapos ang team, isara ang ibang window ng app, at saka ito ilunsad muli.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Hindi pa maililipat sa Host ang team na ito: maaaring aktibo pa ang dati nitong pagtakbo, maaaring may iba pang bukas na window ng Agent Teams, o hindi masuri ang mga tumatakbong proseso. Hintaying matapos ang team, isara ang ibang window ng app, at saka ito ilunsad muli.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Hindi maililipat sa Host ang team na ito dahil may bahagi ng data nito na hindi pa suportado. Hindi nagbabago ang mga file ng team.",
       "invalid": "Hindi maililipat sa Host ang team na ito dahil may mga file nito na sira o kulang. Hindi nagbabago ang mga file ng team.",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "Hindi mabasa ang mga file ng team. Tiyaking naa-access ang mga ito, at saka buksan muli ang Ilunsad.",
       "paused": "Naka-pause ang paglipat ng team na ito sa Host. Buksan muli ang Ilunsad para tingnan ang estado nito.",
       "unknown": "Nagkaproblema habang inililipat ang team na ito sa Host. Hindi nagbabago ang mga file ng team. Buksan muli ang Ilunsad para subukan ulit."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

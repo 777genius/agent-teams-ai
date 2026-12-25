@@ -83,6 +83,7 @@
         "action": "قطار میں موجود پیغامات مسترد کریں",
         "alreadyDelivered": "کچھ بھی حذف نہیں ہوا: یہ پیغامات پہلے ہی \"{{member}}\" کو پہنچا دیے گئے تھے۔",
         "cancelLabel": "منسوخ کریں",
+        "changed": "پیغامات ہٹانے سے پہلے قطار بدل گئی۔ اسے بند کریں، قطار دیکھیں اور دوبارہ کوشش کریں۔",
         "confirmLabel": "مسترد کریں",
         "count": "{{count}} قطار میں",
         "count_few": "{{count}} قطار میں",
@@ -99,6 +100,7 @@
         "okLabel": "ٹھیک ہے",
         "remaining": "{{discarded}} مسترد ہوئے۔ اب بھی قطار میں: {{remaining}}۔",
         "resultTitle": "قطار کے پیغامات",
+        "taskNote": "قطار میں منتظر ٹاسک تفویض کی اطلاعات بھی ہٹا دی جاتی ہیں؛ ٹاسک خود بورڈ پر رہتے ہیں۔",
         "title": "قطار کے پیغامات مسترد کریں",
         "tooltip": "اس رکن کے قطار میں موجود پیغامات مسترد کریں"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "اس منظر سے مطابقت رکھنے والا کوئی لوڈ شدہ ٹاسک نہیں۔",
       "openTeam": "{{name}} کھولیں",
       "refresh": "تازہ کریں"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "دوبارہ کوشش کریں",
     "retryCancel": "بند کریں",
     "outcomeUnknown": "تصدیق نہیں ہو سکی کہ ٹیم Host پر منتقل ہوئی یا نہیں۔ کچھ بھی لانچ نہیں کیا گیا۔ جانچنے کے لیے لانچ دوبارہ کھولیں۔",
-    "liveProcess": "اس ٹیم کو ابھی Host پر منتقل نہیں کیا جا سکتا: ہو سکتا ہے اس کا پچھلا رن ابھی فعال ہو، Agent Teams کی کوئی اور ونڈو کھلی ہو، یا چلنے والے پروسیس جانچے نہ جا سکے ہوں۔ ٹیم کے مکمل ہونے کا انتظار کریں، ایپ کی دوسری ونڈوز بند کریں، پھر اسے دوبارہ لانچ کریں۔",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "اس ٹیم کو ابھی Host پر منتقل نہیں کیا جا سکتا: ہو سکتا ہے اس کا پچھلا رن ابھی فعال ہو، Agent Teams کی کوئی اور ونڈو کھلی ہو، یا چلنے والے پروسیس جانچے نہ جا سکے ہوں۔ ٹیم کے مکمل ہونے کا انتظار کریں، ایپ کی دوسری ونڈوز بند کریں، پھر اسے دوبارہ لانچ کریں۔",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "اس ٹیم کو Host پر منتقل نہیں کیا جا سکتا کیونکہ اس کا کچھ ڈیٹا ابھی سپورٹ نہیں ہوتا۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔",
       "invalid": "اس ٹیم کو Host پر منتقل نہیں کیا جا سکتا کیونکہ اس کی کچھ فائلیں خراب یا نامکمل ہیں۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "ٹیم کی فائلیں پڑھی نہیں جا سکیں۔ یقینی بنائیں کہ وہ قابل رسائی ہیں، پھر لانچ دوبارہ کھولیں۔",
       "paused": "اس ٹیم کو Host پر منتقل کرنے کا عمل موقوف ہے۔ اس کی حالت جانچنے کے لیے لانچ دوبارہ کھولیں۔",
       "unknown": "اس ٹیم کو Host پر منتقل کرتے وقت کچھ غلط ہو گیا۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔ دوبارہ کوشش کرنے کے لیے لانچ دوبارہ کھولیں۔"
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

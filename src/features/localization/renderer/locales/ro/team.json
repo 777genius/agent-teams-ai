@@ -83,6 +83,7 @@
         "action": "Renunță la mesajele din coadă",
         "alreadyDelivered": "Nu s-a eliminat nimic: acele mesaje fuseseră deja livrate către \"{{member}}\".",
         "cancelLabel": "Anulează",
+        "changed": "Coada s-a schimbat înainte ca mesajele să poată fi eliminate. Închide aceasta, verifică coada și încearcă din nou.",
         "confirmLabel": "Renunță",
         "count": "{{count}} în coadă",
         "count_few": "{{count}} în coadă",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Eliminate: {{discarded}}. Rămân în coadă: {{remaining}}.",
         "resultTitle": "Mesaje în coadă",
+        "taskNote": "Sunt eliminate și notificările de atribuire a sarcinilor din coadă; sarcinile în sine rămân pe tablă.",
         "title": "Renunță la mesajele din coadă",
         "tooltip": "Renunță la mesajele din coadă ale acestui membru"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "Nicio sarcină încărcată nu se potrivește cu această vizualizare.",
       "openTeam": "Deschide {{name}}",
       "refresh": "Reîmprospătează"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "Încearcă din nou",
     "retryCancel": "Închide",
     "outcomeUnknown": "Nu s-a putut confirma dacă echipa a fost mutată în Host. Nu s-a lansat nimic. Deschide din nou Lansare pentru a verifica.",
-    "liveProcess": "Această echipă nu poate fi mutată încă în Host: rularea anterioară poate fi încă activă, poate fi deschisă o altă fereastră Agent Teams sau procesele în execuție nu au putut fi verificate. Așteaptă ca echipa să termine, închide celelalte ferestre ale aplicației, apoi lansează-o din nou.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Această echipă nu poate fi mutată încă în Host: rularea anterioară poate fi încă activă, poate fi deschisă o altă fereastră Agent Teams sau procesele în execuție nu au putut fi verificate. Așteaptă ca echipa să termine, închide celelalte ferestre ale aplicației, apoi lansează-o din nou.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Această echipă nu poate fi mutată în Host deoarece unele dintre datele ei nu sunt încă acceptate. Fișierele echipei rămân neschimbate.",
       "invalid": "Această echipă nu poate fi mutată în Host deoarece unele dintre fișierele ei sunt deteriorate sau incomplete. Fișierele echipei rămân neschimbate.",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "Fișierele echipei nu au putut fi citite. Asigură-te că sunt accesibile, apoi deschide din nou Lansare.",
       "paused": "Mutarea acestei echipe în Host este întreruptă temporar. Deschide din nou Lansare pentru a-i verifica starea.",
       "unknown": "A apărut o problemă la mutarea acestei echipe în Host. Fișierele echipei rămân neschimbate. Deschide din nou Lansare pentru a reîncerca."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

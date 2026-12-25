@@ -481,4 +481,19 @@ describe('private stopped import diagnostic vocabulary and observer lifetime', (
     );
     expect(sink).not.toHaveBeenCalled();
   });
+  it('reports a named source race as source-changed and any other plain hold as held', async () => {
+    const race = Object.assign(new Error('hold'), { code: 'hold', reason: 'source-changed' });
+    const plain = Object.assign(new Error('hold'), { code: 'hold' });
+    for (const [error, reason] of [[race, 'source-changed'], [plain, 'held']] as const) {
+      const f = fixture();
+      prepared.mockImplementationOnce(async () => {
+        throw error;
+      });
+      expect(await importStoppedLegacyTeam(f.options)).toEqual({
+        ok: false,
+        reason,
+        outcome: 'not-dispatched',
+      });
+    }
+  });
 });

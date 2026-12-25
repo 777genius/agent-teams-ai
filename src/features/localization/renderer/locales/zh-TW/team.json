@@ -90,6 +90,7 @@
         "action": "丟棄排隊中的訊息",
         "alreadyDelivered": "未丟棄任何內容：這些訊息已經送達「{{member}}」。",
         "cancelLabel": "取消",
+        "changed": "在捨棄訊息之前佇列已發生變化。請關閉此視窗，檢查佇列後再試一次。",
         "confirmLabel": "丟棄",
         "count": "排隊 {{count}} 則",
         "count_few": "排隊 {{count}} 則",
@@ -106,6 +107,7 @@
         "okLabel": "確定",
         "remaining": "已丟棄 {{discarded}} 則。仍在排隊：{{remaining}} 則。",
         "resultTitle": "排隊中的訊息",
+        "taskNote": "佇列中等待的任務指派通知也會一併捨棄；任務本身仍保留在看板上。",
         "title": "丟棄排隊中的訊息",
         "tooltip": "丟棄該成員排隊中的訊息"
       }
@@ -1982,6 +1984,11 @@
       "emptyTasks": "沒有符合此檢視的已載入任務。",
       "openTeam": "開啟 {{name}}",
       "refresh": "重新整理"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3951,7 +3958,12 @@
     "retryConfirm": "重試",
     "retryCancel": "關閉",
     "outcomeUnknown": "無法確認團隊是否已移轉到 Host。未啟動任何內容。請重新開啟「啟動」進行檢查。",
-    "liveProcess": "此團隊暫時無法移轉到 Host：它先前的執行可能仍在進行，可能還開著另一個 Agent Teams 視窗，或無法檢查正在執行的處理程序。請等待團隊完成並關閉其他應用程式視窗，然後重新啟動它。",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "此團隊暫時無法移轉到 Host：它先前的執行可能仍在進行，可能還開著另一個 Agent Teams 視窗，或無法檢查正在執行的處理程序。請等待團隊完成並關閉其他應用程式視窗，然後重新啟動它。",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "此團隊無法移轉到 Host，因為它的部分資料尚不受支援。團隊檔案保持不變。",
       "invalid": "此團隊無法移轉到 Host，因為它的部分檔案已損壞或不完整。團隊檔案保持不變。",
@@ -3961,6 +3973,8 @@
       "sourceUnreadable": "無法讀取團隊檔案。請確認檔案可以存取，然後重新開啟「啟動」。",
       "paused": "此團隊移轉到 Host 的過程已暫停。請重新開啟「啟動」檢查其狀態。",
       "unknown": "移轉此團隊到 Host 時發生問題。團隊檔案保持不變。請重新開啟「啟動」以重試。"
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

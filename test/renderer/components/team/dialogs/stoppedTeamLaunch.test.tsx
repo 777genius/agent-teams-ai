@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   loadExistingTeamLaunchDialog,
+  showStoppedTeamLaunchHold,
+  StoppedTeamLaunchHold,
   stoppedImportHoldMessage,
   stoppedTeamLaunchSelection,
   stoppedTeamScheduleSelection,
@@ -244,6 +246,95 @@ describe('existing stopped Team Launch dialog handoff', () => {
     await expect(stoppedTeamLaunchSelection('TEST-legacy', false)).rejects.toThrow(
       'context changed'
     );
+  });
+  it('quietly repeats prepare for a not-dispatched race and never repeats an unknown outcome', async () => {
+    vi.useFakeTimers();
+    try {
+      f.stoppedImport
+        .mockResolvedValueOnce({ ok: false, reason: 'source-changed', outcome: 'not-dispatched' })
+        .mockResolvedValueOnce({ ok: false, reason: 'owner-active', outcome: 'not-dispatched' });
+      const selection = stoppedTeamLaunchSelection('TEST-legacy', false);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(await selection).toBe('host-team:TEST-import');
+      expect(f.stoppedImport.mock.calls.map((call) => call[0].action)).toEqual([
+        'prepare',
+        'prepare',
+        'prepare',
+      ]);
+      expect(f.confirm).not.toHaveBeenCalled();
+
+      f.stoppedImport.mockClear();
+      f.stoppedImport.mockResolvedValue({ ok: false, reason: 'source-changed', outcome: 'unknown' });
+      await expect(stoppedTeamLaunchSelection('TEST-legacy', false)).rejects.toThrow();
+      expect(f.stoppedImport).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('stops after five quiet retries and when the launch is cancelled during the pause', async () => {
+    vi.useFakeTimers();
+    try {
+      f.stoppedImport.mockResolvedValue({
+        ok: false,
+        reason: 'owner-active',
+        outcome: 'not-dispatched',
+      });
+      const exhausted = stoppedTeamLaunchSelection('TEST-legacy', false).catch((error) => error);
+      await vi.advanceTimersByTimeAsync(20_000);
+      const error = await exhausted;
+      expect(f.stoppedImport).toHaveBeenCalledTimes(6);
+      expect(error.message).toBe(stoppedImportHoldMessage('owner-active'));
+      expect(error.recreatable).toBe(false);
+
+      f.stoppedImport.mockClear();
+      const controller = new AbortController();
+      const cancelled = stoppedTeamLaunchSelection('TEST-legacy', false, controller.signal).catch(
+        (caught) => caught
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await cancelled;
+      expect(f.stoppedImport).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('offers to recreate only a permanent refusal that sent nothing', async () => {
+    const refuse = async (reason: string, outcome: string) => {
+      f.stoppedImport.mockResolvedValueOnce({ ok: false, reason, outcome });
+      return stoppedTeamLaunchSelection('TEST-legacy', false).catch((error) => error);
+    };
+    expect((await refuse('source-unreadable', 'not-dispatched')).recreatable).toBe(true);
+    expect((await refuse('invalid', 'not-dispatched')).recreatable).toBe(true);
+    expect((await refuse('unsupported', 'not-dispatched')).recreatable).toBe(false);
+    expect((await refuse('source-unreadable', 'unknown')).recreatable).toBe(false);
+  });
+  it('explains a live-process refusal by its cause and offers to recreate only permanent refusals', async () => {
+    f.stoppedImport.mockResolvedValueOnce({
+      ok: false,
+      reason: 'native-custody-unverified',
+      outcome: 'not-dispatched',
+      detail: 'app-instance',
+    });
+    const live = await stoppedTeamLaunchSelection('TEST-legacy', false).catch((error) => error);
+    expect(live.message).toBe(stoppedImportHoldMessage('native-custody-unverified', 'app-instance'));
+    expect(live.message).not.toBe(stoppedImportHoldMessage('native-custody-unverified'));
+    expect(live.recreatable).toBe(false);
+
+    f.stoppedImport.mockResolvedValueOnce({ ok: false, reason: 'invalid', outcome: 'not-dispatched' });
+    const damaged = await stoppedTeamLaunchSelection('TEST-legacy', false).catch((error) => error);
+    expect(damaged).toBeInstanceOf(StoppedTeamLaunchHold);
+    expect(damaged.recreatable).toBe(true);
+
+    const recreate = vi.fn();
+    f.confirm.mockResolvedValueOnce(true);
+    showStoppedTeamLaunchHold(damaged, recreate);
+    await vi.waitFor(() => expect(recreate).toHaveBeenCalledOnce());
+    f.confirm.mockResolvedValueOnce(true);
+    showStoppedTeamLaunchHold(live, recreate);
+    await Promise.resolve();
+    expect(recreate).toHaveBeenCalledOnce();
   });
   it('unconfigured legacy and already Host selections keep their existing dialog flow', async () => {
     f.getConnections.mockResolvedValueOnce({ state: 'unconfigured', bindings: [] });

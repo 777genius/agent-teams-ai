@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { teamCommandPath } from '../dist/team/commandEntries.js';
+import { digest } from '../dist/team/identity.js';
 import { readFileSync } from 'node:fs';
 import { AttachmentArtifactStore } from '../dist/attachments/AttachmentArtifactStore.js';
 import { mkdtempSync, realpathSync, rmSync, unlinkSync } from 'node:fs';
@@ -167,4 +168,56 @@ test('rich queued discard cancels the original input once and cold recovery pres
   assert.equal(readFileSync(messagePath, 'utf8'), messageBytes);
   assert.equal(f.runtime.readCapturedSession(f.intent.binding).record!.inputs[0]!.operationRef, operationRef);
   assert.equal(cancellations, 1); assert.equal(admissions, 0); assert.equal(f.opens(), 0);
+});
+
+test('a queued task assignment is listed and discarded with its own proof without blocking the other queued messages', async t => {
+  const f = fixture(t);
+  f.owner.connect('human').execute({ commandId: 'TEST-assign', operation: 'task.create', payload: { subject: 'TEST assigned task', owner: 'alice' } });
+  assert.equal(f.inbox().length, 2, 'the task notification is a second unread inbox row');
+  const listed = await f.queue.list('alice');
+  assert.equal(listed.messages.length, 2);
+  const taskMessageId = listed.messages.find(row => row.messageId !== f.intent.messageId)!.messageId;
+  const only = await f.queue.discard(f.input);
+  assert.deepEqual(only.discardedMessageIds, [f.intent.messageId]);
+  assert.equal(f.inbox().length, 1, 'only the confirmed message row is removed');
+  const task = await f.queue.discard({ commandId: 'TEST-discard-task', member: 'alice', messageIds: [taskMessageId] });
+  assert.deepEqual(task.discardedMessageIds, [taskMessageId]);
+  assert.equal(f.inbox().length, 0);
+  assert.equal(f.opens(), 0);
+});
+
+test('a task row without Host ownership proof stays queued: it refuses an explicit discard before any receipt and never blocks a message', async t => {
+  const f = fixture(t);
+  f.owner.connect('human').execute({ commandId: 'TEST-assign', operation: 'task.create', payload: { subject: 'TEST assigned task', owner: 'alice' } });
+  const taskMessageId = (await f.queue.list('alice')).messages.find(row => row.messageId !== f.intent.messageId)!.messageId;
+  const obligationsName = `task-obligations/${digest('TEST-assign')}.json`;
+  const obligations = f.store.read<{ deliveries: unknown[] }>(obligationsName)!;
+  f.store.write(obligationsName, { ...obligations, deliveries: [] });
+  const listed = await f.queue.list('alice');
+  assert.deepEqual(listed.messages.map(row => row.messageId), [f.intent.messageId], 'the unproven row is not offered for discard');
+  const refused = { commandId: 'TEST-discard-unproven', member: 'alice', messageIds: [taskMessageId] };
+  await assert.rejects(f.queue.discard(refused), /hold/);
+  assert.equal(f.store.read(teamCommandPath(refused.commandId)), undefined, 'no receipt records a success for the refused row');
+  const receipt = await f.queue.discard(f.input);
+  assert.deepEqual(receipt.discardedMessageIds, [f.intent.messageId]);
+  assert.equal(receipt.remainingQueued, 1, 'the row that cannot be discarded is still counted as queued');
+  assert.equal(f.inbox().length, 1);
+});
+test('a claimed task input holds its discard and keeps the notice in the inbox', async t => {
+  const f = fixture(t);
+  f.owner.connect('human').execute({ commandId: 'TEST-assign', operation: 'task.create', payload: { subject: 'TEST assigned task', owner: 'alice' } });
+  const taskIntent = f.store.list<DeliveryIntent>('outbox').find(row => row.commandId === 'TEST-assign')!;
+  await f.runtime.admitDelivery(taskIntent);
+  f.runtimeStore.fenced(taskIntent.binding, tx => { const record = tx.get()!; record.inputs[0]!.phase = 'claimed'; tx.put(record); });
+  await assert.rejects(f.queue.discard({ commandId: 'TEST-discard-claimed', member: 'alice', messageIds: [taskIntent.messageId] }));
+  assert.equal(f.inbox().length, 2);
+});
+
+test('a member whose only queued row is unproven gets hold, not an empty list that reads as delivered', async t => {
+  const f = fixture(t);
+  f.owner.connect('human').execute({ commandId: 'TEST-assign', operation: 'task.create', payload: { subject: 'TEST assigned task', owner: 'alice' } });
+  await f.queue.discard(f.input);
+  const obligationsName = `task-obligations/${digest('TEST-assign')}.json`;
+  f.store.write(obligationsName, { ...f.store.read<{ deliveries: unknown[] }>(obligationsName)!, deliveries: [] });
+  await assert.rejects(f.queue.list('alice'), /hold/);
 });

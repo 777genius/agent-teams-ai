@@ -83,6 +83,7 @@
         "action": "Supprimer les messages en attente",
         "alreadyDelivered": "Rien n'a été supprimé : ces messages avaient déjà été remis à \"{{member}}\".",
         "cancelLabel": "Annuler",
+        "changed": "La file a changé avant que les messages puissent être supprimés. Fermez ceci, vérifiez la file et réessayez.",
         "confirmLabel": "Supprimer",
         "count": "{{count}} en attente",
         "count_few": "{{count}} en attente",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Messages supprimés : {{discarded}}. Toujours en attente : {{remaining}}.",
         "resultTitle": "Messages en attente",
+        "taskNote": "Les avis d'attribution de tâche en attente dans la file sont aussi supprimés ; les tâches elles-mêmes restent sur le tableau.",
         "title": "Supprimer les messages en attente",
         "tooltip": "Supprimer les messages en attente de ce membre"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "Aucune tâche chargée ne correspond à cette vue.",
       "openTeam": "Ouvrir {{name}}",
       "refresh": "Actualiser"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "Réessayer",
     "retryCancel": "Fermer",
     "outcomeUnknown": "Impossible de confirmer si l'équipe a été transférée vers Host. Rien n'a été lancé. Rouvrez Lancer pour vérifier.",
-    "liveProcess": "Cette équipe ne peut pas encore être transférée vers Host : son exécution précédente est peut-être encore active, une autre fenêtre Agent Teams est peut-être ouverte, ou les processus en cours n'ont pas pu être vérifiés. Attendez que l'équipe ait terminé, fermez les autres fenêtres de l'application, puis relancez-la.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Cette équipe ne peut pas encore être transférée vers Host : son exécution précédente est peut-être encore active, une autre fenêtre Agent Teams est peut-être ouverte, ou les processus en cours n'ont pas pu être vérifiés. Attendez que l'équipe ait terminé, fermez les autres fenêtres de l'application, puis relancez-la.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Cette équipe ne peut pas être transférée vers Host, car certaines de ses données ne sont pas encore prises en charge. Les fichiers de l'équipe restent inchangés.",
       "invalid": "Cette équipe ne peut pas être transférée vers Host, car certains de ses fichiers sont endommagés ou incomplets. Les fichiers de l'équipe restent inchangés.",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "Impossible de lire les fichiers de l'équipe. Vérifiez qu'ils sont accessibles, puis rouvrez Lancer.",
       "paused": "Le transfert de cette équipe vers Host est en pause. Rouvrez Lancer pour vérifier son état.",
       "unknown": "Un problème est survenu lors du transfert de cette équipe vers Host. Les fichiers de l'équipe restent inchangés. Rouvrez Lancer pour réessayer."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

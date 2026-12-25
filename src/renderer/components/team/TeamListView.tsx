@@ -752,9 +752,8 @@ export const TeamListView = memo(function TeamListView({
     [openTeamsCreationPage, t]
   );
 
-  const handleCopyTeam = useCallback(
-    (teamName: string, e: React.MouseEvent) => {
-      e.stopPropagation();
+  const copyTeam = useCallback(
+    (teamName: string) => {
       void (async () => {
         try {
           const uniqueName = generateCopiedTeamName(teamName, teams);
@@ -799,11 +798,23 @@ export const TeamListView = memo(function TeamListView({
             members: buildCopiedTeamMembers(data.config.members, data.members),
           });
         } catch {
-          // silently ignore — team data may be unavailable
+          void confirm({
+            title: t('list.copyFailed.title'),
+            message: t('list.copyFailed.message'),
+            confirmLabel: t('list.copyFailed.close'),
+            variant: 'danger',
+          });
         }
       })();
     },
-    [teams, openCopiedTeam]
+    [teams, openCopiedTeam, t]
+  );
+  const handleCopyTeam = useCallback(
+    (teamName: string, e: React.MouseEvent) => {
+      e.stopPropagation();
+      copyTeam(teamName);
+    },
+    [copyTeam]
   );
 
   const handleStopTeam = useCallback(
@@ -839,7 +850,8 @@ export const TeamListView = memo(function TeamListView({
     launchDialogDefaultPath,
     launchDialogProjectPermissionTeamName,
     handleLaunchTeam,
-  } = useExistingTeamLaunchDialog(fetchTeams);
+    preparingTeamName,
+  } = useExistingTeamLaunchDialog(fetchTeams, copyTeam);
 
   const handleLaunchSubmit = useCallback(
     async (request: TeamLaunchRequest) => {
@@ -1286,7 +1298,7 @@ export const TeamListView = memo(function TeamListView({
                             globalTasksError !== null ||
                             isTeamReadUnavailable(globalTasksUnavailable, team)
                           }
-                          launchingTeamName={launchingTeamName}
+                          launchingTeamName={launchingTeamName ?? preparingTeamName}
                           isStopping={teamStopControl.isStopping(team.teamName)}
                           onOpenTeam={openTeamTab}
                           onLaunchTeam={handleLaunchTeam}

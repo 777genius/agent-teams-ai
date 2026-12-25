@@ -83,6 +83,7 @@
         "action": "キューにあるメッセージを破棄",
         "alreadyDelivered": "破棄されたものはありません。これらのメッセージはすでに「{{member}}」へ配信済みです。",
         "cancelLabel": "キャンセル",
+        "changed": "メッセージを破棄する前にキューが変更されました。閉じてキューを確認し、もう一度お試しください。",
         "confirmLabel": "破棄",
         "count": "キュー {{count}} 件",
         "count_few": "キュー {{count}} 件",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} 件を破棄しました。キューに残り: {{remaining}} 件。",
         "resultTitle": "キューのメッセージ",
+        "taskNote": "キューで待機中のタスク割り当て通知も破棄されます。タスク自体はボードに残ります。",
         "title": "キューのメッセージを破棄",
         "tooltip": "このメンバーのキューにあるメッセージを破棄"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "この表示に一致する読み込み済みのタスクはありません。",
       "openTeam": "{{name}} を開く",
       "refresh": "更新"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "もう一度試す",
     "retryCancel": "閉じる",
     "outcomeUnknown": "チームが Host に移行されたかどうかを確認できませんでした。何も起動されていません。確認するには「起動」をもう一度開いてください。",
-    "liveProcess": "このチームはまだ Host に移行できません。前回の実行がまだ動作中か、別の Agent Teams ウィンドウが開いているか、実行中のプロセスを確認できませんでした。チームの処理が終わるのを待ち、ほかのアプリウィンドウを閉じてから、もう一度起動してください。",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "このチームはまだ Host に移行できません。前回の実行がまだ動作中か、別の Agent Teams ウィンドウが開いているか、実行中のプロセスを確認できませんでした。チームの処理が終わるのを待ち、ほかのアプリウィンドウを閉じてから、もう一度起動してください。",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "一部のデータがまだサポートされていないため、このチームを Host に移行できません。チームのファイルは変更されません。",
       "invalid": "一部のファイルが破損しているか不完全なため、このチームを Host に移行できません。チームのファイルは変更されません。",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "チームのファイルを読み取れませんでした。アクセスできることを確認してから「起動」をもう一度開いてください。",
       "paused": "このチームの Host への移行は一時停止中です。状態を確認するには「起動」をもう一度開いてください。",
       "unknown": "このチームを Host に移行する際に問題が発生しました。チームのファイルは変更されません。再試行するには「起動」をもう一度開いてください。"
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

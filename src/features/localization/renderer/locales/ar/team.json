@@ -83,6 +83,7 @@
         "action": "تجاهل الرسائل في قائمة الانتظار",
         "alreadyDelivered": "لم يتم تجاهل أي شيء: فقد سُلّمت هذه الرسائل بالفعل إلى \"{{member}}\".",
         "cancelLabel": "إلغاء",
+        "changed": "تغيّرت قائمة الانتظار قبل أن يمكن تجاهل الرسائل. أغلق هذه النافذة وتحقق من القائمة ثم حاول مرة أخرى.",
         "confirmLabel": "تجاهل",
         "count": "{{count}} في الانتظار",
         "count_few": "{{count}} في الانتظار",
@@ -99,6 +100,7 @@
         "okLabel": "موافق",
         "remaining": "تم تجاهل {{discarded}}. ولا يزال في الانتظار: {{remaining}}.",
         "resultTitle": "الرسائل في قائمة الانتظار",
+        "taskNote": "يتم أيضاً تجاهل إشعارات إسناد المهام المنتظرة في القائمة؛ أما المهام نفسها فتبقى على اللوحة.",
         "title": "تجاهل الرسائل في قائمة الانتظار",
         "tooltip": "تجاهل رسائل هذا العضو في قائمة الانتظار"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "لا توجد مهام محمّلة تطابق هذا العرض.",
       "openTeam": "فتح {{name}}",
       "refresh": "تحديث"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "إعادة المحاولة",
     "retryCancel": "إغلاق",
     "outcomeUnknown": "تعذر التأكد مما إذا كان الفريق قد نُقل إلى Host. لم يتم تشغيل أي شيء. افتح نافذة الإطلاق مرة أخرى للتحقق.",
-    "liveProcess": "لا يمكن نقل هذا الفريق إلى Host بعد: قد يكون تشغيله السابق لا يزال نشطًا، أو قد تكون نافذة أخرى من Agent Teams مفتوحة، أو تعذر التحقق من العمليات قيد التشغيل. انتظر حتى ينتهي الفريق وأغلق نوافذ التطبيق الأخرى، ثم أطلقه مرة أخرى.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "لا يمكن نقل هذا الفريق إلى Host بعد: قد يكون تشغيله السابق لا يزال نشطًا، أو قد تكون نافذة أخرى من Agent Teams مفتوحة، أو تعذر التحقق من العمليات قيد التشغيل. انتظر حتى ينتهي الفريق وأغلق نوافذ التطبيق الأخرى، ثم أطلقه مرة أخرى.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "لا يمكن نقل هذا الفريق إلى Host لأن بعض بياناته غير مدعومة بعد. تبقى ملفات الفريق دون تغيير.",
       "invalid": "لا يمكن نقل هذا الفريق إلى Host لأن بعض ملفاته تالفة أو غير مكتملة. تبقى ملفات الفريق دون تغيير.",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "تعذرت قراءة ملفات الفريق. تأكد من إمكانية الوصول إليها، ثم افتح نافذة الإطلاق مرة أخرى.",
       "paused": "نقل هذا الفريق إلى Host متوقف مؤقتًا. افتح نافذة الإطلاق مرة أخرى للتحقق من حالته.",
       "unknown": "حدث خطأ أثناء نقل هذا الفريق إلى Host. تبقى ملفات الفريق دون تغيير. افتح نافذة الإطلاق مرة أخرى لإعادة المحاولة."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

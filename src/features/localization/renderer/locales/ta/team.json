@@ -83,6 +83,7 @@
         "action": "வரிசையில் உள்ள செய்திகளை நீக்கு",
         "alreadyDelivered": "எதுவும் நீக்கப்படவில்லை: அந்தச் செய்திகள் ஏற்கனவே \"{{member}}\" க்கு வழங்கப்பட்டுவிட்டன.",
         "cancelLabel": "ரத்து",
+        "changed": "செய்திகளை நீக்குவதற்கு முன் வரிசை மாறிவிட்டது. இதை மூடி வரிசையைப் பார்த்து மீண்டும் முயலுங்கள்.",
         "confirmLabel": "நீக்கு",
         "count": "வரிசையில் {{count}}",
         "count_few": "வரிசையில் {{count}}",
@@ -99,6 +100,7 @@
         "okLabel": "சரி",
         "remaining": "{{discarded}} நீக்கப்பட்டன. இன்னும் வரிசையில்: {{remaining}}.",
         "resultTitle": "வரிசையில் உள்ள செய்திகள்",
+        "taskNote": "வரிசையில் காத்திருக்கும் பணி ஒதுக்கீட்டு அறிவிப்புகளும் நீக்கப்படும்; பணிகள் பலகையில் அப்படியே இருக்கும்.",
         "title": "வரிசையில் உள்ள செய்திகளை நீக்கு",
         "tooltip": "இந்த உறுப்பினரின் வரிசையில் உள்ள செய்திகளை நீக்கு"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "இந்தக் காட்சியுடன் பொருந்தும் ஏற்றப்பட்ட பணி எதுவும் இல்லை.",
       "openTeam": "{{name}} ஐத் திற",
       "refresh": "புதுப்பி"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "மீண்டும் முயற்சி",
     "retryCancel": "மூடு",
     "outcomeUnknown": "team Host க்கு மாற்றப்பட்டதா என்பதை உறுதிப்படுத்த முடியவில்லை. எதுவும் தொடங்கப்படவில்லை. சரிபார்க்க தொடங்கு சாளரத்தை மீண்டும் திறக்கவும்.",
-    "liveProcess": "இந்த team ஐ இன்னும் Host க்கு மாற்ற முடியாது: அதன் முந்தைய இயக்கம் இன்னும் செயலில் இருக்கலாம், வேறொரு Agent Teams சாளரம் திறந்திருக்கலாம், அல்லது இயங்கும் செயல்முறைகளைச் சரிபார்க்க முடியவில்லை. team முடியும் வரை காத்திருந்து, பிற செயலி சாளரங்களை மூடி, பின்னர் மீண்டும் தொடங்கவும்.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "இந்த team ஐ இன்னும் Host க்கு மாற்ற முடியாது: அதன் முந்தைய இயக்கம் இன்னும் செயலில் இருக்கலாம், வேறொரு Agent Teams சாளரம் திறந்திருக்கலாம், அல்லது இயங்கும் செயல்முறைகளைச் சரிபார்க்க முடியவில்லை. team முடியும் வரை காத்திருந்து, பிற செயலி சாளரங்களை மூடி, பின்னர் மீண்டும் தொடங்கவும்.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "இந்த team இன் சில தரவு இன்னும் ஆதரிக்கப்படாததால் அதை Host க்கு மாற்ற முடியாது. team இன் கோப்புகள் மாறாமல் இருக்கும்.",
       "invalid": "இந்த team இன் சில கோப்புகள் சேதமடைந்துள்ளதால் அல்லது முழுமையற்றதால் அதை Host க்கு மாற்ற முடியாது. team இன் கோப்புகள் மாறாமல் இருக்கும்.",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "team இன் கோப்புகளைப் படிக்க முடியவில்லை. அவை அணுகக்கூடியவை என உறுதிசெய்து, தொடங்கு சாளரத்தை மீண்டும் திறக்கவும்.",
       "paused": "இந்த team ஐ Host க்கு மாற்றும் செயல் இடைநிறுத்தப்பட்டுள்ளது. அதன் நிலையைச் சரிபார்க்க தொடங்கு சாளரத்தை மீண்டும் திறக்கவும்.",
       "unknown": "இந்த team ஐ Host க்கு மாற்றும்போது ஏதோ தவறு நடந்தது. team இன் கோப்புகள் மாறாமல் இருக்கும். மீண்டும் முயற்சிக்க தொடங்கு சாளரத்தை மீண்டும் திறக்கவும்."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

@@ -38,6 +38,15 @@ describe('describeHostTeamOperationError', () => {
     expect(ok('hold', 'rejected')).toContain('editTeam.hostErrors.notApplied');
   });
 
+  it('lets one flow replace the text of a code and still closes with the outcome', () => {
+    const text = describeHostTeamOperationError(
+      t,
+      new HostTeamOperationError('conflict', 'not-dispatched'),
+      { conflict: 'flow text' }
+    );
+    expect(text).toBe('flow text editTeam.hostErrors.notApplied');
+  });
+
   it('falls back to the generic text for an unknown code', () => {
     expect(ok('weird', 'unknown')).toContain('editTeam.hostErrors.generic');
   });

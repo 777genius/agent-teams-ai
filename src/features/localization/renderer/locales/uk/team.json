@@ -83,6 +83,7 @@
         "action": "Видалити повідомлення з черги",
         "alreadyDelivered": "Нічого не видалено: ці повідомлення вже доставлено учаснику \"{{member}}\".",
         "cancelLabel": "Скасувати",
+        "changed": "Черга змінилася, перш ніж повідомлення вдалося скасувати. Закрийте вікно, перевірте чергу й повторіть.",
         "confirmLabel": "Видалити",
         "count": "{{count}} у черзі",
         "count_few": "{{count}} у черзі",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Видалено: {{discarded}}. Ще в черзі: {{remaining}}.",
         "resultTitle": "Повідомлення в черзі",
+        "taskNote": "Сповіщення про призначення завдань, що чекають у черзі, також буде видалено; самі завдання залишаться на дошці.",
         "title": "Видалити повідомлення з черги",
         "tooltip": "Видалити повідомлення з черги цього учасника"
       }
@@ -1841,6 +1843,11 @@
       "emptyTasks": "Немає завантажених завдань для цього вигляду.",
       "openTeam": "Відкрити {{name}}",
       "refresh": "Оновити"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3639,7 +3646,12 @@
     "retryConfirm": "Спробувати ще раз",
     "retryCancel": "Закрити",
     "outcomeUnknown": "Не вдалося підтвердити, чи перенесено команду в Host. Нічого не запущено. Відкрийте вікно запуску знову, щоб перевірити.",
-    "liveProcess": "Цю команду поки не можна перенести в Host: можливо, її попередній запуск ще активний, відкрито інше вікно Agent Teams або не вдалося перевірити запущені процеси. Дочекайтеся завершення роботи команди, закрийте інші вікна застосунку й запустіть її знову.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Цю команду поки не можна перенести в Host: можливо, її попередній запуск ще активний, відкрито інше вікно Agent Teams або не вдалося перевірити запущені процеси. Дочекайтеся завершення роботи команди, закрийте інші вікна застосунку й запустіть її знову.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Цю команду не можна перенести в Host, бо частина її даних поки не підтримується. Файли команди залишаються без змін.",
       "invalid": "Цю команду не можна перенести в Host, бо деякі її файли пошкоджені або неповні. Файли команди залишаються без змін.",
@@ -3649,6 +3661,8 @@
       "sourceUnreadable": "Не вдалося прочитати файли команди. Переконайтеся, що вони доступні, і знову відкрийте вікно запуску.",
       "paused": "Перенесення цієї команди в Host призупинено. Відкрийте вікно запуску знову, щоб перевірити її стан.",
       "unknown": "Під час перенесення цієї команди в Host щось пішло не так. Файли команди залишаються без змін. Відкрийте вікно запуску знову, щоб повторити."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

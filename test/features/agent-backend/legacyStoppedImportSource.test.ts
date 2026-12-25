@@ -999,6 +999,18 @@ describe('actual legacy source owners and existing fences', () => {
       expect(snapshot.header.savedSettings.cwd).toBe('/TEST/lead-workspace');
     });
 
+    it('carries createdAt of a configuration without native identity and refuses one without it', async () => {
+      const withTime = configOnly({ cwd: '/TEST/lead-workspace' }, undefined, {
+        leadSessionId: undefined,
+        createdAt: 1_761_000_000_000,
+      });
+      await expect(exportStoppedTeam(withTime.source)).resolves.toBeDefined();
+      const withoutTime = configOnly({ cwd: '/TEST/lead-workspace' }, undefined, {
+        leadSessionId: undefined,
+      });
+      await expect(exportStoppedTeam(withoutTime.source)).rejects.toThrow();
+    });
+
     it('prefers the recorded projectPath over the lead path', async () => {
       const f = configOnly({ cwd: '/TEST/lead-workspace' }, undefined, {
         projectPath: '/TEST/recorded-workspace',
@@ -1082,6 +1094,7 @@ describe('actual legacy source owners and existing fences', () => {
       await once(child, 'spawn');
       await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({
         reason: 'native-custody-unverified',
+        detail: 'team-process',
       });
     } finally {
       child.kill('SIGKILL');
@@ -1119,6 +1132,23 @@ describe('actual legacy source owners and existing fences', () => {
       expect(Object.hasOwn(error as object, 'sourceBoundary')).toBe(false);
       expect(readLegacyStoppedSourceBoundary(error)).toBe(sourceBoundary);
       expect(readFileSync(join(f.team, file), 'utf8')).toBe(contents);
+    }
+  });
+
+  it('treats unsent comment reminders of a stopped Team as history but refuses an unreadable record', async () => {
+    const f = fixture();
+    const notifications = vi.spyOn(f.data, 'readStoppedTeamImportNotificationFacts');
+    try {
+      notifications.mockResolvedValue({ known: true, pending: 3, revision: 'TEST-revision' });
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({
+        sourceTeamName: f.teamName,
+      });
+      notifications.mockResolvedValue({ known: false, pending: 0, revision: 'TEST-revision' });
+      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({
+        reason: 'delivery-unknown',
+      });
+    } finally {
+      notifications.mockRestore();
     }
   });
 

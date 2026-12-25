@@ -83,6 +83,7 @@
         "action": "Odrzuć oczekujące wiadomości",
         "alreadyDelivered": "Nic nie zostało odrzucone: te wiadomości zostały już dostarczone do \"{{member}}\".",
         "cancelLabel": "Anuluj",
+        "changed": "Kolejka zmieniła się, zanim wiadomości zdążyły zostać usunięte. Zamknij to, sprawdź kolejkę i spróbuj ponownie.",
         "confirmLabel": "Odrzuć",
         "count": "{{count}} w kolejce",
         "count_few": "{{count}} w kolejce",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Odrzucono: {{discarded}}. Nadal w kolejce: {{remaining}}.",
         "resultTitle": "Oczekujące wiadomości",
+        "taskNote": "Usuwane są także oczekujące w kolejce powiadomienia o przypisaniu zadań; same zadania zostają na tablicy.",
         "title": "Odrzuć oczekujące wiadomości",
         "tooltip": "Odrzuć oczekujące wiadomości tego członka"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "Żadne wczytane zadanie nie pasuje do tego widoku.",
       "openTeam": "Otwórz {{name}}",
       "refresh": "Odśwież"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "Spróbuj ponownie",
     "retryCancel": "Zamknij",
     "outcomeUnknown": "Nie udało się potwierdzić, czy zespół został przeniesiony do Host. Nic nie zostało uruchomione. Otwórz ponownie okno uruchamiania, aby sprawdzić.",
-    "liveProcess": "Tego zespołu nie można jeszcze przenieść do Host: poprzednie uruchomienie może być nadal aktywne, może być otwarte inne okno Agent Teams albo nie udało się sprawdzić działających procesów. Poczekaj, aż zespół zakończy pracę, zamknij inne okna aplikacji i uruchom go ponownie.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Tego zespołu nie można jeszcze przenieść do Host: poprzednie uruchomienie może być nadal aktywne, może być otwarte inne okno Agent Teams albo nie udało się sprawdzić działających procesów. Poczekaj, aż zespół zakończy pracę, zamknij inne okna aplikacji i uruchom go ponownie.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Tego zespołu nie można przenieść do Host, ponieważ część jego danych nie jest jeszcze obsługiwana. Pliki zespołu pozostają bez zmian.",
       "invalid": "Tego zespołu nie można przenieść do Host, ponieważ niektóre jego pliki są uszkodzone lub niekompletne. Pliki zespołu pozostają bez zmian.",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "Nie udało się odczytać plików zespołu. Upewnij się, że są dostępne, a następnie ponownie otwórz okno uruchamiania.",
       "paused": "Przenoszenie tego zespołu do Host jest wstrzymane. Otwórz ponownie okno uruchamiania, aby sprawdzić jego stan.",
       "unknown": "Podczas przenoszenia tego zespołu do Host coś poszło nie tak. Pliki zespołu pozostają bez zmian. Otwórz ponownie okno uruchamiania, aby spróbować jeszcze raz."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

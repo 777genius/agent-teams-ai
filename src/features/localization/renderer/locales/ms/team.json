@@ -83,6 +83,7 @@
         "action": "Buang mesej dalam baris gilir",
         "alreadyDelivered": "Tiada apa-apa dibuang: mesej itu sudah dihantar kepada \"{{member}}\".",
         "cancelLabel": "Batal",
+        "changed": "Baris gilir berubah sebelum mesej dapat dibuang. Tutup ini, semak baris gilir, kemudian cuba lagi.",
         "confirmLabel": "Buang",
         "count": "{{count}} dalam baris gilir",
         "count_few": "{{count}} dalam baris gilir",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} dibuang. Masih dalam baris gilir: {{remaining}}.",
         "resultTitle": "Mesej dalam baris gilir",
+        "taskNote": "Notis tugasan tugas yang menunggu dalam baris gilir turut dibuang; tugas itu sendiri kekal pada papan.",
         "title": "Buang mesej dalam baris gilir",
         "tooltip": "Buang mesej dalam baris gilir ahli ini"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "Tiada tugasan yang dimuatkan sepadan dengan paparan ini.",
       "openTeam": "Buka {{name}}",
       "refresh": "Segar semula"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "Cuba lagi",
     "retryCancel": "Tutup",
     "outcomeUnknown": "Tidak dapat mengesahkan sama ada pasukan telah dipindahkan ke Host. Tiada apa-apa yang dilancarkan. Buka Lancarkan sekali lagi untuk menyemak.",
-    "liveProcess": "Pasukan ini belum boleh dipindahkan ke Host: larian sebelumnya mungkin masih aktif, tetingkap Agent Teams lain mungkin terbuka, atau proses yang sedang berjalan tidak dapat disemak. Tunggu sehingga pasukan selesai, tutup tetingkap aplikasi lain, kemudian lancarkan semula.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Pasukan ini belum boleh dipindahkan ke Host: larian sebelumnya mungkin masih aktif, tetingkap Agent Teams lain mungkin terbuka, atau proses yang sedang berjalan tidak dapat disemak. Tunggu sehingga pasukan selesai, tutup tetingkap aplikasi lain, kemudian lancarkan semula.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Pasukan ini tidak boleh dipindahkan ke Host kerana sebahagian datanya belum disokong. Fail pasukan kekal tidak berubah.",
       "invalid": "Pasukan ini tidak boleh dipindahkan ke Host kerana sesetengah failnya rosak atau tidak lengkap. Fail pasukan kekal tidak berubah.",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "Fail pasukan tidak dapat dibaca. Pastikan fail boleh diakses, kemudian buka Lancarkan sekali lagi.",
       "paused": "Pemindahan pasukan ini ke Host dijeda. Buka Lancarkan sekali lagi untuk menyemak keadaannya.",
       "unknown": "Berlaku masalah semasa memindahkan pasukan ini ke Host. Fail pasukan kekal tidak berubah. Buka Lancarkan sekali lagi untuk mencuba semula."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

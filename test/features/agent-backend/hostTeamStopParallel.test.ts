@@ -50,7 +50,8 @@ type Behaviour = 'not-opened' | 'opening' | undefined;
 function host(
   read: () => BackendLaunchSnapshot,
   failFirstStopOf?: string,
-  behaviour: (memberId: string, attempt: number) => Behaviour = () => undefined
+  behaviour: (memberId: string, attempt: number) => Behaviour = () => undefined,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise<void>((r) => setTimeout(r, ms))
 ) {
   const stops: { memberId: string; commandId: string; generation: string }[] = [];
   let inFlight = 0,
@@ -85,7 +86,7 @@ function host(
   };
   const timing = {
     startPollMs: 5,
-    sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+    sleep,
   };
   return { stops, peak: () => peak, lifecycle: createHostTeamLifecycle(backend, timing) };
 }
@@ -116,11 +117,11 @@ describe('parallel Team Stop', () => {
 
   it('replays the same Stop for a member the Host has not opened or is still opening', async () => {
     const launch = snapshot([member('a', '1'), early('b'), early('c', 'pending-bootstrap')]);
+    const modes: Record<string, Behaviour> = { b: 'not-opened', c: 'opening' };
     const f = host(
       () => launch,
       undefined,
-      (id, attempt) =>
-        attempt > 2 ? undefined : id === 'b' ? 'not-opened' : id === 'c' ? 'opening' : undefined
+      (id, attempt) => (attempt > 2 ? undefined : modes[id])
     );
     await f.lifecycle.stopCaptured(connection, launch, () => true, wait);
     for (const id of ['b', 'c']) {
@@ -185,6 +186,40 @@ describe('parallel Team Stop', () => {
         deadlineMs: Date.now() + 30,
       })
     ).rejects.toMatchObject({ code: 'launch-starting' });
+  });
+
+  it('keeps a changed context over a starting member as launch-starting, not forbidden', async () => {
+    const launch = snapshot([early('b')]);
+    let valid = true;
+    const f = host(
+      () => launch,
+      undefined,
+      () => {
+        valid = false;
+        return 'not-opened';
+      }
+    );
+    await expect(
+      f.lifecycle.stopCaptured(connection, launch, () => valid, wait)
+    ).rejects.toMatchObject({ code: 'launch-starting' });
+  });
+
+  it('keeps a context that changes while waiting to replay as launch-starting', async () => {
+    const launch = snapshot([early('b')]);
+    let valid = true;
+    const f = host(
+      () => launch,
+      undefined,
+      () => 'not-opened',
+      () => {
+        valid = false;
+        return Promise.resolve();
+      }
+    );
+    await expect(
+      f.lifecycle.stopCaptured(connection, launch, () => valid, wait)
+    ).rejects.toMatchObject({ code: 'launch-starting' });
+    expect(f.stops).toHaveLength(1);
   });
 
   it('does not replay for a budgeted Stop or a member that is already open', async () => {

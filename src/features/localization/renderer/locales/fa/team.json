@@ -83,6 +83,7 @@
         "action": "دور انداختن پیام‌های در صف",
         "alreadyDelivered": "چیزی حذف نشد: این پیام‌ها پیش‌تر به \"{{member}}\" تحویل داده شده بودند.",
         "cancelLabel": "انصراف",
+        "changed": "صف پیش از حذف پیام‌ها تغییر کرد. این پنجره را ببندید، صف را بررسی کنید و دوباره تلاش کنید.",
         "confirmLabel": "دور انداختن",
         "count": "{{count}} در صف",
         "count_few": "{{count}} در صف",
@@ -99,6 +100,7 @@
         "okLabel": "تأیید",
         "remaining": "{{discarded}} مورد حذف شد. هنوز در صف: {{remaining}}.",
         "resultTitle": "پیام‌های در صف",
+        "taskNote": "اعلان‌های واگذاری وظیفه که در صف منتظرند هم حذف می‌شوند؛ خود وظیفه‌ها روی برد می‌مانند.",
         "title": "دور انداختن پیام‌های در صف",
         "tooltip": "دور انداختن پیام‌های در صف این عضو"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "هیچ کار بارگیری‌شده‌ای با این نما مطابقت ندارد.",
       "openTeam": "باز کردن {{name}}",
       "refresh": "تازه‌سازی"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "تلاش دوباره",
     "retryCancel": "بستن",
     "outcomeUnknown": "نمی‌توان تأیید کرد که تیم به Host منتقل شده است یا نه. چیزی راه‌اندازی نشد. برای بررسی، پنجره راه‌اندازی را دوباره باز کنید.",
-    "liveProcess": "این تیم هنوز قابل انتقال به Host نیست: ممکن است اجرای قبلی آن هنوز فعال باشد، پنجره دیگری از Agent Teams باز باشد، یا بررسی فرایندهای در حال اجرا ممکن نبوده است. صبر کنید تا کار تیم تمام شود، پنجره‌های دیگر برنامه را ببندید و سپس آن را دوباره راه‌اندازی کنید.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "این تیم هنوز قابل انتقال به Host نیست: ممکن است اجرای قبلی آن هنوز فعال باشد، پنجره دیگری از Agent Teams باز باشد، یا بررسی فرایندهای در حال اجرا ممکن نبوده است. صبر کنید تا کار تیم تمام شود، پنجره‌های دیگر برنامه را ببندید و سپس آن را دوباره راه‌اندازی کنید.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "این تیم قابل انتقال به Host نیست، زیرا بخشی از داده‌های آن هنوز پشتیبانی نمی‌شود. فایل‌های تیم بدون تغییر می‌مانند.",
       "invalid": "این تیم قابل انتقال به Host نیست، زیرا برخی از فایل‌های آن آسیب‌دیده یا ناقص هستند. فایل‌های تیم بدون تغییر می‌مانند.",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "فایل‌های تیم خوانده نشدند. مطمئن شوید که در دسترس هستند و سپس پنجره راه‌اندازی را دوباره باز کنید.",
       "paused": "انتقال این تیم به Host موقتاً متوقف شده است. برای بررسی وضعیت آن، پنجره راه‌اندازی را دوباره باز کنید.",
       "unknown": "هنگام انتقال این تیم به Host مشکلی پیش آمد. فایل‌های تیم بدون تغییر می‌مانند. برای تلاش دوباره، پنجره راه‌اندازی را دوباره باز کنید."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

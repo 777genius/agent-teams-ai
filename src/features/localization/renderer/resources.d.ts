@@ -3873,6 +3873,7 @@ export default interface Resources {
           "action": "Discard queued messages",
           "alreadyDelivered": "Nothing was discarded: those messages had already been delivered to \"{{member}}\".",
           "cancelLabel": "Cancel",
+          "changed": "The queue changed before the messages could be discarded. Close this and check the queue, then try again.",
           "confirmLabel": "Discard",
           "count": "{{count}} queued",
           "count_few": "{{count}} queued",
@@ -3889,6 +3890,7 @@ export default interface Resources {
           "okLabel": "OK",
           "remaining": "Discarded {{discarded}}. Still queued: {{remaining}}.",
           "resultTitle": "Queued messages",
+          "taskNote": "Task assignment notices waiting in the queue are discarded as well; the tasks themselves stay on the board.",
           "title": "Discard queued messages",
           "tooltip": "Discard this member's queued messages"
         },
@@ -5290,6 +5292,11 @@ export default interface Resources {
         "unavailableTeams": "These teams didn't load:",
         "unknown": "Unknown",
         "unknownTasks": "Tasks not loaded"
+      },
+      "copyFailed": {
+        "close": "Close",
+        "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+        "title": "Couldn't copy the team"
       },
       "deleteDraft": {
         "cancelLabel": "Cancel",
@@ -7316,10 +7323,10 @@ export default interface Resources {
     },
     "stoppedImport": {
       "held": {
-        "commandUnknown": "Host couldn't find the earlier move of this team. Open Launch again to check its state.",
+        "commandUnknown": "Host couldn't confirm the earlier move of this team, so it didn't repeat it. Launch it again to check.",
         "invalid": "This team can't be moved to Host because some of its files are damaged or incomplete. The team's files stay unchanged.",
-        "ownerActive": "Host is still finishing another operation for this team. Wait a moment, then open Launch again.",
-        "paused": "Moving this team to Host is paused. Open Launch again to check its state.",
+        "ownerActive": "Host is still finishing another operation for this team. Wait a few seconds and launch it again.",
+        "paused": "Moving this team to Host is paused until an earlier step is confirmed. Launch it again in a minute.",
         "sourceChanged": "The team's files changed while it was being moved to Host. Open Launch again to retry.",
         "sourceUnreadable": "The team's files couldn't be read. Make sure they're accessible, then open Launch again.",
         "unknown": "Something went wrong while moving this team to Host. The team's files stay unchanged. Open Launch again to retry.",
@@ -7334,14 +7341,21 @@ export default interface Resources {
         "hostContextUnavailable": "The Host context is unavailable. Open Launch again to check the move of this team.",
         "importUnavailable": "Moving this team to Host is unavailable.",
         "importUnavailableHere": "Moving this team to Host is unavailable in this window.",
-        "legacyMemberSettings": "Member settings of a legacy team can't be changed before it is moved to Host. Launch the team once to move it to Host, then change its settings again, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.",
-        "legacyRunning": "This team is still running in the legacy runtime. Stop it, then launch it again to move it to Host, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.",
+        "legacyMemberSettings": "Member settings of a legacy team can't be changed before it is moved to Host. Launch the team once to move it to Host, then change its settings again.",
+        "legacyRunning": "This team is still running in the legacy runtime. Stop it, then launch it again to move it to Host.",
         "scheduleStateUnavailable": "The stopped team's state is unavailable. Open Schedule again.",
         "selectionUnavailable": "The moved team couldn't be opened. Open Launch again.",
         "title": "Team Launch unavailable"
       },
-      "liveProcess": "This team can't be moved to Host yet: its previous run may still be active, another Agent Teams window may be open, or running processes couldn't be checked. Wait for the team to finish and close other app windows, then launch it again.",
+      "liveProcess": {
+        "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+        "generic": "This team can't be moved to Host yet: its previous run may still be active, another Agent Teams window may be open, or running processes couldn't be checked. Wait for the team to finish and close other app windows, then launch it again.",
+        "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+        "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+      },
       "outcomeUnknown": "Couldn't confirm whether the team was moved to Host. Nothing was launched. Open Launch again to check.",
+      "recreateConfirm": "Create again",
+      "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
       "retryCancel": "Close",
       "retryConfirm": "Try again",
       "retryMessage": "Moving this team to Host stopped before it finished. Try again? The team's files stay unchanged.",

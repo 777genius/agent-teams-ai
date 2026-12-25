@@ -14,7 +14,10 @@ export interface HostTeamRuntimeState {
   unknownMembers: string[];
 }
 
-/** Half of the Host's reserved control slots stay free for reads and other commands. */
+/**
+ * Concurrent Stops per project. Several projects of one Stop each take their own share, so the
+ * Host's shared request limit, not this number, bounds the total.
+ */
 const STOP_CONCURRENCY = 4;
 const EARLY_MEMBER_STATUSES = new Set<string>(['not-started', 'pending-bootstrap']);
 export const START_WAIT_MS = 15_000;
@@ -172,27 +175,42 @@ export function createHostTeamLifecycle(
     );
     type Item = (typeof requests)[number];
     // One attempt: `done`, or `again` while a member that is still starting has not released yet.
-    const attempt = async ({ request, early }: Item): Promise<'done' | 'again'> => {
+    const attempt = async (
+      { request, early }: Item,
+      replay: boolean
+    ): Promise<'done' | 'again'> => {
+      // A replay of a Stop already sent keeps "not proven stopped" if the context changed meanwhile.
+      if (replay && options.waitForStart && early && !check())
+        throw new HostTeamOperationError('launch-starting', 'unknown', request.commandId);
       current(check);
       const result = await backend.invoke(request);
-      current(check, 'unknown');
       const mayRetry = options.waitForStart && early;
+      // A changed context while a member is still starting is still "not proven stopped".
+      const again = (): 'again' => {
+        if (!check())
+          throw new HostTeamOperationError('launch-starting', 'unknown', request.commandId);
+        return 'again';
+      };
       if (!result.ok) {
         // A member the Host has not opened yet holds; the same command succeeds once it is open.
-        if (result.code === 'hold' && mayRetry) return 'again';
+        if (result.code === 'hold' && mayRetry) return again();
+        current(check, 'unknown');
         throw new HostTeamOperationError(result.code, result.outcome, request.commandId);
       }
-      if (
-        !result.value ||
-        !('attached' in result.value) ||
-        result.value.memberId !== request.payload.memberId ||
-        result.value.generation !== request.payload.expectedGeneration
-      )
-        throw new HostTeamOperationError('hold', 'unknown', request.commandId);
-      if (!result.value.attached && result.value.custody === 'released') return 'done';
+      const value = result.value;
+      const state =
+        value &&
+        'attached' in value &&
+        value.memberId === request.payload.memberId &&
+        value.generation === request.payload.expectedGeneration
+          ? value
+          : null;
+      const settled = state !== null && !state.attached && state.custody === 'released';
       // A sealed record whose process is still opening is released only after the open settles.
-      if (mayRetry) return 'again';
-      throw new HostTeamOperationError('hold', 'unknown', request.commandId);
+      if (state && !settled && mayRetry) return again();
+      current(check, 'unknown');
+      if (!settled) throw new HostTeamOperationError('hold', 'unknown', request.commandId);
+      return 'done';
     };
     let deadline = 0;
     // Failures keep capture order so the reported one does not depend on timing.
@@ -200,6 +218,7 @@ export function createHostTeamLifecycle(
     let waiting: number[] = [];
     const pool = async (
       indexes: number[],
+      replay: boolean,
       onDone: (index: number, state: 'done' | 'again') => void
     ) => {
       let next = 0;
@@ -208,7 +227,7 @@ export function createHostTeamLifecycle(
           while (next < indexes.length) {
             const index = indexes[next++];
             try {
-              onDone(index, await attempt(requests[index]));
+              onDone(index, await attempt(requests[index], replay));
             } catch (error) {
               outcomes[index] = error;
             }
@@ -225,6 +244,7 @@ export function createHostTeamLifecycle(
         // Everyone gets one pass first, so starting members never delay the running ones.
         await pool(
           requests.map((_request, index) => index),
+          false,
           (index, state) => state === 'again' && waiting.push(index)
         );
       },
@@ -233,7 +253,7 @@ export function createHostTeamLifecycle(
           await timing.sleep(timing.startPollMs);
           const retry = waiting.sort((x, y) => x - y);
           waiting = [];
-          await pool(retry, (index, state) => state === 'again' && waiting.push(index));
+          await pool(retry, true, (index, state) => state === 'again' && waiting.push(index));
         }
         // The wait expired with the launch still starting: the Team is not proven stopped.
         for (const index of waiting)
@@ -247,9 +267,12 @@ export function createHostTeamLifecycle(
           ? [new HostTeamOperationError('hold', 'unknown')]
           : [];
         for (const error of outcomes) if (error !== undefined) failures.push(error);
+        // Still starting outranks any other refusal, a changed context included: it must never
+        // read as stopped.
+        const starting = failures.find(isHostLaunchStartingError);
+        if (starting) throw starting as Error;
         current(check, requests.length ? 'unknown' : 'not-dispatched');
-        // Still starting outranks any other refusal: it must never read as stopped.
-        if (failures.length) throw failures.find(isHostLaunchStartingError) ?? failures[0];
+        if (failures.length) throw failures[0];
       },
     };
   }

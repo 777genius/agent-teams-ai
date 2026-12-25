@@ -83,6 +83,7 @@
         "action": "Tupa ujumbe uliopo foleni",
         "alreadyDelivered": "Hakuna kilichotupwa: ujumbe huo ulikuwa tayari umewasilishwa kwa \"{{member}}\".",
         "cancelLabel": "Ghairi",
+        "changed": "Foleni ilibadilika kabla ujumbe haujaondolewa. Funga hii, angalia foleni, kisha jaribu tena.",
         "confirmLabel": "Tupa",
         "count": "{{count}} kwenye foleni",
         "count_few": "{{count}} kwenye foleni",
@@ -99,6 +100,7 @@
         "okLabel": "Sawa",
         "remaining": "Umetupa {{discarded}}. Bado kwenye foleni: {{remaining}}.",
         "resultTitle": "Ujumbe uliopo foleni",
+        "taskNote": "Arifa za kukabidhi kazi zinazosubiri kwenye foleni pia huondolewa; kazi zenyewe hubaki kwenye ubao.",
         "title": "Tupa ujumbe uliopo foleni",
         "tooltip": "Tupa ujumbe uliopo foleni wa mwanachama huyu"
       }
@@ -1774,6 +1776,11 @@
       "emptyTasks": "Hakuna kazi iliyopakiwa inayolingana na mwonekano huu.",
       "openTeam": "Fungua {{name}}",
       "refresh": "Onyesha upya"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3488,7 +3495,12 @@
     "retryConfirm": "Jaribu tena",
     "retryCancel": "Funga",
     "outcomeUnknown": "Haikuweza kuthibitisha kama timu imehamishiwa Host. Hakuna kilichozinduliwa. Fungua Zindua tena ili kuangalia.",
-    "liveProcess": "Timu hii bado haiwezi kuhamishiwa Host: huenda uendeshaji wake wa awali bado unaendelea, dirisha lingine la Agent Teams huenda liko wazi, au michakato inayoendelea haikuweza kukaguliwa. Subiri timu imalize, funga madirisha mengine ya programu, kisha uizindue tena.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Timu hii bado haiwezi kuhamishiwa Host: huenda uendeshaji wake wa awali bado unaendelea, dirisha lingine la Agent Teams huenda liko wazi, au michakato inayoendelea haikuweza kukaguliwa. Subiri timu imalize, funga madirisha mengine ya programu, kisha uizindue tena.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Timu hii haiwezi kuhamishiwa Host kwa sababu baadhi ya data zake bado hazitumiki. Faili za timu hazibadiliki.",
       "invalid": "Timu hii haiwezi kuhamishiwa Host kwa sababu baadhi ya faili zake zimeharibika au hazijakamilika. Faili za timu hazibadiliki.",
@@ -3498,6 +3510,8 @@
       "sourceUnreadable": "Faili za timu hazikuweza kusomwa. Hakikisha zinafikika, kisha ufungue Zindua tena.",
       "paused": "Kuhamisha timu hii kwenda Host kumesitishwa. Fungua Zindua tena ili kuangalia hali yake.",
       "unknown": "Hitilafu fulani imetokea wakati wa kuhamisha timu hii kwenda Host. Faili za timu hazibadiliki. Fungua Zindua tena ili kujaribu tena."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

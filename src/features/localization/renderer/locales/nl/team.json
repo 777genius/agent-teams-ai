@@ -83,6 +83,7 @@
         "action": "Wachtende berichten verwijderen",
         "alreadyDelivered": "Er is niets verwijderd: die berichten waren al bezorgd bij \"{{member}}\".",
         "cancelLabel": "Annuleren",
+        "changed": "De wachtrij is veranderd voordat de berichten konden worden verwijderd. Sluit dit, controleer de wachtrij en probeer het opnieuw.",
         "confirmLabel": "Verwijderen",
         "count": "{{count}} in wachtrij",
         "count_few": "{{count}} in wachtrij",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} verwijderd. Nog in wachtrij: {{remaining}}.",
         "resultTitle": "Wachtende berichten",
+        "taskNote": "Ook meldingen over taaktoewijzing in de wachtrij worden verwijderd; de taken zelf blijven op het bord staan.",
         "title": "Wachtende berichten verwijderen",
         "tooltip": "Wachtende berichten van dit lid verwijderen"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "Geen geladen taken passen bij deze weergave.",
       "openTeam": "{{name}} openen",
       "refresh": "Vernieuwen"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "Opnieuw proberen",
     "retryCancel": "Sluiten",
     "outcomeUnknown": "Kon niet bevestigen of het team naar Host is verplaatst. Er is niets gestart. Open Starten opnieuw om dit te controleren.",
-    "liveProcess": "Dit team kan nog niet naar Host worden verplaatst: de vorige run is mogelijk nog actief, er is mogelijk een ander Agent Teams-venster open, of lopende processen konden niet worden gecontroleerd. Wacht tot het team klaar is, sluit andere app-vensters en start het daarna opnieuw.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Dit team kan nog niet naar Host worden verplaatst: de vorige run is mogelijk nog actief, er is mogelijk een ander Agent Teams-venster open, of lopende processen konden niet worden gecontroleerd. Wacht tot het team klaar is, sluit andere app-vensters en start het daarna opnieuw.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Dit team kan niet naar Host worden verplaatst omdat sommige gegevens nog niet worden ondersteund. De bestanden van het team blijven ongewijzigd.",
       "invalid": "Dit team kan niet naar Host worden verplaatst omdat sommige bestanden beschadigd of onvolledig zijn. De bestanden van het team blijven ongewijzigd.",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "De bestanden van het team konden niet worden gelezen. Zorg dat ze toegankelijk zijn en open Starten daarna opnieuw.",
       "paused": "Het verplaatsen van dit team naar Host is gepauzeerd. Open Starten opnieuw om de status te controleren.",
       "unknown": "Er ging iets mis bij het verplaatsen van dit team naar Host. De bestanden van het team blijven ongewijzigd. Open Starten opnieuw om het nog eens te proberen."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

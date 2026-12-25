@@ -6295,7 +6295,7 @@ test('History failure text projection is closed, bounded and preserves ambiguous
   const secret = 'TEST-private-value https://TEST-private.example/token /TEST-secret/path';
   const copy = JSON.parse(readFileSync(new URL('../../src/features/localization/renderer/locales/en/team.json', import.meta.url), 'utf8')).stoppedImport;
   const held: string = copy.held.sourceUnreadable;
-  const native: string = copy.liveProcess;
+  const native: string = copy.liveProcess.generic;
   const body = 'Team Launch unavailable\n' + held + '\n' + secret;
   const original = body;
   const result = projectHistoryScheduleImportFailure(body);
@@ -6305,7 +6305,8 @@ test('History failure text projection is closed, bounded and preserves ambiguous
   assert.equal(result.atomicWithFailedWait, false);
   assert.equal(result.establishesCauseOrEffects, false);
   assert.equal(body, original);
-  assert.equal(projectHistoryScheduleImportFailure(native).message, 'import:native-custody-unverified');
+  for (const variant of Object.values<string>(copy.liveProcess))
+    assert.equal(projectHistoryScheduleImportFailure(variant).message, 'import:native-custody-unverified');
   assert.equal(projectHistoryScheduleImportFailure(held + '\n' + native).message, 'unknown');
   assert.equal(projectHistoryScheduleImportFailure(held.slice(0, -8) + secret).message, 'unknown');
   const boundary = held + ' '.repeat(64 * 1024 - held.length);

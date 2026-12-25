@@ -83,6 +83,7 @@
         "action": "সারিতে থাকা বার্তা মুছে ফেলুন",
         "alreadyDelivered": "কিছুই মোছা হয়নি: সেই বার্তাগুলো ইতিমধ্যেই \"{{member}}\"-এর কাছে পৌঁছে গেছে।",
         "cancelLabel": "বাতিল",
+        "changed": "বার্তাগুলো বাতিল করার আগেই সারি বদলে গেছে। এটি বন্ধ করে সারি দেখুন, তারপর আবার চেষ্টা করুন।",
         "confirmLabel": "মুছে ফেলুন",
         "count": "সারিতে {{count}}",
         "count_few": "সারিতে {{count}}",
@@ -99,6 +100,7 @@
         "okLabel": "ঠিক আছে",
         "remaining": "{{discarded}}টি মুছে ফেলা হয়েছে। এখনও সারিতে: {{remaining}}।",
         "resultTitle": "সারির বার্তা",
+        "taskNote": "সারিতে অপেক্ষমাণ টাস্ক বরাদ্দের বিজ্ঞপ্তিও বাতিল হবে; টাস্কগুলো বোর্ডেই থাকবে।",
         "title": "সারির বার্তা মুছে ফেলুন",
         "tooltip": "এই সদস্যের সারিতে থাকা বার্তা মুছে ফেলুন"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "এই ভিউয়ের সঙ্গে মেলে এমন কোনো লোড হওয়া টাস্ক নেই।",
       "openTeam": "{{name}} খুলুন",
       "refresh": "রিফ্রেশ"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "আবার চেষ্টা করুন",
     "retryCancel": "বন্ধ করুন",
     "outcomeUnknown": "টিমটি Host-এ সরানো হয়েছে কি না তা নিশ্চিত করা যায়নি। কিছুই চালু করা হয়নি। যাচাই করতে আবার চালু করুন খুলুন।",
-    "liveProcess": "এই টিমকে এখনও Host-এ সরানো যাচ্ছে না: এর আগের রান হয়তো এখনও সক্রিয়, Agent Teams-এর অন্য কোনো উইন্ডো খোলা থাকতে পারে, অথবা চলমান প্রসেসগুলো যাচাই করা যায়নি। টিমের কাজ শেষ হওয়া পর্যন্ত অপেক্ষা করুন, অ্যাপের অন্য উইন্ডোগুলো বন্ধ করুন, তারপর আবার চালু করুন।",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "এই টিমকে এখনও Host-এ সরানো যাচ্ছে না: এর আগের রান হয়তো এখনও সক্রিয়, Agent Teams-এর অন্য কোনো উইন্ডো খোলা থাকতে পারে, অথবা চলমান প্রসেসগুলো যাচাই করা যায়নি। টিমের কাজ শেষ হওয়া পর্যন্ত অপেক্ষা করুন, অ্যাপের অন্য উইন্ডোগুলো বন্ধ করুন, তারপর আবার চালু করুন।",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "এই টিমের কিছু ডেটা এখনও সমর্থিত নয়, তাই একে Host-এ সরানো যাচ্ছে না। টিমের ফাইলগুলো অপরিবর্তিত থাকে।",
       "invalid": "এই টিমের কিছু ফাইল ক্ষতিগ্রস্ত বা অসম্পূর্ণ, তাই একে Host-এ সরানো যাচ্ছে না। টিমের ফাইলগুলো অপরিবর্তিত থাকে।",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "টিমের ফাইলগুলো পড়া যায়নি। সেগুলো অ্যাক্সেসযোগ্য কি না নিশ্চিত করুন, তারপর আবার চালু করুন খুলুন।",
       "paused": "এই টিমকে Host-এ সরানোর প্রক্রিয়া বিরতিতে আছে। এর অবস্থা যাচাই করতে আবার চালু করুন খুলুন।",
       "unknown": "এই টিমকে Host-এ সরানোর সময় কিছু ভুল হয়েছে। টিমের ফাইলগুলো অপরিবর্তিত থাকে। আবার চেষ্টা করতে আবার চালু করুন খুলুন।"
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

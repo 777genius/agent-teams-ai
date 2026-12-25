@@ -83,6 +83,7 @@
         "action": "Kuyruktaki mesajları sil",
         "alreadyDelivered": "Hiçbir şey silinmedi: bu mesajlar \"{{member}}\" üyesine zaten teslim edilmişti.",
         "cancelLabel": "İptal",
+        "changed": "Mesajlar silinemeden kuyruk değişti. Bunu kapatıp kuyruğu kontrol edin ve tekrar deneyin.",
         "confirmLabel": "Sil",
         "count": "kuyrukta {{count}}",
         "count_few": "kuyrukta {{count}}",
@@ -99,6 +100,7 @@
         "okLabel": "Tamam",
         "remaining": "{{discarded}} silindi. Kuyrukta kalan: {{remaining}}.",
         "resultTitle": "Kuyruktaki mesajlar",
+        "taskNote": "Kuyrukta bekleyen görev atama bildirimleri de silinir; görevlerin kendisi panoda kalır.",
         "title": "Kuyruktaki mesajları sil",
         "tooltip": "Bu üyenin kuyruktaki mesajlarını sil"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "Bu görünüme uyan yüklenmiş görev yok.",
       "openTeam": "{{name}} aç",
       "refresh": "Yenile"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "Tekrar dene",
     "retryCancel": "Kapat",
     "outcomeUnknown": "Ekibin Host'a taşınıp taşınmadığı doğrulanamadı. Hiçbir şey başlatılmadı. Kontrol etmek için Başlat'ı yeniden açın.",
-    "liveProcess": "Bu ekip henüz Host'a taşınamıyor: önceki çalışması hâlâ etkin olabilir, başka bir Agent Teams penceresi açık olabilir veya çalışan işlemler kontrol edilemedi. Ekibin bitirmesini bekleyin, diğer uygulama pencerelerini kapatın ve ardından ekibi yeniden başlatın.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Bu ekip henüz Host'a taşınamıyor: önceki çalışması hâlâ etkin olabilir, başka bir Agent Teams penceresi açık olabilir veya çalışan işlemler kontrol edilemedi. Ekibin bitirmesini bekleyin, diğer uygulama pencerelerini kapatın ve ardından ekibi yeniden başlatın.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Bu ekip Host'a taşınamıyor çünkü bazı verileri henüz desteklenmiyor. Ekibin dosyaları değişmeden kalır.",
       "invalid": "Bu ekip Host'a taşınamıyor çünkü bazı dosyaları hasarlı veya eksik. Ekibin dosyaları değişmeden kalır.",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "Ekibin dosyaları okunamadı. Erişilebilir olduklarından emin olun, ardından Başlat'ı yeniden açın.",
       "paused": "Bu ekibin Host'a taşınması duraklatıldı. Durumunu kontrol etmek için Başlat'ı yeniden açın.",
       "unknown": "Bu ekip Host'a taşınırken bir sorun oluştu. Ekibin dosyaları değişmeden kalır. Yeniden denemek için Başlat'ı tekrar açın."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

@@ -83,6 +83,7 @@
         "action": "Descartar mensajes en cola",
         "alreadyDelivered": "No se descartó nada: esos mensajes ya se habían entregado a \"{{member}}\".",
         "cancelLabel": "Cancelar",
+        "changed": "La cola cambió antes de poder descartar los mensajes. Cierra esto, revisa la cola e inténtalo de nuevo.",
         "confirmLabel": "Descartar",
         "count": "{{count}} en cola",
         "count_few": "{{count}} en cola",
@@ -99,6 +100,7 @@
         "okLabel": "Aceptar",
         "remaining": "Se descartaron {{discarded}}. Aún en cola: {{remaining}}.",
         "resultTitle": "Mensajes en cola",
+        "taskNote": "También se descartan los avisos de asignación de tareas que esperan en la cola; las tareas siguen en el tablero.",
         "title": "Descartar mensajes en cola",
         "tooltip": "Descartar los mensajes en cola de este miembro"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "Ninguna tarea cargada coincide con esta vista.",
       "openTeam": "Abrir {{name}}",
       "refresh": "Actualizar"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "Intentar de nuevo",
     "retryCancel": "Cerrar",
     "outcomeUnknown": "No se pudo confirmar si el equipo se trasladó a Host. No se inició nada. Abre Iniciar de nuevo para comprobarlo.",
-    "liveProcess": "Este equipo aún no se puede trasladar a Host: puede que su ejecución anterior siga activa, que haya otra ventana de Agent Teams abierta o que no se hayan podido comprobar los procesos en ejecución. Espera a que el equipo termine, cierra las demás ventanas de la aplicación e inícialo de nuevo.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Este equipo aún no se puede trasladar a Host: puede que su ejecución anterior siga activa, que haya otra ventana de Agent Teams abierta o que no se hayan podido comprobar los procesos en ejecución. Espera a que el equipo termine, cierra las demás ventanas de la aplicación e inícialo de nuevo.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "Este equipo no se puede trasladar a Host porque algunos de sus datos aún no son compatibles. Los archivos del equipo no cambian.",
       "invalid": "Este equipo no se puede trasladar a Host porque algunos de sus archivos están dañados o incompletos. Los archivos del equipo no cambian.",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "No se pudieron leer los archivos del equipo. Asegúrate de que estén accesibles y vuelve a abrir Iniciar.",
       "paused": "El traslado de este equipo a Host está en pausa. Abre Iniciar de nuevo para comprobar su estado.",
       "unknown": "Algo salió mal al trasladar este equipo a Host. Los archivos del equipo no cambian. Abre Iniciar de nuevo para reintentarlo."
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

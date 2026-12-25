@@ -222,13 +222,16 @@ export function createHostProjectRuntimeApi(options: {
             failures.push(error);
           }
         }
-        for (const stop of phases) {
-          try {
-            await stop.settle();
-          } catch (error) {
-            failures.push(error);
-          }
-        }
+        // Every project replays against the same deadline, so one slow project never spends it all.
+        const settled = await Promise.all(
+          phases.map((stop) =>
+            stop.settle().then(
+              () => undefined,
+              (error: unknown) => ({ error })
+            )
+          )
+        );
+        for (const outcome of settled) if (outcome) failures.push(outcome.error);
         original.family.assertSame(await catalog(original.current));
         if (failures.length) throw failures[0];
       } catch (error) {

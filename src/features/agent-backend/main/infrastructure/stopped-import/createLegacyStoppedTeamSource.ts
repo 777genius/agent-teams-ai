@@ -26,6 +26,7 @@ import type {
   SnapshotHeader,
   StoppedTeamSource,
 } from '@agent-teams/legacy-agent-host/stopped-team-import';
+import type { LegacyTeamLiveProcessReason } from '@main/services/team/provisioning/LegacyTeamLiveProcess';
 import type { TeamLaunchStateStore } from '@main/services/team/TeamLaunchStateStore';
 
 type LegacyConfigPaths = Parameters<typeof resolveProjectPathFromConfig>[0];
@@ -38,7 +39,10 @@ export type LegacyStoppedImportReason =
   | 'source-unreadable'
   | 'delivery-unknown';
 export class LegacyStoppedImportHold extends Error {
-  constructor(readonly reason: LegacyStoppedImportReason) {
+  constructor(
+    readonly reason: LegacyStoppedImportReason,
+    readonly detail?: LegacyTeamLiveProcessReason
+  ) {
     super(reason);
   }
 }
@@ -113,9 +117,10 @@ const memberSettings = [
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const hold = (
   reason: LegacyStoppedImportReason,
-  boundary?: LegacyStoppedSourceDiagnosticBoundary
+  boundary?: LegacyStoppedSourceDiagnosticBoundary,
+  detail?: LegacyTeamLiveProcessReason
 ): never => {
-  const error = new LegacyStoppedImportHold(reason);
+  const error = new LegacyStoppedImportHold(reason, detail);
   if (boundary !== undefined) rememberLegacyStoppedSourceBoundary(error, boundary);
   throw error;
 };
@@ -337,7 +342,14 @@ export function createLegacyStoppedTeamSource(
         const notifications = await owners.data.readStoppedTeamImportNotificationFacts(
           binding.teamName
         );
-        if (!notifications.known || notifications.pending) return hold('delivery-unknown');
+        // An unconfirmed comment notification (a lead or a task owner still has to be told) is
+        // history for a stopped team: nothing can deliver it, and the comment itself lives in the
+        // task and is moved. An unreadable record stays a refusal.
+        if (notifications.known && notifications.pending > 0)
+          createLogger('StoppedTeamImport').diagnostic('Unsent comment notifications are history', {
+            pending: notifications.pending,
+          });
+        if (!notifications.known) return hold('delivery-unknown');
         // Sent cross-team messages of a stopped Team are history and archive as they are
         // (owner decision 2026-12-18); released versions did not record their delivery.
         boundary = 'command-facts';
@@ -355,7 +367,7 @@ export function createLegacyStoppedTeamSource(
           createLogger('StoppedTeamImport').diagnostic('Legacy team process is still running', {
             reason: live,
           });
-          return hold('native-custody-unverified');
+          return hold('native-custody-unverified', undefined, live);
         }
         noLiveProcess = true;
         boundary = 'source-roots';

@@ -83,6 +83,7 @@
         "action": "ทิ้งข้อความที่รอส่ง",
         "alreadyDelivered": "ไม่มีอะไรถูกทิ้ง: ข้อความเหล่านั้นถูกส่งถึง \"{{member}}\" ไปแล้ว",
         "cancelLabel": "ยกเลิก",
+        "changed": "คิวเปลี่ยนไปก่อนที่จะยกเลิกข้อความได้ ปิดหน้านี้ ตรวจสอบคิว แล้วลองอีกครั้ง",
         "confirmLabel": "ทิ้ง",
         "count": "รอส่ง {{count}}",
         "count_few": "รอส่ง {{count}}",
@@ -99,6 +100,7 @@
         "okLabel": "ตกลง",
         "remaining": "ทิ้งแล้ว {{discarded}} รายการ ยังรอส่ง: {{remaining}}",
         "resultTitle": "ข้อความที่รอส่ง",
+        "taskNote": "การแจ้งมอบหมายงานที่รออยู่ในคิวจะถูกยกเลิกด้วย ส่วนงานเองยังคงอยู่บนบอร์ด",
         "title": "ทิ้งข้อความที่รอส่ง",
         "tooltip": "ทิ้งข้อความที่รอส่งของสมาชิกคนนี้"
       }
@@ -1772,6 +1774,11 @@
       "emptyTasks": "ไม่มีงานที่โหลดแล้วตรงกับมุมมองนี้",
       "openTeam": "เปิด {{name}}",
       "refresh": "รีเฟรช"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -3486,7 +3493,12 @@
     "retryConfirm": "ลองอีกครั้ง",
     "retryCancel": "ปิด",
     "outcomeUnknown": "ไม่สามารถยืนยันได้ว่าทีมถูกย้ายไปยัง Host แล้วหรือไม่ ยังไม่มีการเริ่มสิ่งใด เปิดหน้าเริ่มอีกครั้งเพื่อตรวจสอบ",
-    "liveProcess": "ยังย้ายทีมนี้ไปยัง Host ไม่ได้ การทำงานครั้งก่อนอาจยังทำงานอยู่ อาจมีหน้าต่าง Agent Teams อื่นเปิดอยู่ หรือไม่สามารถตรวจสอบกระบวนการที่กำลังทำงานได้ รอให้ทีมทำงานเสร็จ ปิดหน้าต่างแอปอื่น แล้วเริ่มทีมอีกครั้ง",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "ยังย้ายทีมนี้ไปยัง Host ไม่ได้ การทำงานครั้งก่อนอาจยังทำงานอยู่ อาจมีหน้าต่าง Agent Teams อื่นเปิดอยู่ หรือไม่สามารถตรวจสอบกระบวนการที่กำลังทำงานได้ รอให้ทีมทำงานเสร็จ ปิดหน้าต่างแอปอื่น แล้วเริ่มทีมอีกครั้ง",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
     "held": {
       "unsupported": "ไม่สามารถย้ายทีมนี้ไปยัง Host ได้ เนื่องจากข้อมูลบางส่วนยังไม่รองรับ ไฟล์ของทีมยังคงไม่เปลี่ยนแปลง",
       "invalid": "ไม่สามารถย้ายทีมนี้ไปยัง Host ได้ เนื่องจากไฟล์บางไฟล์เสียหายหรือไม่สมบูรณ์ ไฟล์ของทีมยังคงไม่เปลี่ยนแปลง",
@@ -3496,6 +3508,8 @@
       "sourceUnreadable": "ไม่สามารถอ่านไฟล์ของทีมได้ ตรวจสอบให้แน่ใจว่าเข้าถึงไฟล์ได้ แล้วเปิดหน้าเริ่มอีกครั้ง",
       "paused": "การย้ายทีมนี้ไปยัง Host ถูกหยุดชั่วคราว เปิดหน้าเริ่มอีกครั้งเพื่อตรวจสอบสถานะ",
       "unknown": "เกิดปัญหาขณะย้ายทีมนี้ไปยัง Host ไฟล์ของทีมยังคงไม่เปลี่ยนแปลง เปิดหน้าเริ่มอีกครั้งเพื่อลองใหม่"
-    }
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

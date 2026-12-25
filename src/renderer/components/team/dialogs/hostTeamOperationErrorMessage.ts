@@ -40,12 +40,17 @@ const SELF_DESCRIBING_CODES = new Set(['saved-config-changed', 'save-unresolved'
  * The outcome decides the closing sentence: an unknown result asks to check the team,
  * a change that was not dispatched or was refused says nothing was changed.
  */
-export function describeHostTeamOperationError(t: TeamTranslator, error: unknown): string | null {
+export function describeHostTeamOperationError(
+  t: TeamTranslator,
+  error: unknown,
+  /** Texts already translated for one flow, replacing the generic text of a code. */
+  overrides?: Readonly<Record<string, string>>
+): string | null {
   if (!(error instanceof HostTeamOperationError)) return null;
   const key =
     (HOST_TEAM_OPERATION_ERROR_KEYS as Record<string, string | undefined>)[error.code] ??
     'editTeam.hostErrors.generic';
-  const text = t(key as 'editTeam.hostErrors.generic');
+  const text = overrides?.[error.code] ?? t(key as 'editTeam.hostErrors.generic');
   if (SELF_DESCRIBING_CODES.has(error.code)) return text;
   if (error.outcome === 'unknown') return `${text} ${t('editTeam.hostErrors.outcomeUnknown')}`;
   if (error.outcome === 'not-dispatched' || error.outcome === 'rejected')
