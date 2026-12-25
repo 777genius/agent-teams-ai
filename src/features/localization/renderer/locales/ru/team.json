@@ -321,6 +321,7 @@
       "leadPrompt": "Инструкции для лида (необязательно)",
       "name": "Имя"
     },
+    "leadTeamRelaunchWarning": "Чтобы применить новую модель или effort лида, вся команда будет остановлена и запущена заново. Все агенты начнут новый разговор. Задачи и сообщения на доске сохранятся.",
     "memberRestartWarning": "Сохранение перезапустит этого teammate, чтобы применить изменения роли, workflow, worktree isolation, provider, model, effort или MCP access.",
     "displayedRuntimeHint": "В карточке участника: {{runtime}}. Сохранённые настройки отличаются.",
     "useDisplayedRuntime": "Использовать настройки из карточки",

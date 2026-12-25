@@ -281,6 +281,7 @@
       "description": "Warenbezeichnung",
       "name": "Name"
     },
+    "leadTeamRelaunchWarning": "Beim Speichern wird das gesamte Team gestoppt und neu gestartet, um das neue Modell oder den neuen Effort des Leads anzuwenden. Jeder Agent beginnt eine neue Unterhaltung. Aufgaben und Nachrichten auf dem Board bleiben erhalten.",
     "memberRestartWarning": "Sparen wird diesen Teamkollegen neu starten, um Rolle, Workflow, Worktree Isolation, Provider, Modell, Aufwand oder MCP Zugriffsänderungen.",
     "displayedRuntimeHint": "In der Mitgliederkarte: {{runtime}}. Die gespeicherten Einstellungen weichen ab.",
     "useDisplayedRuntime": "Einstellungen aus der Karte verwenden",

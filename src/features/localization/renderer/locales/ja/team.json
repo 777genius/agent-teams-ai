@@ -281,6 +281,7 @@
       "description": "コンテンツ",
       "name": "お名前 (必須)"
     },
+    "leadTeamRelaunchWarning": "保存すると、リードの新しいモデルまたは effort を適用するため、チーム全体が停止して再起動します。すべてのエージェントが新しい会話を開始します。ボード上のタスクとメッセージは保持されます。",
     "memberRestartWarning": "このチームメイトを保存して、ロール、ワークフロー、ワークツリーの分離、プロバイダー、モデル、努力、またはMCPアクセスの変更を適用します。",
     "displayedRuntimeHint": "メンバーカード: {{runtime}}。保存済みの設定とは異なります。",
     "useDisplayedRuntime": "カードの設定を使用",

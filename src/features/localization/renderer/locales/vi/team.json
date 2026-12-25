@@ -281,6 +281,7 @@
       "description": "Mô tả",
       "name": "Tên"
     },
+    "leadTeamRelaunchWarning": "Khi lưu, toàn bộ nhóm sẽ dừng và khởi chạy lại để áp dụng mô hình hoặc effort mới của trưởng nhóm. Mỗi tác nhân sẽ bắt đầu cuộc trò chuyện mới. Nhiệm vụ và tin nhắn trên bảng được giữ nguyên.",
     "memberRestartWarning": "Việc lưu sẽ khởi động lại thành viên này để áp dụng các thay đổi về vai trò, quy trình, cô lập worktree, nhà cung cấp, mô hình, mức độ nỗ lực hoặc quyền truy cập MCP.",
     "displayedRuntimeHint": "Trên thẻ thành viên: {{runtime}}. Cài đặt đã lưu khác với thông tin này.",
     "useDisplayedRuntime": "Dùng cài đặt từ thẻ",

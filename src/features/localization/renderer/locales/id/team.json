@@ -281,6 +281,7 @@
       "description": "Deskripsi",
       "name": "Nama"
     },
+    "leadTeamRelaunchWarning": "Menyimpan akan menghentikan dan meluncurkan ulang seluruh tim untuk menerapkan model atau effort baru lead. Setiap agen memulai percakapan baru. Tugas dan pesan di papan tetap tersimpan.",
     "memberRestartWarning": "Menyimpan akan menghidupkan ulang rekan satu tim ini untuk menerapkan peran, alur kerja, isolasi worktree, penyedia, model, usaha, atau MCP Akses berubah.",
     "displayedRuntimeHint": "Di kartu anggota: {{runtime}}. Pengaturan tersimpan berbeda.",
     "useDisplayedRuntime": "Gunakan pengaturan dari kartu",

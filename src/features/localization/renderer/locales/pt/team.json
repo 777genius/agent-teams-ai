@@ -281,6 +281,7 @@
       "description": "Designação das mercadorias",
       "name": "Nome"
     },
+    "leadTeamRelaunchWarning": "Ao guardar, toda a equipa será parada e iniciada novamente para aplicar o novo modelo ou effort do líder. Cada agente começará uma nova conversa. As tarefas e mensagens no quadro são mantidas.",
     "memberRestartWarning": "Salvar irá reiniciar este companheiro de equipe para aplicar funções, fluxo de trabalho, isolamento de worktree, provedor, modelo, esforço ou alterações de acesso MCP.",
     "displayedRuntimeHint": "No cartão do membro: {{runtime}}. As configurações salvas são diferentes.",
     "useDisplayedRuntime": "Usar configurações do cartão",

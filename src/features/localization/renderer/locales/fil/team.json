@@ -281,6 +281,7 @@
       "description": "Paglalarawan",
       "name": "Pangalan"
     },
+    "leadTeamRelaunchWarning": "Kapag nag-save, ihihinto at muling ilulunsad ang buong team para mailapat ang bagong model o effort ng lead. Magsisimula ng bagong usapan ang bawat agent. Mananatili ang mga gawain at mensahe sa board.",
     "memberRestartWarning": "Ang pag-save ay magre-restart sa teammate na ito para ilapat ang mga pagbabago sa role, workflow, worktree isolation, provider, model, effort, o MCP access.",
     "displayedRuntimeHint": "Sa card ng miyembro: {{runtime}}. Iba ang mga naka-save na setting.",
     "useDisplayedRuntime": "Gamitin ang mga setting sa card",

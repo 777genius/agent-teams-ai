@@ -100,10 +100,14 @@ export function deriveMemberSettingsSaveImpact(input: {
   isTeamAlive: boolean;
   leadProviderId?: TeamProviderId;
   isMixedTeam: boolean;
+  isHostTeam?: boolean;
 }): MemberSettingsSaveImpact {
   if (!input.isTeamAlive) return 'offline';
   if (isCanonicalSettingsLead(input.member)) {
-    return input.leadProviderId === 'opencode' || input.proposedProviderId !== input.leadProviderId
+    // The Host cannot restart only the lead yet.
+    return input.isHostTeam ||
+      input.leadProviderId === 'opencode' ||
+      input.proposedProviderId !== input.leadProviderId
       ? 'relaunch'
       : 'restart';
   }

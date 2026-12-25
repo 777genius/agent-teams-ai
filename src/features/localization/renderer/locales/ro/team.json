@@ -281,6 +281,7 @@
       "description": "Descriere",
       "name": "Nume"
     },
+    "leadTeamRelaunchWarning": "Salvarea va opri și va relansa întreaga echipă pentru a aplica noul model sau effort al liderului. Fiecare agent începe o conversație nouă. Sarcinile și mesajele de pe panou se păstrează.",
     "memberRestartWarning": "Salvarea va reporni acest coechipier pentru a aplica modificările de rol, flux de lucru, izolare worktree, furnizor, model, efort sau acces MCP.",
     "displayedRuntimeHint": "Pe fișa membrului: {{runtime}}. Setările salvate sunt diferite.",
     "useDisplayedRuntime": "Folosește setările din fișă",

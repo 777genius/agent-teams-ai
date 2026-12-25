@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { useAppTranslation } from '@features/localization/renderer';
 import { ProjectContextRecoveryNotice } from '@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice';
 import { formatTeamModelSummary } from '@renderer/components/team/dialogs/teamModelSummary';
@@ -143,18 +144,25 @@ export const EditTeamMemberDialog = ({
       (!!savedModel?.trim() && (baseline.model ?? '') !== savedModel) ||
       (baseline.effort ?? null) !== (savedEffort ?? null) ||
       (baseline.selectedFastMode ?? null) !== (savedFastMode ?? null));
+  const isHostTeam = isHostTeamSelectionKey(teamName);
   const impact = deriveMemberSettingsSaveImpact({
     member: baseline,
     proposedProviderId: settings.providerId,
     isTeamAlive,
     leadProviderId,
     isMixedTeam,
+    isHostTeam,
   });
   const hasChanges = hasEditableMemberSettingsValueChanges(initialSettings, settings);
   const hasInvalidRole = !isLead && settings.role ? isForbiddenTeamRole(settings.role) : false;
+  const relaunchWarning =
+    isLead && isHostTeam
+      ? t('editTeam.leadTeamRelaunchWarning')
+      : t('editTeam.notices.unsupportedMixedPrimaryMutation', { names: baseline.name });
   const restartWarning = isLead
     ? t('editTeam.leadRestartWarning')
     : t('editTeam.memberRestartWarning');
+  const saveWarning = impact === 'relaunch' ? relaunchWarning : restartWarning;
 
   useEffect(() => {
     if (acceptRefreshedTarget && !saving) {
@@ -359,15 +367,11 @@ export const EditTeamMemberDialog = ({
           inheritedEffort={leadEffort}
         />
         {impact !== 'offline' ? (
-          <p className="text-xs text-amber-300">
-            {impact === 'relaunch'
-              ? t('editTeam.notices.unsupportedMixedPrimaryMutation', { names: baseline.name })
-              : restartWarning}
-          </p>
+          <p className="text-xs text-amber-300">{saveWarning}</p>
         ) : null}
         {isTeamAlive && member.currentTaskId ? (
           <p className="text-xs text-amber-300">
-            {`${t('detail.actions.task')}: ${member.currentTaskId}. ${restartWarning}`}
+            {`${t('detail.actions.task')}: ${member.currentTaskId}. ${saveWarning}`}
           </p>
         ) : null}
         {error || !targetAvailable ? (

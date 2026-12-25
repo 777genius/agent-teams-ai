@@ -281,6 +281,7 @@
       "description": "描述",
       "name": "姓名"
     },
+    "leadTeamRelaunchWarning": "保存后，整个团队将停止并重新启动，以应用负责人的新模型或推理强度。每个智能体都会开始新的对话。看板上的任务和消息会保留。",
     "memberRestartWarning": "保存将重新启动该队友以应用角色、工作流、工作树隔离、提供商、模型、工作量或 MCP 访问更改。",
     "displayedRuntimeHint": "成员卡片：{{runtime}}。已保存的设置与此不同。",
     "useDisplayedRuntime": "使用卡片中的设置",

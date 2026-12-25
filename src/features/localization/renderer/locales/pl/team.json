@@ -281,6 +281,7 @@
       "description": "Opis",
       "name": "Nazwa"
     },
+    "leadTeamRelaunchWarning": "Zapisanie zatrzyma i ponownie uruchomi cały zespół, aby zastosować nowy model lub effort lidera. Każdy agent rozpocznie nową rozmowę. Zadania i wiadomości na tablicy zostaną zachowane.",
     "memberRestartWarning": "Zapisanie spowoduje ponowne uruchomienie tego członka zespołu, aby zastosować zmiany roli, przepływu pracy, izolacji worktree, dostawcy, modelu, wysiłku lub dostępu MCP.",
     "displayedRuntimeHint": "Na karcie członka: {{runtime}}. Zapisane ustawienia są inne.",
     "useDisplayedRuntime": "Użyj ustawień z karty",

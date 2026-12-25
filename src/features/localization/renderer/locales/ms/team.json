@@ -281,6 +281,7 @@
       "description": "Penerangan",
       "name": "Nama"
     },
+    "leadTeamRelaunchWarning": "Menyimpan akan menghentikan dan melancarkan semula seluruh pasukan untuk menggunakan model atau effort baharu ketua. Setiap ejen memulakan perbualan baharu. Tugasan dan mesej pada papan dikekalkan.",
     "memberRestartWarning": "Menyimpan akan memulakan semula rakan pasukan ini untuk menerapkan perubahan peranan, aliran kerja, pengasingan worktree, pembekal, model, usaha, atau akses MCP.",
     "displayedRuntimeHint": "Pada kad ahli: {{runtime}}. Tetapan yang disimpan berbeza.",
     "useDisplayedRuntime": "Gunakan tetapan daripada kad",

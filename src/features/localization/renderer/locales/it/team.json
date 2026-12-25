@@ -281,6 +281,7 @@
       "description": "Descrizione",
       "name": "Nome"
     },
+    "leadTeamRelaunchWarning": "Il salvataggio arresterà e riavvierà l'intero team per applicare il nuovo modello o effort del lead. Ogni agente inizierà una nuova conversazione. Le attività e i messaggi sulla bacheca vengono mantenuti.",
     "memberRestartWarning": "Il salvataggio riavvierà questo membro del team per applicare le modifiche a ruolo, flusso di lavoro, isolamento worktree, provider, modello, sforzo o accesso MCP.",
     "displayedRuntimeHint": "Nella scheda del membro: {{runtime}}. Le impostazioni salvate sono diverse.",
     "useDisplayedRuntime": "Usa le impostazioni della scheda",

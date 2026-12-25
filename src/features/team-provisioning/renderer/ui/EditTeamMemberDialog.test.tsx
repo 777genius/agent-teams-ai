@@ -141,6 +141,8 @@ vi.mock('@renderer/components/team/members/MembersEditorSection', () => ({
     ),
 }));
 
+import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
+
 import { fingerprintResolvedMember } from '../utils/memberSettingsPresentation';
 
 import { EditTeamMemberDialog } from './EditTeamMemberDialog';
@@ -271,6 +273,39 @@ describe('EditTeamMemberDialog', () => {
       model: 'claude-opus-4-1',
       effort: null,
     });
+  });
+
+  it('announces a full team relaunch for a live Host lead instead of a lead-only restart', async () => {
+    await act(async () =>
+      render({
+        teamName: hostTeamSelectionKey('handle-1'),
+        isLead: true,
+        isTeamAlive: true,
+        leadProviderId: 'anthropic',
+        member: {
+          ...member,
+          name: 'team-lead',
+          agentType: 'team-lead',
+          role: 'Team Lead',
+          currentTaskId: 'task-1',
+        },
+      })
+    );
+    expect(host.textContent).toContain('editTeam.leadTeamRelaunchWarning');
+    expect(host.textContent).not.toContain('editTeam.leadRestartWarning');
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="model-editor"]')?.click());
+    const relaunch = Array.from(host.querySelectorAll('button')).find(
+      (button) => button.textContent === 'activity.actions.restartTeam'
+    )!;
+    await act(async () => relaunch.click());
+
+    expect(updateMemberSettings).not.toHaveBeenCalled();
+    expect(onRelaunchRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetKind: 'lead',
+        settings: expect.objectContaining({ model: 'claude-opus-4-1' }),
+      })
+    );
   });
 
   it('does not promote an effective default model during an effort-only lead edit', async () => {

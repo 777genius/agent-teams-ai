@@ -281,6 +281,7 @@
       "description": "Açıklama",
       "name": "Ad"
     },
+    "leadTeamRelaunchWarning": "Kaydetmek, liderin yeni modelini veya effort ayarını uygulamak için tüm ekibi durdurup yeniden başlatır. Her ajan yeni bir konuşma başlatır. Panodaki görevler ve mesajlar korunur.",
     "memberRestartWarning": "Kaydetme; rol, iş akışı, worktree yalıtımı, sağlayıcı, model, çaba veya MCP erişim değişikliklerini uygulamak için bu takım arkadaşını yeniden başlatacak.",
     "displayedRuntimeHint": "Üye kartında: {{runtime}}. Kayıtlı ayarlar farklı.",
     "useDisplayedRuntime": "Karttaki ayarları kullan",

@@ -281,6 +281,7 @@
       "description": "Maelezo",
       "name": "Jina"
     },
+    "leadTeamRelaunchWarning": "Kuhifadhi kutasimamisha na kuzindua upya timu nzima ili kutumia modeli au effort mpya ya kiongozi. Kila wakala ataanza mazungumzo mapya. Kazi na ujumbe kwenye ubao zitabaki.",
     "memberRestartWarning": "Kuhifadhi kutaanzisha upya mwenzako huyu wa timu ili kutumia mabadiliko ya jukumu, mtiririko wa kazi, kutengana kwa worktree, mtoa huduma, modeli, juhudi, au ufikiaji wa MCP.",
     "displayedRuntimeHint": "Kwenye kadi ya mshiriki: {{runtime}}. Mipangilio iliyohifadhiwa ni tofauti.",
     "useDisplayedRuntime": "Tumia mipangilio ya kadi",

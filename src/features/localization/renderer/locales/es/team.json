@@ -281,6 +281,7 @@
       "description": "Descripción",
       "name": "Nombre"
     },
+    "leadTeamRelaunchWarning": "Al guardar, todo el equipo se detendrá y se volverá a iniciar para aplicar el nuevo modelo o esfuerzo del líder. Cada agente empezará una conversación nueva. Las tareas y los mensajes del tablero se conservan.",
     "memberRestartWarning": "Ahorro reiniciará a este compañero de equipo para aplicar cambios de rol, flujo de trabajo, aislamiento del árbol de trabajo, proveedor, modelo, esfuerzo o MCP.",
     "displayedRuntimeHint": "En la tarjeta del miembro: {{runtime}}. La configuración guardada es diferente.",
     "useDisplayedRuntime": "Usar la configuración de la tarjeta",

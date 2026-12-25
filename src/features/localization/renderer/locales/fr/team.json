@@ -281,6 +281,7 @@
       "description": "Désignation des marchandises",
       "name": "Dénomination"
     },
+    "leadTeamRelaunchWarning": "L'enregistrement arrêtera et relancera toute l'équipe pour appliquer le nouveau modèle ou effort du lead. Chaque agent commencera une nouvelle conversation. Les tâches et les messages du tableau sont conservés.",
     "memberRestartWarning": "L'enregistrement redémarrera ce coéquipier pour appliquer le rôle, le flux de travail, l'isolement des worktree, le fournisseur, le modèle, l'effort, ou MCP les changements d'accès.",
     "displayedRuntimeHint": "Sur la fiche du membre : {{runtime}}. Les paramètres enregistrés sont différents.",
     "useDisplayedRuntime": "Utiliser les paramètres de la fiche",
