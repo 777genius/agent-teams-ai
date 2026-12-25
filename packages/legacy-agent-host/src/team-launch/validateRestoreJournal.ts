@@ -8,6 +8,7 @@ import {
   normalizeBinding,
   runtimeDigest,
 } from '../runtime/identity.js';
+import { unsentRuntimeInput } from '../runtime/settledRuntimeInput.js';
 import { TeamLaunchError } from './contracts.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import type {
@@ -185,6 +186,9 @@ export function publishRestoreSelection(options: {
         recipe.replaces && (attached ||
           runtimeDigest(normalizeBinding(observed.binding)) !== runtimeDigest(recipe.replaces))))
       throw new TeamLaunchError('hold', 'restore-source-custody');
+    // Returning to the earlier checkpoint would silently drop any work the change has done.
+    if (recipe.replaces && observed && !observed.inputs.every(unsentRuntimeInput))
+      throw new TeamLaunchError('conflict', 'restore-source-worked');
     options.verifySource();
   }
   return options.authorized('control', () => {

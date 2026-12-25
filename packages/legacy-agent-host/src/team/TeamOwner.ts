@@ -107,7 +107,7 @@ export class TeamOwner {
     | 'capturedMemberCurrent'
     | 'liveMembership'
     | 'replaceAuthored' | 'savedSettingsAt'
-    | 'previewLeadRuntime' | 'beginLeadRuntime' | 'publishLeadRuntime' | 'rejectLeadRuntime'
+    | 'previewLeadRuntime' | 'beginLeadRuntime' | 'publishLeadRuntime' | 'rejectLeadRuntime' | 'leadRuntime'
     | 'replaceWhileOpening'
     | 'readExpectation'
   >;

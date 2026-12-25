@@ -1,6 +1,7 @@
 import type { TestContext } from 'node:test';
 import { RuntimeTeamCoordinator } from '../../dist/composition/RuntimeTeamCoordinator.js';
 import { restoreMemberSession } from '../../dist/composition/restoreMemberSession.js';
+import { readEntryActivitySources } from '../../dist/composition/runtimeActivitySources.js';
 import { runtimeDigest } from '../../dist/runtime/identity.js';
 import type { RuntimeBinding } from '../../dist/runtime/contracts.js';
 import type { TeamSavedSettings } from '../../dist/team/rosterContracts.js';
@@ -12,6 +13,7 @@ interface Owners {
   entries: Map<string, MemberEntry>;
   runtime: RuntimeOwner;
   launches: Map<string, TeamLaunchOwner>;
+  retainedLaunches: Parameters<typeof readEntryActivitySources>[1];
 }
 /** The one edit a lead-only restart accepts: its model or effort, with every current fingerprint. */
 export function leadRuntimeEdit(team: HostedTeam, commandId: string, saved: { model?: string; effort?: string }) {
@@ -50,6 +52,7 @@ export function leadOwners(t: TestContext, leadId = 'lead-id') {
     lead,
     entries: () => [...owners!.entries.values()],
     runtime: () => owners!.runtime,
+    generations: () => readEntryActivitySources(lead(), owners!.retainedLaunches).map((row) => row.binding.generation),
     /** The restore of one command with a new selection, or its return. */
     restore(commandId: string, reference: string, options: { configuration?: typeof configuration;
       returnFromFailed?: boolean; expectedGeneration?: string } = {}): Promise<{ binding: RuntimeBinding }> {

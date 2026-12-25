@@ -403,6 +403,14 @@ export class TeamRosterTransitions {
     this.settleLeadRuntime(principalId, raw, source);
   }
 
+  /** Private composition: the durable outcome of one lead restart command. */
+  leadRuntime(commandId: string): LeadRuntimeRecord | undefined {
+    return this.options.store.fenced(() => {
+      const state = this.options.state(); this.validate(state);
+      return structuredClone(state.rosterCommands?.find(row => row.commandId === commandId)?.leadRuntime);
+    });
+  }
+
   private settleLeadRuntime(principalId: string, raw: ReplaceTeamRoster, source: RuntimeMemberBinding,
     successor?: RuntimeMemberBinding): TeamRosterReceipt {
     const input = replaceRosterSchema.parse(raw);

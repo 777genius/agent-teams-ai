@@ -6,6 +6,11 @@ export function settledRuntimeInput(input: Pick<RuntimeInput, 'phase'>): boolean
     input.phase === 'cancelled' || input.phase === 'rejected';
 }
 
+/** The native session never received this input. */
+export function unsentRuntimeInput(input: Pick<RuntimeInput, 'phase'>): boolean {
+  return settledRuntimeInput(input) && input.phase !== 'terminal';
+}
+
 /** No work of this record can still run. A sealed close confirmed by its own driver owns
  * nothing, so work it interrupted keeps its honest unknown outcome as history, not custody. */
 export function settledRuntimeWork(record: RuntimeSessionRecord): boolean {

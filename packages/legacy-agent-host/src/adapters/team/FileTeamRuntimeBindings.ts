@@ -561,8 +561,10 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       !!row?.restorations?.some(
         (item) =>
           item.member.memberId === initial.memberId &&
-          item.member.restore &&
-          runtimeDigest(item.member.restore.sourceBinding) === runtimeDigest(binding)
+          // A return leaves two earlier generations: its checkpoint source and the failed change.
+          [item.member.restore?.sourceBinding, item.replaces].some(
+            (value) => value && runtimeDigest(value) === runtimeDigest(binding)
+          )
       ) ||
       !!row?.liveMembership?.some(
         (item) =>

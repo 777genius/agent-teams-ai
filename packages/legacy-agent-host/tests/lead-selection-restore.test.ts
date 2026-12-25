@@ -5,14 +5,14 @@ import { prepareRestoredProfile } from '../dist/composition/prepareRestoredProfi
 import { RuntimeOpenNotDispatchedError } from '../dist/runtime/contracts.js';
 import type { RuntimeBinding } from '../dist/runtime/contracts.js';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
-import { configuration, leadOwners } from './fixtures/lead-owners.ts';
+import { configuration, leadOwners, recordLeadRuntime } from './fixtures/lead-owners.ts';
 
 /** The real Host with its private owners; only the provider boundary is controlled. */
 async function leadHost(t: TestContext, provider: 'claude' | 'codex',
   cleanup: 'completed' | 'failed' = 'completed') {
   const owners = leadOwners(t), { lead } = owners;
   let refuse: Error | 'unready' | undefined;
-  const f = await goalHost(t, { provider, cleanup, timeoutMs: 30000, beforeOpened(context, session) {
+  const f = await goalHost(t, { provider, cleanup, timeoutMs: 30000, savedSettings: true, beforeOpened(context, session) {
     const reference = context.request.checkpointRef;
     if (!reference) return;
     if (provider === 'claude')
@@ -41,7 +41,9 @@ async function leadHost(t: TestContext, provider: 'claude' | 'codex',
     owners.restore(commandId, reference, options);
   const capture = (checkpointId: string) =>
     owners.runtime().captureCheckpoint({ binding: lead().binding, checkpointId });
-  return { f, lead, record, stop, capture, restore, original, checkpoint,
+  const send = async (text: string) => success(await f.rpc('team.execute',
+    { operation: 'message.send', payload: { to: 'lead', text } }));
+  return { f, lead, record, stop, capture, send, generations: owners.generations, restore, original, checkpoint,
     refuseWith: (error: typeof refuse) => { refuse = error; } };
 }
 
@@ -76,6 +78,8 @@ for (const provider of ['claude', 'codex'] as const) {
     f.session().checkpoint = () => ({ ok: true, value: { history: ['TEST before', 'TEST after'] } });
     const next = await h.capture('TEST-after-change');
     await stop();
+    // The change worked: its own turn exists only in this generation.
+    await assert.rejects(h.restore('TEST-late-return', { returnFromFailed: true }), { code: 'conflict' });
     await f.restart();
     success(await f.rpc('runtime.restore', { memberId: 'lead-id', reference: next.reference!,
       expectedGeneration: changed.binding.generation }, 'TEST-ordinary-restore'));
@@ -113,6 +117,7 @@ test('a failed change returns once to the original selection, only after its con
   h.refuseWith(undefined);
   await assert.rejects(h.restore('TEST-return', { returnFromFailed: true }), { code: 'hold' });
   assert.equal(h.lead().binding.generation, failed.generation);
+  await h.send('TEST accepted by the failed change');
   await stop();
   assert.equal(h.record()?.custody, 'released');
   await assert.rejects(h.restore('TEST-return', { returnFromFailed: true,
@@ -120,10 +125,21 @@ test('a failed change returns once to the original selection, only after its con
   const attempt = () => h.lead().team.owner.runtimeSelection(h.lead().profile.principalId, 'lead-id',
     h.checkpoint.reference)?.checkpointSource?.attemptId;
   const originalAttempt = attempt();
-  const returned = await h.restore('TEST-return', { returnFromFailed: true });
+  const pending = h.restore('TEST-return', { returnFromFailed: true });
+  await assert.rejects(h.restore('TEST-parallel', { returnFromFailed: true }), { code: 'conflict' });
+  const returned = await pending;
   assert.ok(originalAttempt?.startsWith('initial-'));
   assert.equal(attempt(), originalAttempt, 'the return keeps the exact original claimed attempt');
   assert.equal(h.record()?.phase, 'allocated');
+  assert.deepEqual(h.generations(), [source, failed, returned.binding].map((row) => row.generation));
+  await h.send('TEST after the return');
+  await eventually(() => f.session().submits.length === 1, 'the queued message follows the lead back');
+  f.session().finish(0);
+  await eventually(() => f.session().submits.length === 2, 'later work continues');
+  f.session().finish(1);
+  assert.match(f.session().submits[0]!.content, /TEST accepted by the failed change/);
+  assert.match(f.session().submits[1]!.content, /TEST after the return/);
+  await eventually(() => h.record()?.inputs.every((input) => input.phase === 'terminal') === true, 'both turns settle');
   const context = f.contexts.get('lead')!;
   assert.equal(context.restored, undefined);
   assert.equal(context.request.configRevision, h.original.request.configRevision);
@@ -139,6 +155,25 @@ test('a failed change returns once to the original selection, only after its con
   await f.restart();
   const read = success<{ generation: string }>(await f.rpc('runtime.read', { memberId: 'lead-id' }));
   assert.equal(read.generation, returned.binding.generation, 'a new Host reads the returned generation');
+});
+
+test('a published change never returns, and a new Host can still return a failed one', async (t) => {
+  const h = await leadHost(t, 'claude');
+  recordLeadRuntime(h.lead().team, h.lead().binding, 'TEST-change', { model: configuration.model });
+  await h.restore('TEST-change', { configuration });
+  await h.stop();
+  await assert.rejects(h.restore('TEST-return', { returnFromFailed: true }), { code: 'conflict' });
+
+  const other = await leadHost(t, 'claude');
+  other.refuseWith('unready');
+  await other.restore('TEST-change', { configuration }).catch(() => undefined);
+  await other.stop();
+  other.refuseWith(undefined);
+  await other.f.restart();
+  success(await other.f.rpc('runtime.read', { memberId: 'lead-id' }));
+  await other.restore('TEST-return', { returnFromFailed: true });
+  assert.equal(other.record()?.phase, 'allocated');
+  assert.equal(other.lead().profile.model, 'TEST-controlled-model');
 });
 
 test('an open lost after its launch never returns, because nothing confirms its close', async (t) => {

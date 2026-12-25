@@ -144,6 +144,9 @@ async function restoreSelectedMember(options: RestoreOptions): Promise<RestoreRe
       ? observed.record.phase !== 'closed' || observed.record.custody !== 'released'
       : !replaces))
       throw new RuntimeOwnerError('hold');
+    // Once its settings are published the change succeeded, whatever happened to it later.
+    if (replaces && entry.team.owner.nativeRoster.leadRuntime(failedRestore!.commandId)?.phase === 'published')
+      throw new RuntimeOwnerError('conflict');
   };
   assertReleased();
   const { configurationDigest, configurationIdentity } = readMemberProfilePairs(entry);
