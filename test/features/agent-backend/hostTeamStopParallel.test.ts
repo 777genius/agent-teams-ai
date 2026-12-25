@@ -116,11 +116,11 @@ describe('parallel Team Stop', () => {
 
   it('replays the same Stop for a member the Host has not opened or is still opening', async () => {
     const launch = snapshot([member('a', '1'), early('b'), early('c', 'pending-bootstrap')]);
+    const modes: Record<string, Behaviour> = { b: 'not-opened', c: 'opening' };
     const f = host(
       () => launch,
       undefined,
-      (id, attempt) =>
-        attempt > 2 ? undefined : id === 'b' ? 'not-opened' : id === 'c' ? 'opening' : undefined
+      (id, attempt) => (attempt > 2 ? undefined : modes[id])
     );
     await f.lifecycle.stopCaptured(connection, launch, () => true, wait);
     for (const id of ['b', 'c']) {
@@ -184,6 +184,22 @@ describe('parallel Team Stop', () => {
         waitForStart: true,
         deadlineMs: Date.now() + 30,
       })
+    ).rejects.toMatchObject({ code: 'launch-starting' });
+  });
+
+  it('keeps a changed context over a starting member as launch-starting, not forbidden', async () => {
+    const launch = snapshot([early('b')]);
+    let valid = true;
+    const f = host(
+      () => launch,
+      undefined,
+      () => {
+        valid = false;
+        return 'not-opened';
+      }
+    );
+    await expect(
+      f.lifecycle.stopCaptured(connection, launch, () => valid, wait)
     ).rejects.toMatchObject({ code: 'launch-starting' });
   });
 
