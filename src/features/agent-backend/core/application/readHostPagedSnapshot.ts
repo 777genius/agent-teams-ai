@@ -1,7 +1,6 @@
+import { HostTeamOperationError } from '../../contracts/taskSubmission';
 import { assembleHostMessageParts } from './assembleHostMessageParts';
 import { assembleHostTaskSubject, type HostTaskSubjectFragment } from './assembleHostTaskSubject';
-
-import { HostTeamOperationError } from '../../contracts/taskSubmission';
 
 import type { BackendConnectionSnapshot } from '../../contracts/connections';
 import type { AgentBackendApi } from '../../contracts/operations';
