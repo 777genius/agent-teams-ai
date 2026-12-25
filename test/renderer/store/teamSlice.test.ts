@@ -859,6 +859,33 @@ describe('teamSlice actions', () => {
     } finally { hoisted.useOriginalTeamListUnwrapOnce = false; unsubscribe(); consoleError.mockRestore(); }
   });
 
+  it('shows a list refresh error only on consecutive failures and retries a single one itself', async () => {
+    vi.useFakeTimers();
+    try {
+      const store = createSliceStore(true);
+      const summary: TeamSummary = {
+        teamName: 'TEST-list-team', displayName: 'Team', description: '',
+        memberCount: 1, taskCount: 0, lastActivity: null,
+      };
+      hoisted.list.mockResolvedValueOnce([summary]);
+      await store.getState().fetchTeams();
+      const calls = hoisted.list.mock.calls.length;
+      hoisted.list.mockRejectedValueOnce(new Error('TEST list failed'));
+      await store.getState().fetchTeams();
+      expect(store.getState().teamsError).toBeNull();
+      // The silent failure schedules its own re-read, which recovers without any event.
+      hoisted.list.mockResolvedValueOnce([summary]);
+      await vi.advanceTimersByTimeAsync(3_100);
+      expect(hoisted.list.mock.calls.length).toBe(calls + 2);
+      // A success in between restarts the count: one more failure is silent again.
+      hoisted.list.mockRejectedValueOnce(new Error('TEST list failed'));
+      await store.getState().fetchTeams();
+      expect(store.getState().teamsError).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('retains only an unknown Host notice when owner membership cannot yet be observed', async () => {
     const store = createSliceStore(true);
     const unknown = hostTeamSelectionKey('TEST-never-observed');

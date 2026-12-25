@@ -387,6 +387,8 @@ const inFlightTeamsFetchRequests = new ScopedReadRequests<void>(() => undefined)
 const inFlightMemberSpawnStatusRequests = new ScopedReadRequests<void>(() => undefined);
 const inFlightTeamAgentRuntimeRequests = new ScopedReadRequests<void>(() => undefined);
 const pendingTeamPendingReplyRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const TEAMS_REFRESH_RETRY_MS = 3000;
+let teamsRefreshRetryTimer: ReturnType<typeof setTimeout> | undefined;
 let latestTeamsFetchRequestId = 0,
   deletedTasksFetchId = 0,
   consecutiveTeamsFetchFailures = 0;
@@ -2004,6 +2006,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     const requestScope = captureContextRequestScope(get);
     const requestId = ++latestTeamsFetchRequestId;
     const read = async (): Promise<void> => {
+      clearTimeout(teamsRefreshRetryTimer);
       const noticesAtStart = get().teamManagementNoticeByTeam;
       // Only show loading spinner on initial load — avoids flickering when refreshing
       const isInitialLoad = get().teams.length === 0;
@@ -2106,6 +2109,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         consecutiveTeamsFetchFailures += 1;
         if (get().teams.length > 0 && consecutiveTeamsFetchFailures < 2) {
           set({ teamsLoading: false });
+          // Refreshes follow events only, so one retry keeps a stale list from hanging silently.
+          teamsRefreshRetryTimer = setTimeout(
+            () => void get().fetchTeams(),
+            TEAMS_REFRESH_RETRY_MS
+          );
           return;
         }
         set({
@@ -4516,8 +4524,13 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     beginHostResumeHold(teamName);
     set((state) => addPendingProvisioningRun(state, teamName, pendingRunId, nowIso()));
     return (keepCardMs = 0) => {
-      const held = endHostResumeHold(teamName);
+      const { held, runId } = endHostResumeHold(teamName);
       if (held) get().onProvisioningProgress(held);
+      // A failure dropped during the resume is not sent again: read the final state once.
+      else if (runId)
+        void get()
+          .getProvisioningStatus(runId)
+          .catch(() => undefined);
       const remove = () =>
         set((state) => removePendingProvisioningRun(state, teamName, pendingRunId));
       if (keepCardMs > 0) setTimeout(remove, keepCardMs);
