@@ -4,8 +4,8 @@ export {
   EditTeamMemberDialog,
   TeamMemberSettingsDialogBridge,
 } from './ui/LazyMemberSettingsDialogs';
-export { MEMBER_SETTINGS_REFUSAL_KEYS } from './utils/memberSettingsRefusal';
 export { isCanonicalSettingsLead } from './utils/memberSettingsPresentation';
+export { MEMBER_SETTINGS_REFUSAL_KEYS } from './utils/memberSettingsRefusal';
 export type { MemberSettingsRelaunchDraft } from './utils/memberSettingsRelaunch';
 export {
   applyMemberSettingsRelaunch,

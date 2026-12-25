@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { useGatewayMemberBindings } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
+import { MEMBER_SETTINGS_REFUSAL_KEYS } from '@features/team-provisioning/renderer';
 import { api } from '@renderer/api';
 import { isProjectContextRecoveryError } from '@renderer/components/team/definitionEdit/projectContextRecoveryError';
 import { ProjectContextRecoveryNotice } from '@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice';
@@ -39,7 +40,6 @@ import { Loader2 } from 'lucide-react';
 
 import {
   applyLiveHostTeamEdit,
-  describeLiveHostTeamEditFailure,
   getLiveRelaunchOnlyMemberNames,
   LiveHostTeamEditError,
 } from './applyLiveHostTeamEdit';
@@ -55,6 +55,8 @@ import { getInvalidMemberNamesError } from './editTeamValidation';
 import { useEditTeamLiveChanges } from './useEditTeamLiveChanges';
 
 import type { ResolvedTeamMember } from '@shared/types';
+
+import type { LiveHostTeamEditFailure } from './applyLiveHostTeamEdit';
 
 const TEAM_COLOR_NAMES = [
   'blue',
@@ -298,6 +300,19 @@ export const EditTeamDialog = ({
     memberRestartWarning: t('editTeam.memberRestartWarning'),
   });
 
+  const liveEditFailureMessage = (failure: LiveHostTeamEditFailure): string => {
+    switch (failure.kind) {
+      case 'changed-elsewhere':
+        return t('editTeam.errors.settingsChanged');
+      case 'relaunch-required':
+        return t('editTeam.errors.liveRelaunchRequired', { names: failure.memberName });
+      case 'refused':
+        return t(MEMBER_SETTINGS_REFUSAL_KEYS[failure.reason]);
+      default:
+        return t('editTeam.errors.saveFailed');
+    }
+  };
+
   const handleSave = (): void => {
     if (saving || gatewayBindings.pending) return;
     setProjectContextRefused(false);
@@ -461,13 +476,12 @@ export const EditTeamDialog = ({
       } catch (e) {
         if (!ownsDialog()) return;
         setProjectContextRefused(isProjectContextRecoveryError(e));
-        const live =
-          e instanceof LiveHostTeamEditError ? describeLiveHostTeamEditFailure(e.failure) : null;
-        const message = live
-          ? t(live.key, live.values)
-          : e instanceof Error
-            ? e.message
-            : t('editTeam.errors.saveFailed');
+        const message =
+          e instanceof LiveHostTeamEditError
+            ? liveEditFailureMessage(e.failure)
+            : e instanceof Error
+              ? e.message
+              : t('editTeam.errors.saveFailed');
         if (committed) {
           setSaveOutcomeError(
             t(

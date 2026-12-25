@@ -1,4 +1,3 @@
-import { MEMBER_SETTINGS_REFUSAL_KEYS } from '@features/team-provisioning/renderer';
 import { buildTeammateRemovedNotice } from '@shared/utils/teammateRemovedNotice';
 
 import { hostRosterSnapshot } from './editTeamHostSubmission';
@@ -37,26 +36,6 @@ export class LiveHostTeamEditError extends Error {
 export interface LiveHostTeamEditStep {
   kind: 'config' | 'remove' | 'update';
   memberName?: string;
-}
-
-/** i18n key (and its values) for the person-facing text of a stopped chain. */
-export function describeLiveHostTeamEditFailure(failure: LiveHostTeamEditFailure): {
-  key: string;
-  values?: Record<string, string>;
-} {
-  switch (failure.kind) {
-    case 'changed-elsewhere':
-      return { key: 'editTeam.errors.settingsChanged' };
-    case 'relaunch-required':
-      return {
-        key: 'editTeam.errors.liveRelaunchRequired',
-        values: { names: failure.memberName },
-      };
-    case 'refused':
-      return { key: MEMBER_SETTINGS_REFUSAL_KEYS[failure.reason] };
-    default:
-      return { key: 'editTeam.errors.saveFailed' };
-  }
 }
 
 const same = (left: string | undefined, right: string | undefined): boolean =>
