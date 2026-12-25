@@ -68,12 +68,13 @@ describe('captured Team readiness in the original launch guard', () => {
   });
   it('requires the Host proof, and so forbids skipping the check, only for an OpenCode model', () => {
     const f = mount();
-    expect(f.output().requiresProof).toBe(false);
+    expect(f.output().allowsSkip(true)).toBe(true);
     f.input.selectedModelChecks = [{ providerId: 'opencode', model: 'opencode/TEST' } as never];
     f.render();
-    expect(f.output().requiresProof).toBe(true);
+    expect(f.output().allowsSkip(true)).toBe(false);
+    expect(f.output().allowsSkip(false)).toBe(false);
     f.input.teamName = 'TEST-plain-team'; f.render();
-    expect(f.output().requiresProof).toBe(false);
+    expect(f.output().allowsSkip(true)).toBe(true);
   });
   it('rejects a late successful response after draft/context edits and clears authority on progress/failure', async () => {
     const f = mount(); f.run.mockReturnValueOnce(f.pending);

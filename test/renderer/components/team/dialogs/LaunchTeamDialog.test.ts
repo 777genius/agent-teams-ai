@@ -876,6 +876,7 @@ import {
   HOST_CHECKPOINT_WAIT_LIMIT_MS,
   HOST_LAUNCH_NOTICES,
   nextHostCheckpointWaitStep,
+  resumeAwaitsChecks,
 } from '@renderer/components/team/dialogs/useHostTeamResume';
 import { runProviderPrepareDiagnostics } from '@renderer/components/team/dialogs/providerPrepareDiagnostics';
 import { computeEffectiveTeamModel as computeModelMock } from '@renderer/components/team/dialogs/TeamModelSelector';
@@ -1591,6 +1592,7 @@ describe('LaunchTeamDialog', () => {
     'fresh-while-stopping',
     'gone-while-stopping',
     'checks-pending',
+    'stuck-stop-unedited',
   ] as const)(
     'Launch continues the latest saved checkpoint without a checkpoint choice (%s)',
     async (outcome) => {
@@ -1605,6 +1607,7 @@ describe('LaunchTeamDialog', () => {
       let stopping =
         outcome === 'stopping' ||
         outcome === 'stuck-stop' ||
+        outcome === 'stuck-stop-unedited' ||
         outcome === 'fresh-while-stopping' ||
         outcome === 'gone-while-stopping';
       const saved: TeamCreateRequest = {
@@ -1931,6 +1934,7 @@ describe('LaunchTeamDialog', () => {
             );
           } else eligible = false;
           stopping = false;
+          const droppedText = 'Nothing was started';
           await act(async () => {
             await new Promise((resolve) => setTimeout(resolve, 2_200));
             await flush();
@@ -1938,22 +1942,29 @@ describe('LaunchTeamDialog', () => {
           await settle();
           expect(operations('team.launch.resume.prepare')).toHaveLength(0);
           expect(onLaunch).not.toHaveBeenCalled();
+          // Only a click that promised the conversation is explained by the changed promise.
+          if (outcome === 'gone-while-stopping') expect(host.textContent).toContain(droppedText);
+          else expect(host.textContent).not.toContain(droppedText);
           return;
         }
-        if (outcome === 'stuck-stop') {
+        if (outcome === 'stuck-stop' || outcome === 'stuck-stop-unedited') {
           const realNow = Date.now.bind(Date);
           let skew = 0;
           const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
           try {
             expect(plan()).toBe('pending');
-            // Settings edited while the stop runs: the choice to start fresh stays available.
-            await act(async () => {
-              teamRosterEditorSectionMock.lastProps.onProviderChange('codex');
-              await flush();
-            });
-            await settle();
-            expect(host.textContent).toContain('You changed the settings, so once it has stopped');
-            expect(freshCheckbox()).toBeDefined();
+            if (outcome === 'stuck-stop') {
+              // Settings edited while the stop runs: the choice to start fresh stays available.
+              await act(async () => {
+                teamRosterEditorSectionMock.lastProps.onProviderChange('codex');
+                await flush();
+              });
+              await settle();
+              expect(host.textContent).toContain(
+                'You changed the settings, so once it has stopped'
+              );
+              expect(freshCheckbox()).toBeDefined();
+            }
             await act(async () => {
               launchButton().click();
               await flush();
@@ -10687,5 +10698,25 @@ describe('LaunchTeamDialog', () => {
       host.remove();
       vi.mocked(api.teams.getSavedRequest).mockReset().mockResolvedValue(null);
     }
+  });
+});
+
+describe('resume click passes the provider block after the checks', () => {
+  const base = {
+    plan: 'resume',
+    committed: false,
+    prepareState: 'ready',
+    selectionReady: true,
+  } as const;
+  it.each([
+    [{ ...base, prepareState: 'idle' }, true],
+    [{ ...base, prepareState: 'loading' }, true],
+    [{ ...base, selectionReady: false }, true],
+    [base, false],
+    [{ ...base, prepareState: 'failed' }, false],
+    [{ ...base, committed: true, prepareState: 'idle' }, false],
+    [{ ...base, plan: 'fresh', prepareState: 'idle' }, false],
+  ] as const)('%j holds the click: %s', (input, expected) => {
+    expect(resumeAwaitsChecks(input)).toBe(expected);
   });
 });

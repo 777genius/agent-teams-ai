@@ -2042,15 +2042,16 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     isLaunchMode && effectivePrepare.state === 'failed' && !experimentalLocalModelOverrideEnabled;
   const canSkipPreflight = () =>
     isLaunchMode &&
-    !capturedReadiness.requiresProof &&
-    optionalPreflight.canSkipProviderPreflight(
-      prepareState,
-      selectedMemberProviders,
-      runtimeProviderStatusById,
-      runtimeProviderLoadingById,
-      prepareChecksRef.current,
-      Date.now(),
-      loadingCliStatus?.providers
+    capturedReadiness.allowsSkip(
+      optionalPreflight.canSkipProviderPreflight(
+        prepareState,
+        selectedMemberProviders,
+        runtimeProviderStatusById,
+        runtimeProviderLoadingById,
+        prepareChecksRef.current,
+        Date.now(),
+        loadingCliStatus?.providers
+      )
     );
   const rejectProviderLaunch = () => setLocalError(t('launch.prepare.failed'));
   const showCodexReconnectPrompt = shouldShowCodexReconnectPrompt({

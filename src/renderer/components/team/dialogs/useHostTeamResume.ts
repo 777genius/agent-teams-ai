@@ -70,6 +70,20 @@ export interface HostTeamLaunchDecision {
   notice: HostLaunchNotice | null;
 }
 
+/** A resume click passes the provider block only after its checks ended; an admitted restore has none. */
+export function resumeAwaitsChecks(input: {
+  plan: HostTeamLaunchPlan;
+  committed: boolean;
+  prepareState: string;
+  selectionReady: boolean;
+}): boolean {
+  return (
+    input.plan === 'resume' &&
+    !input.committed &&
+    (!input.selectionReady || input.prepareState === 'idle' || input.prepareState === 'loading')
+  );
+}
+
 export function decideHostTeamLaunchPlan(input: {
   visible: boolean;
   settled: boolean;
@@ -401,9 +415,7 @@ export function useHostTeamResume(input: {
          * never before them. An admitted restore is just queried and has no checks of its own.
          */
         awaitsChecks: (prepareState: string, selectionReady: boolean) =>
-          plan === 'resume' &&
-          !committed &&
-          (!selectionReady || prepareState === 'idle' || prepareState === 'loading'),
+          resumeAwaitsChecks({ plan, committed, prepareState, selectionReady }),
         /**
          * Why a queued click was dropped, when the dialog's own reason would mislead: a plan that
          * changed under it is explained by the note beside the button (nothing else for a stuck
@@ -412,7 +424,7 @@ export function useHostTeamResume(input: {
         dropMessage: (reason: string): string | undefined =>
           plan === 'blocked'
             ? ''
-            : reason === 'draft-changed' && plan === 'fresh'
+            : reason === 'draft-changed' && plan === 'fresh' && notice !== null
               ? t('launch.hostResume.queueDropped')
               : undefined,
         /** What a click made now will do once the wait is over; a queued click is kept only while it holds. */

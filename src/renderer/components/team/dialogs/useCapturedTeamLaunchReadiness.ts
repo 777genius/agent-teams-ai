@@ -166,8 +166,9 @@ export function useCapturedTeamLaunchReadiness(input: {
     runPreflight,
     renewIfExhausted,
     /** A Host proof of the OpenCode model check is mandatory: the check cannot be skipped. */
-    requiresProof:
-      capturedTeam && input.selectedModelChecks.some((check) => check.providerId === 'opencode'),
+    allowsSkip: (skippable: boolean) =>
+      skippable &&
+      !(capturedTeam && input.selectedModelChecks.some((check) => check.providerId === 'opencode')),
     permits,
     captureForSubmit(request: TeamLaunchRequest): TeamLaunchRequest {
       if (
