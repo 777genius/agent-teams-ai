@@ -2768,6 +2768,7 @@
     "actions": {
       "openDashboard": "Buka Papan Pemuka",
       "openTeam": "Buka pasukan",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Batal"
     },
     "membersJson": {

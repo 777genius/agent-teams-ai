@@ -2931,6 +2931,7 @@
     "actions": {
       "openDashboard": "Відкрити панель",
       "openTeam": "Відкрити команду",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Скасувати"
     },
     "membersJson": {

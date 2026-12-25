@@ -2768,6 +2768,7 @@
     "actions": {
       "openDashboard": "ओपन डैशबोर्ड",
       "openTeam": "ओपन टीम",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "रद्द करना"
     },
     "membersJson": {

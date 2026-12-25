@@ -2768,6 +2768,7 @@
     "actions": {
       "openDashboard": "Abrir o Painel",
       "openTeam": "Abrir a equipa",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Cancelar"
     },
     "membersJson": {

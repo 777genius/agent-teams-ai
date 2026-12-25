@@ -2770,6 +2770,7 @@
     "actions": {
       "openDashboard": "Fungua Dashibodi",
       "openTeam": "Fungua timu",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Ghairi"
     },
     "membersJson": {

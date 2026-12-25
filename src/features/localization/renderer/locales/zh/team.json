@@ -2768,6 +2768,7 @@
     "actions": {
       "openDashboard": "打开控制台",
       "openTeam": "开放组队",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "取消"
     },
     "membersJson": {

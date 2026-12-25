@@ -2768,6 +2768,7 @@
     "actions": {
       "openDashboard": "ড্যাশবোর্ড খুলুন",
       "openTeam": "খুলুন",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "বাতিল"
     },
     "membersJson": {

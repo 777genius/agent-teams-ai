@@ -2768,6 +2768,7 @@
     "actions": {
       "openDashboard": "Buksan ang Dashboard",
       "openTeam": "Buksan ang team",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Kanselahin"
     },
     "membersJson": {

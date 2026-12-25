@@ -2768,6 +2768,7 @@
     "actions": {
       "openDashboard": "เปิดแดชบอร์ด",
       "openTeam": "เปิดทีม",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "ยกเลิก"
     },
     "membersJson": {

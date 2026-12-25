@@ -3104,6 +3104,7 @@
     "actions": {
       "openDashboard": "開啟儀表板",
       "openTeam": "開放組隊",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "取消"
     },
     "membersJson": {

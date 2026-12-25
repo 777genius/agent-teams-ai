@@ -2768,6 +2768,7 @@
     "actions": {
       "openDashboard": "Panoyu Aç",
       "openTeam": "Ekibi aç",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "İptal"
     },
     "membersJson": {

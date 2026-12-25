@@ -2768,6 +2768,7 @@
     "actions": {
       "openDashboard": "ダッシュボードを開く",
       "openTeam": "オープンチーム",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "キャンセル"
     },
     "membersJson": {
