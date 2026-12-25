@@ -33,7 +33,7 @@ import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBi
 import { createTeamMcpTools } from '../dist/mcp/tools.js';
 import { initialContextDigest } from '../dist/team-launch/context.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
-import { recordLeadRuntime } from './fixtures/lead-owners.ts';
+import { leadRuntimeEdit, recordLeadRuntime } from './fixtures/lead-owners.ts';
 import type { Event, Input, Session } from '@agent-teams/provider-session-contracts';
 import type { TestContext } from 'node:test';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
@@ -626,6 +626,12 @@ test('finite MCP create uses original Session DO, same launch and factory; peers
 test('a member created by the lead inherits the model of the last lead restart', async t => {
   const f = await fixture(t), leadBinding = normalizeBinding(f.contexts[0]!.endpoint.binding);
   const { model: _model, ...member } = f.input.member;
+  const pending = leadRuntimeEdit(f.team, 'TEST-lead-pending', { model: 'TEST-never' });
+  f.owner.nativeRoster.beginLeadRuntime('human', pending, leadBinding);
+  const refused = await f.tool.callAsync('team_member_create', { ...f.input, commandId: 'TEST-during-restart' });
+  assert.equal(refused.isError, true, 'no member joins while the lead restart is unsettled');
+  assert.equal(f.contexts.length, 2);
+  f.owner.nativeRoster.rejectLeadRuntime('human', pending, leadBinding);
   recordLeadRuntime(f.team, leadBinding, 'TEST-lead-record', { model: 'TEST-lead-next' });
   const result = await f.tool.callAsync('team_member_create', { ...f.input, member,
     expectedRosterRevision: f.team.connection.readRoster().revision });

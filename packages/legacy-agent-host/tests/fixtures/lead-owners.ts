@@ -13,21 +13,25 @@ interface Owners {
   runtime: RuntimeOwner;
   launches: Map<string, TeamLaunchOwner>;
 }
-/** Records one lead-only restart, exactly as its executor does before the stop and after readiness. */
-export function recordLeadRuntime(team: HostedTeam, source: RuntimeBinding, commandId: string,
-  saved: { model?: string; effort?: string }): TeamSavedSettings {
+/** The one edit a lead-only restart accepts: its model or effort, with every current fingerprint. */
+export function leadRuntimeEdit(team: HostedTeam, commandId: string, saved: { model?: string; effort?: string }) {
   const roster = team.connection.readRoster(), savedSettings = { ...roster.savedSettings!, ...saved } as TeamSavedSettings;
-  const lead = roster.members.find(row => row.role === 'lead')!, principal = team.operatorPrincipalId ?? 'human';
-  const input = { commandId, expectedRevision: roster.revision, savedSettings,
+  const lead = roster.members.find(row => row.role === 'lead')!;
+  return { commandId, expectedRevision: roster.revision, savedSettings,
     members: roster.members.filter(row => row !== lead).map(row => ({ name: row.name, ...row.settings })),
     memberSettingsRelaunch: { memberName: lead.name, targetKind: 'lead' as const,
       expectedFingerprint: lead.settingsFingerprint!, expectedTeamSettingsFingerprint: roster.revision,
       baseline: roster.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })),
       model: savedSettings.model ?? null, effort: savedSettings.effort ?? null } };
-  const transitions = team.owner.nativeRoster;
+}
+
+/** Records one lead-only restart, exactly as its executor does before the stop and after readiness. */
+export function recordLeadRuntime(team: HostedTeam, source: RuntimeBinding, commandId: string,
+  saved: { model?: string; effort?: string }): void {
+  const transitions = team.owner.nativeRoster, principal = team.operatorPrincipalId ?? 'human';
+  const input = leadRuntimeEdit(team, commandId, saved);
   transitions.beginLeadRuntime(principal, input, source);
   transitions.publishLeadRuntime(principal, input, source, { ...source, generation: `TEST-${commandId}` });
-  return savedSettings;
 }
 
 export const configuration = { model: 'TEST-next-model', effort: 'high' };

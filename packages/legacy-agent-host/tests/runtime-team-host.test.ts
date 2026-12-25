@@ -66,7 +66,6 @@ import { RetainedWindowsCustody, createWindowsOwnedLaunchPort, sameOwner, HostCu
   HostWindowsLaunch, hostCustodyRequestSchema } from '../dist/owned-process/index.js';
 import { DEFAULT_HOST_LIMITS } from '../dist/contracts.js';
 import { leadOwners, recordLeadRuntime } from './fixtures/lead-owners.ts';
-import { assertCapturedRosterCurrent } from '../dist/composition/teamRoster.js';
 import type { HostCustodyCall, HostCustodyOwner, HostCustodyResult, HostCustodyRequestContext,
   PendingOwnedProcess, TreeReceipt } from '../dist/owned-process/index.js';
 
@@ -3342,6 +3341,10 @@ test('members stay editable and restartable after the lead changed model, and ne
   const bobReady = async () => assert.equal(
     (await f.launch()).members.find(row => row.memberId === 'bob-id')!.attempt.status, 'ready');
   record('TEST-lead-record', 'TEST-lead-next');
+  const named = await f.roster();
+  const text = await f.command('TEST-prompt', { ...f.edit(named, {}, false),
+    savedSettings: { ...named.savedSettings!, prompt: 'TEST later prompt' } }, { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(text.ok && 'value' in text, JSON.stringify(text));
   await apply('TEST-bob-edit', f.edit(await f.roster(), { model: 'TEST-bob-next' }));
   await bobReady();
   assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-bob-next');
