@@ -219,6 +219,26 @@ export function observeCapturedHostRpcSettled(
   }
 }
 
+let refusedRpcCount = 0;
+/**
+ * TEST opt-in: a Host reply that the transport itself refused (busy, closing, unknown method, bad
+ * params). Only the numeric JSON-RPC code and the client backlog are kept, never method data.
+ */
+export function observeCapturedHostRpcRefused(rpcCode: number, backlog: number): void {
+  if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' || refusedRpcCount >= 32) return;
+  try {
+    if (!Number.isSafeInteger(rpcCode) || rpcCode < -32768 || rpcCode > 0) return;
+    createLogger('TEST:HostRpcRefused').diagnostic('Host transport refused a request', {
+      rpcCode,
+      backlog,
+      observation: ++refusedRpcCount,
+      elapsedMs: Math.round(performance.now()),
+    });
+  } catch {
+    /* Passive diagnostics cannot change transport outcomes. */
+  }
+}
+
 let managementCaptureCount = 0;
 /** TEST opt-in: where one provider-management capture spends time before its first Host read. */
 export function beginManagementCaptureTiming():
