@@ -526,8 +526,9 @@ export const EditTeamDialog = ({
     void completeSave();
   };
 
+  // A save in flight keeps the dialog open: closing it would drop the outcome of a half-applied chain.
   return (
-    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && !saving && onClose()}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t('editTeam.title')}</DialogTitle>

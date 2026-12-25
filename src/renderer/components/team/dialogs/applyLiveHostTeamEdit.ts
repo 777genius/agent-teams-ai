@@ -50,7 +50,7 @@ function toSettings(member: TeamProvisioningMemberInput): EditableMemberSettings
     providerId: member.providerId ?? null,
     providerBackendId: member.providerBackendId ?? null,
     model: member.model?.trim() || null,
-    effort: (member.effort ?? null) as EditableMemberSettings['effort'],
+    effort: member.effort ?? null,
     fastMode: member.fastMode ?? null,
     mcpPolicy: (member.mcpPolicy ?? null) as EditableMemberSettings['mcpPolicy'],
   };
@@ -143,7 +143,10 @@ export async function applyLiveHostTeamEdit(input: {
     )
       throw new LiveHostTeamEditError({ kind: 'changed-elsewhere' });
   }
-  async function run(step: LiveHostTeamEditStep): Promise<void> {
+  async function run(
+    step: LiveHostTeamEditStep,
+    target: Awaited<ReturnType<typeof teams.getMemberSettingsTarget>>
+  ): Promise<void> {
     const name = step.memberName ?? '';
     if (step.kind === 'config') {
       await teams.updateConfig(teamName, {
@@ -164,8 +167,6 @@ export async function applyLiveHostTeamEdit(input: {
       await teams.removeMember(teamName, name);
       roster.delete(key(name));
     } else {
-      const target = await teams.getMemberSettingsTarget({ teamName, memberName: name });
-      current();
       const member = nextByName.get(key(name));
       if (!target?.configuredSettingsFingerprint || !member)
         throw new LiveHostTeamEditError({ kind: 'changed-elsewhere' });
@@ -197,8 +198,14 @@ export async function applyLiveHostTeamEdit(input: {
   const removedNames: string[] = [];
   try {
     for (const [index, step] of steps.entries()) {
+      // The fingerprint is read before the comparison, so an edit between the two cannot slip past it.
+      const target =
+        step.kind === 'update'
+          ? await teams.getMemberSettingsTarget({ teamName, memberName: step.memberName ?? '' })
+          : null;
+      current();
       await assertUnchanged();
-      await run(step);
+      await run(step, target);
       if (step.kind === 'remove') removedNames.push(step.memberName ?? '');
       current();
       input.onStepSaved?.(step, [...roster.values()]);
@@ -206,7 +213,8 @@ export async function applyLiveHostTeamEdit(input: {
     }
   } finally {
     // One note for everyone removed, also when a later step stopped the chain. Never undoes a removal.
-    if (removedNames.length > 0 && input.isCurrent())
+    // Addressed by team name, so it goes out even when the dialog was closed meanwhile.
+    if (removedNames.length > 0)
       await teams
         .processSend(teamName, buildTeammateRemovedNotice(removedNames))
         .catch(() => undefined);

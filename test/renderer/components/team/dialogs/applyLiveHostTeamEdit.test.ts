@@ -20,6 +20,8 @@ const input = (name: string, model = 'model-a'): TeamProvisioningMemberInput => 
 
 function fixture(options?: {
   effect?: string;
+  outcome?: string;
+  isCurrent?: () => boolean;
   savedMembers?: () => TeamProvisioningMemberInput[];
 }) {
   let members: TeamProvisioningMemberInput[] = [input('alice'), input('bob'), input('carol')];
@@ -51,7 +53,7 @@ function fixture(options?: {
         members = members.map((member) =>
           member.name === request.memberName ? { ...member, model: request.settings.model } : member
         );
-        return { outcome: 'completed', effect: options?.effect ?? 'member_restart_started' };
+        return { outcome: options?.outcome ?? 'completed', effect: options?.effect ?? 'member_restart_started' };
       }
     ),
     processSend: vi.fn(async () => undefined),
@@ -74,7 +76,7 @@ function fixture(options?: {
       },
       removed: ['bob', 'carol'],
       changed: ['alice'],
-      isCurrent: () => true,
+      isCurrent: options?.isCurrent ?? (() => true),
     });
   return { teams, calls, run };
 }
@@ -110,6 +112,47 @@ describe('applyLiveHostTeamEdit', () => {
     });
     expect(f.calls).toEqual(['config', 'remove:bob', 'remove:carol', 'update:alice']);
     expect(f.teams.processSend).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('applyLiveHostTeamEdit races and interruptions', () => {
+  it('reads the member fingerprint before it compares the saved team', async () => {
+    const f = fixture();
+    const order: string[] = [];
+    f.teams.getMemberSettingsTarget.mockImplementation(async ({ memberName }) => {
+      order.push('target');
+      return { name: memberName, configuredSettingsFingerprint: 'f'.repeat(64) };
+    });
+    const saved = f.teams.getSavedRequest.getMockImplementation()!;
+    f.teams.getSavedRequest.mockImplementation(async (team: string) => {
+      order.push('saved');
+      return saved(team);
+    });
+    await f.run();
+    const update = order.lastIndexOf('target');
+    expect(order[update + 1]).toBe('saved');
+  });
+
+  it('stops on a target conflict and keeps the finished steps', async () => {
+    const f = fixture({ outcome: 'target_conflict' });
+    await expect(f.run()).rejects.toMatchObject({ failure: { kind: 'changed-elsewhere' } });
+    expect(f.calls).toEqual(['config', 'remove:bob', 'remove:carol', 'update:alice']);
+  });
+
+  it('still tells the lead about finished removals when the dialog was closed meanwhile', async () => {
+    let open = true;
+    const f = fixture({ isCurrent: () => open });
+    f.teams.removeMember.mockImplementationOnce(async () => {
+      open = false;
+    });
+    await expect(f.run()).rejects.toThrow('Team context changed');
+    expect(f.teams.processSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fail the edit when the lead notice is refused', async () => {
+    const f = fixture();
+    f.teams.processSend.mockRejectedValue(new Error('offline'));
+    await expect(f.run()).resolves.toBeUndefined();
   });
 });
 
