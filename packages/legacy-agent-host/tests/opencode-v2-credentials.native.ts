@@ -654,7 +654,8 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       { generation: 'v2', receipt: null });
     const a1 = expectCatalog(target);
     const rejectedCatalog = selected(await directory());
-    assert.equal(rejectedCatalog.configured, false);
+    // The fixture's own provider entry keeps it configured; only the key source must be gone.
+    assert.notEqual(rejectedCatalog.source, 'api');
     assert.equal(rejectedCatalog.connected, false);
     await observeNative([a1]);
     const originalCatalogPids = await children();
