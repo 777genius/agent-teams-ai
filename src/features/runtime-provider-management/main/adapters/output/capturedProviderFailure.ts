@@ -7,6 +7,7 @@ import {
 import { CapturedManagementOutcomeError } from './capturedManagementCatalog';
 
 import type * as Dto from '../../../contracts';
+import type { CredentialFailureReason } from './CapturedProviderCredentials';
 
 /** Credential action that the OpenCode V2 generation does not offer yet. */
 export class CapturedCredentialActionUnsupported extends Error {
@@ -17,6 +18,32 @@ export class CapturedCredentialActionUnsupported extends Error {
 
 /** The submitted key or provider id failed Main's own input checks; nothing was sent to the Host. */
 export class CapturedCredentialInputInvalid extends Error {}
+
+const CREDENTIAL_FAILURE_TEXT: Record<CredentialFailureReason, string> = {
+  'verification-rejected': 'The provider did not accept a model request with this key.',
+  'verification-timeout': 'The provider did not respond in time.',
+  'no-usable-model': 'No usable model is available for this key.',
+  'runtime-unavailable': 'OpenCode could not start to check the key.',
+  'provider-error': 'The key could not be verified.',
+  auth: 'The provider rejected the key.',
+  'rate-limited': 'The provider is rate limiting requests. Try again later.',
+  network: 'The provider could not be reached.',
+  'model-unavailable': 'The selected model is not available for this key.',
+};
+
+/** Fixed phrase for a settled failed save, including what happened to the earlier key. */
+export function describeCredentialFailure(
+  reason: CredentialFailureReason,
+  previousKey: 'kept' | 'none' | undefined
+): string {
+  const fate =
+    previousKey === 'kept'
+      ? 'The previous key is unchanged.'
+      : previousKey === 'none'
+        ? 'The key was not saved.'
+        : 'The key was saved but not verified.';
+  return `${CREDENTIAL_FAILURE_TEXT[reason]} ${fate}`;
+}
 
 interface Failure {
   code: Dto.RuntimeProviderManagementErrorDto['code'];

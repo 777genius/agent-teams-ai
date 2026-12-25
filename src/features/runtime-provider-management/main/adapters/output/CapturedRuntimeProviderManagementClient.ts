@@ -1,3 +1,4 @@
+import { verifyAnthropicApiKeyWithApi } from '@main/utils/anthropicApiKeyVerification';
 import { createLogger } from '@shared/utils/logger';
 
 import { validManagedModelLimits } from '../../../core/domain/managedProviderPreferences';
@@ -17,12 +18,13 @@ import {
 import { CapturedModelProbe } from './CapturedModelProbe';
 import { invalidatePendingCatalogReads, readPendingCatalog } from './capturedPendingCatalogReads';
 import {
-  CapturedCredentialVerificationRejected,
+  CapturedCredentialFailed,
   CapturedProviderCredentials,
 } from './CapturedProviderCredentials';
 import {
   CapturedCredentialInputInvalid,
   describeCapturedProviderFailure,
+  describeCredentialFailure,
 } from './capturedProviderFailure';
 import { CapturedProviderOAuth } from './CapturedProviderOAuth';
 import { DIRECTORY_PAGE_BOUNDS, MODEL_PAGE_BOUNDS, pageManagementRows } from './pageManagementRows';
@@ -47,6 +49,8 @@ export interface CapturedRuntimeProviderManagementDependencies {
     projectPath: string | null,
     isCurrent?: () => boolean
   ): Promise<Dto.RuntimeProviderAccountChoiceDto[]>;
+  /** Direct provider check made before any save; production verifies Anthropic keys only. */
+  verifyAnthropicKey?(apiKey: string): Promise<{ state: 'valid' | 'invalid' | 'unknown' }>;
   oauth?: CapturedProviderOAuthDependencies;
   captureOAuthScope?(
     projectPath: string | null,
@@ -80,6 +84,10 @@ export function createCapturedRuntimeProviderManagementClient(
 ): RuntimeProviderManagementPort {
   const oauth = deps.oauth ? new CapturedProviderOAuth(deps.oauth) : undefined;
   const credentials = new CapturedProviderCredentials();
+  // Only a definite rejection refuses; an unreachable or unsure check falls through to the Host.
+  const anthropicKeyRefused = async (providerId: string, key: string): Promise<boolean> =>
+    providerId.toLowerCase() === 'anthropic' &&
+    (await (deps.verifyAnthropicKey ?? verifyAnthropicApiKeyWithApi)(key)).state === 'invalid';
   const createProbe = (selectedCapture: CapturedRuntimeProviderManagementDependencies['capture']) =>
     // Ordinary probes consume the Host's immutable selected preferences. Only an
     // explicit limits-editor test sends proposed values before they are saved.
@@ -223,6 +231,7 @@ export function createCapturedRuntimeProviderManagementClient(
     const captured = { ...input };
     const capturedMetadata = metadata ? { ...metadata } : undefined;
     const capturedSelection = { ...selection };
+    let written = false;
     try {
       if (
         !captured.providerId ||
@@ -231,6 +240,17 @@ export function createCapturedRuntimeProviderManagementClient(
       )
         throw new CapturedCredentialInputInvalid('Invalid credential');
       const target = await capture(captured);
+      if (key !== undefined && (await anthropicKeyRefused(captured.providerId, key)))
+        return {
+          schemaVersion: 1,
+          runtimeId: 'opencode',
+          error: {
+            code: 'auth-failed',
+            message: 'Anthropic rejected this key. The key was not saved.',
+            recoverable: true,
+          },
+        };
+      written = true;
       await credentials.execute(
         target,
         {
@@ -252,14 +272,15 @@ export function createCapturedRuntimeProviderManagementClient(
         ),
       };
     } catch (error) {
-      if (error instanceof CapturedCredentialVerificationRejected)
+      // A refused or failed write must not leave a read that began during it answering later.
+      if (written) invalidatePendingCatalogReads();
+      if (error instanceof CapturedCredentialFailed)
         return {
           schemaVersion: 1,
           runtimeId: 'opencode',
           error: {
             code: 'auth-failed',
-            message:
-              'The key was saved, but the model check failed. Check the key and connect again.',
+            message: describeCredentialFailure(error.reason, error.previousKey),
             recoverable: true,
           },
         };

@@ -1,3 +1,4 @@
+import { PROVIDER_CREDENTIAL_FAILURES } from './contracts.js';
 import { modelSelectionSchema } from '../modelSelection.js';
 import { READINESS_EPOCH_MAX_MS } from './readinessEpoch.js';
 import { modelProbeLimitsSchema } from './modelLimits.js';
@@ -292,6 +293,9 @@ export const storedCredentialCommandSchema = z
     refreshCompletedAtMs: z.number().int().positive().safe().optional(),
     openCodeV2: openCodeV2CredentialProgressSchema.optional(),
     terminalRejection: z.literal(true).optional(),
+    /** A settled, final failure: the Host knows the cause and what happened to the earlier key. */
+    failure: z.enum(PROVIDER_CREDENTIAL_FAILURES).optional(),
+    previousKey: z.enum(['kept', 'none']).optional(),
   })
   .strict()
   .refine(
@@ -310,6 +314,14 @@ export const storedCredentialCommandSchema = z
           value.phase === 'held' &&
           !value.resourceHeld &&
           value.finishedAtMs !== undefined)) &&
+      (value.failure === undefined
+        ? value.previousKey === undefined
+        : value.previousKey !== undefined &&
+          value.terminalRejection === undefined &&
+          value.kind === 'credential.set' &&
+          value.phase === 'held' &&
+          !value.resourceHeld &&
+          value.finishedAtMs !== undefined) &&
       (value.refreshCompletedAtMs === undefined ||
         (value.kind === 'credential.refresh' &&
           value.phase === 'completed' &&

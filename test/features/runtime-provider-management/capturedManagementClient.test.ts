@@ -412,9 +412,95 @@ it('V2 preserves native plain-key setup and its announced model verification wit
     apiKey: 'TEST-wrong-key',
   });
   expect(rejected.error).toMatchObject({ code: 'auth-failed', recoverable: true });
-  expect(rejected.error?.message).toContain('Check the key and connect again');
+  expect(rejected.error?.message).toBe(
+    'The provider did not accept a model request with this key. The key was saved but not verified.'
+  );
   expect(rejected.provider).toBeUndefined();
   expect(f.calls.filter((call) => call.operation === 'credential')).toHaveLength(2);
+});
+
+it.each([
+  ['no-usable-model', 'none', 'No usable model is available for this key. The key was not saved.'],
+  [
+    'verification-timeout',
+    'kept',
+    'The provider did not respond in time. The previous key is unchanged.',
+  ],
+])('shows the settled cause %s and the fate of the earlier key', async (reason, previousKey, text) => {
+  const f = fixture(undefined, 'v2');
+  const nativeRequest = f.target.request.bind(f.target);
+  f.target.request = async (operation, payload): Promise<JsonValue> => {
+    const reply = await nativeRequest(operation, payload);
+    return operation === 'credential'
+      ? {
+          ok: true,
+          value: {
+            ...binding,
+            commandId: payload.commandId!,
+            providerId: payload.providerId!,
+            kind: payload.kind!,
+            phase: 'held',
+            reason,
+            previousKey,
+          },
+        }
+      : reply;
+  };
+  const result = await f.port.connectWithApiKey({
+    runtimeId: 'opencode',
+    providerId: 'TEST-provider',
+    apiKey: 'TEST-key',
+  });
+  expect(result.error).toMatchObject({ code: 'auth-failed', message: text });
+});
+
+it('never trusts an unknown cause or earlier-key fate from the Host', async () => {
+  const f = fixture(undefined, 'v2');
+  const nativeRequest = f.target.request.bind(f.target);
+  f.target.request = async (operation, payload): Promise<JsonValue> => {
+    const reply = await nativeRequest(operation, payload);
+    return operation === 'credential'
+      ? {
+          ok: true,
+          value: {
+            ...binding,
+            commandId: payload.commandId!,
+            providerId: payload.providerId!,
+            kind: payload.kind!,
+            phase: 'held',
+            reason: 'TEST-raw-provider-text',
+            previousKey: 'TEST-unknown',
+          },
+        }
+      : reply;
+  };
+  const result = await f.port.connectWithApiKey({
+    runtimeId: 'opencode',
+    providerId: 'TEST-provider',
+    apiKey: 'TEST-key',
+  });
+  expect(result.error?.message ?? '').not.toContain('TEST-raw-provider-text');
+  expect(result.error?.code).not.toBe('auth-failed');
+});
+
+it('refuses a definitely rejected Anthropic key before anything reaches the Host', async () => {
+  const f = fixture(undefined, 'v2');
+  const verifyAnthropicKey = vi.fn().mockResolvedValue({ state: 'invalid' });
+  const port = createCapturedRuntimeProviderManagementClient({
+    capture: f.capture,
+    verifyAnthropicKey,
+  });
+  const refused = await port.connectWithApiKey({
+    runtimeId: 'opencode',
+    providerId: 'anthropic',
+    apiKey: 'TEST-key',
+  });
+  expect(refused.error).toMatchObject({ code: 'auth-failed' });
+  expect(refused.error?.message).toContain('not saved');
+  expect(f.calls.filter((call) => call.operation.startsWith('credential'))).toHaveLength(0);
+  verifyAnthropicKey.mockResolvedValue({ state: 'unknown' });
+  await port.connectWithApiKey({ runtimeId: 'opencode', providerId: 'anthropic', apiKey: 'TEST-key' });
+  expect(f.calls.some((call) => call.operation === 'credential')).toBe(true);
 });
 
 it('cancels only the original model-load subscribers and hides their late catalog result', async () => {

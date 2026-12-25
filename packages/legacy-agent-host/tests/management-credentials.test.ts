@@ -574,6 +574,31 @@ test('original pending credentials survive cold lookup without replay; only expl
   }
 });
 
+test('a settled failure with a known cause and earlier-key fate is final: it reports both and never blocks a new intent', async (t) => {
+  const pending = { profileId: command.profileId, configRevision: command.configRevision, providerId: command.providerId };
+  const f = fixture();
+  t.after(f.cleanup);
+  f.setEffect(async () => ({ ok: false, settled: true, failure: 'no-usable-model', previousKey: 'none' }));
+  const first = await f.owner().execute(command);
+  assert.equal(first.phase, 'held');
+  assert.equal(first.reason, 'no-usable-model');
+  assert.equal(first.previousKey, 'none');
+  const stored = f.store.read(command.commandId);
+  assert.equal(stored?.kind, 'credential.set');
+  assert.equal(JSON.stringify(stored).includes(command.key), false);
+  const cold = f.owner();
+  assert.equal(cold.pending(pending), null);
+  f.setEffect(async () => ({ ok: true, settled: true }));
+  assert.equal((await cold.execute({ ...command, commandId: 'TEST-after-final-failure' })).phase, 'completed');
+  // A cause without a settled fate of the earlier key is never final.
+  const g = fixture();
+  t.after(g.cleanup);
+  g.setEffect(async () => ({ ok: false, settled: true, failure: 'provider-error' }));
+  const unknown = await g.owner().execute(command);
+  assert.equal(unknown.reason, undefined);
+  assert.notEqual(g.owner().pending(pending), null);
+});
+
 test('publication loss never resubmits a completed native effect or releases its uncertain original claim', async (t) => {
   const f = fixture();
   t.after(f.cleanup);

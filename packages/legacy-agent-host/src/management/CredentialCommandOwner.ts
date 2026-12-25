@@ -16,7 +16,7 @@ import type {
   OriginalManagementRead,
 } from './readLegacyManagementTarget.js';
 
-import type { ProviderCredentialReceipt } from './contracts.js';
+import type { ProviderCredentialFailure, ProviderCredentialReceipt } from './contracts.js';
 import type {
   ManagementCommandStore,
   ManagementTarget,
@@ -53,13 +53,29 @@ export type CredentialCommand = z.infer<typeof credentialCommandSchema>;
 export type CredentialCommandReceipt = ProviderCredentialReceipt;
 export type CredentialCommandStore = ManagementCommandStore;
 export type CredentialTarget = ManagementTarget;
+/** A settled failure carries its cause and the earlier key's fate only when both are final. */
+export type CredentialEffectResult = {
+  ok: boolean;
+  settled: boolean;
+  rejected?: boolean;
+  failure?: ProviderCredentialFailure;
+  previousKey?: 'kept' | 'none';
+};
 export type CredentialProgressWriter = (value: OpenCodeV2CredentialProgress) => void;
 export type CredentialCommandEffect = (
   command: CredentialCommand,
   target: CredentialTarget,
   progress: CredentialProgressWriter,
   assertOriginal: () => void
-) => Promise<{ ok: boolean; settled: boolean; rejected?: boolean }>;
+) => Promise<CredentialEffectResult>;
+
+/** A settled final outcome never blocks a new Connect; an unfinished or unknown one does. */
+export function isTerminalCredentialOutcome(row: {
+  terminalRejection?: true;
+  failure?: ProviderCredentialFailure;
+}): boolean {
+  return row.terminalRejection === true || row.failure !== undefined;
+}
 
 /** Durable management intents. Secrets are hashed for matching, never persisted in the journal. */
 export class CredentialCommandOwner {
@@ -171,7 +187,7 @@ export class CredentialCommandOwner {
         row.configRevision !== input.configRevision ||
         row.providerId !== input.providerId ||
         row.phase === 'completed' ||
-        row.terminalRejection === true
+        isTerminalCredentialOutcome(row)
       )
         continue;
       const original = this.observeRead(input, row);
@@ -363,8 +379,10 @@ export class CredentialCommandOwner {
         resourceHeld: !settled,
         finishedAtMs: this.finishTime(target.resourceId),
       };
-      if (!result.ok && settled && 'rejected' in result && result.rejected === true)
-        next.terminalRejection = true;
+      if (!result.ok && settled && result.failure && result.previousKey) {
+        next.failure = result.failure;
+        next.previousKey = result.previousKey;
+      } else if (!result.ok && settled && result.rejected === true) next.terminalRejection = true;
       if (next.phase === 'completed' && command.kind === 'credential.refresh')
         next.refreshCompletedAtMs = reused?.refreshCompletedAtMs ?? completedAt;
       publish(next);
@@ -374,6 +392,8 @@ export class CredentialCommandOwner {
       const held: StoredCredentialCommand = { ...saved, phase: 'held', resourceHeld: !settled };
       delete held.refreshCompletedAtMs;
       delete held.terminalRejection;
+      delete held.failure;
+      delete held.previousKey;
       try {
         publish(held);
       } catch {
@@ -537,11 +557,13 @@ export class CredentialCommandOwner {
       kind: saved.kind,
       providerId: saved.providerId,
       phase: saved.phase === 'completed' ? 'completed' : 'held',
-      ...(saved.terminalRejection &&
-      saved.openCodeV2?.phase === 'probe-completed' &&
-      saved.openCodeV2.verification?.ok === false
-        ? { reason: 'verification-rejected' as const }
-        : {}),
+      ...(saved.failure
+        ? { reason: saved.failure, previousKey: saved.previousKey }
+        : saved.terminalRejection &&
+            saved.openCodeV2?.phase === 'probe-completed' &&
+            saved.openCodeV2.verification?.ok === false
+          ? { reason: 'verification-rejected' as const }
+          : {}),
     };
   }
 }

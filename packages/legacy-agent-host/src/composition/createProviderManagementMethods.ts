@@ -27,6 +27,7 @@ import type {
 import type { ManagementTarget, StoredModelProbe } from '../management/commandRecords.js';
 import type {
   CredentialCommand,
+  CredentialEffectResult,
   CredentialTarget,
   CredentialProgressWriter,
 } from '../management/CredentialCommandOwner.js';
@@ -272,7 +273,7 @@ export async function performProviderCredential(
   progress: CredentialProgressWriter,
   assertOriginal: () => void,
   selection?: ProcessSelection
-): Promise<{ ok: boolean; settled: boolean; rejected?: boolean }> {
+): Promise<CredentialEffectResult> {
   if (ports.captureProcessPreparation && !selection) throw new ManagementCommandError('held');
   selection?.assertCurrent();
   if (ports.claude.has(command.profileId))
