@@ -60,8 +60,8 @@ export async function runMixedEditTeamUi(
   proof.handleId = options.handleId;
   const beforeSettings = record(options.before.savedSettings);
   const originalCommands = (options.before.rosterCommands as unknown[] | undefined) ?? [];
-  await ui.scrollTo('button[aria-label="Edit team"]', 'original stopped Team Edit');
-  await ui.click('button[aria-label="Edit team"]', 'open existing EditTeamDialog');
+  await ui.scrollTo('button', 'original stopped Team Edit', 'Edit team');
+  await ui.click('button', 'open existing EditTeamDialog', 'Edit team');
   await ui.waitRead(
     `Boolean(document.querySelector('[role="dialog"] #edit-team-name'))`,
     'existing Edit dialog opens'
@@ -153,8 +153,8 @@ export async function runMixedEditTeamUi(
   const card = `[data-team-name=${JSON.stringify(options.selection)}]`;
   await ui.scrollTo(card, 'same original Host Team after Edit reload');
   await ui.click(card, 'open original Host Team after Edit reload');
-  await ui.scrollTo('button[aria-label="Edit team"]', 'same existing Team Edit after reload');
-  await ui.click('button[aria-label="Edit team"]', 'reopen existing EditTeamDialog after reload');
+  await ui.scrollTo('button', 'same existing Team Edit after reload', 'Edit team');
+  await ui.click('button', 'reopen existing EditTeamDialog after reload', 'Edit team');
   await ui.waitRead(
     `document.querySelector('[role="dialog"] #edit-team-description')?.value===${desktopJsLiteral(mixedEditedDescription)}`,
     'saved description persists in the same Edit dialog'
