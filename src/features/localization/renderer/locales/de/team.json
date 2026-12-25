@@ -286,6 +286,7 @@
       "name": "Name"
     },
     "leadTeamRelaunchWarning": "Beim Speichern wird das gesamte Team gestoppt und neu gestartet, um das neue Modell oder den neuen Effort des Leads anzuwenden. Jeder Agent beginnt eine neue Unterhaltung. Aufgaben und Nachrichten auf dem Board bleiben erhalten.",
+    "memberTeamRelaunchWarning": "Beim Speichern wird das gesamte Team gestoppt und neu gestartet, um die neuen Einstellungen dieses Teammitglieds anzuwenden. Jeder Agent beginnt eine neue Unterhaltung. Aufgaben und Nachrichten auf dem Board bleiben erhalten.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",

@@ -286,6 +286,7 @@
       "name": "Nazwa"
     },
     "leadTeamRelaunchWarning": "Zapisanie zatrzyma i ponownie uruchomi cały zespół, aby zastosować nowy model lub effort lidera. Każdy agent rozpocznie nową rozmowę. Zadania i wiadomości na tablicy zostaną zachowane.",
+    "memberTeamRelaunchWarning": "Zapisanie zatrzyma i ponownie uruchomi cały zespół, aby zastosować nowe ustawienia tego członka zespołu. Każdy agent rozpocznie nową rozmowę. Zadania i wiadomości na tablicy zostaną zachowane.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",

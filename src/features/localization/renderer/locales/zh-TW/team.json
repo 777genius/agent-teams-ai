@@ -353,6 +353,7 @@
     },
     "leadRestartWarning": "儲存後會重新啟動負責人，以套用模型或推理強度的變更。隊友處理程序會繼續執行。",
     "leadTeamRelaunchWarning": "儲存後，整個團隊將停止並重新啟動，以套用負責人的新模型或推理強度。每個代理都會開始新的對話。看板上的任務和訊息會保留。",
+    "memberTeamRelaunchWarning": "儲存後，整個團隊將停止並重新啟動，以套用該成員的新設定。每個代理都會開始新的對話。看板上的任務和訊息會保留。",
     "memberRestartWarning": "儲存將重新啟動該隊友以套用角色、工作流程、worktree 隔離、供應商、模型、推理強度或 MCP 存取變更。",
     "displayedRuntimeHint": "成員卡片：{{runtime}}。已儲存的設定與此不同。",
     "useDisplayedRuntime": "使用卡片中的設定",

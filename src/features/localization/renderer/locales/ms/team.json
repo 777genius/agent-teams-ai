@@ -286,6 +286,7 @@
       "name": "Nama"
     },
     "leadTeamRelaunchWarning": "Menyimpan akan menghentikan dan melancarkan semula seluruh pasukan untuk menggunakan model atau effort baharu ketua. Setiap ejen memulakan perbualan baharu. Tugasan dan mesej pada papan dikekalkan.",
+    "memberTeamRelaunchWarning": "Menyimpan akan menghentikan dan melancarkan semula seluruh pasukan untuk menggunakan tetapan baharu ahli ini. Setiap ejen memulakan perbualan baharu. Tugasan dan mesej pada papan dikekalkan.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",

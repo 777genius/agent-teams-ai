@@ -286,6 +286,7 @@
       "name": "Naam"
     },
     "leadTeamRelaunchWarning": "Opslaan stopt en herstart het hele team om het nieuwe model of de nieuwe effort van de lead toe te passen. Elke agent begint een nieuw gesprek. Taken en berichten op het bord blijven behouden.",
+    "memberTeamRelaunchWarning": "Opslaan stopt en herstart het hele team om de nieuwe instellingen van dit teamlid toe te passen. Elke agent begint een nieuw gesprek. Taken en berichten op het bord blijven behouden.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",

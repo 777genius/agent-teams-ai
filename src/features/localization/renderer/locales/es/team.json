@@ -286,6 +286,7 @@
       "name": "Nombre"
     },
     "leadTeamRelaunchWarning": "Al guardar, todo el equipo se detendrá y se volverá a iniciar para aplicar el nuevo modelo o esfuerzo del líder. Cada agente empezará una conversación nueva. Las tareas y los mensajes del tablero se conservan.",
+    "memberTeamRelaunchWarning": "Al guardar, todo el equipo se detendrá y se volverá a iniciar para aplicar la nueva configuración de este miembro. Cada agente empezará una conversación nueva. Las tareas y los mensajes del tablero se conservan.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",

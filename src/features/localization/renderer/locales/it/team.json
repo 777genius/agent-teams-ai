@@ -286,6 +286,7 @@
       "name": "Nome"
     },
     "leadTeamRelaunchWarning": "Il salvataggio arresterà e riavvierà l'intero team per applicare il nuovo modello o effort del lead. Ogni agente inizierà una nuova conversazione. Le attività e i messaggi sulla bacheca vengono mantenuti.",
+    "memberTeamRelaunchWarning": "Il salvataggio arresterà e riavvierà l'intero team per applicare le nuove impostazioni di questo membro. Ogni agente inizierà una nuova conversazione. Le attività e i messaggi sulla bacheca vengono mantenuti.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",

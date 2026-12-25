@@ -156,10 +156,9 @@ export const EditTeamMemberDialog = ({
   });
   const hasChanges = hasEditableMemberSettingsValueChanges(initialSettings, settings);
   const hasInvalidRole = !isLead && settings.role ? isForbiddenTeamRole(settings.role) : false;
-  const relaunchWarning =
-    isLead && isHostTeam
-      ? t('editTeam.leadTeamRelaunchWarning')
-      : t('editTeam.notices.unsupportedMixedPrimaryMutation', { names: baseline.name });
+  const relaunchWarning = isHostTeam
+    ? t(isLead ? 'editTeam.leadTeamRelaunchWarning' : 'editTeam.memberTeamRelaunchWarning')
+    : t('editTeam.notices.unsupportedMixedPrimaryMutation', { names: baseline.name });
   const restartWarning = isLead
     ? t('editTeam.leadRestartWarning')
     : t('editTeam.memberRestartWarning');

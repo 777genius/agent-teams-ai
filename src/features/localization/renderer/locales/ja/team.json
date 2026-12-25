@@ -286,6 +286,7 @@
       "name": "お名前 (必須)"
     },
     "leadTeamRelaunchWarning": "保存すると、リードの新しいモデルまたは effort を適用するため、チーム全体が停止して再起動します。すべてのエージェントが新しい会話を開始します。ボード上のタスクとメッセージは保持されます。",
+    "memberTeamRelaunchWarning": "保存すると、このメンバーの新しい設定 を適用するため、チーム全体が停止して再起動します。すべてのエージェントが新しい会話を開始します。ボード上のタスクとメッセージは保持されます。",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",

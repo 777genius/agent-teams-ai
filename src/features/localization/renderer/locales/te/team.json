@@ -286,6 +286,7 @@
       "name": "పేరు"
     },
     "leadTeamRelaunchWarning": "లీడ్ యొక్క కొత్త మోడల్ లేదా effort ను వర్తింపజేయడానికి, సేవ్ చేస్తే మొత్తం బృందం ఆగి మళ్లీ ప్రారంభమవుతుంది. ప్రతి ఏజెంట్ కొత్త సంభాషణను ప్రారంభిస్తుంది. బోర్డులోని పనులు, సందేశాలు అలాగే ఉంటాయి.",
+    "memberTeamRelaunchWarning": "ఈ సభ్యుడి కొత్త సెట్టింగ్‌లను వర్తింపజేయడానికి, సేవ్ చేస్తే మొత్తం బృందం ఆగి మళ్లీ ప్రారంభమవుతుంది. ప్రతి ఏజెంట్ కొత్త సంభాషణను ప్రారంభిస్తుంది. బోర్డులోని పనులు, సందేశాలు అలాగే ఉంటాయి.",
     "hostErrors": {
       "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
       "busy": "The team is busy with another operation. Wait for it to finish and try again.",
