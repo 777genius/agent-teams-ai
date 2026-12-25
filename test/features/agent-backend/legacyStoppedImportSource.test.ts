@@ -980,7 +980,7 @@ describe('actual legacy source owners and existing fences', () => {
           name: configName ?? f.teamName,
           members: [
             { name: 'team-lead', agentType: 'team-lead', model: 'TEST-model', ...lead },
-            { name: 'alice', agentType: 'teammate', model: 'TEST-model' },
+            { name: 'alice', agentType: 'teammate', model: 'TEST-model', agentId: 'alice@test-source' },
           ],
         })
       );
