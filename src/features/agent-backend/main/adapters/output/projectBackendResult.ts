@@ -344,6 +344,9 @@ function checkpoint(value: unknown, request: BackendOperationRequest): BackendCh
   return result;
 }
 
+/** The Host's refusal codes are short kebab-case constants; anything else is dropped. */
+const HOST_REFUSAL_REASON = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
 /** Allowlist response projection; raw receipts/config/native identities never reach transports. */
 export function projectBackendResult(
   request: BackendOperationRequest,
@@ -360,6 +363,9 @@ export function projectBackendResult(
       ok: false,
       code: oneOf(source.code, ['invalid', 'conflict', 'forbidden', 'hold', 'busy']),
       outcome: oneOf(source.outcome, ['not-dispatched', 'rejected', 'unknown']),
+      ...(typeof source.reason === 'string' && HOST_REFUSAL_REASON.test(source.reason)
+        ? { reason: source.reason }
+        : {}),
     };
   }
   if (source.ok !== true) throw new Error('Invalid result');

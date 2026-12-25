@@ -598,6 +598,8 @@ export type BackendOperationResult =
         | GroupSendRefusalCode;
       outcome: 'not-dispatched' | 'rejected' | 'unknown';
       budgetReason?: 'monthly-limit';
+      /** The Host's stable kebab-case refusal code; never a path or native text. */
+      reason?: string;
     };
 
 export interface AgentBackendApi

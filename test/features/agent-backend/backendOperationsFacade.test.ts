@@ -751,7 +751,12 @@ describe('finite captured backend transport facade', () => {
         outcome: 'unknown',
         reason: 'runtime-release-unproven',
       });
-      expect(await facade.invoke(start)).toEqual({ ok: false, code: 'hold', outcome: 'unknown' });
+      expect(await facade.invoke(start)).toEqual({
+        ok: false,
+        code: 'hold',
+        outcome: 'unknown',
+        reason: 'runtime-release-unproven',
+      });
       router.request.mockRejectedValueOnce(new BackendRoutingError('hold', 'unknown'));
       expect(await facade.invoke(start)).toEqual({ ok: false, code: 'hold', outcome: 'unknown' });
       expect(held).toMatchObject([

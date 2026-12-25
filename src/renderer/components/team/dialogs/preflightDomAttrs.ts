@@ -15,6 +15,10 @@ const CODE_PATTERNS: readonly [string, string][] = [
 export function getPreflightCode(check: ProvisioningProviderCheck): string {
   if (check.status !== 'failed' && check.status !== 'notes') return 'none';
   const details = check.details.map((detail) => detail.toLowerCase());
+  for (const detail of details) {
+    const reason = /model check is unavailable \(([a-z0-9-]+)\)/.exec(detail)?.[1];
+    if (reason) return `model-check-unavailable:${reason}`;
+  }
   for (const [needle, code] of CODE_PATTERNS) {
     if (details.some((detail) => detail.includes(needle))) return code;
   }

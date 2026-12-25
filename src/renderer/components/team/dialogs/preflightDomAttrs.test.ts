@@ -22,6 +22,19 @@ describe('getPreflightDomAttrs', () => {
     expect(Number(attrs['data-preflight-check-ms'])).toBeGreaterThanOrEqual(0);
   });
 
+  it('carries the reason of an unavailable captured model check', () => {
+    const attrs = getPreflightDomAttrs({
+      providerId: 'opencode',
+      status: 'failed',
+      details: [
+        'The captured Team model check is unavailable (settings-saved-model-runtime-history). Its original intent is retained.',
+      ],
+    });
+    expect(attrs['data-preflight-code']).toBe(
+      'model-check-unavailable:settings-saved-model-runtime-history'
+    );
+  });
+
   it('reports no code for a ready provider', () => {
     const attrs = getPreflightDomAttrs({ providerId: 'codex', status: 'ready', details: [] });
     expect(attrs['data-preflight-state']).toBe('ready');

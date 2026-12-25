@@ -138,6 +138,32 @@ function fixture() {
 }
 
 describe('captured Team preparation from existing dialog requests', () => {
+  it('names the Host reason when the launch settings cannot be read', async () => {
+    const f = fixture();
+    f.backend.invoke = vi.fn(async () => ({
+      ok: false as const,
+      code: 'hold' as const,
+      outcome: 'unknown' as const,
+      reason: 'saved-model-runtime-history',
+    }));
+    await expect(prepareCapturedTeamModels(f.options)).resolves.toMatchObject({
+      ready: false,
+      message:
+        'The captured Team model check is unavailable (settings-saved-model-runtime-history). Its original intent is retained.',
+    });
+  });
+
+  it('never shows the text of an unexpected error in the dialog', async () => {
+    const f = fixture();
+    f.backend.invoke = vi.fn(async () => {
+      throw new Error('TEST failure at /TEST/private/path/secret.json');
+    });
+    const prepared = await prepareCapturedTeamModels(f.options);
+    expect(prepared.message).toBe(
+      'The captured Team model check is unavailable (unexpected). Its original intent is retained.'
+    );
+  });
+
   it('accepts advancing Host observation time while retaining the same launch selection', async () => {
     const f = fixture();
     const original = f.backend.invoke;

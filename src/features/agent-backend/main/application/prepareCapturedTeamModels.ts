@@ -194,7 +194,7 @@ export async function prepareCapturedTeamModels(options: {
     if (!result.ok || !result.value || !('source' in result.value) || !('members' in result.value))
       throw new CapturedModelCheckError(
         'Captured Team launch settings are unavailable.',
-        `settings-${result.ok ? 'empty' : `${result.code}${result.outcome ? `-${result.outcome}` : ''}`}`
+        `settings-${result.ok ? 'empty' : (result.reason ?? result.code)}`
       );
     const view = result.value;
     return {
