@@ -190,7 +190,9 @@ test('a task row without Host ownership proof stays queued: it refuses an explic
   const f = fixture(t);
   f.owner.connect('human').execute({ commandId: 'TEST-assign', operation: 'task.create', payload: { subject: 'TEST assigned task', owner: 'alice' } });
   const taskMessageId = (await f.queue.list('alice')).messages.find(row => row.messageId !== f.intent.messageId)!.messageId;
-  unlinkSync(join(f.root, 'teams/TEST-team/task-obligations', `${digest('TEST-assign')}.json`));
+  const obligationsName = `task-obligations/${digest('TEST-assign')}.json`;
+  const obligations = f.store.read<{ deliveries: unknown[] }>(obligationsName)!;
+  f.store.write(obligationsName, { ...obligations, deliveries: [] });
   const listed = await f.queue.list('alice');
   assert.deepEqual(listed.messages.map(row => row.messageId), [f.intent.messageId], 'the unproven row is not offered for discard');
   const refused = { commandId: 'TEST-discard-unproven', member: 'alice', messageIds: [taskMessageId] };
