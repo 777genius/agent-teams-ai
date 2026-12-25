@@ -76,7 +76,7 @@ export function createOpenCodeV2CredentialOperation(
     catch { return undefined; }
   }
   async function run(): Promise<CredentialEffectResult> {
-    let ok = false, rejected = false, published = false, nativeConnected = false, readingCatalog = false;
+    let ok = false, rejected = false, published = false, reachedVerification = false, nativeConnected = false, readingCatalog = false;
     let failure: ProviderCredentialFailure | undefined, probeStartedAt = 0, probeEndedAt = 0;
     try {
       check();
@@ -118,7 +118,7 @@ export function createOpenCodeV2CredentialOperation(
         check();
         saved = { ...saved, phase: 'key-published', authDigest: afterCredential.digest };
         progress(saved);
-        readingCatalog = true;
+        readingCatalog = reachedVerification = true;
         const catalog = await native.readCatalog();
         readingCatalog = false;
         check();
@@ -158,7 +158,8 @@ export function createOpenCodeV2CredentialOperation(
       if (rejected) failure = 'verification-rejected';
     } catch { ok = false; if (probeStartedAt && !probeEndedAt) probeEndedAt = Date.now(); }
     const settled = await close();
-    if (!ok && settled) {
+    // A failure between publication and verification (e.g. a witness check) never undoes the key.
+    if (!ok && settled && (!published || reachedVerification)) {
       failure ??= classifyCredentialFailure({ hostStarted: host.started, readingCatalog, probeStartedAt,
         probeEndedAt, probeTimeoutMs: probe?.timeoutMs ?? 0 });
       const final = await settleCredentialFailure({ failure, published, nativeConnected,
