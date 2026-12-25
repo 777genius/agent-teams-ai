@@ -1604,7 +1604,8 @@
       "launchFailed": "Falha ao lançar a equipa",
       "launchUnconfirmed": "A equipe foi salva, mas o início dela não foi confirmado. Abra a equipe e verifique o status antes de iniciá-la novamente.",
       "savedSettingsUnavailable": "Não foi possível carregar as configurações salvas desta equipe. Feche esta janela e abra Iniciar novamente.",
-      "stoppedTeamUnavailable": "Não foi possível carregar esta equipe. Tente selecioná-la novamente."
+      "stoppedTeamUnavailable": "Não foi possível carregar esta equipe. Tente selecioná-la novamente.",
+      "openTeam": "Abrir equipe"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode lead requer um modelo selecionado.",

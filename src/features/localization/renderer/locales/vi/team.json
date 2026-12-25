@@ -1604,7 +1604,8 @@
       "launchFailed": "Không thể khởi chạy đội ngũ",
       "launchUnconfirmed": "Nhóm đã được lưu, nhưng chưa xác nhận được việc khởi chạy. Mở nhóm và kiểm tra trạng thái trước khi khởi chạy lại.",
       "savedSettingsUnavailable": "Không tải được cài đặt đã lưu của nhóm này. Đóng cửa sổ này rồi mở lại Khởi chạy.",
-      "stoppedTeamUnavailable": "Không tải được nhóm này. Hãy thử chọn lại."
+      "stoppedTeamUnavailable": "Không tải được nhóm này. Hãy thử chọn lại.",
+      "openTeam": "Mở nhóm"
     },
     "validation": {
       "openCodeLeadModelRequired": "Trưởng nhóm OpenCode yêu cầu một mô hình được chọn.",

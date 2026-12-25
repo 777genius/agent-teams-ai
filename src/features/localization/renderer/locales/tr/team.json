@@ -1604,7 +1604,8 @@
       "launchFailed": "Ekip başlatılamadı",
       "launchUnconfirmed": "Ekip kaydedildi ancak başlatıldığı doğrulanamadı. Yeniden başlatmadan önce ekibi açın ve durumunu kontrol edin.",
       "savedSettingsUnavailable": "Bu ekibin kayıtlı ayarları yüklenemedi. Bu pencereyi kapatın ve Başlat’ı yeniden açın.",
-      "stoppedTeamUnavailable": "Bu ekip yüklenemedi. Yeniden seçmeyi deneyin."
+      "stoppedTeamUnavailable": "Bu ekip yüklenemedi. Yeniden seçmeyi deneyin.",
+      "openTeam": "Ekibi aç"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode lideri seçili bir model gerektirir.",

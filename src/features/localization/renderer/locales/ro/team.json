@@ -1604,7 +1604,8 @@
       "launchFailed": "Lansarea echipei a eșuat",
       "launchUnconfirmed": "Echipa a fost salvată, dar pornirea ei nu a fost confirmată. Deschide echipa și verifică-i starea înainte de a o porni din nou.",
       "savedSettingsUnavailable": "Setările salvate ale acestei echipe nu au putut fi încărcate. Închide această fereastră și deschide din nou Pornire.",
-      "stoppedTeamUnavailable": "Această echipă nu a putut fi încărcată. Încearcă să o selectezi din nou."
+      "stoppedTeamUnavailable": "Această echipă nu a putut fi încărcată. Încearcă să o selectezi din nou.",
+      "openTeam": "Deschide echipa"
     },
     "validation": {
       "openCodeLeadModelRequired": "Liderul OpenCode necesită un model selectat.",

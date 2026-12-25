@@ -1604,7 +1604,8 @@
       "launchFailed": "启动团队失败",
       "launchUnconfirmed": "团队已保存，但未能确认其已启动。再次启动前，请打开团队查看状态。",
       "savedSettingsUnavailable": "无法加载此团队的已保存设置。请关闭此窗口后重新打开启动界面。",
-      "stoppedTeamUnavailable": "无法加载此团队。请尝试重新选择。"
+      "stoppedTeamUnavailable": "无法加载此团队。请尝试重新选择。",
+      "openTeam": "打开团队"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode 引线需要选定的模型。",

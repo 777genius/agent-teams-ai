@@ -1604,7 +1604,8 @@
       "launchFailed": "Nie udało się uruchomić zespołu",
       "launchUnconfirmed": "Zespół został zapisany, ale jego uruchomienie nie zostało potwierdzone. Otwórz zespół i sprawdź jego stan przed ponownym uruchomieniem.",
       "savedSettingsUnavailable": "Nie udało się wczytać zapisanych ustawień tego zespołu. Zamknij to okno i ponownie otwórz Uruchom.",
-      "stoppedTeamUnavailable": "Nie udało się wczytać tego zespołu. Spróbuj wybrać go ponownie."
+      "stoppedTeamUnavailable": "Nie udało się wczytać tego zespołu. Spróbuj wybrać go ponownie.",
+      "openTeam": "Otwórz zespół"
     },
     "validation": {
       "openCodeLeadModelRequired": "Lider OpenCode wymaga wybranego modelu.",

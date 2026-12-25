@@ -1604,7 +1604,8 @@
       "launchFailed": "Versäumt, Team zu starten",
       "launchUnconfirmed": "Das Team wurde gespeichert, aber sein Start wurde nicht bestätigt. Öffnen Sie das Team und prüfen Sie den Status, bevor Sie es erneut starten.",
       "savedSettingsUnavailable": "Die gespeicherten Einstellungen dieses Teams konnten nicht geladen werden. Schließen Sie dieses Fenster und öffnen Sie „Starten“ erneut.",
-      "stoppedTeamUnavailable": "Dieses Team konnte nicht geladen werden. Wählen Sie es erneut aus."
+      "stoppedTeamUnavailable": "Dieses Team konnte nicht geladen werden. Wählen Sie es erneut aus.",
+      "openTeam": "Team öffnen"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode Blei erfordert ein ausgewähltes Modell.",

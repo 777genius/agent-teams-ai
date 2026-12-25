@@ -1604,7 +1604,8 @@
       "launchFailed": "Nabigong ilunsad ang team",
       "launchUnconfirmed": "Na-save ang team, pero hindi nakumpirma ang pagsisimula nito. Buksan ang team at tingnan ang status nito bago ilunsad ulit.",
       "savedSettingsUnavailable": "Hindi ma-load ang mga naka-save na setting ng team na ito. Isara ang window na ito at buksan ulit ang Ilunsad.",
-      "stoppedTeamUnavailable": "Hindi ma-load ang team na ito. Subukang piliin ulit."
+      "stoppedTeamUnavailable": "Hindi ma-load ang team na ito. Subukang piliin ulit.",
+      "openTeam": "Buksan ang team"
     },
     "validation": {
       "openCodeLeadModelRequired": "Nangangailangan ang OpenCode lead ng napiling model.",

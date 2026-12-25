@@ -1606,7 +1606,8 @@
       "launchFailed": "Imeshindwa kuzindua timu",
       "launchUnconfirmed": "Timu imehifadhiwa, lakini kuanza kwake hakukuthibitishwa. Fungua timu na uangalie hali yake kabla ya kuizindua tena.",
       "savedSettingsUnavailable": "Imeshindwa kupakia mipangilio iliyohifadhiwa ya timu hii. Funga dirisha hili kisha ufungue Zindua tena.",
-      "stoppedTeamUnavailable": "Imeshindwa kupakia timu hii. Jaribu kuichagua tena."
+      "stoppedTeamUnavailable": "Imeshindwa kupakia timu hii. Jaribu kuichagua tena.",
+      "openTeam": "Fungua timu"
     },
     "validation": {
       "openCodeLeadModelRequired": "Kiongozi wa OpenCode anahitaji modeli iliyochaguliwa.",

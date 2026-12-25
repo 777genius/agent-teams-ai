@@ -1604,7 +1604,8 @@
       "launchFailed": "Échec du lancement de l'équipe",
       "launchUnconfirmed": "L'équipe a été enregistrée, mais son démarrage n'a pas été confirmé. Ouvrez l'équipe et vérifiez son état avant de la relancer.",
       "savedSettingsUnavailable": "Impossible de charger les paramètres enregistrés de cette équipe. Fermez cette fenêtre et rouvrez Lancer.",
-      "stoppedTeamUnavailable": "Impossible de charger cette équipe. Essayez de la sélectionner à nouveau."
+      "stoppedTeamUnavailable": "Impossible de charger cette équipe. Essayez de la sélectionner à nouveau.",
+      "openTeam": "Ouvrir l’équipe"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode lead nécessite un modèle sélectionné.",
