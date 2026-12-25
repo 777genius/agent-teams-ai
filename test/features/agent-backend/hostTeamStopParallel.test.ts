@@ -45,10 +45,12 @@ const released = (memberId: string, generation: string) => ({
   interactions: [],
 });
 
+type Behaviour = 'not-opened' | 'opening' | undefined;
+/** Real Host: no session record -> hold/unknown; a sealed record still opening -> held/unknown. */
 function host(
   read: () => BackendLaunchSnapshot,
   failFirstStopOf?: string,
-  notOpened: (memberId: string) => boolean = () => false
+  behaviour: (memberId: string, attempt: number) => Behaviour = () => undefined
 ) {
   const stops: { memberId: string; commandId: string; generation: string }[] = [];
   let inFlight = 0,
@@ -66,7 +68,14 @@ function host(
       peak = Math.max(peak, inFlight);
       await new Promise((resolve) => setTimeout(resolve, 5));
       inFlight--;
-      if (notOpened(memberId)) return { ok: false, code: 'hold', outcome: 'rejected' } as never;
+      const attempt = stops.filter((stop) => stop.memberId === memberId).length;
+      const mode = behaviour(memberId, attempt);
+      if (mode === 'not-opened') return { ok: false, code: 'hold', outcome: 'unknown' } as never;
+      if (mode === 'opening')
+        return {
+          ok: true,
+          value: { ...released(memberId, expectedGeneration), custody: 'unknown', phase: 'held' },
+        } as never;
       if (memberId === failFirstStopOf && !failed) {
         failed = true;
         return { ok: false, code: 'unavailable', outcome: 'unknown' } as never;
@@ -75,7 +84,6 @@ function host(
     },
   };
   const timing = {
-    startWaitMs: 60,
     startPollMs: 5,
     sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
   };
@@ -97,59 +105,101 @@ describe('parallel Team Stop', () => {
     expect(ids('m3')).toHaveLength(2);
   });
 
-  // The real Host gives a not-started member its generation, but no session until it opens.
-  it('replays the same Stop for a member the Host has not opened yet', async () => {
-    const early = snapshot([member('a', '1'), { ...member('b', '2'), status: 'not-started' }]);
-    let refusals = 2;
+  const early = (
+    id: string,
+    status: 'not-started' | 'pending-bootstrap' | 'ready' = 'not-started'
+  ) => ({
+    ...member(id, '2'),
+    status,
+  });
+  const wait = { waitForStart: true, deadlineMs: Date.now() + 5_000 };
+
+  it('replays the same Stop for a member the Host has not opened or is still opening', async () => {
+    const launch = snapshot([member('a', '1'), early('b'), early('c', 'pending-bootstrap')]);
     const f = host(
-      () => early,
+      () => launch,
       undefined,
-      (memberId) => memberId === 'b' && refusals-- > 0
+      (id, attempt) =>
+        attempt > 2 ? undefined : id === 'b' ? 'not-opened' : id === 'c' ? 'opening' : undefined
     );
-    await f.lifecycle.stopCaptured(connection, early, () => true, { waitForStart: true });
-    const b = f.stops.filter((s) => s.memberId === 'b');
-    expect(b).toHaveLength(3);
-    expect(new Set(b.map((s) => s.commandId)).size).toBe(1);
+    await f.lifecycle.stopCaptured(connection, launch, () => true, wait);
+    for (const id of ['b', 'c']) {
+      const sent = f.stops.filter((s) => s.memberId === id);
+      expect(sent).toHaveLength(3);
+      expect(new Set(sent.map((s) => s.commandId)).size).toBe(1);
+    }
     expect(f.stops.filter((s) => s.memberId === 'a')).toHaveLength(1);
   });
 
-  it('holds without replay for a budgeted Stop, an opened member, or once the wait expires', async () => {
-    const early = snapshot([{ ...member('b', '2'), status: 'not-started' }]);
-    const budget = host(
-      () => early,
+  it('gives every member one pass before any replay', async () => {
+    const members = [early('b1'), early('b2'), early('b3'), early('b4'), member('run', '1')];
+    const launch = snapshot(members);
+    const f = host(
+      () => launch,
       undefined,
-      () => true
+      (id, attempt) => (id.startsWith('b') && attempt < 3 ? 'not-opened' : undefined)
+    );
+    await f.lifecycle.stopCaptured(connection, launch, () => true, wait);
+    const firstPass = f.stops.slice(0, 5).map((s) => s.memberId);
+    expect(firstPass).toContain('run');
+  });
+
+  it('reports a Stop that outlived the shared wait as launch-starting, never as stopped', async () => {
+    const launch = snapshot([early('b')]);
+    const f = host(
+      () => launch,
+      undefined,
+      () => 'not-opened'
     );
     await expect(
-      budget.lifecycle.stopCaptured(connection, early, () => true)
+      f.lifecycle.stopCaptured(connection, launch, () => true, {
+        waitForStart: true,
+        deadlineMs: Date.now() + 40,
+      })
+    ).rejects.toMatchObject({ code: 'launch-starting', outcome: 'unknown' });
+    // Another Team of the same Stop shares the spent budget: one attempt, no waiting.
+    const spent = host(
+      () => launch,
+      undefined,
+      () => 'not-opened'
+    );
+    await expect(
+      spent.lifecycle.stopCaptured(connection, launch, () => true, {
+        waitForStart: true,
+        deadlineMs: Date.now() - 1,
+      })
+    ).rejects.toMatchObject({ code: 'launch-starting' });
+    expect(spent.stops).toHaveLength(1);
+  });
+
+  it('does not replay for a budgeted Stop or a member that is already open', async () => {
+    const launch = snapshot([early('b')]);
+    const budget = host(
+      () => launch,
+      undefined,
+      () => 'not-opened'
+    );
+    await expect(
+      budget.lifecycle.stopCaptured(connection, launch, () => true)
     ).rejects.toMatchObject({ code: 'hold' });
     expect(budget.stops).toHaveLength(1);
-    const opened = snapshot([{ ...member('b', '2'), status: 'ready' }]);
+    const open = snapshot([early('b', 'ready')]);
     const ready = host(
-      () => opened,
+      () => open,
       undefined,
-      () => true
+      () => 'not-opened'
     );
     await expect(
-      ready.lifecycle.stopCaptured(connection, opened, () => true, { waitForStart: true })
+      ready.lifecycle.stopCaptured(connection, open, () => true, wait)
     ).rejects.toMatchObject({ code: 'hold' });
     expect(ready.stops).toHaveLength(1);
-    const user = host(
-      () => early,
-      undefined,
-      () => true
-    );
-    await expect(
-      user.lifecycle.stopCaptured(connection, early, () => true, { waitForStart: true })
-    ).rejects.toMatchObject({ code: 'hold' });
-    expect(user.stops.length).toBeGreaterThan(2);
   });
 
   it('keeps an unbound allocation as a hold while stopping every known generation', async () => {
     const mixed = snapshot([member('a', '1'), member('b', null)]);
     const f = host(() => mixed);
     await expect(
-      f.lifecycle.stopCaptured(connection, mixed, () => true, { waitForStart: true })
+      f.lifecycle.stopCaptured(connection, mixed, () => true, wait)
     ).rejects.toMatchObject({ code: 'hold' });
     expect(f.stops.map((s) => s.memberId)).toEqual(['a']);
   });

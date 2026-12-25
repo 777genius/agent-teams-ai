@@ -1,14 +1,14 @@
-import { getAppTranslator } from '@features/localization/renderer';
-
 import { isHostUnavailableBinding, isHostUnavailableError } from '../contracts/connections';
 import { hostLaunchRunId } from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../contracts/teamSelection';
 
 import { observeConnections } from './coalesceConnectionReads';
+import { START_WAIT_MS } from './createHostTeamLifecycle';
 import { HostTeamOperationError } from './createHostTeamMutations';
 import { captureHostProjectFamily } from './hostProjectBindings';
 import { readHostLaunchConfiguration } from './readHostLaunchConfiguration';
 import { HostTeamReadUnavailableError, readHostPagedSnapshot } from './readHostPagedSnapshot';
+import { withLaunchStartingText } from './withLaunchStartingText';
 
 import type { BackendConnectionSnapshot } from '../contracts/connections';
 import type { AgentBackendApi } from '../contracts/operations';
@@ -194,6 +194,8 @@ export function createHostProjectRuntimeApi(options: {
       if (original.observations.every((entry) => !entry.state))
         throw new HostTeamOperationError('unsupported', 'not-dispatched');
       let effectStarted = false;
+      // One wait budget for the whole user Stop, however many project Teams it covers.
+      const deadlineMs = Date.now() + START_WAIT_MS;
       for (const { connection } of original.observations)
         options.readOrder.invalidateReads(connection.handle.handleId);
       try {
@@ -206,7 +208,7 @@ export function createHostProjectRuntimeApi(options: {
               connection,
               structuredClone(state.launch),
               original.current,
-              { waitForStart: true }
+              { waitForStart: true, deadlineMs }
             );
           } catch (error) {
             failures.push(error);
@@ -217,12 +219,12 @@ export function createHostProjectRuntimeApi(options: {
       } catch (error) {
         if (!effectStarted) throw error;
         const code = error instanceof HostTeamOperationError ? error.code : 'stop-unconfirmed';
-        throw new HostTeamOperationError(
-          code,
-          'unknown',
-          error instanceof HostTeamOperationError ? error.commandId : undefined,
-          // A hold here means a member was still starting: Stop again once it is up.
-          code === 'hold' ? getAppTranslator('team')('detail.offline.stopStarting') : undefined
+        throw withLaunchStartingText(
+          new HostTeamOperationError(
+            code,
+            'unknown',
+            error instanceof HostTeamOperationError ? error.commandId : undefined
+          )
         );
       } finally {
         if (original.current())

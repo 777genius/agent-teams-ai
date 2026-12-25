@@ -4627,6 +4627,10 @@ export default interface Resources {
       },
       "invalidTab": "Invalid team tab",
       "kanbanSafeData": "Failed to fully load kanban. Displaying safe data.",
+      "launchStarting": {
+        "message": "A teammate is still starting up, so the team could not be stopped yet. Press Stop again in a moment.",
+        "title": "The team is still starting"
+      },
       "loadFailed": "Failed to load team",
       "loading": "Loading team",
       "loadingSidebar": "Loading team sidebar",
@@ -4636,7 +4640,6 @@ export default interface Resources {
         "partialMissing": "Last launch failed partway - {{missing}}/{{expected}} teammates did not join",
         "recheck": "Check again",
         "reconciling": "Last launch is still reconciling",
-        "stopStarting": "The launch is still starting. Press Stop again in a moment.",
         "unknown": "Team state is unknown. Check again."
       },
       "previous": "Previous: {{paths}}",

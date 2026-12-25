@@ -13,6 +13,7 @@ import { readHostLaunchConfiguration } from './readHostLaunchConfiguration';
 
 import type { AgentBackendApi } from '../contracts/operations';
 import type { TeamProductReadOrder } from './TeamProductReadOrder';
+import { withLaunchStartingText } from './withLaunchStartingText';
 
 /** Existing store polling supplies cadence; this adapter starts no parallel polling loop. */
 export function createHostTeamProvisioning(
@@ -95,6 +96,8 @@ export function createHostTeamProvisioning(
           selected.check,
           { waitForStart: true }
         );
+      } catch (error) {
+        throw withLaunchStartingText(error);
       } finally {
         if (selected.check()) readOrder?.invalidateReads(handleId);
       }

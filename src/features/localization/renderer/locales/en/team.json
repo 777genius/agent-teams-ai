@@ -509,6 +509,10 @@
       "notFound": "The team settings could not be found",
       "memberNotFound": "This member is no longer in the team settings. Reopen the team to see its current members."
     },
+    "launchStarting": {
+      "title": "The team is still starting",
+      "message": "A teammate is still starting up, so the team could not be stopped yet. Press Stop again in a moment."
+    },
     "stopFailed": {
       "title": "Unable to stop team",
       "message": "The team is still running. Check its state and press Stop again."
@@ -534,7 +538,6 @@
       "partialMissing": "Last launch failed partway - {{missing}}/{{expected}} teammates did not join",
       "reconciling": "Last launch is still reconciling",
       "recheck": "Check again",
-      "stopStarting": "The launch is still starting. Press Stop again in a moment.",
       "unknown": "Team state is unknown. Check again."
     },
     "previous": "Previous: {{paths}}",

@@ -16,14 +16,16 @@ export interface HostTeamRuntimeState {
 /** Half of the Host's reserved control slots stay free for reads and other commands. */
 const STOP_CONCURRENCY = 4;
 const EARLY_MEMBER_STATUSES = new Set<string>(['not-started', 'pending-bootstrap']);
+export const START_WAIT_MS = 15_000;
 const DEFAULT_TIMING = {
-  startWaitMs: 15_000,
   startPollMs: 500,
   sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
 };
 export interface StopOptions {
   /** User Stop/Cancel only: replay Stop for a member still starting instead of holding. Budget Stop never. */
   waitForStart?: boolean;
+  /** Absolute end of the wait, shared by every Team of one user Stop. */
+  deadlineMs?: number;
 }
 
 /** Ordinary controls keep the original captured owner and every selected member generation. */
@@ -163,55 +165,74 @@ export function createHostTeamLifecycle(
     const unboundAllocation = launch.members.some(
       (member) => member.generation === null && !member.noAllocation
     );
-    const run = async ({ request, early }: (typeof requests)[number], deadline: number) => {
-      let result: Awaited<ReturnType<typeof backend.invoke>>;
-      for (;;) {
-        current(check);
-        result = await backend.invoke(request);
-        current(check, 'unknown');
-        // Replaying the same command until the session appears never creates a second identity.
-        if (
-          result.ok ||
-          result.code !== 'hold' ||
-          !(options.waitForStart && early) ||
-          Date.now() >= deadline
-        )
-          break;
-        await timing.sleep(timing.startPollMs);
-      }
-      if (!result.ok)
+    type Item = (typeof requests)[number];
+    // One attempt: `done`, or `again` while a member that is still starting has not released yet.
+    const attempt = async ({ request, early }: Item): Promise<'done' | 'again'> => {
+      current(check);
+      const result = await backend.invoke(request);
+      current(check, 'unknown');
+      const mayRetry = options.waitForStart && early;
+      if (!result.ok) {
+        // A member the Host has not opened yet holds; the same command succeeds once it is open.
+        if (result.code === 'hold' && mayRetry) return 'again';
         throw new HostTeamOperationError(result.code, result.outcome, request.commandId);
+      }
       if (
         !result.value ||
         !('attached' in result.value) ||
         result.value.memberId !== request.payload.memberId ||
-        result.value.generation !== request.payload.expectedGeneration ||
-        result.value.attached ||
-        result.value.custody !== 'released'
+        result.value.generation !== request.payload.expectedGeneration
       )
         throw new HostTeamOperationError('hold', 'unknown', request.commandId);
+      if (!result.value.attached && result.value.custody === 'released') return 'done';
+      // A sealed record whose process is still opening is released only after the open settles.
+      if (mayRetry) return 'again';
+      throw new HostTeamOperationError('hold', 'unknown', request.commandId);
     };
     return async () => {
+      const deadline = options.deadlineMs ?? Date.now() + START_WAIT_MS;
       // Failures keep capture order so the reported one does not depend on timing.
       const failures: unknown[] = unboundAllocation
         ? [new HostTeamOperationError('hold', 'unknown')]
         : [];
       const outcomes: unknown[] = new Array(requests.length);
-      // One shared budget, so many starting members never stretch the wait.
-      const deadline = Date.now() + timing.startWaitMs;
-      let next = 0;
-      await Promise.all(
-        Array.from({ length: Math.min(STOP_CONCURRENCY, requests.length) }, async () => {
-          while (next < requests.length) {
-            const index = next++;
-            try {
-              await run(requests[index], deadline);
-            } catch (error) {
-              outcomes[index] = error;
+      const pool = async (
+        indexes: number[],
+        onDone: (index: number, state: 'done' | 'again') => void
+      ) => {
+        let next = 0;
+        await Promise.all(
+          Array.from({ length: Math.min(STOP_CONCURRENCY, indexes.length) }, async () => {
+            while (next < indexes.length) {
+              const index = indexes[next++];
+              try {
+                onDone(index, await attempt(requests[index]));
+              } catch (error) {
+                outcomes[index] = error;
+              }
             }
-          }
-        })
+          })
+        );
+      };
+      // Everyone gets one pass first, so starting members never delay the running ones.
+      let waiting: number[] = [];
+      await pool(
+        requests.map((_request, index) => index),
+        (index, state) => state === 'again' && waiting.push(index)
       );
+      while (waiting.length && Date.now() < deadline) {
+        await timing.sleep(timing.startPollMs);
+        const retry = waiting.sort((x, y) => x - y);
+        waiting = [];
+        await pool(retry, (index, state) => state === 'again' && waiting.push(index));
+      }
+      // The wait expired with the launch still starting: the Team is not proven stopped.
+      for (const index of waiting)
+        outcomes[index] = new HostTeamOperationError(
+          'launch-starting',
+          'unknown',
+          requests[index].request.commandId
+        );
       for (const error of outcomes) if (error !== undefined) failures.push(error);
       current(check, requests.length ? 'unknown' : 'not-dispatched');
       if (failures.length) throw failures[0];
