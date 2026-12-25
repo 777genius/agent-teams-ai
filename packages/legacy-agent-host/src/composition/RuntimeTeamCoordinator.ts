@@ -652,7 +652,7 @@ export class RuntimeTeamCoordinator {
         while (this.dirty && !this.sealed) {
           this.dirty = false;
           await settleRuntimeTeamWork({
-            launches: this.launches.values(),
+            launches: this.launches,
             teams: this.options.teams.values(),
             entries: this.entries.values(),
             runtime: this.runtime,

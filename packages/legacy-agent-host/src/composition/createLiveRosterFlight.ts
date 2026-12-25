@@ -26,8 +26,9 @@ export const runId = (team: HostedTeam) => team.launchId ?? team.definition.scop
 export function liveRosterLaunchAdmits(
   options: LiveRosterExecutionOptions,
   retained: RetainedNativeLaunch,
-  preview: LiveRosterPreview,
-  cutoff: number
+  preview: { delta: Pick<LiveRosterPreview['delta'], 'kind' | 'targetId'> },
+  cutoff: number,
+  transitions = 1
 ): 'ok' | 'full' | 'busy' {
   const owner = retained.team.owner;
   try {
@@ -40,6 +41,7 @@ export function liveRosterLaunchAdmits(
         cutoff,
         kind: preview.delta.kind,
         memberId: preview.delta.targetId,
+        transitions,
       });
     return 'ok';
   } catch (error) {

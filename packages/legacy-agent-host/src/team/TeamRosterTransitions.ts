@@ -411,6 +411,16 @@ export class TeamRosterTransitions {
     });
   }
 
+  /** The one restart whose result is not recorded yet, with the principal that began it. */
+  pendingLeadRuntime(): { principalId: string; source: RuntimeMemberBinding; input: ReplaceTeamRoster } | undefined {
+    return this.options.store.fenced(() => {
+      for (const { principalId, leadRuntime } of this.options.state().rosterCommands ?? [])
+        if (leadRuntime?.phase === 'pending')
+          return structuredClone({ principalId, source: leadRuntime.source, input: leadRuntime.input });
+      return undefined;
+    });
+  }
+
   private settleLeadRuntime(principalId: string, raw: ReplaceTeamRoster, source: RuntimeMemberBinding,
     successor?: RuntimeMemberBinding): TeamRosterReceipt {
     const input = replaceRosterSchema.parse(raw);

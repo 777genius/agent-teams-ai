@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { runtimeDigest } from '../runtime/identity.js';
+import { restorePredecessor } from './restoreRecipe.js';
 import { TeamLaunchError } from './contracts.js';
 import type { TeamLaunchRecord } from './contracts.js';
 
@@ -91,7 +92,7 @@ export function validateResumePreparations(record: TeamLaunchRecord): void {
             member.refused ||
             selected.member.memberId !== member.memberId ||
             selected.member.restore?.reference !== member.reference ||
-            selected.member.restore.sourceBinding.generation !== member.sourceGeneration)
+            restorePredecessor(selected)?.generation !== member.sourceGeneration)
         )
           throw new Error();
       }

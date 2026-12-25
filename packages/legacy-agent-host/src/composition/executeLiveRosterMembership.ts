@@ -16,6 +16,7 @@ import { capturedMcpSourceCurrent } from '../mcp-catalog/capturedSource.js';
 import { captureLiveRosterMember, liveRosterTargetTeam } from './captureLiveRosterMember.js';
 import type { captureTeamAccountRead } from './captureTeamAccountRead.js';
 import { createLiveRosterFlight, held, runId, liveRosterLaunchAdmits } from './createLiveRosterFlight.js';
+import { executeLeadSettingsRestart } from './executeLeadSettingsRestart.js';
 import { assertCapturedRosterCurrent } from './teamRoster.js';
 import {
   createMemberObservation,
@@ -715,6 +716,10 @@ export async function executeLiveRosterMembership(
     const authored = team.owner.nativeRoster.replaceAuthored(options.profile.principalId, original);
     if (authored) return parseLiveRosterResponse({ ok: true, value: authored });
   }
+  const leadEdit = original.memberSettingsRelaunch?.targetKind === 'lead' && selectedLiveLead(options, team, () => undefined);
+  if (leadEdit)
+    return options.trackOpening(executeLeadSettingsRestart(
+      options, team, leadEdit, original, admittedAt + input.conversation.remainingMs));
   const preview = update ?? owner.preview(options.profile.principalId, original);
   // Same as the original app: a running OpenCode-led team is edited only after a stop. Say so as a plain refusal
   // before anything is written, not as an uncertain hold.

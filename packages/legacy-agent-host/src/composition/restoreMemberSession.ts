@@ -64,6 +64,13 @@ export function restoreMemberSession(options: RestoreOptions): Promise<RestoreRe
   return pending;
 }
 
+/** The lead's settings change never became ready: its conversation continues only through the return. */
+export function rejectedChange(entry: Pick<MemberEntry, 'selection' | 'team'>): boolean {
+  const { restore, restoreSource } = entry.selection ?? {};
+  return !!restore && !!restoreSource &&
+    entry.team.owner.nativeRoster.leadRuntime(restore.commandId)?.phase === 'rejected';
+}
+
 /** The target generation names its whole command, so a replay with other options is a conflict. */
 function targetGeneration(input: {
   commandId: string;
@@ -107,11 +114,10 @@ async function restoreSelectedMember(options: RestoreOptions): Promise<RestoreRe
   if (known) {
     if (!known.binding) throw new RuntimeOwnerError('hold');
     const source = known.restore!.sourceBinding;
-    const failed = options.returnFromFailed
-      ? normalizeBinding({ ...source, generation: options.expectedGeneration })
-      : undefined;
+    const failed = source.generation === options.expectedGeneration
+      ? undefined
+      : normalizeBinding({ ...source, generation: options.expectedGeneration });
     if (
-      (!failed && source.generation !== options.expectedGeneration) ||
       known.binding.generation !==
         targetGeneration({
           commandId,

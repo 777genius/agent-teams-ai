@@ -119,7 +119,7 @@ export function createTeamDeliveryAuthority(options: {
   ): boolean {
     return options.store.fenced(() => {
       // A refusal here is final for a queued input, so a pause of its member must hold it instead.
-      if (action === 'dispatch' && memberPaused(raw.binding)) throw new RuntimeOwnerError('hold');
+      if (action === 'dispatch' && (leadRestarting(raw.binding) || memberPaused(raw.binding))) throw new RuntimeOwnerError('hold');
       try {
         if (
           (action === 'control' || action === 'read') &&
@@ -143,6 +143,12 @@ export function createTeamDeliveryAuthority(options: {
         return false;
       }
     });
+  }
+
+  /** The lead takes no input between its restart's checkpoint and the published or rejected result. */
+  function leadRestarting(binding: RuntimeMemberBinding): boolean {
+    return !!options.state().rosterCommands?.some((row) =>
+      row.leadRuntime?.phase === 'pending' && row.leadRuntime.source.memberId === binding.memberId);
   }
 
   /** A live edit, Restart or Skip in progress; an unreadable launch says no more than that either. */
@@ -213,7 +219,7 @@ export function createTeamDeliveryAuthority(options: {
       const memberAvailable = action === 'read'
         ? runtimeAccess(intent.principalId, memberBinding(intent.binding), 'read') ||
           options.hasRuntimeCapture?.(intent.principalId, memberBinding(intent.binding)) === true
-        : memberAuthorized(intent.binding, 'admit');
+        : !leadRestarting(intent.binding) && memberAuthorized(intent.binding, 'admit');
       if (!memberAvailable) return false;
       const receipt = readProductCommand(options.store, intent.commandId);
       if (receipt?.group) assertGroupOriginal(options.store, options.binding, receipt.group);

@@ -36,7 +36,7 @@ import {
   runtimeReadWithPromptProof,
 } from './runtimeControlValues.js';
 import { decodeActivityCursor } from './runtimeActivityProjection.js';
-import { restoreMemberSession } from './restoreMemberSession.js';
+import { rejectedChange, restoreMemberSession } from './restoreMemberSession.js';
 import { readMemberCheckpoints } from './readMemberCheckpoints.js';
 import { settleLaunchResumeRefusal } from './prepareLaunchResume.js';
 import type { HostInteractionControls } from './HostInteractionControls.js';
@@ -240,6 +240,7 @@ export async function executeCapturedRuntimeControl(
         commandId,
         reference: input.reference,
         expectedGeneration: input.expectedGeneration,
+        ...(rejectedChange(entry) ? { returnFromFailed: true } : {}),
         assertAuthority,
         rekey: options.rekey,
       });
