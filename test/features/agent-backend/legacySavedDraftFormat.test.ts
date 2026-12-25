@@ -518,3 +518,11 @@ function launchIdentity(
     fastResolutionReason: null,
   };
 }
+
+describe('saved draft created without a project', () => {
+  it('imports a draft whose saved cwd is empty, leaving the project to the launch', async () => {
+    const f = await savedDraft(1);
+    writeFileSync(f.metaPath, JSON.stringify({ ...f.meta, cwd: '' }));
+    await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceKind: 'saved-draft' });
+  });
+});
