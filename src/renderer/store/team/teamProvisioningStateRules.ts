@@ -54,8 +54,8 @@ export function shouldIgnoreProgressRegression(
   next: TeamProvisioningProgress
 ): boolean {
   if (
-    existing.state === 'failed' &&
-    next.state !== 'failed' &&
+    (existing.state === 'failed' || existing.state === 'disconnected') &&
+    next.state !== existing.state &&
     isHostTeamRunId(next.runId) &&
     Date.parse(next.updatedAt) > Date.parse(existing.updatedAt)
   ) {
