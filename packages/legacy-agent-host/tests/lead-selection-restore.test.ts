@@ -41,10 +41,12 @@ async function leadHost(t: TestContext, provider: 'claude' | 'codex') {
   const lead = () => [...owners!.entries.values()].find((entry) => entry.profile.memberId === 'lead-id')!;
   const record = (binding: RuntimeBinding = lead().binding) => owners!.runtime.readSession(binding).record;
   await eventually(() => record()?.inputs[0]?.phase === 'terminal', 'the first turn settles');
+  const stop = async () => success(await f.rpc('runtime.stop',
+    { memberId: 'lead-id', expectedGeneration: lead().binding.generation }));
   session.checkpoint = () => ({ ok: true, value: { history: ['TEST before the change'] } });
   const checkpoint = success<{ reference: string }>(await f.rpc('runtime.checkpoint',
     { memberId: 'lead-id', checkpointId: 'TEST-before-change' }));
-  success(await f.rpc('runtime.stop', { memberId: 'lead-id' }));
+  await stop();
   const restore = (commandId: string, options: { configuration?: typeof configuration;
     returnFromFailed?: boolean; expectedGeneration?: string; reference?: string } = {}) => {
     const entry = lead();
@@ -57,13 +59,13 @@ async function leadHost(t: TestContext, provider: 'claude' | 'codex') {
       },
     });
   };
-  return { f, lead, record, restore, original, checkpoint,
+  return { f, lead, record, stop, restore, original, checkpoint,
     refuseWith: (error: Error | undefined) => { refuse = error; } };
 }
 
 for (const provider of ['claude', 'codex'] as const) {
   test(`a stopped ${provider} lead continues its conversation under a new model and effort`, async (t) => {
-    const h = await leadHost(t, provider), { f } = h;
+    const h = await leadHost(t, provider), { f, stop } = h;
     const source = structuredClone(h.lead().binding);
     const changed = await h.restore('TEST-change', { configuration });
     const context = f.contexts.get('lead')!;
@@ -83,7 +85,7 @@ for (const provider of ['claude', 'codex'] as const) {
     await eventually(() => f.session().submits.length === 1, 'the new generation receives new work');
     f.session().finish(0);
     await eventually(() => h.record()?.inputs[0]?.phase === 'terminal', 'the new turn settles');
-    success(await f.rpc('runtime.stop', { memberId: 'lead-id' }));
+    await stop();
     await f.restart();
     success(await f.rpc('runtime.read', { memberId: 'lead-id' }));
     assert.equal(h.lead().profile.model, configuration.model, 'a new Host reads the selected model');
@@ -92,7 +94,7 @@ for (const provider of ['claude', 'codex'] as const) {
 }
 
 test('a failed change returns once to the original selection, only after its confirmed close', async (t) => {
-  const h = await leadHost(t, 'claude'), { f } = h;
+  const h = await leadHost(t, 'claude'), { f, stop } = h;
   const source = structuredClone(h.lead().binding);
   await assert.rejects(h.restore('TEST-not-failed', { returnFromFailed: true }));
   h.refuseWith(new Error('TEST lost native open'));
@@ -103,7 +105,7 @@ test('a failed change returns once to the original selection, only after its con
   h.refuseWith(undefined);
   await assert.rejects(h.restore('TEST-return', { returnFromFailed: true }), { code: 'hold' });
   assert.equal(h.lead().binding.generation, failed.generation);
-  success(await f.rpc('runtime.stop', { memberId: 'lead-id' }));
+  await stop();
   assert.equal(h.record()?.custody, 'released');
   await assert.rejects(h.restore('TEST-return', { returnFromFailed: true,
     reference: `cp1-${'0'.repeat(64)}` }), { code: 'conflict' });
@@ -119,7 +121,7 @@ test('a failed change returns once to the original selection, only after its con
   await assert.rejects(h.restore('TEST-return', { returnFromFailed: true,
     expectedGeneration: source.generation }), { code: 'conflict' });
   await assert.rejects(h.restore('TEST-second-return', { returnFromFailed: true }));
-  success(await f.rpc('runtime.stop', { memberId: 'lead-id' }));
+  await stop();
   await assert.rejects(h.restore('TEST-second-return', { returnFromFailed: true }));
   await f.restart();
   success(await f.rpc('runtime.read', { memberId: 'lead-id' }));
