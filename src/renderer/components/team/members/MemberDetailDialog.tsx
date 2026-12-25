@@ -242,7 +242,7 @@ export const MemberDetailDialog = ({
     hasMemberLaunchDiagnosticsError(launchDiagnosticsPayload) &&
     hasMemberLaunchDiagnosticsDetails(launchDiagnosticsPayload);
   const launchErrorMessage = launchDiagnosticsPayload
-    ? getMemberLaunchDiagnosticsErrorMessage(launchDiagnosticsPayload)
+    ? getMemberLaunchDiagnosticsErrorMessage(launchDiagnosticsPayload, t)
     : undefined;
   const openCodeBootstrapStalled =
     member?.providerId === 'opencode' && spawnEntry?.bootstrapStalled === true;

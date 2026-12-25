@@ -735,6 +735,19 @@ export function createHostTeamsApi(
             current(check);
             return [...old.filter((name) => !isHostTeamSelectionKey(name)), ...host];
           };
+        if (property === 'aliveStates')
+          return async () => {
+            const check = captureScope();
+            const [old, host] = await Promise.all([
+              legacy.aliveList(),
+              projectRuntime.aliveStates(),
+            ]);
+            current(check);
+            return {
+              alive: [...old.filter((name) => !isHostTeamSelectionKey(name)), ...host.alive],
+              unknown: host.unknown,
+            };
+          };
         const original = Reflect.get(legacy, property) as unknown;
         if (typeof original !== 'function' && !Object.hasOwn(supported, property)) return original;
         return (...args: unknown[]) => {

@@ -1,4 +1,3 @@
-import { CapturedRuntimeSourceError } from '@features/agent-backend/main';
 import { createLogger } from '@shared/utils/logger';
 
 import { validManagedModelLimits } from '../../../core/domain/managedProviderPreferences';
@@ -20,7 +19,12 @@ import {
   CapturedCredentialVerificationRejected,
   CapturedProviderCredentials,
 } from './CapturedProviderCredentials';
+import {
+  CapturedCredentialInputInvalid,
+  describeCapturedProviderFailure,
+} from './capturedProviderFailure';
 import { CapturedProviderOAuth } from './CapturedProviderOAuth';
+import { invalidatePendingCatalogReads, readPendingCatalog } from './capturedPendingCatalogReads';
 import { DIRECTORY_PAGE_BOUNDS, MODEL_PAGE_BOUNDS, pageManagementRows } from './pageManagementRows';
 import { withCapturedClaudeAuthentication } from './withCapturedClaudeAuthentication';
 import { withCapturedOpenCodeAccounts } from './withCapturedOpenCodeAccounts';
@@ -58,20 +62,7 @@ type ViewObservation = (stage: ViewStage) => void;
 const unavailable = (error?: unknown) => ({
   schemaVersion: 1 as const,
   runtimeId: 'opencode' as const,
-  error: {
-    code:
-      error instanceof CapturedRuntimeSourceError &&
-      ['configuration-invalid', 'configuration-changed'].includes(error.reason)
-        ? ('runtime-misconfigured' as const)
-        : ('runtime-unhealthy' as const),
-    message:
-      error instanceof CapturedRuntimeSourceError && error.reason === 'configuration-invalid'
-        ? 'OpenCode configuration could not be applied. Check the selected provider and model settings, then refresh.'
-        : error instanceof CapturedRuntimeSourceError && error.reason === 'configuration-changed'
-          ? 'OpenCode configuration changed during this action. Refresh provider settings and try again.'
-          : 'Unable to confirm provider state. Refresh provider settings before repeating this action.',
-    recoverable: true,
-  },
+  error: { ...describeCapturedProviderFailure(error), recoverable: true },
 });
 const unsupported = async () => ({
   schemaVersion: 1 as const,
@@ -99,36 +90,13 @@ export function createCapturedRuntimeProviderManagementClient(
     fields: readonly unknown[];
     promise: Promise<Dto.RuntimeProviderManagementDirectoryResponse>;
   }>();
-  const modelCatalogReads = new Map<
-    string,
-    {
-      origin: CapturedProviderManagement;
-      promise: ReturnType<CapturedProviderManagement['request']>;
-    }
-  >();
   const readModelCatalog = async (target: CapturedProviderManagement, providerId: string) => {
     if (!target.isCurrent()) throw new Error('Provider catalog context changed');
     // Separate UI subscribers may share only this still-pending, fully bound native read.
     // Their cancellation, preferences and response projection remain independent.
-    const key = JSON.stringify([
-      target.targetId,
-      target.profileId,
-      target.configRevision,
-      providerId,
-    ]);
-    let pending = modelCatalogReads.get(key);
-    // A descriptor can return after navigation while its original capture remains retired.
-    if (!pending || !pending.origin.isCurrent()) {
-      pending = { origin: target, promise: target.request('catalog', { providerId }) };
-      modelCatalogReads.set(key, pending);
-    }
-    try {
-      const raw = await pending.promise;
-      if (!target.isCurrent()) throw new Error('Provider catalog context changed');
-      return raw;
-    } finally {
-      if (modelCatalogReads.get(key) === pending) modelCatalogReads.delete(key);
-    }
+    const raw = await readPendingCatalog(target, { providerId });
+    if (!target.isCurrent()) throw new Error('Provider catalog context changed');
+    return raw;
   };
   let observedViews = 0;
   const observeView = (projectPath: string | null | undefined): ViewObservation | undefined => {
@@ -155,7 +123,7 @@ export function createCapturedRuntimeProviderManagementClient(
   };
   const catalog = async (target: CapturedProviderManagement, providerId?: string) =>
     parseManagementCatalog(
-      await target.request('catalog', providerId === undefined ? {} : { providerId }),
+      await readPendingCatalog(target, providerId === undefined ? {} : { providerId }),
       target
     );
   const selected = (providers: CatalogProvider[], providerId: string) => {
@@ -165,7 +133,7 @@ export function createCapturedRuntimeProviderManagementClient(
   };
   const readCatalog = async (target: CapturedProviderManagement, observe?: ViewObservation) => {
     observe?.('catalog');
-    const raw = await target.request('catalog', {});
+    const raw = await readPendingCatalog(target, {});
     return {
       providers: parseManagementCatalog(raw, target),
       nativeDefault: nativeDefaultModel(raw),
@@ -181,8 +149,11 @@ export function createCapturedRuntimeProviderManagementClient(
     let current: Awaited<ReturnType<typeof readCatalog>>;
     let degraded = false;
     try {
-      if (refreshConfiguration && target.refreshConfiguration)
+      if (refreshConfiguration && target.refreshConfiguration) {
+        invalidatePendingCatalogReads();
         target = await target.refreshConfiguration();
+        invalidatePendingCatalogReads();
+      }
       current = await readCatalog(target, observe);
     } catch (error) {
       if (!previous || !target.isCurrent()) throw error;
@@ -258,7 +229,7 @@ export function createCapturedRuntimeProviderManagementClient(
         captured.providerId.length > 256 ||
         (key !== undefined && (!key.trim() || key.length > 8192 || /[\0\r\n]/.test(key)))
       )
-        throw new Error('Invalid credential');
+        throw new CapturedCredentialInputInvalid('Invalid credential');
       const target = await capture(captured);
       await credentials.execute(
         target,
@@ -270,6 +241,8 @@ export function createCapturedRuntimeProviderManagementClient(
         },
         capturedSelection
       );
+      // A read begun while the write ran must not answer the refresh below.
+      invalidatePendingCatalogReads();
       // Refresh against the same capture, never a new default/current context.
       return {
         schemaVersion: 1,
@@ -508,6 +481,8 @@ export function createCapturedRuntimeProviderManagementClient(
           target: CapturedProviderManagement,
           assertCurrent: () => void
         ): Promise<Dto.RuntimeProviderManagementConnectResponse> => {
+          // The sign-in write has completed; reads begun before it are stale.
+          invalidatePendingCatalogReads();
           assertCurrent();
           const value = await catalog(target, captured.providerId);
           assertCurrent();
@@ -773,6 +748,26 @@ export function createCapturedRuntimeProviderManagementClient(
         : Promise.resolve({ ok: false, error: 'Sign-in operation unavailable.' }),
     onOAuthProgress: (listener) => oauth?.subscribe(listener) ?? (() => {}),
   };
+  // A read begun before a write must not be joined by one that follows it (see readPendingCatalog).
+  for (const name of [
+    'connectProvider',
+    'connectWithApiKey',
+    'forgetCredential',
+    'setDefaultModel',
+    'clearProjectDefaultModel',
+    'configureModelLimits',
+    'submitOAuthCode',
+  ] as const) {
+    const write = port[name] as (...args: unknown[]) => Promise<unknown>;
+    (port as unknown as Record<string, unknown>)[name] = async (...args: unknown[]) => {
+      invalidatePendingCatalogReads();
+      try {
+        return await write(...args);
+      } finally {
+        invalidatePendingCatalogReads();
+      }
+    };
+  }
   return withCapturedClaudeAuthentication(
     withCapturedOpenCodeAccounts(port, deps.listAccounts),
     deps.captureClaude,

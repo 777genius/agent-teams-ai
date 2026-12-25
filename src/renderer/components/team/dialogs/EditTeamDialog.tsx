@@ -49,6 +49,7 @@ import {
   membersToDrafts,
 } from './editTeamRuntimeChanges';
 import { getInvalidMemberNamesError } from './editTeamValidation';
+import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
 
 import type { ResolvedTeamMember } from '@shared/types';
 
@@ -506,7 +507,9 @@ export const EditTeamDialog = ({
       } catch (e) {
         if (!ownsDialog()) return;
         setProjectContextRefused(isProjectContextRecoveryError(e));
-        const message = e instanceof Error ? e.message : t('editTeam.errors.saveFailed');
+        const message =
+          describeHostTeamOperationError(t, e) ??
+          (e instanceof Error ? e.message : t('editTeam.errors.saveFailed'));
         if (committed) {
           setSaveOutcomeError(
             t(

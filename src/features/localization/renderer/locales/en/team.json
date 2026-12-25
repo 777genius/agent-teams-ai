@@ -328,6 +328,25 @@
       "leadPrompt": "Lead instructions (optional)",
       "name": "Name"
     },
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "leadPromptHint": "Used the next time the team starts in any project. A prompt typed in the launch dialog applies to that start only; afterwards the team goes back to these saved instructions (or to none, if this field is empty).",
     "leadRestartWarning": "Saving will restart the lead to apply model or effort changes. Teammate processes will keep running.",
     "memberRestartWarning": "Saving will restart this teammate to apply role, workflow, worktree isolation, provider, model, effort, or MCP access changes.",
@@ -2246,7 +2265,31 @@
   },
   "members": {
     "launchFailure": {
-      "graceTimeout": "Teammate did not join within the launch grace window."
+      "graceTimeout": "Teammate did not join within the launch grace window.",
+      "host": {
+        "preparing": "Preparing the teammate to start.",
+        "preparation-unsettled": "The teammate's model readiness is still being checked.",
+        "preparation-unavailable": "The teammate's model readiness could not be checked. Check the provider connection and retry.",
+        "opening": "Opening the teammate's session.",
+        "runtime-unconfigured": "The teammate's runtime is not set up. Check its provider and model in the team settings.",
+        "observation-unavailable": "The teammate's state could not be read. Refresh the status and retry.",
+        "no-allocation": "The teammate was not started and nothing was allocated. Retry the teammate.",
+        "stopped": "The teammate was stopped.",
+        "explicit-stop": "The teammate was stopped manually.",
+        "binding-mismatch": "The teammate's saved settings no longer match its runtime. Relaunch the team.",
+        "retained-interaction-unavailable": "A pending question or tool approval for this teammate is no longer available.",
+        "custody-unresolved": "The previous session of this teammate has not been released yet. Wait a moment and retry.",
+        "interaction-expired": "A question or tool approval expired before it was answered.",
+        "human-decision": "Waiting for your decision on a tool approval or question.",
+        "context-applied": "The team context was received and the teammate is ready.",
+        "bootstrap-timeout": "The teammate did not finish starting in time. Retry the teammate. If it repeats, check the provider connection.",
+        "runtime-lost": "The teammate's process stopped unexpectedly. Retry the teammate.",
+        "dependency-unavailable": "A service this teammate needs (provider, tools or the team service) is unavailable. Check the connection and retry.",
+        "context-unconfirmed": "The teammate did not confirm that it received the team context. Retry the teammate.",
+        "launch-policy": "The launch was blocked by the team's launch settings. Review the permission and provider settings.",
+        "not-started": "The teammate has not started yet.",
+        "generic": "The teammate could not be started. Retry the teammate."
+      }
     },
     "badges": {
       "worktree": "worktree"
@@ -3986,6 +4029,21 @@
     "retryCancel": "Close",
     "outcomeUnknown": "Couldn't confirm whether the team was moved to Host. Nothing was launched. Open Launch again to check.",
     "liveProcess": "This team can't be moved to Host yet: its previous run may still be active, another Agent Teams window may be open, or running processes couldn't be checked. Wait for the team to finish and close other app windows, then launch it again.",
+    "launchHold": {
+      "title": "Team Launch unavailable",
+      "close": "Close",
+      "legacyRunning": "This team is still running in the legacy runtime. Stop it, then launch it again to move it to Host, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.",
+      "legacyMemberSettings": "Member settings of a legacy team can't be changed before it is moved to Host. Launch the team once to move it to Host, then change its settings again, or restart the app with AGENT_TEAMS_BACKEND=legacy to keep using the legacy runtime.",
+      "configurationUnavailable": "The moved team's configuration is unavailable. Open Launch again to check the move.",
+      "contextChangedLaunch": "The team context changed. Open Launch again.",
+      "contextChangedSchedule": "The team context changed. Open Schedule again.",
+      "contextChangedRecover": "The team context changed. Open Launch again to check the move of this team.",
+      "hostContextUnavailable": "The Host context is unavailable. Open Launch again to check the move of this team.",
+      "importUnavailableHere": "Moving this team to Host is unavailable in this window.",
+      "selectionUnavailable": "The moved team couldn't be opened. Open Launch again.",
+      "importUnavailable": "Moving this team to Host is unavailable.",
+      "scheduleStateUnavailable": "The stopped team's state is unavailable. Open Schedule again."
+    },
     "held": {
       "unsupported": "This team can't be moved to Host because some of its data isn't supported yet. The team's files stay unchanged.",
       "invalid": "This team can't be moved to Host because some of its files are damaged or incomplete. The team's files stay unchanged.",

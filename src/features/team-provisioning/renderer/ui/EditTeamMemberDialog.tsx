@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { ProjectContextRecoveryNotice } from '@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice';
+import { describeHostTeamOperationError } from '@renderer/components/team/dialogs/hostTeamOperationErrorMessage';
 import { formatTeamModelSummary } from '@renderer/components/team/dialogs/teamModelSummary';
 import {
   createMemberDraftsFromInputs,
@@ -206,13 +207,13 @@ export const EditTeamMemberDialog = ({
           ? { targetKind: 'lead', leadRuntime: { model: settings.model, effort: settings.effort } }
           : { targetKind: 'member', settings }),
       });
-    } catch {
+    } catch (saveError) {
       try {
         await onRefresh();
       } catch {
         // Preserve the mutation failure while still attempting current-truth refresh.
       }
-      setError(t('editTeam.errors.saveFailed'));
+      setError(describeHostTeamOperationError(t, saveError) ?? t('editTeam.errors.saveFailed'));
       return;
     }
     setProjectContextRefused(
