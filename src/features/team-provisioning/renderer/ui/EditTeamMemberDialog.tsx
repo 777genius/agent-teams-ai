@@ -366,9 +366,7 @@ export const EditTeamMemberDialog = ({
           inheritedModel={leadModel}
           inheritedEffort={leadEffort}
         />
-        {impact !== 'offline' ? (
-          <p className="text-xs text-amber-300">{saveWarning}</p>
-        ) : null}
+        {impact !== 'offline' ? <p className="text-xs text-amber-300">{saveWarning}</p> : null}
         {isTeamAlive && member.currentTaskId ? (
           <p className="text-xs text-amber-300">
             {`${t('detail.actions.task')}: ${member.currentTaskId}. ${saveWarning}`}
