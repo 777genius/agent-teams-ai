@@ -1,7 +1,7 @@
 import { assertGroupOriginal } from '../group-chats/groupDelivery.js';
 import { assertTeamExecutionAllowed, teamExecutionAllowed } from './teamLifecycleAdmission.js';
 import { TeamOwnerError } from './contracts.js';
-import { digest, safeSegment } from './identity.js';
+import { digest, effectId, safeSegment } from './identity.js';
 import { verifiedHumanDirectSuggestionSource, verifiedRetainedHumanDirectSource } from './verifiedHumanDirectSuggestionSource.js';
 import { capturedBinding, deliveryIdentity, memberBinding } from './DeliveryRecovery.js';
 import { readProductCommand } from './commandEntries.js';
@@ -266,6 +266,23 @@ export function createTeamDeliveryAuthority(options: {
     return deliveryAuthorized(moved) && options.inputPreflight(moved) ? moved : undefined;
   }
 
+  /** The user alone decides whether an interrupted message is worth sending again; Host never repeats it. */
+  function noteUnconfirmed(intent: DeliveryIntent): void {
+    const receipt = readProductCommand(options.store, intent.commandId);
+    if (receipt?.command.operation !== 'message.send' || receipt.group || receipt.crossTeam ||
+        options.state().grants.find((grant) => grant.principalId === receipt.principalId)?.memberName !== 'user')
+      return;
+    const { to, text } = receipt.command.payload, inbox = options.readInbox?.('user') ?? [];
+    const messageId = effectId('delivery-unconfirmed', intent.deliveryId);
+    if (inbox.some((row) => (row as { messageId?: string } | null)?.messageId === messageId)) return;
+    const excerpt = text.length > 200 ? text.slice(0, 200) + '...' : text;
+    options.store.write('../inboxes/user.json', [...inbox, {
+      from: 'system', to: 'user', messageId, timestamp: new Date().toISOString(), read: false,
+      source: 'system_notification', summary: `Delivery to ${to} not confirmed`,
+      text: `${to} restarted before confirming this message. Send it again if it is still needed:\n\n${excerpt}`,
+    }]);
+  }
+
   /** Trusted Host-only read, fully fenced on original saved Team/Runtime delivery facts. */
   function isOriginalHumanDirect(raw: ImmutableDelivery): boolean {
     return options.store.fenced(() => {
@@ -407,6 +424,7 @@ export function createTeamDeliveryAuthority(options: {
     transfers: {
       current: () => options.state().members.flatMap(({ delivery }) => delivery ?? []),
       transferred: transferredDelivery,
+      unconfirmed: noteUnconfirmed,
     },
     deliveryAuthorized: (intent: DeliveryIntent) =>
       options.store.fenced(() => deliveryAuthorized(intent)),

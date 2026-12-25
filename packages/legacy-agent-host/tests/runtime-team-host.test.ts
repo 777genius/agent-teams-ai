@@ -3329,6 +3329,7 @@ test('live settings edit restarts only the edited member and refuses stale inten
   assert.equal(live.opens(), opens + 1);
 });
 
+interface InboxNotice { from: string; text: string }
 for (const mode of ['settings edit', 'Restart'] as const)
   test(`messages still queued behind a busy turn follow the member through a live ${mode} exactly once`, async t => {
     const f = await liveMemberEditFixture(t), { live } = f, old = live.sessions[1]!;
@@ -3375,6 +3376,10 @@ for (const mode of ['settings edit', 'Restart'] as const)
       value: { transferredBinding?: RuntimeBinding } };
     assert.equal(receipt.value.transferredBinding?.generation, generation, 'delivery status follows the message');
     assert.equal(outbox('TEST-busy').transferredFrom, undefined, 'uncertain work is not repeated');
+    const page = await live.rpc('team.messages.page', {}) as { value: { messages: InboxNotice[] } };
+    const notices = page.value.messages.filter(row => row.from === 'system');
+    assert.equal(notices.length, 1, 'the user is told once');
+    assert.match(notices[0]!.text, /^bob restarted before confirming[^]*TEST-busy$/);
     assert.equal(outbox('TEST-discarded').phase, 'not_admitted');
   });
 

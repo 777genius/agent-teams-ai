@@ -23,7 +23,7 @@ function fixture(t: TestContext, oldPhase: string) {
     authorityRevision: 1, messageId: 'TEST-inbox', deliveryId: 'TEST-input', inputId: 'TEST-input',
     content: 'original exact message', phase: 'admitted', runtimeReceipt: receipt('first', 'admitted') };
   store.fenced(() => store.write(location, intent));
-  const calls = { lookups: 0, admitted: [] as string[] };
+  const calls = { lookups: 0, unconfirmed: 0, admitted: [] as string[] };
   const inputs = new Map([['first', oldPhase]]);
   const answer = (generation: string): DeliveryAdmission => {
     const phase = inputs.get(generation);
@@ -50,6 +50,7 @@ function fixture(t: TestContext, oldPhase: string) {
       return { ...original, phase: 'pending', binding: { ...binding, generation: state.generation },
         transferredFrom: raw.transferredFrom ?? raw.binding };
     },
+    unconfirmed: () => { calls.unconfirmed++; },
   });
   return { store, intent, calls, inputs, state, runtime, open,
     saved: () => store.fenced(() => store.read<DeliveryIntent>(location)!) };
@@ -88,6 +89,17 @@ test('unsent input survives a failure on either side of its transfer and is admi
   assert.deepEqual(f.saved().transferredFrom, f.intent.binding);
 });
 
+test('input that never reached the replaced generation is admitted once by the new one', async t => {
+  const f = fixture(t, 'cancelled');
+  f.inputs.delete('first');
+  const { runtimeReceipt: _receipt, ...pending } = f.intent;
+  f.store.fenced(() => f.store.write(location, { ...pending, phase: 'pending' }));
+  await f.open().resume(f.runtime);
+  await f.open().resume(f.runtime);
+  assert.deepEqual(f.calls.admitted, ['second']);
+  assert.equal(f.saved().phase, 'admitted');
+});
+
 test('sent or uncertain input of a replaced generation is never repeated', async t => {
   for (const phase of ['admitted', 'claimed', 'consumed', 'unknown', 'terminal', 'rejected']) {
     const f = fixture(t, phase);
@@ -96,6 +108,7 @@ test('sent or uncertain input of a replaced generation is never repeated', async
     await f.open().resume(f.runtime);
     assert.deepEqual(f.calls.admitted, [], phase);
     assert.equal(f.saved().binding.generation, 'first', phase);
+    assert.equal(f.calls.unconfirmed, phase === 'unknown' ? 1 : 0, phase + ': the user hears about it once');
     assert.equal(f.calls.lookups - lookups, ['admitted', 'claimed'].includes(phase) ? 1 : 0,
       phase + ': a final answer is not looked up again');
   }

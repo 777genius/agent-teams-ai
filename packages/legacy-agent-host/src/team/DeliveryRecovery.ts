@@ -94,6 +94,8 @@ export class DeliveryRecovery {
       current(): readonly DeliveryIntent['binding'][];
       /** The same input for its member's current generation, when it may follow. */
       transferred(intent: DeliveryIntent): DeliveryIntent | undefined;
+      /** Tells the user about a message whose handoff will never be confirmed; repeating it is safe. */
+      unconfirmed(intent: DeliveryIntent): void;
     }
   ) {}
 
@@ -185,6 +187,7 @@ export class DeliveryRecovery {
     return this.store.fenced(() => {
       if (digest(target() ?? null) !== digest(moved)) return false;
       // Sent or uncertain work is never repeated; its final receipt ends these lookups.
+      if (phase === 'unknown') this.transfers!.unconfirmed(stale);
       this.store.write(location, unsent ? moved : { ...stale, phase: proof as 'admitted' | 'not_admitted',
         runtimeReceipt: structuredClone(response.receipt!) } satisfies DeliveryIntent);
       if (!unsent && stale.phase === 'pending') this.onAdmitted();
