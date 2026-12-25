@@ -1038,7 +1038,7 @@ describe('Host Launch wait for a stopping teammate', () => {
     };
     expect(decideHostTeamLaunchPlan({ ...base, startFresh: true })).toEqual({
       plan: 'pending',
-      notice: HOST_LAUNCH_NOTICES.waiting,
+      notice: HOST_LAUNCH_NOTICES.waitingFresh,
     });
     expect(decideHostTeamLaunchPlan({ ...base, changed: true })).toEqual({
       plan: 'pending',
