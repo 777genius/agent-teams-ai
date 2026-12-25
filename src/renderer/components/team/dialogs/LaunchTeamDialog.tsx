@@ -1436,7 +1436,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       selectedFastMode,
       skipPermissions,
       relaunchInheritedSync,
-      promptDraft.value,
       worktreeEnabled,
       worktreeName,
       customArgs,
