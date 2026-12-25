@@ -20,6 +20,7 @@ import { rosterSettings } from '../../adapters/rosterValues';
 import { captureConfiguredHostTeamDraft } from '../../application/createConfiguredHostTeam';
 
 import { rememberLegacyStoppedSourceBoundary } from './legacyStoppedSourceDiagnostic';
+import { normalizeLegacyRuntimeSettings } from './normalizeLegacyRuntimeSettings';
 
 import type { LegacyStoppedSourceDiagnosticBoundary } from './legacyStoppedSourceDiagnosticContract';
 import type {
@@ -252,6 +253,8 @@ export function createLegacyStoppedTeamSource(
         if (leads.length !== 1 || typeof leads[0].name !== 'string')
           return hold('source-unreadable');
         const leadName = leads[0].name;
+        // A member or the team without its own provider follows the lead's, as the legacy runtime read it.
+        const teamProvider = meta.providerId ?? leads[0].providerId;
         boundary = 'removed-members';
         const removedMembers = rosterMembers
           .filter((member) => member.removedAt !== undefined)
@@ -267,7 +270,10 @@ export function createLegacyStoppedTeamSource(
               memberId: member.name as string,
               name: member.name as string,
               role: 'member' as const,
-              settings: rosterSettings(pick(member, memberSettings), false),
+              settings: rosterSettings(
+                normalizeLegacyRuntimeSettings(pick(member, memberSettings), teamProvider),
+                false
+              ),
               removedAt: new Date(member.removedAt).toISOString(),
             };
           });
@@ -286,11 +292,11 @@ export function createLegacyStoppedTeamSource(
         const draft = captureConfiguredHostTeamDraft(binding.contextId, {
           teamName: binding.teamName,
           ...pick(config ?? {}, ['description']),
-          ...pick(meta, settings),
+          ...normalizeLegacyRuntimeSettings(pick(meta, settings), teamProvider),
           ...pick(config ?? {}, ['language']),
           members: nonLead.map((member) => ({
             name: member.name,
-            ...pick(member, memberSettings),
+            ...normalizeLegacyRuntimeSettings(pick(member, memberSettings), teamProvider),
           })),
         });
         let reviewFlowSettings: SnapshotHeader['reviewFlowSettings'];
@@ -406,7 +412,10 @@ export function createLegacyStoppedTeamSource(
               memberId: leadName,
               name: leadName,
               role: 'lead',
-              settings: rosterSettings(pick(lead, memberSettings), true),
+              settings: rosterSettings(
+                normalizeLegacyRuntimeSettings(pick(lead, memberSettings), teamProvider),
+                true
+              ),
             },
             ...draft.members.map((member) => ({
               memberId: member.name,
