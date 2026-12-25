@@ -52,11 +52,8 @@ import {
   membersToDrafts,
 } from './editTeamRuntimeChanges';
 import { getInvalidMemberNamesError } from './editTeamValidation';
-<<<<<<< HEAD
-import { useEditTeamLiveChanges } from './useEditTeamLiveChanges';
-=======
 import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
->>>>>>> 46bd9ca8e62
+import { useEditTeamLiveChanges } from './useEditTeamLiveChanges';
 
 import type { ResolvedTeamMember } from '@shared/types';
 
@@ -481,16 +478,10 @@ export const EditTeamDialog = ({
         if (!ownsDialog()) return;
         setProjectContextRefused(isProjectContextRecoveryError(e));
         const message =
-<<<<<<< HEAD
           e instanceof LiveHostTeamEditError
             ? liveEditFailureMessage(e.failure)
-            : e instanceof Error
-              ? e.message
-              : t('editTeam.errors.saveFailed');
-=======
-          describeHostTeamOperationError(t, e) ??
-          (e instanceof Error ? e.message : t('editTeam.errors.saveFailed'));
->>>>>>> 46bd9ca8e62
+            : (describeHostTeamOperationError(t, e) ??
+              (e instanceof Error ? e.message : t('editTeam.errors.saveFailed')));
         if (committed) {
           setSaveOutcomeError(
             t(
