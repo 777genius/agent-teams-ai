@@ -1,3 +1,5 @@
+import { getAppTranslator } from '@features/localization/renderer';
+
 import { isHostUnavailableBinding, isHostUnavailableError } from '../contracts/connections';
 import { hostLaunchRunId } from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../contracts/teamSelection';
@@ -204,7 +206,7 @@ export function createHostProjectRuntimeApi(options: {
               connection,
               structuredClone(state.launch),
               original.current,
-              { awaitAllocation: true }
+              { waitForStart: true }
             );
           } catch (error) {
             failures.push(error);
@@ -214,10 +216,13 @@ export function createHostProjectRuntimeApi(options: {
         if (failures.length) throw failures[0];
       } catch (error) {
         if (!effectStarted) throw error;
+        const code = error instanceof HostTeamOperationError ? error.code : 'stop-unconfirmed';
         throw new HostTeamOperationError(
-          error instanceof HostTeamOperationError ? error.code : 'stop-unconfirmed',
+          code,
           'unknown',
-          error instanceof HostTeamOperationError ? error.commandId : undefined
+          error instanceof HostTeamOperationError ? error.commandId : undefined,
+          // A hold here means a member was still starting: Stop again once it is up.
+          code === 'hold' ? getAppTranslator('team')('detail.offline.stopStarting') : undefined
         );
       } finally {
         if (original.current())

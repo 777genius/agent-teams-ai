@@ -45,7 +45,11 @@ const released = (memberId: string, generation: string) => ({
   interactions: [],
 });
 
-function host(read: () => BackendLaunchSnapshot, failFirstStopOf?: string) {
+function host(
+  read: () => BackendLaunchSnapshot,
+  failFirstStopOf?: string,
+  notOpened: (memberId: string) => boolean = () => false
+) {
   const stops: { memberId: string; commandId: string; generation: string }[] = [];
   let inFlight = 0,
     peak = 0,
@@ -62,6 +66,7 @@ function host(read: () => BackendLaunchSnapshot, failFirstStopOf?: string) {
       peak = Math.max(peak, inFlight);
       await new Promise((resolve) => setTimeout(resolve, 5));
       inFlight--;
+      if (notOpened(memberId)) return { ok: false, code: 'hold', outcome: 'rejected' } as never;
       if (memberId === failFirstStopOf && !failed) {
         failed = true;
         return { ok: false, code: 'unavailable', outcome: 'unknown' } as never;
@@ -70,8 +75,8 @@ function host(read: () => BackendLaunchSnapshot, failFirstStopOf?: string) {
     },
   };
   const timing = {
-    allocationWaitMs: 60,
-    allocationPollMs: 5,
+    startWaitMs: 60,
+    startPollMs: 5,
     sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
   };
   return { stops, peak: () => peak, lifecycle: createHostTeamLifecycle(backend, timing) };
@@ -92,41 +97,60 @@ describe('parallel Team Stop', () => {
     expect(ids('m3')).toHaveLength(2);
   });
 
-  it('waits for a still-allocating member and stops the generation it receives, once chosen', async () => {
-    const original = snapshot([member('a', '1'), member('b', null)]);
-    let reads = 0;
-    const f = host(() => snapshot([member('a', '1'), member('b', ++reads > 2 ? '7' : null)]));
-    await f.lifecycle.stopCaptured(connection, original, () => true, { awaitAllocation: true });
-    expect(f.stops).toEqual([
-      expect.objectContaining({ memberId: 'a', generation: '1' }),
-      expect.objectContaining({ memberId: 'b', generation: '7' }),
-    ]);
+  // The real Host gives a not-started member its generation, but no session until it opens.
+  it('replays the same Stop for a member the Host has not opened yet', async () => {
+    const early = snapshot([member('a', '1'), { ...member('b', '2'), status: 'not-started' }]);
+    let refusals = 2;
+    const f = host(
+      () => early,
+      undefined,
+      (memberId) => memberId === 'b' && refusals-- > 0
+    );
+    await f.lifecycle.stopCaptured(connection, early, () => true, { waitForStart: true });
+    const b = f.stops.filter((s) => s.memberId === 'b');
+    expect(b).toHaveLength(3);
+    expect(new Set(b.map((s) => s.commandId)).size).toBe(1);
+    expect(f.stops.filter((s) => s.memberId === 'a')).toHaveLength(1);
   });
 
-  it('holds without waiting for a budgeted Stop and after the wait expires', async () => {
-    const pending = snapshot([member('a', '1'), member('b', null)]);
-    const budget = host(() => pending);
+  it('holds without replay for a budgeted Stop, an opened member, or once the wait expires', async () => {
+    const early = snapshot([{ ...member('b', '2'), status: 'not-started' }]);
+    const budget = host(
+      () => early,
+      undefined,
+      () => true
+    );
     await expect(
-      budget.lifecycle.stopCaptured(connection, pending, () => true)
+      budget.lifecycle.stopCaptured(connection, early, () => true)
     ).rejects.toMatchObject({ code: 'hold' });
-    expect(budget.stops.map((s) => s.memberId)).toEqual(['a']);
-    const user = host(() => pending);
+    expect(budget.stops).toHaveLength(1);
+    const opened = snapshot([{ ...member('b', '2'), status: 'ready' }]);
+    const ready = host(
+      () => opened,
+      undefined,
+      () => true
+    );
     await expect(
-      user.lifecycle.stopCaptured(connection, pending, () => true, { awaitAllocation: true })
+      ready.lifecycle.stopCaptured(connection, opened, () => true, { waitForStart: true })
     ).rejects.toMatchObject({ code: 'hold' });
+    expect(ready.stops).toHaveLength(1);
+    const user = host(
+      () => early,
+      undefined,
+      () => true
+    );
+    await expect(
+      user.lifecycle.stopCaptured(connection, early, () => true, { waitForStart: true })
+    ).rejects.toMatchObject({ code: 'hold' });
+    expect(user.stops.length).toBeGreaterThan(2);
   });
 
-  it('never moves the intent onto a replacement attempt or launch', async () => {
-    const original = snapshot([member('b', null)]);
-    for (const replacement of [
-      snapshot([member('b', '9', 'new')]),
-      snapshot([member('b', '9')], 'other'),
-    ]) {
-      const f = host(() => replacement);
-      await expect(
-        f.lifecycle.stopCaptured(connection, original, () => true, { awaitAllocation: true })
-      ).rejects.toMatchObject({ code: 'conflict' });
-      expect(f.stops).toEqual([]);
-    }
+  it('keeps an unbound allocation as a hold while stopping every known generation', async () => {
+    const mixed = snapshot([member('a', '1'), member('b', null)]);
+    const f = host(() => mixed);
+    await expect(
+      f.lifecycle.stopCaptured(connection, mixed, () => true, { waitForStart: true })
+    ).rejects.toMatchObject({ code: 'hold' });
+    expect(f.stops.map((s) => s.memberId)).toEqual(['a']);
   });
 });

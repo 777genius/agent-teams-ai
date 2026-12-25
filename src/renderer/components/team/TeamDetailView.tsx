@@ -154,8 +154,8 @@ import {
   TrashDialog,
 } from './TeamDetailLazyDialogs';
 import { TeamOfflineStatusBanner } from './TeamOfflineStatusBanner';
-import { TeamUnknownStatusBanner } from './TeamUnknownStatusBanner';
 import { TeamStatusBadge } from './TeamStatusBadge';
+import { TeamUnknownStatusBanner } from './TeamUnknownStatusBanner';
 import { useTeamStopControl } from './useTeamStopControl';
 
 import type { MemberSettingsRelaunchDraft } from '@features/team-provisioning/renderer';

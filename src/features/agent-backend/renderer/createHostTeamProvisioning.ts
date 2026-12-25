@@ -93,7 +93,7 @@ export function createHostTeamProvisioning(
           selected.connection,
           selected.configuration.launch,
           selected.check,
-          { awaitAllocation: true }
+          { waitForStart: true }
         );
       } finally {
         if (selected.check()) readOrder?.invalidateReads(handleId);

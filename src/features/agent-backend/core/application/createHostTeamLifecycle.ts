@@ -15,20 +15,15 @@ export interface HostTeamRuntimeState {
 
 /** Half of the Host's reserved control slots stay free for reads and other commands. */
 const STOP_CONCURRENCY = 4;
+const EARLY_MEMBER_STATUSES = new Set<string>(['not-started', 'pending-bootstrap']);
 const DEFAULT_TIMING = {
-  allocationWaitMs: 15_000,
-  allocationPollMs: 500,
+  startWaitMs: 15_000,
+  startPollMs: 500,
   sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
 };
-type StopRequest = {
-  handle: Connection['handle'];
-  commandId: string;
-  operation: 'runtime.stop';
-  payload: { memberId: string; expectedGeneration: string };
-};
 export interface StopOptions {
-  /** User Stop/Cancel only: wait for a still-allocating member instead of holding. Budget Stop never. */
-  awaitAllocation?: boolean;
+  /** User Stop/Cancel only: replay Stop for a member still starting instead of holding. Budget Stop never. */
+  waitForStart?: boolean;
 }
 
 /** Ordinary controls keep the original captured owner and every selected member generation. */
@@ -141,32 +136,6 @@ export function createHostTeamLifecycle(
     if (!launch) throw new HostTeamOperationError('unsupported', 'not-dispatched');
     await stopCaptured(connection, launch, check, options);
   }
-  /** A member without a bound generation yet: wait for its original attempt to bind or release. */
-  async function awaitAllocation(
-    connection: Connection,
-    original: BackendLaunchSnapshot,
-    memberId: string,
-    check: CurrentScope
-  ): Promise<string | null> {
-    const attemptId = original.members.find((member) => member.memberId === memberId)?.attemptId;
-    const deadline = Date.now() + timing.allocationWaitMs;
-    for (;;) {
-      const launch = await readLaunch(connection, check);
-      const member = launch?.members.find((entry) => entry.memberId === memberId);
-      // A different launch or attempt is a replacement; this Stop never moves onto it.
-      if (
-        !launch ||
-        !member ||
-        launch.launchId !== original.launchId ||
-        member.attemptId !== attemptId
-      )
-        throw new HostTeamOperationError('conflict', 'unknown');
-      if (member.generation !== null) return member.generation;
-      if (member.noAllocation) return null;
-      if (Date.now() >= deadline) throw new HostTeamOperationError('hold', 'unknown');
-      await timing.sleep(timing.allocationPollMs);
-    }
-  }
   function captureStop(
     connection: Connection,
     launch: BackendLaunchSnapshot,
@@ -176,38 +145,40 @@ export function createHostTeamLifecycle(
     current(check);
     // Capture every destination and command identity before the first effect. A retained
     // uncertain Stop replays these exact requests; it never allocates new command identities
-    // or moves the intent onto a replacement generation. A late generation is written once.
-    const slots = launch.members
-      .filter(
-        (member) => member.generation !== null || (!member.noAllocation && options.awaitAllocation)
-      )
+    // or moves the intent onto a replacement generation.
+    const requests = launch.members
+      .filter((member) => member.generation !== null)
       .map((member) => ({
-        memberId: member.memberId,
-        commandId: crypto.randomUUID(),
-        generation: member.generation,
-        request: null as StopRequest | null,
-      }));
-    // An absent binding is not an original no-allocation proof. Release every known
-    // generation, while retaining uncertainty for any unbound allocation we do not wait for.
-    const unboundAllocation =
-      !options.awaitAllocation &&
-      launch.members.some((member) => member.generation === null && !member.noAllocation);
-    const run = async (slot: (typeof slots)[number]) => {
-      if (!slot.request) {
-        if (slot.generation === null)
-          slot.generation = await awaitAllocation(connection, launch, slot.memberId, check);
-        if (slot.generation === null) return;
-        slot.request = {
+        // A member the Host has not opened yet refuses Stop with a hold until its session exists.
+        early: EARLY_MEMBER_STATUSES.has(member.status),
+        request: {
           handle: connection.handle,
-          commandId: slot.commandId,
-          operation: 'runtime.stop',
-          payload: { memberId: slot.memberId, expectedGeneration: slot.generation },
-        };
+          commandId: crypto.randomUUID(),
+          operation: 'runtime.stop' as const,
+          payload: { memberId: member.memberId, expectedGeneration: member.generation! },
+        },
+      }));
+    // An absent binding is not an original no-allocation proof. Release every
+    // known generation, while retaining uncertainty for any unbound allocation.
+    const unboundAllocation = launch.members.some(
+      (member) => member.generation === null && !member.noAllocation
+    );
+    const run = async ({ request, early }: (typeof requests)[number], deadline: number) => {
+      let result: Awaited<ReturnType<typeof backend.invoke>>;
+      for (;;) {
+        current(check);
+        result = await backend.invoke(request);
+        current(check, 'unknown');
+        // Replaying the same command until the session appears never creates a second identity.
+        if (
+          result.ok ||
+          result.code !== 'hold' ||
+          !(options.waitForStart && early) ||
+          Date.now() >= deadline
+        )
+          break;
+        await timing.sleep(timing.startPollMs);
       }
-      const request = slot.request;
-      current(check);
-      const result = await backend.invoke(request);
-      current(check, 'unknown');
       if (!result.ok)
         throw new HostTeamOperationError(result.code, result.outcome, request.commandId);
       if (
@@ -225,20 +196,16 @@ export function createHostTeamLifecycle(
       const failures: unknown[] = unboundAllocation
         ? [new HostTeamOperationError('hold', 'unknown')]
         : [];
-      const outcomes: unknown[] = new Array(slots.length);
-      // Known generations first, so waiting members never hold back their stoppable siblings.
-      const order = slots
-        .map((_slot, index) => index)
-        .sort(
-          (x, y) => Number(slots[x].generation === null) - Number(slots[y].generation === null)
-        );
+      const outcomes: unknown[] = new Array(requests.length);
+      // One shared budget, so many starting members never stretch the wait.
+      const deadline = Date.now() + timing.startWaitMs;
       let next = 0;
       await Promise.all(
-        Array.from({ length: Math.min(STOP_CONCURRENCY, slots.length) }, async () => {
-          while (next < order.length) {
-            const index = order[next++];
+        Array.from({ length: Math.min(STOP_CONCURRENCY, requests.length) }, async () => {
+          while (next < requests.length) {
+            const index = next++;
             try {
-              await run(slots[index]);
+              await run(requests[index], deadline);
             } catch (error) {
               outcomes[index] = error;
             }
@@ -246,7 +213,7 @@ export function createHostTeamLifecycle(
         })
       );
       for (const error of outcomes) if (error !== undefined) failures.push(error);
-      current(check, slots.length ? 'unknown' : 'not-dispatched');
+      current(check, requests.length ? 'unknown' : 'not-dispatched');
       if (failures.length) throw failures[0];
     };
   }
