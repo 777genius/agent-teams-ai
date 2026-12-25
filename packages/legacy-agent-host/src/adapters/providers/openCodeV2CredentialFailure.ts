@@ -39,11 +39,13 @@ export async function settleCredentialFailure(input: {
   nativeConnected: boolean;
   earlierKey: boolean;
 } & CredentialFailureCleanup): Promise<{ failure: ProviderCredentialFailure; previousKey: 'kept' | 'none' } | undefined> {
-  if (input.nativeConnected && !(await input.discardNativeCopy())) return undefined;
+  const gone = async (): Promise<boolean> => !input.nativeConnected || (await input.discardNativeCopy());
   if (!input.published)
-    return input.fileHasKey() === input.earlierKey
+    return (await gone()) && input.fileHasKey() === input.earlierKey
       ? { failure: input.failure, previousKey: input.earlierKey ? 'kept' : 'none' }
       : undefined;
-  // With an earlier key next to ours nothing is restored here, so the outcome is not final.
-  return !input.earlierKey && input.removeOwnKey() ? { failure: input.failure, previousKey: 'none' } : undefined;
+  // With an earlier key next to ours nothing is restored here: the outcome is not final and its
+  // retained native record stays untouched. Otherwise the active file key goes first.
+  if (input.earlierKey || !input.removeOwnKey() || !(await gone())) return undefined;
+  return { failure: input.failure, previousKey: 'none' };
 }

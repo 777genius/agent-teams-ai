@@ -25,17 +25,19 @@ function cleanup(overrides: Partial<{ discard: boolean; removed: boolean; presen
 test('a published first key is final only after the native copy and the file key are both gone', async () => {
   const ok = cleanup();
   assert.deepEqual(await settleCredentialFailure({ ...base, ...ok }), { failure: 'provider-error', previousKey: 'none' });
-  assert.deepEqual(ok.calls, ['discard', 'remove']);
+  assert.deepEqual(ok.calls, ['remove', 'discard']);
   const copyStays = cleanup({ discard: false });
   assert.equal(await settleCredentialFailure({ ...base, ...copyStays }), undefined);
-  assert.deepEqual(copyStays.calls, ['discard'], 'the file key is not touched while a native copy may remain');
-  assert.equal(await settleCredentialFailure({ ...base, ...cleanup({ removed: false }) }), undefined);
+  assert.deepEqual(copyStays.calls, ['remove', 'discard'], 'the active file key is removed first');
+  const notRemoved = cleanup({ removed: false });
+  assert.equal(await settleCredentialFailure({ ...base, ...notRemoved }), undefined);
+  assert.deepEqual(notRemoved.calls, ['remove'], 'a copy is not discarded while the file key stays');
 });
 
 test('a published key next to an earlier one is never final: nothing is restored', async () => {
   const kept = cleanup();
   assert.equal(await settleCredentialFailure({ ...base, earlierKey: true, ...kept }), undefined);
-  assert.deepEqual(kept.calls, ['discard']);
+  assert.deepEqual(kept.calls, [], 'the retained record of an unfinished intent is never discarded');
 });
 
 test('an unpublished failure reports the earlier key only as observed in the file', async () => {
