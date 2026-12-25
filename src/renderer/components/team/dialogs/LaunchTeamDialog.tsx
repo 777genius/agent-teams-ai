@@ -2443,7 +2443,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     !!gatewayBindings.error ||
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
-    (!resumeSource.canFreshPreflight && !resume.waiting) ||
+    !resumeSource.canFreshPreflight ||
     isSubmitting ||
     launchInFlight ||
     validationErrors.length > 0 ||
@@ -2457,11 +2457,13 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       ? isDisabled
         ? 'blocked'
         : 'ready'
-      : launchDefinitelyBlocked
-        ? 'blocked'
-        : !isDisabled && prepareState !== 'idle'
-          ? 'ready'
-          : 'pending';
+      : resume.waiting
+        ? 'pending'
+        : launchDefinitelyBlocked
+          ? 'blocked'
+          : !isDisabled && prepareState !== 'idle'
+            ? 'ready'
+            : 'pending';
   const queuedLaunch = useQueuedSubmit({
     enabled: open && launchQueueable,
     draftKey: JSON.stringify([
