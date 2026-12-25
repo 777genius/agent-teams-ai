@@ -11,7 +11,7 @@ import { HOST_LAUNCH_PENDING } from './useHostTeamResume';
 
 interface LaunchDialogErrorProps {
   error: string;
-  teamName: string;
+  teamName: string | undefined;
   cwd: string;
   onClose: () => void;
 }
@@ -31,7 +31,7 @@ export const LaunchDialogError = ({
     <div className="flex items-start gap-2 rounded border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300">
       <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
       <span className="flex-1">{describeMemberLaunchFailureReason(error, t)}</span>
-      {unconfirmed ? (
+      {unconfirmed && teamName ? (
         <Button
           type="button"
           size="sm"
