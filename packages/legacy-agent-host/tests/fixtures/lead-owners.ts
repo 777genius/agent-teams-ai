@@ -2,6 +2,7 @@ import type { TestContext } from 'node:test';
 import { RuntimeTeamCoordinator } from '../../dist/composition/RuntimeTeamCoordinator.js';
 import { restoreMemberSession } from '../../dist/composition/restoreMemberSession.js';
 import { runtimeDigest } from '../../dist/runtime/identity.js';
+import type { RuntimeBinding } from '../../dist/runtime/contracts.js';
 import type { MemberEntry } from '../../dist/composition/MemberEntry.js';
 import type { RuntimeOwner } from '../../dist/runtime/RuntimeOwner.js';
 import type { TeamLaunchOwner } from '../../dist/team-launch/TeamLaunchOwner.js';
@@ -28,7 +29,7 @@ export function leadOwners(t: TestContext) {
     runtime: () => owners!.runtime,
     /** The restore of one command with a new selection, or its return. */
     restore(commandId: string, reference: string, options: { configuration?: typeof configuration;
-      returnFromFailed?: boolean; expectedGeneration?: string } = {}) {
+      returnFromFailed?: boolean; expectedGeneration?: string } = {}): Promise<{ binding: RuntimeBinding }> {
       const entry = lead();
       return restoreMemberSession({
         entry, runtime: owners!.runtime, launch: owners!.launches.get(entry.profile.teamId)!, commandId,

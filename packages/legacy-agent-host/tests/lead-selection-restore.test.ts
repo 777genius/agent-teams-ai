@@ -16,7 +16,7 @@ async function leadHost(t: TestContext, provider: 'claude' | 'codex',
     const reference = context.request.checkpointRef;
     if (!reference) return;
     if (provider === 'claude')
-      assert.equal(context.readCheckpointSource!(reference, context.request).reference, reference);
+      assert.equal(context.readCheckpointSource!(reference, context.request)?.reference, reference);
     if (!refuse) return;
     if (refuse !== 'unready') throw refuse;
     session.checkReadiness = async () => ({ ok: false, code: 'provider-failure' });
