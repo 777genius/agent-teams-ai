@@ -1816,7 +1816,9 @@
       "unavailable": "There is no previous conversation for this team. The team will start fresh.",
       "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
       "membersFailed": "Some teammates failed to start. Review the team launch diagnostics.",
-      "stillStarting": "The team is still starting. Launch again to check its status."
+      "stillStarting": "The team is still starting. Launch again to check its status.",
+      "continuing": "Continuing the previous conversation.",
+      "startFresh": "Start with a clean slate"
     }
   },
   "teamImport": {

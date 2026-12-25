@@ -5133,8 +5133,10 @@ export default interface Resources {
         "stoppedTeamUnavailable": "Couldn't load this team. Try selecting it again."
       },
       "hostResume": {
+        "continuing": "Continuing the previous conversation.",
         "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
         "membersFailed": "Some teammates failed to start. Review the team launch diagnostics.",
+        "startFresh": "Start with a clean slate",
         "stillStarting": "The team is still starting. Launch again to check its status.",
         "stuck": "A teammate is taking too long to stop. The team will start fresh, without its previous conversation.",
         "unavailable": "The team's previous conversation could not be loaded. The team will start fresh.",

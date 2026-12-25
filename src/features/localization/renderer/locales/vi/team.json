@@ -1603,7 +1603,9 @@
       "unavailable": "Không có cuộc trò chuyện trước đó của nhóm. Nhóm sẽ bắt đầu lại từ đầu.",
       "edited": "Bạn đã thay đổi cài đặt, nên nhóm sẽ bắt đầu lại từ đầu, không có cuộc trò chuyện trước đó.",
       "membersFailed": "Một số thành viên nhóm không khởi động được. Hãy xem chẩn đoán khởi chạy nhóm.",
-      "stillStarting": "Nhóm vẫn đang khởi động. Hãy khởi chạy lại để kiểm tra trạng thái."
+      "stillStarting": "Nhóm vẫn đang khởi động. Hãy khởi chạy lại để kiểm tra trạng thái.",
+      "continuing": "Cuộc trò chuyện trước sẽ được tiếp tục.",
+      "startFresh": "Bắt đầu lại từ đầu"
     }
   },
   "teamImport": {

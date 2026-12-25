@@ -73,6 +73,8 @@ export function decideHostTeamLaunchPlan(input: {
   readFailed: boolean;
   continuation: HostCheckpointContinuation | undefined;
   committed: boolean;
+  /** The user asked for a clean slate instead of the previous conversation. */
+  startFresh: boolean;
   refused: boolean;
   /** The stop did not finish within the wait limit. */
   waitExpired: boolean;
@@ -89,6 +91,7 @@ export function decideHostTeamLaunchPlan(input: {
   // No launch history: the ordinary launch.
   if (!input.continuation) return decide('fresh');
   if (input.committed) return decide('resume');
+  if (input.startFresh) return decide('fresh');
   // The refusal itself is reported as the launch error.
   if (input.refused) return decide('fresh');
   if (input.continuation.kind === 'wait')
@@ -139,6 +142,7 @@ export function useHostTeamResume(input: {
   const [readError, setReadError] = useState<string | null>(null);
   const [refusedScope, setRefusedScope] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [startFreshScope, setStartFreshScope] = useState<string | null>(null);
   const baseline = useRef<{ scope: string; signature: string } | null>(null);
   const busy = useRef<ReturnType<typeof createHostTeamResume> | null>(null);
   // The plan derives from the form in render; fresh preflight follows its committed value.
@@ -276,6 +280,7 @@ export function useHostTeamResume(input: {
         readFailed: Boolean(readError),
         continuation,
         committed,
+        startFresh: startFreshScope === scope,
         refused,
         waitExpired,
         hydrated: form.hydrated,
@@ -338,6 +343,12 @@ export function useHostTeamResume(input: {
         submit,
         plan,
         notice,
+        /** There is a previous conversation the user may leave behind. */
+        continuable: Boolean(
+          active && continuation && continuation.kind !== 'unavailable' && !committed && !changed
+        ),
+        startFresh: startFreshScope === scope,
+        setStartFresh: (value: boolean) => setStartFreshScope(value ? scope : null),
         /** An admitted restore: Launch only queries its status from now on. */
         admitted: plan === 'resume' && committed,
         selected: plan === 'resume',

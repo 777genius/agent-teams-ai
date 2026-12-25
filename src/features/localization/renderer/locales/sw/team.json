@@ -1605,7 +1605,9 @@
       "unavailable": "Hakuna mazungumzo ya awali ya timu. Timu itaanza upya.",
       "edited": "Umebadilisha mipangilio, kwa hiyo timu itaanza upya, bila mazungumzo yake ya awali.",
       "membersFailed": "Baadhi ya wanachama wa timu hawakuanza. Kagua uchunguzi wa uzinduzi wa timu.",
-      "stillStarting": "Timu bado inaanza. Zindua tena ili kuangalia hali yake."
+      "stillStarting": "Timu bado inaanza. Zindua tena ili kuangalia hali yake.",
+      "continuing": "Mazungumzo ya awali yataendelea.",
+      "startFresh": "Anza upya kabisa"
     }
   },
   "teamImport": {

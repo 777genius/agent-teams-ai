@@ -1603,7 +1603,9 @@
       "unavailable": "Não há conversa anterior da equipe. A equipe começará do zero.",
       "edited": "Você alterou as configurações, então a equipe começará do zero, sem a conversa anterior.",
       "membersFailed": "Alguns membros da equipe não iniciaram. Revise o diagnóstico de inicialização da equipe.",
-      "stillStarting": "A equipe ainda está iniciando. Inicie novamente para verificar o status."
+      "stillStarting": "A equipe ainda está iniciando. Inicie novamente para verificar o status.",
+      "continuing": "A conversa anterior será retomada.",
+      "startFresh": "Começar do zero"
     }
   },
   "teamImport": {

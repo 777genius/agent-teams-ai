@@ -1603,7 +1603,9 @@
       "unavailable": "Tidak ada percakapan tim sebelumnya. Tim akan mulai dari awal.",
       "edited": "Anda mengubah pengaturan, jadi tim akan mulai dari awal, tanpa percakapan sebelumnya.",
       "membersFailed": "Beberapa anggota tim gagal dimulai. Tinjau diagnostik peluncuran tim.",
-      "stillStarting": "Tim masih dimulai. Luncurkan lagi untuk memeriksa statusnya."
+      "stillStarting": "Tim masih dimulai. Luncurkan lagi untuk memeriksa statusnya.",
+      "continuing": "Percakapan sebelumnya akan dilanjutkan.",
+      "startFresh": "Mulai dari awal"
     }
   },
   "teamImport": {

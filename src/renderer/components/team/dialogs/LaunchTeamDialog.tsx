@@ -25,6 +25,7 @@ import {
 } from '@features/workspace-trust/renderer';
 import { api } from '@renderer/api';
 import { ProviderActivityStatusStrip } from '@renderer/components/common/ProviderActivityStatusStrip';
+import { HostTeamLaunchContinuation } from '@renderer/components/team/dialogs/HostTeamLaunchContinuation';
 import { SkipPermissionsCheckbox } from '@renderer/components/team/dialogs/SkipPermissionsCheckbox';
 import {
   buildMemberDraftColorMap,
@@ -2547,10 +2548,14 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
             <DialogDescription className="text-xs">{dialogDescription}</DialogDescription>
           </DialogHeader>
           {isRelaunch ? <TeamRelaunchNotice /> : null}
-          {isLaunchMode && resume.notice ? (
-            <p role="status" className="text-xs text-[var(--color-text-muted)]">
-              {t(resume.notice)}
-            </p>
+          {isLaunchMode ? (
+            <HostTeamLaunchContinuation
+              plan={resume.plan}
+              notice={resume.notice}
+              continuable={resume.continuable}
+              startFresh={resume.startFresh}
+              onStartFreshChange={resume.setStartFresh}
+            />
           ) : null}
 
           {/* Launch-only: Conflict warning */}

@@ -1603,7 +1603,9 @@
       "unavailable": "Nu există o conversație anterioară a echipei. Echipa va porni de la zero.",
       "edited": "Ai modificat setările, așa că echipa va porni de la zero, fără conversația anterioară.",
       "membersFailed": "Unii membri ai echipei nu au pornit. Verifică diagnosticul de lansare al echipei.",
-      "stillStarting": "Echipa încă pornește. Lansează din nou pentru a-i verifica starea."
+      "stillStarting": "Echipa încă pornește. Lansează din nou pentru a-i verifica starea.",
+      "continuing": "Vom continua conversația anterioară.",
+      "startFresh": "Începe de la zero"
     }
   },
   "teamImport": {

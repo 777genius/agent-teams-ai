@@ -1603,7 +1603,9 @@
       "unavailable": "Il n'y a pas de conversation précédente pour l'équipe. L'équipe repartira de zéro.",
       "edited": "Vous avez modifié les paramètres, l'équipe repartira donc de zéro, sans sa conversation précédente.",
       "membersFailed": "Certains coéquipiers n'ont pas démarré. Consultez le diagnostic de lancement de l'équipe.",
-      "stillStarting": "L'équipe est encore en cours de démarrage. Relancez pour vérifier son état."
+      "stillStarting": "L'équipe est encore en cours de démarrage. Relancez pour vérifier son état.",
+      "continuing": "La conversation précédente sera poursuivie.",
+      "startFresh": "Repartir de zéro"
     }
   },
   "teamImport": {

@@ -1603,7 +1603,9 @@
       "unavailable": "Brak poprzedniej rozmowy zespołu. Zespół zacznie od nowa.",
       "edited": "Zmieniono ustawienia, więc zespół zacznie od nowa, bez poprzedniej rozmowy.",
       "membersFailed": "Niektórzy członkowie zespołu nie uruchomili się. Sprawdź diagnostykę uruchamiania zespołu.",
-      "stillStarting": "Zespół wciąż się uruchamia. Uruchom ponownie, aby sprawdzić jego stan."
+      "stillStarting": "Zespół wciąż się uruchamia. Uruchom ponownie, aby sprawdzić jego stan.",
+      "continuing": "Kontynuujemy poprzednią rozmowę.",
+      "startFresh": "Zacznij od czystej karty"
     }
   },
   "teamImport": {

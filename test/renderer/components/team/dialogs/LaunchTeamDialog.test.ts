@@ -1010,6 +1010,7 @@ describe('Host Launch wait for a stopping teammate', () => {
       readFailed: false,
       continuation: { kind: 'wait' },
       committed: false,
+      startFresh: false,
       refused: false,
       waitExpired,
       hydrated: true,
@@ -1019,6 +1020,24 @@ describe('Host Launch wait for a stopping teammate', () => {
   it('waits, then allows an ordinary launch with a visible note once the stop is stuck', () => {
     expect(decide(false)).toEqual({ plan: 'pending', notice: HOST_LAUNCH_NOTICES.waiting });
     expect(decide(true)).toEqual({ plan: 'fresh', notice: HOST_LAUNCH_NOTICES.stuck });
+  });
+
+  it('starts fresh by the checkbox, except for an already admitted restore', () => {
+    const base = {
+      visible: true,
+      settled: true,
+      readFailed: false,
+      continuation: { kind: 'wait' } as const,
+      committed: false,
+      startFresh: true,
+      refused: false,
+      waitExpired: false,
+      hydrated: true,
+      changed: false,
+    };
+    expect(decideHostTeamLaunchPlan(base).plan).toBe('fresh');
+    expect(decideHostTeamLaunchPlan({ ...base, committed: true }).plan).toBe('resume');
+    expect(decideHostTeamLaunchPlan({ ...base, continuation: undefined }).plan).toBe('fresh');
   });
 
   it('bounds the re-reads and tolerates a few failed ones', () => {
