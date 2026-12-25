@@ -167,12 +167,14 @@ export async function runDesktopStoppedImportUiSmoke(
     await ui.click('button', 'open original Teams list', 'Teams');
   };
   await ui.observeInput();
-  const navigateOriginalTeam = async () => {
+  // Before the import the card carries the legacy Team name; afterwards it is the single Host copy
+  // (canonical `host-team:` selection) with the same saved display label.
+  const navigateOriginalTeam = async (cardTeamName: string = seed.teamName) => {
     await openTeams();
     const point = record(
       await ui.waitRead(
         `(() => {
-      const cards=[...document.querySelectorAll('.team-row-zebra-card')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&e.getAttribute('data-team-name')===${desktopJsLiteral(seed.teamName)}&&e.querySelector('h3')?.textContent.trim()===${desktopJsLiteral(seed.sourceCardLabel)};});
+      const cards=[...document.querySelectorAll('.team-row-zebra-card')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&e.getAttribute('data-team-name')===${desktopJsLiteral(cardTeamName)}&&e.querySelector('h3')?.textContent.trim()===${desktopJsLiteral(seed.sourceCardLabel)};});
       if(cards.length!==1)return null;const e=cards[0],r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
       const hit=document.elementFromPoint(x,y);return r.width&&r.height&&hit&&e.contains(hit)?{x,y}:null;
     })()`,
@@ -433,7 +435,7 @@ export async function runDesktopStoppedImportUiSmoke(
     'reloaded renderer document'
   );
   await ui.observeInput();
-  await navigateOriginalTeam();
+  await navigateOriginalTeam(String(target.teamName));
   await openDialog();
   assert.deepEqual(
     await dialogTarget(),
