@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { HostTeamOperationError } from '@features/agent-backend/renderer';
 import { useGatewayMemberBindings } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { getNextSuggestedMemberName } from '@renderer/components/team/members/memberNameSets';
@@ -33,6 +34,8 @@ import type {
   TeamProviderBackendId,
   TeamProviderId,
 } from '@shared/types';
+
+type HostRefusal = { code: string; outcome: string };
 
 export interface AddMemberEntry {
   name: string;
@@ -120,6 +123,11 @@ export const AddMemberDialog = ({
     buildInitialDrafts(existingNames, existingWorktreeDefault)
   );
   const [error, setError] = useState<string | null>(null);
+  const [errorRefusal, setErrorRefusal] = useState<HostRefusal | null>(null);
+  const showError = (message: string | null, refusal: HostRefusal | null = null): void => {
+    setError(message);
+    setErrorRefusal(refusal);
+  };
   const [addedNames, setAddedNames] = useState<readonly string[]>([]);
   // Names of the in-flight submission: the refreshed roster may list them before Add resolves.
   const [submittedNames, setSubmittedNames] = useState<readonly string[]>([]);
@@ -172,14 +180,14 @@ export const AddMemberDialog = ({
     // Validate all entries
     const invalid = built.find((m) => validateName(m.name));
     if (invalid) {
-      setError(validateName(invalid.name));
+      showError(validateName(invalid.name));
       return;
     }
     if (built.length === 0) {
-      setError(t('memberDraft.addMembers.errorEmpty'));
+      showError(t('memberDraft.addMembers.errorEmpty'));
       return;
     }
-    setError(null);
+    showError(null);
     setSubmittedNames(built.map((m) => m.name.trim().toLowerCase()));
     void gatewayBindings
       .run(
@@ -207,9 +215,12 @@ export const AddMemberDialog = ({
       )
       .catch((error) => {
         setSubmittedNames([]);
-        setError(
+        showError(
           describeHostTeamOperationError(t, error) ??
-            (error instanceof Error ? error.message : String(error))
+            (error instanceof Error ? error.message : String(error)),
+          error instanceof HostTeamOperationError
+            ? { code: error.code, outcome: error.outcome }
+            : null
         );
       });
   };
@@ -219,7 +230,7 @@ export const AddMemberDialog = ({
       setMembers(buildInitialDrafts(existingNames, teammateWorktreeDefault));
       setAddedNames([]);
       setSubmittedNames([]);
-      setError(null);
+      showError(null);
       onClose();
     }
   };
@@ -231,7 +242,7 @@ export const AddMemberDialog = ({
       setMembers(buildInitialDrafts(existingNames, existingWorktreeDefault));
       setAddedNames([]);
       setSubmittedNames([]);
-      setError(null);
+      showError(null);
     }
     wasOpenRef.current = open;
   }, [existingNames, existingWorktreeDefault, open]);
@@ -257,6 +268,7 @@ export const AddMemberDialog = ({
             teamName={teamName}
             gatewayBindings={gatewayBindings}
             fieldError={error ?? undefined}
+            fieldErrorRefusal={errorRefusal ?? undefined}
             validateMemberName={validateName}
             showWorkflow
             showJsonEditor={false}

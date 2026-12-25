@@ -57,6 +57,8 @@ export interface MembersEditorSectionProps {
   teamName?: string;
   gatewayBindings?: GatewayMemberBindingsState;
   fieldError?: string;
+  /** Host refusal behind fieldError, exposed as data attributes for automated checks. */
+  fieldErrorRefusal?: { code: string; outcome: string };
   validateMemberName?: (name: string) => string | null;
   showWorkflow?: boolean;
   showJsonEditor?: boolean;
@@ -137,6 +139,7 @@ export const MembersEditorSection = ({
   teamName,
   gatewayBindings,
   fieldError,
+  fieldErrorRefusal,
   validateMemberName,
   showWorkflow = false,
   showJsonEditor = true,
@@ -770,7 +773,12 @@ export const MembersEditorSection = ({
               {t('members.editor.memberNamesUnique')}
             </p>
           ) : fieldError ? (
-            <p className="text-[11px]" style={{ color: 'var(--field-error-text)' }}>
+            <p
+              className="text-[11px]"
+              style={{ color: 'var(--field-error-text)' }}
+              data-host-code={fieldErrorRefusal?.code}
+              data-host-outcome={fieldErrorRefusal?.outcome}
+            >
               {fieldError}
             </p>
           ) : null}

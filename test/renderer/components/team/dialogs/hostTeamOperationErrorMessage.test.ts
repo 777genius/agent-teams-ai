@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { describeHostTeamOperationError } from '@renderer/components/team/dialogs/hostTeamOperationErrorMessage';
 
 const t = ((key: string) => key) as never;
+const ok = (code: string, outcome: string) =>
+  describeHostTeamOperationError(t, new HostTeamOperationError(code, outcome));
 
 describe('describeHostTeamOperationError', () => {
   it('maps Host refusal codes to translated texts, never to the raw message', () => {
@@ -18,10 +20,21 @@ describe('describeHostTeamOperationError', () => {
       'transport-unavailable': 'editTeam.hostErrors.unavailable',
     };
     for (const [code, key] of Object.entries(cases)) {
-      expect(describeHostTeamOperationError(t, new HostTeamOperationError(code, 'unknown'))).toBe(
-        key
-      );
+      expect(ok(code, 'unknown')?.startsWith(key)).toBe(true);
     }
+  });
+
+  it('covers busy, budget, shutdown and invalid results with their own texts', () => {
+    expect(ok('busy', 'not-dispatched')).toContain('editTeam.hostErrors.busy');
+    expect(ok('budget-blocked', 'not-dispatched')).toBe('editTeam.hostErrors.budgetBlocked');
+    expect(ok('shutting-down', 'not-dispatched')).toBe('editTeam.hostErrors.shuttingDown');
+    expect(ok('invalid-result', 'unknown')).toContain('editTeam.hostErrors.invalidResult');
+  });
+
+  it('closes with the outcome: unknown asks to check, not dispatched says nothing changed', () => {
+    expect(ok('hold', 'unknown')).toContain('editTeam.hostErrors.outcomeUnknown');
+    expect(ok('hold', 'not-dispatched')).toContain('editTeam.hostErrors.notApplied');
+    expect(ok('hold', 'rejected')).toContain('editTeam.hostErrors.notApplied');
   });
 
   it('falls back to the generic text for an unknown code', () => {

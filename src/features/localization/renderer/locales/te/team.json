@@ -282,15 +282,21 @@
       "name": "పేరు"
     },
     "hostErrors": {
+      "budgetBlocked": "The monthly usage limit is reached, so the change was not applied. Raise the limit or wait for it to reset.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
       "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
       "contextChanged": "The team or project changed while saving, so the result is unknown. Reopen this dialog and check the team before trying again.",
       "forbidden": "You don't have permission to change this team.",
       "generic": "The team could not apply this change. Try again, or stop the team first.",
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",
       "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
       "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down, so the change was not applied.",
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },

@@ -38,7 +38,6 @@ import { MAX_TEAM_DEFINITION_TEXT_LENGTH } from '@shared/constants/teamLimits';
 import { Loader2 } from 'lucide-react';
 
 import { createEditTeamHostSubmission } from './editTeamHostSubmission';
-import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
 import {
   applyRemovedMembersToSnapshot,
   buildEditTeamMemberRosterSnapshot,
@@ -50,6 +49,7 @@ import {
   membersToDrafts,
 } from './editTeamRuntimeChanges';
 import { getInvalidMemberNamesError } from './editTeamValidation';
+import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
 
 import type { ResolvedTeamMember } from '@shared/types';
 
