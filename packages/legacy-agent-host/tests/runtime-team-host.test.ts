@@ -3354,6 +3354,9 @@ for (const mode of ['settings edit', 'Restart'] as const)
     else {
       const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
       const captured = await f.capture('TEST-transfer-edit', payload);
+      // Any other member's work passes over bob's paused queue between the two phases.
+      await send('TEST-between', { operation: 'message.send', payload: { to: 'alice', text: 'TEST-between' } });
+      await eventually(() => live.sessions[0]!.submits.length === 1, 'alice keeps working');
       const saved = await f.resume('TEST-transfer-edit', payload, captured.captureDigest);
       assert.ok(saved.ok && 'value' in saved, JSON.stringify(saved));
     }
@@ -3382,6 +3385,47 @@ for (const mode of ['settings edit', 'Restart'] as const)
     assert.match(notices[0]!.text, /^bob restarted before confirming[^]*TEST-busy$/);
     assert.equal(outbox('TEST-discarded').phase, 'not_admitted');
   });
+
+test('a refused live edit leaves the paused queue with the running session', async t => {
+  const f = await liveMemberEditFixture(t), { live } = f, bob = live.sessions[1]!;
+  const send = async (id: string, to: string) => assert.equal((await live.rpc('team.execute',
+    { operation: 'message.send', payload: { to, text: id } }, { commandId: id }) as { ok: boolean }).ok, true, id);
+  await send('TEST-busy', 'bob');
+  await eventually(() => bob.submits.length === 1, 'the first message occupies the session');
+  await send('TEST-queued', 'bob');
+  const inputs = () => new FileRuntimeStore(live.root).fenced({ ...live.runtimeBinding, memberId: 'bob-id' }, tx => tx.get())!.inputs;
+  await eventually(() => inputs().length === 2, 'the second one is queued in Runtime');
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+  const captured = await f.capture('TEST-refused-edit', payload);
+  await send('TEST-other', 'alice');
+  await eventually(() => live.sessions[0]!.submits.length === 1, 'alice keeps working');
+  bob.finish(0);
+  await eventually(() => inputs()[0]!.phase === 'terminal', 'the running turn ends while bob is paused');
+  assert.equal(inputs()[1]!.phase, 'admitted', 'a pause is not a refusal');
+  assert.equal(bob.submits.length, 1, 'nothing starts while bob is paused');
+  await f.command('TEST-refused-edit', payload, { phase: 'settle', captureDigest: captured.captureDigest });
+  await send('TEST-after', 'alice');
+  await eventually(() => bob.submits.length === 2, 'the queue continues in the same session');
+  assert.match(bob.submits[1]!.content, /TEST-queued/);
+});
+
+test('a message to a member whose process is gone reaches its restarted session', async t => {
+  const f = await liveMemberEditFixture(t), { live } = f;
+  live.sessions[1]!.die();
+  await eventually(() => {
+    const record = new FileRuntimeStore(live.root).fenced({ ...live.runtimeBinding, memberId: 'bob-id' }, tx => tx.get());
+    return record?.diagnostic === 'observe-ended';
+  }, 'Runtime sees the process end');
+  assert.equal((await live.rpc('team.execute', { operation: 'message.send', payload: { to: 'bob', text: 'TEST-late' } },
+    { commandId: 'TEST-late' }) as { ok: boolean }).ok, true);
+  const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+  await eventually(() => store.fenced(() => store.list<DeliveryIntent>('outbox'))[0]?.phase === 'admitted',
+    'the message is settled as not sent');
+  await f.restartBob('TEST-restart-dead');
+  await eventually(() => live.sessions[2]?.submits.length === 1, 'the new session receives it');
+  assert.match(live.sessions[2]!.submits[0]!.content, /TEST-late/);
+  assert.equal(live.sessions[1]!.submits.length, 0);
+});
 
 test('a live settings edit refused before publication keeps old settings and leaves Restart available', async t => {
   const f = await liveMemberEditFixture(t), before = await f.bob();
@@ -4508,6 +4552,11 @@ class ControlledSession implements Session {
     this.waiter?.();
     return { logicallyClosed: true, cleanup: this.cleanup };
   };
+  /** The native process goes away on its own. */
+  die(): void {
+    this.ended = true;
+    this.waiter?.();
+  }
   emit(event: Event): void {
     this.events.push(event);
     this.waiter?.();

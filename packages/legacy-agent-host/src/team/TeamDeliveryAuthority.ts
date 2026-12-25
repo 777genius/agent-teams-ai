@@ -118,6 +118,8 @@ export function createTeamDeliveryAuthority(options: {
     action: 'read' | 'admit' | 'dispatch' | 'control' = 'admit'
   ): boolean {
     return options.store.fenced(() => {
+      // A refusal here is final for a queued input, so a pause of its member must hold it instead.
+      if (action === 'dispatch' && memberPaused(raw.binding)) throw new RuntimeOwnerError('hold');
       try {
         if (
           (action === 'control' || action === 'read') &&
@@ -141,6 +143,17 @@ export function createTeamDeliveryAuthority(options: {
         return false;
       }
     });
+  }
+
+  /** A live edit, Restart or Skip in progress; an unreadable launch says no more than that either. */
+  function memberPaused(binding: RuntimeMemberBinding): boolean {
+    const delivery = options.state().members.find((member) => member.memberId === binding.memberId)?.delivery;
+    if (!delivery || digest(memberBinding(delivery)) !== digest(memberBinding(binding))) return false;
+    try {
+      return options.runtimeBindings?.current(memberBinding(delivery))?.workAllowed === false;
+    } catch {
+      return true;
+    }
   }
 
   function memberAuthorized(
@@ -251,15 +264,15 @@ export function createTeamDeliveryAuthority(options: {
   }
 
   /** Same input addressed to its member's current generation of this launch, or nothing.
-   * An explicit cancellation keeps its own durable record; goal and Host-local inputs have their own continuation. */
+   * An explicit cancellation keeps its own durable record, also when Runtime had already dropped the input; goal inputs and self-nudges have their own continuation. */
   function transferredDelivery(intent: DeliveryIntent): DeliveryIntent | undefined {
     const delivery = options.state().members
       .find((member) => member.memberId === intent.binding.memberId)?.delivery;
     if (!delivery || delivery.runId !== intent.binding.runId ||
         delivery.generation === intent.binding.generation) return undefined;
     const receipt = readProductCommand(options.store, intent.commandId);
-    if (receipt?.phase !== 'completed' || receipt.goal || receipt.hostCommand || receipt.workSyncNudge ||
-        options.taskRecovery.retracting(intent) || options.retractingRetainedDelivery?.(intent)) return undefined;
+    if (receipt?.phase !== 'completed' || receipt.goal || receipt.workSyncNudge ||
+        options.taskRecovery.retracting(intent) || options.authorizeRetainedCancellation?.(intent)) return undefined;
     const { runtimeReceipt: _receipt, ...original } = intent;
     const moved: DeliveryIntent = { ...original, phase: 'pending', binding: structuredClone(delivery),
       transferredFrom: capturedBinding(intent) };

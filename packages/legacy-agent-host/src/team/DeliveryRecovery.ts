@@ -154,17 +154,28 @@ export class DeliveryRecovery {
     });
   }
 
-  /** Unsettled inputs of replaced generations of this launch, oldest first. */
+  /** Unsettled inputs of replaced generations of this launch. */
   private replaced(intents: readonly DeliveryIntent[]): DeliveryIntent[] {
     const current = new Map(this.transfers?.current().map((binding) => [binding.memberId, binding]));
     return intents.flatMap((intent) => {
       const binding = current.get(intent.binding.memberId);
       if (!binding || binding.runId !== intent.binding.runId || binding.generation === intent.binding.generation ||
           !(intent.phase === 'pending' ||
-            (intent.phase === 'admitted' && object(intent.runtimeReceipt)?.phase === 'admitted'))) return [];
+            // `not-sent`: accepted after the native process was already gone.
+            (intent.phase === 'admitted' &&
+              ['admitted', 'not-sent'].includes(String(object(intent.runtimeReceipt)?.phase))))) return [];
+      return [intent];
+    });
+  }
+
+  /** Oldest command first: the outbox directory itself has no order. */
+  private ordered(intents: readonly DeliveryIntent[]): DeliveryIntent[] {
+    return intents.map((intent) => {
+      let createdAt = '';
       try {
-        return [{ intent, createdAt: readProductCommand(this.store, intent.commandId)?.createdAt ?? '' }];
-      } catch { return []; }
+        createdAt = readProductCommand(this.store, intent.commandId)?.createdAt ?? '';
+      } catch { /* Its own delivery check reports an unreadable command. */ }
+      return { intent, createdAt };
     }).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(({ intent }) => intent);
   }
 
@@ -196,7 +207,7 @@ export class DeliveryRecovery {
   }
 
   private async run(runtime: TeamRuntimeDeliveryPort): Promise<DeliveryResumeResult[]> {
-    const { stale, pending } = this.store.fenced(() => {
+    const { stale, open } = this.store.fenced(() => {
       const intents = this.store.list<DeliveryIntent>('outbox');
       for (const intent of intents) {
         if (
@@ -222,22 +233,19 @@ export class DeliveryRecovery {
         )
           throw new TeamOwnerError('hold');
       }
-      return {
-        stale: this.replaced(intents),
-        pending: intents
-          .filter((intent) => intent.phase === 'pending')
-          .map((intent) => intent.deliveryId),
-      };
+      const replaced = new Set(this.replaced(intents));
+      const open = this.ordered(intents.filter((intent) => intent.phase === 'pending' || replaced.has(intent)));
+      return { stale: open.filter((intent) => replaced.has(intent)), open };
     });
-    const moved: string[] = [];
+    const moved = new Set<string>();
     for (const intent of stale) {
       try {
-        if (await this.transfer(intent, runtime)) moved.push(intent.deliveryId);
+        if (await this.transfer(intent, runtime)) moved.add(intent.deliveryId);
       } catch { /* The original outbox entry is intact; the next pass repeats the lookup. */ }
     }
     const results: DeliveryResumeResult[] = [];
-    // Transferred input keeps its original order.
-    for (const deliveryId of new Set([...moved, ...pending])) {
+    for (const { deliveryId, phase } of open) {
+      if (phase !== 'pending' && !moved.has(deliveryId)) continue;
       try {
         const intent = this.capture(deliveryId);
         if (!intent) {

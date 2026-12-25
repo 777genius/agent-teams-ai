@@ -19,6 +19,9 @@ import { AgentChangeLedgerReader } from '@agent-teams/task-change-ledger';
 import { BOUND_REVIEW_TEAM } from '@agent-teams/task-change-ledger/review-transport';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import { createHostTeamReview } from '../dist/composition/HostTeamReview.js';
+import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
+import { teamCommandPath } from '../dist/team/commandEntries.js';
+import type { DeliveryIntent } from '../dist/team/contracts.js';
 import { createClaudeToolEvidenceCapture } from '../dist/evidence/ClaudeToolEvidenceWriter.js';
 import { ToolEvidenceWindows } from '../dist/evidence/ToolEvidenceWindows.js';
 import { evidenceProjectDir } from '../dist/evidence/evidenceProjectDir.js';
@@ -353,6 +356,25 @@ test('generic persisted message input captures into an agent artifact and cold H
   rmSync(join(f.projectDir, '.board-task-changes', 'blobs', raw.after.blobRef));
   await assert.rejects(service.getChangeStats('alice'), /statistics are unavailable/);
   assert.equal((await service.getAgentChanges('alice')).files[0]!.diffStatKnown, false);
+});
+
+test('review accepts work of a Task notification that followed its restarted member', async (t) => {
+  const f = await fixture(t, true);
+  await f.capture.observe(f.request);
+  writeFileSync(f.file, 'TEST task final\n');
+  await f.finish();
+  // The outbox entry now names the generation that did the work; the obligation keeps the captured one.
+  const team = new TeamOwnerStore(join(f.root, 'storage'), 'test-agent');
+  team.fenced(() => {
+    const outbox = team.list<DeliveryIntent>('outbox').find(row => row.commandId === 'TEST-input')!;
+    const captured = { ...outbox.binding, generation: '0' };
+    const path = teamCommandPath('TEST-input').replace('commands/', 'task-obligations/');
+    const obligations = team.read<{ deliveries: DeliveryIntent[] }>(path)!;
+    team.write(path, { ...obligations, deliveries: obligations.deliveries.map(row => ({ ...row, binding: captured })) });
+    team.write(`outbox/${outbox.deliveryId}.json`, { ...outbox, transferredFrom: captured });
+  });
+  const view = await f.reopenService().getAgentChanges('alice');
+  assert.equal(view.files[0]!.snippets[0]!.ledger!.taskId, f.taskId);
 });
 
 test('Task reassignment does not transfer immutable event actor to the current assignee', async (t) => {
