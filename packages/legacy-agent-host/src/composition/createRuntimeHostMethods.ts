@@ -2,7 +2,7 @@ import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 import { readRuntimeSourceOriginals } from './runtimeSourceOriginals.js';
 import type { RuntimeSourceOriginalsInput } from './runtimeSourceOriginalsSchema.js';
 import { executeLiveRosterMembership, liveRosterAdmits } from './executeLiveRosterMembership.js';
-import type { LiveRosterOperation } from './executeLiveRosterMembership.js';
+import type { LiveRosterExecutionOptions, LiveRosterOperation } from './executeLiveRosterMembership.js';
 import { executeRuntimeMemberAction } from './executeRuntimeMemberAction.js';
 import { executeRuntimeLaunch } from './executeRuntimeLaunch.js';
 import type {
@@ -174,7 +174,7 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
     input: Pick<LiveRosterOperation, 'teamId' | 'conversation'>,
     admittedAt: number,
     pending?: () => Promise<unknown> | undefined
-  ) {
+  ): LiveRosterExecutionOptions {
     const excluded = pending?.();
     return {
         profile: context.options.profile,

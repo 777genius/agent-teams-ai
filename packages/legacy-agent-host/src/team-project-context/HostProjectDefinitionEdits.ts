@@ -122,6 +122,7 @@ export class HostProjectDefinitionEdits {
     let plan = readProjectDefinitionPlan(source.store, input.commandId);
     if (!plan) {
       if (input.conversation.phase !== 'capture') return held();
+      const remainingMs = input.conversation.remainingMs;
       this.options.assertNotLaunching(target);
       if (activeProjectDefinitionPlan(source.store) || source.roster.revision !== original.expectedRevision) throw new TeamOwnerError('conflict');
       if (original.savedSettings && original.savedSettings.projectContextMode !== 'per_project') throw new TeamOwnerError('invalid');
@@ -135,7 +136,7 @@ export class HostProjectDefinitionEdits {
         const commandId = effectId('project-definition-child', target.team.definition.binding.teamId, input.commandId, row.record.teamId);
         const payload = { expectedRevision: current.roster.revision, members: original.members, savedSettings };
         restart ||= this.requiresLiveRestart(child, current.roster, original, savedSettings,
-          { commandId, payload, remainingMs: input.conversation.remainingMs });
+          { commandId, payload, remainingMs });
         return { record: structuredClone(row.record), authorityRevision: current.authorityRevision, commandId, payload };
       });
       // Nothing is written yet: the definition must not outrun a running copy that needs a restart.
