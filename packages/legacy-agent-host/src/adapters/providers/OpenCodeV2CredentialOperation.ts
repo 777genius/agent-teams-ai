@@ -8,6 +8,7 @@ import { OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
 import type { CapturedOpenCodeV2Key } from './OpenCodeV2CredentialScope.js';
 import { OpenCodeV2ManagementHost, openCodeV2KeyNamespace } from './OpenCodeV2ManagementHost.js';
 import { createOpenCodeV2ModelProbe } from './OpenCodeV2ModelProbe.js';
+import { classifyCredentialFailure, settleCredentialFailure } from './openCodeV2CredentialFailure.js';
 
 import type { CredentialCommand, CredentialEffectResult, CredentialProgressWriter } from '../../management/CredentialCommandOwner.js';
 import type { ProviderCredentialFailure } from '../../management/contracts.js';
@@ -70,9 +71,13 @@ export function createOpenCodeV2CredentialOperation(
       return true;
     } catch { return false; }
   }
+  function fileHasKey(): boolean | undefined {
+    try { return new OpenCodeV2CredentialScope(profile, command.providerId, isCurrent).capture().present; }
+    catch { return undefined; }
+  }
   async function run(): Promise<CredentialEffectResult> {
-    let ok = false, rejected = false, published = false, started = false, nativeConnected = false;
-    let failure: ProviderCredentialFailure | undefined, probeStartedAt = 0;
+    let ok = false, rejected = false, published = false, nativeConnected = false, readingCatalog = false;
+    let failure: ProviderCredentialFailure | undefined, probeStartedAt = 0, probeEndedAt = 0;
     try {
       check();
       beforeCredential.assertMatches(auth);
@@ -82,7 +87,6 @@ export function createOpenCodeV2CredentialOperation(
       let saved: OpenCodeV2CredentialProgress | undefined;
       let afterCredential: PreparedOpenCodeV2Credential | undefined;
       const selectedModel = await host.keyOperation(command.providerId, async native => {
-        started = true;
         check();
         const before = await native.read();
         native.assertCurrent();
@@ -114,7 +118,9 @@ export function createOpenCodeV2CredentialOperation(
         check();
         saved = { ...saved, phase: 'key-published', authDigest: afterCredential.digest };
         progress(saved);
+        readingCatalog = true;
         const catalog = await native.readCatalog();
+        readingCatalog = false;
         check();
         const models = catalog.models.filter(model => model.enabled);
         const chosen = models.find(model => profile.nativeModel!.providerId === command.providerId &&
@@ -142,6 +148,7 @@ export function createOpenCodeV2CredentialOperation(
       });
       probeStartedAt = Date.now();
       ok = await probe.run(abort.signal);
+      probeEndedAt = Date.now();
       check();
       if (!await probe.close()) { cleanupUnknown = true; held(); }
       progress({ ...saved, phase: 'probe-completed', verification: { ...verification, ok } });
@@ -149,18 +156,15 @@ export function createOpenCodeV2CredentialOperation(
       // boolean false or confirmed process cleanup alone cannot permit replay.
       rejected = !ok && probe.wasRejected();
       if (rejected) failure = 'verification-rejected';
-    } catch { ok = false; }
+    } catch { ok = false; if (probeStartedAt && !probeEndedAt) probeEndedAt = Date.now(); }
     const settled = await close();
     if (!ok && settled) {
-      // The cause is known and final only when no key of ours remains next to an earlier one.
-      failure ??= probeStartedAt && probe && Date.now() - probeStartedAt >= probe.timeoutMs - 250
-        ? 'verification-timeout' : !started ? 'runtime-unavailable' : 'provider-error';
-      const earlier = publication.before.present;
-      // "Not saved" is claimed only when the native copy is gone with its stopped server as well.
-      if (!nativeConnected || await host.discardRetained()) {
-        if (!published) return { ok, settled, failure, previousKey: earlier ? 'kept' : 'none' };
-        if (!earlier && removeOwnKey()) return { ok, settled, failure, previousKey: 'none' };
-      }
+      failure ??= classifyCredentialFailure({ hostStarted: host.started, readingCatalog, probeStartedAt,
+        probeEndedAt, probeTimeoutMs: probe?.timeoutMs ?? 0 });
+      const final = await settleCredentialFailure({ failure, published, nativeConnected,
+        earlierKey: publication.before.present, discardNativeCopy: () => host.discardRetained(),
+        removeOwnKey, fileHasKey });
+      if (final) return { ok, settled, ...final };
     }
     return { ok, settled, ...(rejected && settled ? { rejected: true } : {}) };
   }

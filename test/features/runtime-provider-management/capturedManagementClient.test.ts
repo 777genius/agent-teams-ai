@@ -460,6 +460,49 @@ it.each([
   }
 );
 
+it('does not let a catalog read begun during a refused save answer a later read', async () => {
+  const f = fixture(undefined, 'v2');
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let catalogRequests = 0;
+  const nativeRequest = f.target.request.bind(f.target);
+  f.target.request = async (operation, payload): Promise<JsonValue> => {
+    if (operation === 'catalog') {
+      catalogRequests += 1;
+      await gate;
+    }
+    const reply = await nativeRequest(operation, payload);
+    return operation === 'credential'
+      ? {
+          ok: true,
+          value: {
+            ...binding,
+            commandId: payload.commandId!,
+            providerId: payload.providerId!,
+            kind: payload.kind!,
+            phase: 'held',
+            reason: 'provider-error',
+            previousKey: 'none',
+          },
+        }
+      : reply;
+  };
+  const early = f.port.loadView({ runtimeId: 'opencode' });
+  await vi.waitFor(() => expect(catalogRequests).toBe(1));
+  const refused = await f.port.connectWithApiKey({
+    runtimeId: 'opencode',
+    providerId: 'TEST-provider',
+    apiKey: 'TEST-key',
+  });
+  expect(refused.error).toMatchObject({ code: 'auth-failed' });
+  const late = f.port.loadView({ runtimeId: 'opencode' });
+  await vi.waitFor(() => expect(catalogRequests).toBe(2));
+  release();
+  await Promise.all([early, late]);
+});
+
 it('never trusts an unknown cause or earlier-key fate from the Host', async () => {
   const f = fixture(undefined, 'v2');
   const nativeRequest = f.target.request.bind(f.target);

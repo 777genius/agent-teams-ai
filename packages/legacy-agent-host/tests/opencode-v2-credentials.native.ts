@@ -727,8 +727,8 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
     assert.deepEqual(JSON.parse(await readFile(authPath, 'utf8')), {
       ...foreign, 'TEST-local': { type: 'api', key: selectedKey } });
     steps.push('native_key_one_verification_original_receipt_after_lost_ack');
-    steps.push('native_401_saved_unverified_then_cold_explicit_corrected_key_succeeds');
-    steps.push('runtime_source_revision_preserves_original_rejected_key_replacement_authority');
+    steps.push('native_401_first_key_removed_then_cold_explicit_corrected_key_succeeds');
+    steps.push('runtime_source_revision_preserves_original_rejected_receipt');
     await stop();
     await start();
     assert.deepEqual(value(await host!.rpc('management.credential.resume', connect)), original);

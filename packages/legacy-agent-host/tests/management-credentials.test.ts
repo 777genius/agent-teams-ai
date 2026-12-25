@@ -22,6 +22,7 @@ import type { TestContext } from 'node:test';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { storedCredentialCommandSchema } from '../dist/management/commandIdentity.js';
 import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
 import { managementDigest } from '../dist/management/identity.js';
 import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
@@ -590,6 +591,19 @@ test('a settled failure with a known cause and earlier-key fate is final: it rep
   assert.equal(cold.pending(pending), null);
   f.setEffect(async () => ({ ok: true, settled: true }));
   assert.equal((await cold.execute({ ...command, commandId: 'TEST-after-final-failure' })).phase, 'completed');
+  // The journal refuses half-final or contradictory records.
+  const record = JSON.parse(JSON.stringify(stored)) as Record<string, unknown>;
+  assert.equal(storedCredentialCommandSchema.safeParse(record).success, true);
+  for (const bad of [
+    { previousKey: undefined },
+    { failure: undefined },
+    { failure: 'TEST-raw-provider-text' },
+    { previousKey: 'TEST-other' },
+    { terminalRejection: true },
+    { resourceHeld: true },
+    { phase: 'completed' },
+  ])
+    assert.equal(storedCredentialCommandSchema.safeParse({ ...record, ...bad }).success, false, JSON.stringify(bad));
   // A cause without a settled fate of the earlier key is never final.
   const g = fixture();
   t.after(g.cleanup);

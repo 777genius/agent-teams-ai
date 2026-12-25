@@ -171,7 +171,9 @@ export async function verifyDesktopV2ManagementReceipt(repo: string, temporary: 
     let nativeCommandId: string;
     if (index < 2) {
       assert.equal(command.kind, 'credential.set'); if (command.kind !== 'credential.set') throw new Error('Expected original key command');
-      assert.equal(command.phase, index === 0 ? 'held' : 'completed'); assert.equal(command.terminalRejection, index === 0 ? true : undefined);
+      assert.equal(command.phase, index === 0 ? 'held' : 'completed'); assert.equal(command.terminalRejection, undefined);
+      assert.equal(command.failure, index === 0 ? 'verification-rejected' : undefined);
+      assert.equal(command.previousKey, index === 0 ? 'none' : undefined);
       assert.equal(command.openCodeV2?.phase, 'probe-completed'); assert.equal(command.openCodeV2?.verification?.ok, index === 1);
       nativeCommandId = command.openCodeV2!.verification!.commandId;
       assert.equal(nativeCommandId, 'connect-verify-' + managementDigest(command.commandId).slice(0, 48));
@@ -195,7 +197,7 @@ export async function verifyDesktopV2ManagementReceipt(repo: string, temporary: 
   }
   assert.ok(rows(receipt.finalSentinelCensus).length > 0 && rows(receipt.finalSentinelCensus).every(row => row.allowed === true));
   const credentials = object(proof.credentials);
-  assert.equal(credentials.rejectedKeyRetainedUntilExplicitReplacement, true); assert.equal(credentials.successfulReplacementVerified, true);
+  assert.equal(credentials.rejectedKeyRemoved, true); assert.equal(credentials.successfulReplacementVerified, true);
   const authPath = join(management.environment.XDG_DATA_HOME!, 'opencode/auth.json');
   assert.deepEqual(await json(authPath), { 'test-local': { type: 'api', key: desktopV2SelectedKey } });
   assert.equal(await fileDigest(authPath), credentials.authSha256);
