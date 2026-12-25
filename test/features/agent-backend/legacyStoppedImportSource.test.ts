@@ -970,19 +970,18 @@ describe('actual legacy source owners and existing fences', () => {
   });
 
   describe('config-only Team without projectPath', () => {
-    const configOnly = (config: Record<string, unknown>) => {
+    const configOnly = (lead: Record<string, unknown>, configName?: string) => {
       const f = fixture();
       rmSync(join(f.team, 'team.meta.json'));
       rmSync(join(f.team, 'members.meta.json'));
       writeFileSync(
         join(f.team, 'config.json'),
         JSON.stringify({
-          name: f.teamName,
+          name: configName ?? f.teamName,
           members: [
-            { name: 'team-lead', agentType: 'team-lead', model: 'TEST-model', ...config },
+            { name: 'team-lead', agentType: 'team-lead', model: 'TEST-model', ...lead },
             { name: 'alice', agentType: 'teammate', model: 'TEST-model' },
           ],
-          ...(config.name === undefined ? {} : { name: config.name }),
         })
       );
       return f;
@@ -1001,7 +1000,7 @@ describe('actual legacy source owners and existing fences', () => {
     });
 
     it('keeps a configuration name that differs from the directory as a display label', async () => {
-      const f = configOnly({ cwd: '/TEST/lead-workspace', name: 'TEST Display Label' });
+      const f = configOnly({ cwd: '/TEST/lead-workspace' }, 'TEST Display Label');
       const snapshot = await exportStoppedTeam(f.source);
       expect(snapshot.header.savedSettings.displayName).toBe('TEST Display Label');
     });
