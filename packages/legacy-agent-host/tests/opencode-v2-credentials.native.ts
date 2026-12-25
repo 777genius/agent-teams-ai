@@ -788,7 +788,7 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
     steps.push('cold_unverified_original_intent_blocks_changed_key_and_new_id_without_replay');
     await stop();
     const namespaces = (await readdir(join(root, 'data'))).filter(name => name.startsWith('agent-teams-v2-key-'));
-    assert.equal(namespaces.length, 3);
+    assert.equal(namespaces.length, 2, 'the rejected first key leaves no native copy behind');
     const nativeKeys: string[] = [];
     for (const namespace of namespaces) {
       const database = new DatabaseSync(join(root, 'data', namespace, 'catalog.sqlite'), { readOnly: true });
@@ -803,7 +803,7 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
         nativeCredentialCount += rows.length;
       } finally { database.close(); }
     }
-    assert.deepEqual(nativeKeys.sort(), [rejectedKey, selectedKey, selectedKey].sort());
+    assert.deepEqual(nativeKeys.sort(), [selectedKey, selectedKey]);
     for (const name of await readdir(join(root, 'store/management-commands'))) {
       const body = await readFile(join(root, 'store/management-commands', name), 'utf8');
       for (const key of [selectedKey, rejectedKey, foreignKey]) assert.equal(body.includes(key), false);

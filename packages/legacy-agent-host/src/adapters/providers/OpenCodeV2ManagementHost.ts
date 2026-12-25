@@ -419,6 +419,23 @@ export class OpenCodeV2ManagementHost {
     });
   }
 
+  /**
+   * Removes the retained key namespaces once the server is confirmed stopped. Only the exact
+   * directories this host created are removed; any identity mismatch leaves everything in place.
+   */
+  async discardRetained(): Promise<boolean> {
+    if (!this.options.retainedCommandId || !this.closing || !(await this.closing)) return false;
+    try {
+      for (const [directory, identity] of this.namespaces) {
+        const stat = lstatSync(directory, { bigint: true });
+        if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(directory) !== directory ||
+            stat.dev !== identity.dev || stat.ino !== identity.ino) return false;
+      }
+      for (const directory of this.namespaces.keys()) await rm(directory, { recursive: true, force: true });
+      return true;
+    } catch { return false; }
+  }
+
   close(): Promise<boolean> {
     this.sealed = true;
     return (this.closing ??= (async () => {
