@@ -83,6 +83,7 @@
         "action": "Wachtende berichten verwijderen",
         "alreadyDelivered": "Er is niets verwijderd: die berichten waren al bezorgd bij \"{{member}}\".",
         "cancelLabel": "Annuleren",
+        "changed": "De wachtrij is veranderd voordat de berichten konden worden verwijderd. Sluit dit, controleer de wachtrij en probeer het opnieuw.",
         "confirmLabel": "Verwijderen",
         "count": "{{count}} in wachtrij",
         "count_few": "{{count}} in wachtrij",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} verwijderd. Nog in wachtrij: {{remaining}}.",
         "resultTitle": "Wachtende berichten",
+        "taskNote": "Ook meldingen over taaktoewijzing in de wachtrij worden verwijderd; de taken zelf blijven op het bord staan.",
         "title": "Wachtende berichten verwijderen",
         "tooltip": "Wachtende berichten van dit lid verwijderen"
       }

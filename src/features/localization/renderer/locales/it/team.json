@@ -83,6 +83,7 @@
         "action": "Elimina i messaggi in coda",
         "alreadyDelivered": "Non è stato eliminato nulla: quei messaggi erano già stati consegnati a \"{{member}}\".",
         "cancelLabel": "Annulla",
+        "changed": "La coda è cambiata prima che i messaggi potessero essere scartati. Chiudi, controlla la coda e riprova.",
         "confirmLabel": "Elimina",
         "count": "{{count}} in coda",
         "count_few": "{{count}} in coda",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Eliminati {{discarded}}. Ancora in coda: {{remaining}}.",
         "resultTitle": "Messaggi in coda",
+        "taskNote": "Vengono scartati anche gli avvisi di assegnazione di attività in coda; le attività restano sulla bacheca.",
         "title": "Elimina i messaggi in coda",
         "tooltip": "Elimina i messaggi in coda di questo membro"
       }

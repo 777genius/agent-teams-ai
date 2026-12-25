@@ -83,6 +83,7 @@
         "action": "Kuyruktaki mesajları sil",
         "alreadyDelivered": "Hiçbir şey silinmedi: bu mesajlar \"{{member}}\" üyesine zaten teslim edilmişti.",
         "cancelLabel": "İptal",
+        "changed": "Mesajlar silinemeden kuyruk değişti. Bunu kapatıp kuyruğu kontrol edin ve tekrar deneyin.",
         "confirmLabel": "Sil",
         "count": "kuyrukta {{count}}",
         "count_few": "kuyrukta {{count}}",
@@ -99,6 +100,7 @@
         "okLabel": "Tamam",
         "remaining": "{{discarded}} silindi. Kuyrukta kalan: {{remaining}}.",
         "resultTitle": "Kuyruktaki mesajlar",
+        "taskNote": "Kuyrukta bekleyen görev atama bildirimleri de silinir; görevlerin kendisi panoda kalır.",
         "title": "Kuyruktaki mesajları sil",
         "tooltip": "Bu üyenin kuyruktaki mesajlarını sil"
       }

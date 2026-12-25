@@ -83,6 +83,7 @@
         "action": "Buang mesej dalam baris gilir",
         "alreadyDelivered": "Tiada apa-apa dibuang: mesej itu sudah dihantar kepada \"{{member}}\".",
         "cancelLabel": "Batal",
+        "changed": "Baris gilir berubah sebelum mesej dapat dibuang. Tutup ini, semak baris gilir, kemudian cuba lagi.",
         "confirmLabel": "Buang",
         "count": "{{count}} dalam baris gilir",
         "count_few": "{{count}} dalam baris gilir",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} dibuang. Masih dalam baris gilir: {{remaining}}.",
         "resultTitle": "Mesej dalam baris gilir",
+        "taskNote": "Notis tugasan tugas yang menunggu dalam baris gilir turut dibuang; tugas itu sendiri kekal pada papan.",
         "title": "Buang mesej dalam baris gilir",
         "tooltip": "Buang mesej dalam baris gilir ahli ini"
       }

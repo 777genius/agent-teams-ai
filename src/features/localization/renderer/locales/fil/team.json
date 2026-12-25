@@ -83,6 +83,7 @@
         "action": "Itapon ang mga naka-queue na mensahe",
         "alreadyDelivered": "Walang naitapon: naihatid na ang mga mensaheng iyon kay \"{{member}}\".",
         "cancelLabel": "Kanselahin",
+        "changed": "Nagbago ang pila bago maalis ang mga mensahe. Isara ito, tingnan ang pila, at subukan ulit.",
         "confirmLabel": "Itapon",
         "count": "{{count}} naka-queue",
         "count_few": "{{count}} naka-queue",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} ang naitapon. Naka-queue pa rin: {{remaining}}.",
         "resultTitle": "Mga naka-queue na mensahe",
+        "taskNote": "Aalisin din ang mga abiso ng pagtatalaga ng gawain na naghihintay sa pila; mananatili sa board ang mga gawain.",
         "title": "Itapon ang mga naka-queue na mensahe",
         "tooltip": "Itapon ang mga naka-queue na mensahe ng miyembrong ito"
       }

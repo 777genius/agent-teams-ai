@@ -83,6 +83,7 @@
         "action": "Xóa các tin nhắn đang chờ",
         "alreadyDelivered": "Không có gì bị xóa: những tin nhắn đó đã được chuyển đến \"{{member}}\".",
         "cancelLabel": "Hủy bỏ",
+        "changed": "Hàng đợi đã thay đổi trước khi các tin nhắn kịp bị hủy. Hãy đóng lại, kiểm tra hàng đợi rồi thử lại.",
         "confirmLabel": "Xóa",
         "count": "{{count}} đang chờ",
         "count_few": "{{count}} đang chờ",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Đã xóa {{discarded}}. Vẫn đang chờ: {{remaining}}.",
         "resultTitle": "Tin nhắn đang chờ",
+        "taskNote": "Thông báo giao việc đang chờ trong hàng đợi cũng bị hủy; bản thân các công việc vẫn nằm trên bảng.",
         "title": "Xóa các tin nhắn đang chờ",
         "tooltip": "Xóa các tin nhắn đang chờ của thành viên này"
       }

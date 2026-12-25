@@ -83,6 +83,7 @@
         "action": "丢弃排队中的消息",
         "alreadyDelivered": "未丢弃任何内容：这些消息已经送达“{{member}}”。",
         "cancelLabel": "取消",
+        "changed": "在丢弃消息之前队列已发生变化。请关闭此窗口，检查队列后重试。",
         "confirmLabel": "丢弃",
         "count": "排队 {{count}} 条",
         "count_few": "排队 {{count}} 条",
@@ -99,6 +100,7 @@
         "okLabel": "确定",
         "remaining": "已丢弃 {{discarded}} 条。仍在排队：{{remaining}} 条。",
         "resultTitle": "排队中的消息",
+        "taskNote": "队列中等待的任务分配通知也会一并丢弃；任务本身仍保留在看板上。",
         "title": "丢弃排队中的消息",
         "tooltip": "丢弃该成员排队中的消息"
       }

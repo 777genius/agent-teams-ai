@@ -83,6 +83,7 @@
         "action": "キューにあるメッセージを破棄",
         "alreadyDelivered": "破棄されたものはありません。これらのメッセージはすでに「{{member}}」へ配信済みです。",
         "cancelLabel": "キャンセル",
+        "changed": "メッセージを破棄する前にキューが変更されました。閉じてキューを確認し、もう一度お試しください。",
         "confirmLabel": "破棄",
         "count": "キュー {{count}} 件",
         "count_few": "キュー {{count}} 件",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} 件を破棄しました。キューに残り: {{remaining}} 件。",
         "resultTitle": "キューのメッセージ",
+        "taskNote": "キューで待機中のタスク割り当て通知も破棄されます。タスク自体はボードに残ります。",
         "title": "キューのメッセージを破棄",
         "tooltip": "このメンバーのキューにあるメッセージを破棄"
       }

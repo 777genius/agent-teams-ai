@@ -90,6 +90,7 @@
         "action": "丟棄排隊中的訊息",
         "alreadyDelivered": "未丟棄任何內容：這些訊息已經送達「{{member}}」。",
         "cancelLabel": "取消",
+        "changed": "在捨棄訊息之前佇列已發生變化。請關閉此視窗，檢查佇列後再試一次。",
         "confirmLabel": "丟棄",
         "count": "排隊 {{count}} 則",
         "count_few": "排隊 {{count}} 則",
@@ -106,6 +107,7 @@
         "okLabel": "確定",
         "remaining": "已丟棄 {{discarded}} 則。仍在排隊：{{remaining}} 則。",
         "resultTitle": "排隊中的訊息",
+        "taskNote": "佇列中等待的任務指派通知也會一併捨棄；任務本身仍保留在看板上。",
         "title": "丟棄排隊中的訊息",
         "tooltip": "丟棄該成員排隊中的訊息"
       }

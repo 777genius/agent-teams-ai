@@ -83,6 +83,7 @@
         "action": "Supprimer les messages en attente",
         "alreadyDelivered": "Rien n'a été supprimé : ces messages avaient déjà été remis à \"{{member}}\".",
         "cancelLabel": "Annuler",
+        "changed": "La file a changé avant que les messages puissent être supprimés. Fermez ceci, vérifiez la file et réessayez.",
         "confirmLabel": "Supprimer",
         "count": "{{count}} en attente",
         "count_few": "{{count}} en attente",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Messages supprimés : {{discarded}}. Toujours en attente : {{remaining}}.",
         "resultTitle": "Messages en attente",
+        "taskNote": "Les avis d'attribution de tâche en attente dans la file sont aussi supprimés ; les tâches elles-mêmes restent sur le tableau.",
         "title": "Supprimer les messages en attente",
         "tooltip": "Supprimer les messages en attente de ce membre"
       }

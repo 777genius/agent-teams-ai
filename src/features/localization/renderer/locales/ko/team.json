@@ -83,6 +83,7 @@
         "action": "대기 중인 메시지 삭제",
         "alreadyDelivered": "삭제된 항목이 없습니다. 해당 메시지는 이미 \"{{member}}\"에게 전달되었습니다.",
         "cancelLabel": "취소",
+        "changed": "메시지를 삭제하기 전에 대기열이 변경되었습니다. 닫고 대기열을 확인한 뒤 다시 시도하세요.",
         "confirmLabel": "삭제",
         "count": "대기 {{count}}건",
         "count_few": "대기 {{count}}건",
@@ -99,6 +100,7 @@
         "okLabel": "확인",
         "remaining": "{{discarded}}건을 삭제했습니다. 아직 대기 중: {{remaining}}건.",
         "resultTitle": "대기 중인 메시지",
+        "taskNote": "대기열에서 기다리는 작업 할당 알림도 함께 삭제됩니다. 작업 자체는 보드에 그대로 남습니다.",
         "title": "대기 중인 메시지 삭제",
         "tooltip": "이 멤버의 대기 중인 메시지 삭제"
       }

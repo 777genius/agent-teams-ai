@@ -83,6 +83,7 @@
         "action": "Buang pesan dalam antrean",
         "alreadyDelivered": "Tidak ada yang dibuang: pesan tersebut sudah terkirim ke \"{{member}}\".",
         "cancelLabel": "Batal",
+        "changed": "Antrean berubah sebelum pesan sempat dibuang. Tutup ini, periksa antrean, lalu coba lagi.",
         "confirmLabel": "Buang",
         "count": "{{count}} dalam antrean",
         "count_few": "{{count}} dalam antrean",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} dibuang. Masih dalam antrean: {{remaining}}.",
         "resultTitle": "Pesan dalam antrean",
+        "taskNote": "Pemberitahuan penugasan tugas yang menunggu di antrean juga dibuang; tugasnya sendiri tetap ada di papan.",
         "title": "Buang pesan dalam antrean",
         "tooltip": "Buang pesan dalam antrean anggota ini"
       }

@@ -83,6 +83,7 @@
         "action": "Descartar mensajes en cola",
         "alreadyDelivered": "No se descartó nada: esos mensajes ya se habían entregado a \"{{member}}\".",
         "cancelLabel": "Cancelar",
+        "changed": "La cola cambió antes de poder descartar los mensajes. Cierra esto, revisa la cola e inténtalo de nuevo.",
         "confirmLabel": "Descartar",
         "count": "{{count}} en cola",
         "count_few": "{{count}} en cola",
@@ -99,6 +100,7 @@
         "okLabel": "Aceptar",
         "remaining": "Se descartaron {{discarded}}. Aún en cola: {{remaining}}.",
         "resultTitle": "Mensajes en cola",
+        "taskNote": "También se descartan los avisos de asignación de tareas que esperan en la cola; las tareas siguen en el tablero.",
         "title": "Descartar mensajes en cola",
         "tooltip": "Descartar los mensajes en cola de este miembro"
       }

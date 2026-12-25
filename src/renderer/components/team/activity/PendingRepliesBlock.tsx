@@ -103,10 +103,10 @@ export const PendingRepliesBlock = memo(function PendingRepliesBlock({
         }
         const confirmed = await confirm({
           title: t('activity.pendingReplies.discardQueued.title'),
-          message: t('activity.pendingReplies.discardQueued.message', {
+          message: `${t('activity.pendingReplies.discardQueued.message', {
             count: queuedCount,
             member: memberName,
-          }),
+          })} ${t('activity.pendingReplies.discardQueued.taskNote')}`,
           confirmLabel: t('activity.pendingReplies.discardQueued.confirmLabel'),
           cancelLabel: t('activity.pendingReplies.discardQueued.cancelLabel'),
           variant: 'danger',
@@ -146,7 +146,9 @@ export const PendingRepliesBlock = memo(function PendingRepliesBlock({
         void confirm({
           title: t('activity.pendingReplies.discardQueued.failedTitle'),
           message:
-            describeHostTeamOperationError(t, err) ??
+            describeHostTeamOperationError(t, err, {
+              conflict: t('activity.pendingReplies.discardQueued.changed'),
+            }) ??
             (err instanceof Error
               ? err.message
               : t('activity.pendingReplies.discardQueued.failedFallbackMessage')),

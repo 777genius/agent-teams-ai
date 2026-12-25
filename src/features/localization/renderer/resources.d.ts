@@ -3873,6 +3873,7 @@ export default interface Resources {
           "action": "Discard queued messages",
           "alreadyDelivered": "Nothing was discarded: those messages had already been delivered to \"{{member}}\".",
           "cancelLabel": "Cancel",
+          "changed": "The queue changed before the messages could be discarded. Close this and check the queue, then try again.",
           "confirmLabel": "Discard",
           "count": "{{count}} queued",
           "count_few": "{{count}} queued",
@@ -3889,6 +3890,7 @@ export default interface Resources {
           "okLabel": "OK",
           "remaining": "Discarded {{discarded}}. Still queued: {{remaining}}.",
           "resultTitle": "Queued messages",
+          "taskNote": "Task assignment notices waiting in the queue are discarded as well; the tasks themselves stay on the board.",
           "title": "Discard queued messages",
           "tooltip": "Discard this member's queued messages"
         },

@@ -83,6 +83,7 @@
         "action": "Descartar mensagens na fila",
         "alreadyDelivered": "Nada foi descartado: essas mensagens já tinham sido entregues a \"{{member}}\".",
         "cancelLabel": "Cancelar",
+        "changed": "A fila mudou antes de as mensagens poderem ser descartadas. Feche isto, verifique a fila e tente de novo.",
         "confirmLabel": "Descartar",
         "count": "{{count}} na fila",
         "count_few": "{{count}} na fila",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Mensagens descartadas: {{discarded}}. Ainda na fila: {{remaining}}.",
         "resultTitle": "Mensagens na fila",
+        "taskNote": "Os avisos de atribuição de tarefa que aguardam na fila também são descartados; as tarefas em si continuam no quadro.",
         "title": "Descartar mensagens na fila",
         "tooltip": "Descartar as mensagens na fila deste membro"
       }

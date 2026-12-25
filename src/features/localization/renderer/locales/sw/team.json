@@ -83,6 +83,7 @@
         "action": "Tupa ujumbe uliopo foleni",
         "alreadyDelivered": "Hakuna kilichotupwa: ujumbe huo ulikuwa tayari umewasilishwa kwa \"{{member}}\".",
         "cancelLabel": "Ghairi",
+        "changed": "Foleni ilibadilika kabla ujumbe haujaondolewa. Funga hii, angalia foleni, kisha jaribu tena.",
         "confirmLabel": "Tupa",
         "count": "{{count}} kwenye foleni",
         "count_few": "{{count}} kwenye foleni",
@@ -99,6 +100,7 @@
         "okLabel": "Sawa",
         "remaining": "Umetupa {{discarded}}. Bado kwenye foleni: {{remaining}}.",
         "resultTitle": "Ujumbe uliopo foleni",
+        "taskNote": "Arifa za kukabidhi kazi zinazosubiri kwenye foleni pia huondolewa; kazi zenyewe hubaki kwenye ubao.",
         "title": "Tupa ujumbe uliopo foleni",
         "tooltip": "Tupa ujumbe uliopo foleni wa mwanachama huyu"
       }
