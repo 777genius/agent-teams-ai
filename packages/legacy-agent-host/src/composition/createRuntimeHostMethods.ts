@@ -1,3 +1,4 @@
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 import { readRuntimeSourceOriginals } from './runtimeSourceOriginals.js';
 import type { RuntimeSourceOriginalsInput } from './runtimeSourceOriginalsSchema.js';
 import { executeLiveRosterMembership } from './executeLiveRosterMembership.js';
@@ -93,14 +94,12 @@ export function createRuntimeHostMethods(options: {
             ),
           };
         } catch (error) {
-          const code =
+          const known =
             error instanceof RuntimeOwnerError ||
             error instanceof TeamOwnerError ||
-            error instanceof TeamLaunchError
-              ? error.code
-              : error instanceof z.ZodError
-                ? 'invalid'
-                : 'hold';
+            error instanceof TeamLaunchError;
+          const code = known ? error.code : error instanceof z.ZodError ? 'invalid' : 'hold';
+          if (!known && code === 'hold') reportUnexpectedHostHold(operation, error);
           return { ok: false, code, outcome: code === 'hold' ? 'unknown' : 'rejected' };
         }
       },
