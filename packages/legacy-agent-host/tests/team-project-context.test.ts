@@ -282,6 +282,7 @@ test('adding or removing a teammate is refused before the definition is written 
   for (const input of [added, removed]) {
     assert.deepEqual(await f.definitions.execute(target, input), { ok: false, code: 'hold', outcome: 'rejected' });
     assert.equal(f.definitions.lookup(target, input.commandId), undefined, 'no plan is left behind');
+    assert.equal(target.team.connection.lookupRoster(input.commandId) ?? null, null, 'the logical roster has no receipt');
   }
   assert.deepEqual(target.team.connection.readRoster(), source);
   assert.deepEqual(f.teams.get(child.teamId)!.connection.readRoster(), copy);
