@@ -146,8 +146,9 @@ export class CapturedProviderCredentials {
     if (result.phase === 'held' && result.reason !== undefined) {
       const reason = FAILURES.find((known) => known === result.reason);
       // An unknown cause or fate is never guessed: it stays an unconfirmed operation below.
-      if (reason && (result.previousKey === undefined || ['kept', 'none'].includes(result.previousKey)))
-        throw new CapturedCredentialFailed(reason, result.previousKey);
+      const fate = result.previousKey;
+      if (reason && (fate === undefined || fate === 'kept' || fate === 'none'))
+        throw new CapturedCredentialFailed(reason, fate);
     }
     if (result.phase !== 'completed')
       throw new Error(

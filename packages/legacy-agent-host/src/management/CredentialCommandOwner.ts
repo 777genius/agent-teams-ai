@@ -71,8 +71,8 @@ export type CredentialCommandEffect = (
 
 /** A settled final outcome never blocks a new Connect; an unfinished or unknown one does. */
 export function isTerminalCredentialOutcome(row: {
-  terminalRejection?: true;
-  failure?: ProviderCredentialFailure;
+  terminalRejection?: true | undefined;
+  failure?: ProviderCredentialFailure | undefined;
 }): boolean {
   return row.terminalRejection === true || row.failure !== undefined;
 }
@@ -558,7 +558,10 @@ export class CredentialCommandOwner {
       providerId: saved.providerId,
       phase: saved.phase === 'completed' ? 'completed' : 'held',
       ...(saved.failure
-        ? { reason: saved.failure, previousKey: saved.previousKey }
+        ? {
+            reason: saved.failure,
+            ...(saved.previousKey ? { previousKey: saved.previousKey } : {}),
+          }
         : saved.terminalRejection &&
             saved.openCodeV2?.phase === 'probe-completed' &&
             saved.openCodeV2.verification?.ok === false
