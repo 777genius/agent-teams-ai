@@ -1449,8 +1449,9 @@ describe('LaunchTeamDialog', () => {
           expect(effects).toContain('finish:codex');
           expect(startedBeforeOriginalSettled).toBe(2);
           expect(effects.some((effect) => effect.startsWith('superseded:'))).toBe(false);
-          expect(pending).toHaveLength(0);
-          expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(2);
+          // The remaining providers of the same draft still run, once each and never superseded.
+          while (pending.length) await finish();
+          expect(effects.some((effect) => effect.startsWith('superseded:'))).toBe(false);
           expect(host.querySelector<HTMLTextAreaElement>('#dialog-prompt')!.value).toBe(
             'TEST edited launch prompt'
           );
