@@ -228,9 +228,9 @@ export async function runDesktopRuntimeSourceSelection(input: {
           try { const value = await read(); return accepts(value) ? { value } : null; }
           catch (error) { if (error instanceof SnapshotChanged) return null; throw error; }
         }, label, 90_000).then(result => result.value, (error: unknown) => {
-          // A timed-out gate keeps the last closed renderer status it read; it is never retried.
+          // A timed-out gate keeps the last closed renderer status and install stage names (no data).
           phase.pollTimeoutObservation ??= { label, statusAttempts, statusAttemptOverflow, lastStatus };
-          throw error;
+          return app!.cdp.evaluate<unknown>('window.__agentTeamsOpenCodeInstallTrace ?? null').then(trace => { phase.installStageTrace = Array.isArray(trace) ? trace.slice(0, 64) : null; }, () => undefined).then(() => { throw error; });
         });
       const own = (value: unknown, key: string): unknown => value && typeof value === 'object'
         ? Object.getOwnPropertyDescriptor(value, key)?.value : undefined;

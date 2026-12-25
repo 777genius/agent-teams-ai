@@ -2769,6 +2769,7 @@
     "actions": {
       "openDashboard": "Dashboard openen",
       "openTeam": "Team openen",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Annuleren"
     },
     "membersJson": {

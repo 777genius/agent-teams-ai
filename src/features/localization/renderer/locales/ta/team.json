@@ -2769,6 +2769,7 @@
     "actions": {
       "openDashboard": "Dashboard ஐத் திற",
       "openTeam": "team ஐத் திற",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "ரத்துசெய்"
     },
     "membersJson": {

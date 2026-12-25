@@ -267,7 +267,15 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     );
     phase = 'create-launch';
     await ui.scrollTo(page + ' button', 'current original Create', 'Create');
-    await ui.click(page + ' button', 'create and launch one current solo Team', 'Create');
+    try {
+      await ui.click(page + ' button', 'create and launch one current solo Team', 'Create');
+    } catch (error) {
+      // Passive diagnostic: which Create gates held the button (the dialog already exposes them).
+      const gates = await renderer.evaluate(
+        `(() => {const b=[...document.querySelectorAll('${page} button[data-submit-gates]')][0];return b?{gates:b.getAttribute('data-submit-gates'),submit:b.getAttribute('data-submit-state'),prepare:b.getAttribute('data-prepare-state'),disabled:b.disabled}:null})()`
+      ).catch(() => null);
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; Create gates: ${JSON.stringify(gates)}`, { cause: error });
+    }
     await ui.waitRead(`!document.querySelector('${page}')`, 'current Create completes', 90_000);
     const poll = async <T>(
       observe: () => Promise<T>,

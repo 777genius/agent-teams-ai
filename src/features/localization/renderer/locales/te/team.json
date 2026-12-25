@@ -2769,6 +2769,7 @@
     "actions": {
       "openDashboard": "డాష్‌బోర్డ్ తెరువు",
       "openTeam": "టీమ్‌ను తెరువు",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "రద్దు చేయి"
     },
     "membersJson": {

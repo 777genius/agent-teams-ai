@@ -2769,6 +2769,7 @@
     "actions": {
       "openDashboard": "أفتح لوحة",
       "openTeam": "الفريق المفتوح",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "إلغاء"
     },
     "membersJson": {

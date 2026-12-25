@@ -2769,6 +2769,7 @@
     "actions": {
       "openDashboard": "Mở Bảng điều khiển",
       "openTeam": "Mở đội ngũ",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Hủy"
     },
     "membersJson": {

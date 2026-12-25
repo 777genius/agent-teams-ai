@@ -3093,6 +3093,7 @@
     "actions": {
       "openDashboard": "Открыть дашборд",
       "openTeam": "Открыть команду",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Отмена"
     },
     "membersJson": {

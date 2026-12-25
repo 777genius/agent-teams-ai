@@ -2769,6 +2769,7 @@
     "actions": {
       "openDashboard": "باز کردن داشبورد",
       "openTeam": "باز کردن تیم",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "لغو"
     },
     "membersJson": {

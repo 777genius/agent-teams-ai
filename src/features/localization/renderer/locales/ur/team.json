@@ -2769,6 +2769,7 @@
     "actions": {
       "openDashboard": "ڈاک بورڈ کھولیں",
       "openTeam": "کھولیں",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "منسوخ"
     },
     "membersJson": {
