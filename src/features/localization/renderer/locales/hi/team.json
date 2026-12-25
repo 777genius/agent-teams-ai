@@ -281,6 +281,19 @@
       "description": "विवरण",
       "name": "नाम"
     },
+    "hostErrors": {
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving, so the result is unknown. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "memberRestartWarning": "सेविंग इस टीममेट को भूमिका, वर्कफ़्लो, वर्कट्री अलगाव, प्रदाता, मॉडल, प्रयास, या MCP पहुँच परिवर्तन लागू करने के लिए पुनः आरंभ करेगा।",
     "displayedRuntimeHint": "सदस्य के कार्ड में: {{runtime}}। सहेजी गई सेटिंग अलग हैं।",
     "useDisplayedRuntime": "कार्ड की सेटिंग इस्तेमाल करें",

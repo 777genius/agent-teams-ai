@@ -23,6 +23,8 @@ import { useOpenCodePassiveStatusPrefetch } from '@renderer/hooks/useOpenCodePas
 import { isGeminiUiFrozen } from '@renderer/utils/geminiUiFreeze';
 import { Loader2 } from 'lucide-react';
 
+import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
+
 import type { MemberDraft } from '@renderer/components/team/members/membersEditorTypes';
 import type {
   EffortLevel,
@@ -205,7 +207,10 @@ export const AddMemberDialog = ({
       )
       .catch((error) => {
         setSubmittedNames([]);
-        setError(error instanceof Error ? error.message : String(error));
+        setError(
+          describeHostTeamOperationError(t, error) ??
+            (error instanceof Error ? error.message : String(error))
+        );
       });
   };
 

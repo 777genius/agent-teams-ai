@@ -328,6 +328,19 @@
       "leadPrompt": "負責人指示（選填）",
       "name": "姓名"
     },
+    "hostErrors": {
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving, so the result is unknown. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
+    },
     "leadRestartWarning": "儲存後會重新啟動負責人，以套用模型或推理強度的變更。隊友處理程序會繼續執行。",
     "memberRestartWarning": "儲存將重新啟動該隊友以套用角色、工作流程、worktree 隔離、供應商、模型、推理強度或 MCP 存取變更。",
     "displayedRuntimeHint": "成員卡片：{{runtime}}。已儲存的設定與此不同。",

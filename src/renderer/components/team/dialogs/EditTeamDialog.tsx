@@ -38,6 +38,7 @@ import { MAX_TEAM_DEFINITION_TEXT_LENGTH } from '@shared/constants/teamLimits';
 import { Loader2 } from 'lucide-react';
 
 import { createEditTeamHostSubmission } from './editTeamHostSubmission';
+import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
 import {
   applyRemovedMembersToSnapshot,
   buildEditTeamMemberRosterSnapshot,
@@ -506,7 +507,9 @@ export const EditTeamDialog = ({
       } catch (e) {
         if (!ownsDialog()) return;
         setProjectContextRefused(isProjectContextRecoveryError(e));
-        const message = e instanceof Error ? e.message : t('editTeam.errors.saveFailed');
+        const message =
+          describeHostTeamOperationError(t, e) ??
+          (e instanceof Error ? e.message : t('editTeam.errors.saveFailed'));
         if (committed) {
           setSaveOutcomeError(
             t(
