@@ -21,9 +21,9 @@ import {
   captureClaudeConnectionFile,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 import { withFileLock } from '@main/services/team/fileLock';
-import { AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV } from '@main/utils/electronDevPathOverrides';
 import { atomicWriteAsync, syncDirectoryDurably } from '@main/utils/atomicWrite';
 import { syncFile } from '@main/utils/durableFileSync';
+import { AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV } from '@main/utils/electronDevPathOverrides';
 import { createLogger } from '@shared/utils/logger';
 import { app, safeStorage } from 'electron';
 

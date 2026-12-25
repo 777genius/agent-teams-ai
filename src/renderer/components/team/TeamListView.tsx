@@ -335,6 +335,8 @@ export const TeamListView = memo(function TeamListView({
   const [teamPriorityProjectPath, setTeamPriorityProjectPath] = useState<string | null>(null);
   const [aliveRead, setAliveRead] = useState<{
     names: string[];
+    /** Teams whose runtime could not be read right now: neither running nor stopped. */
+    unknownNames: string[];
     contextId: string;
     epoch: number;
   } | null>(null);
@@ -425,6 +427,10 @@ export const TeamListView = memo(function TeamListView({
     aliveRead.contextId === activeContextId &&
     isContextScopedRequestEpochCurrent(aliveRead.epoch);
   const aliveTeams = aliveKnown && aliveRead ? aliveRead.names : EMPTY_ALIVE_TEAMS;
+  const unknownTeams = useMemo(
+    () => new Set(aliveKnown && aliveRead ? aliveRead.unknownNames : []),
+    [aliveKnown, aliveRead]
+  );
   const teamsIncomplete = teamsUnavailable.length > 0 || teamsError !== null;
   const provisioningState = useMemo(
     () => ({ currentProvisioningRunIdByTeam, provisioningRuns }),
@@ -451,10 +457,12 @@ export const TeamListView = memo(function TeamListView({
     if (!electronMode) return null;
     const epoch = captureContextScopedRequestEpoch();
     try {
-      const names = await api.teams.aliveList();
+      const { alive: names, unknown: unknownNames } = api.teams.aliveStates
+        ? await api.teams.aliveStates()
+        : { alive: await api.teams.aliveList(), unknown: [] };
       return useStore.getState().activeContextId === activeContextId &&
         isContextScopedRequestEpochCurrent(epoch)
-        ? { names, contextId: activeContextId, epoch }
+        ? { names, unknownNames, contextId: activeContextId, epoch }
         : null;
     } catch {
       return null;
@@ -559,7 +567,7 @@ export const TeamListView = memo(function TeamListView({
           getCurrentProvisioningProgressForTeam(provisioningState, t.teamName),
           leadActivityByTeam,
           undefined,
-          aliveKnown
+          aliveKnown && !unknownTeams.has(t.teamName)
         );
         const isRunning = isTeamListStatusRunning(status);
         if (filter.selectedStatuses.has('running') && isRunning) return true;
@@ -580,7 +588,7 @@ export const TeamListView = memo(function TeamListView({
         getCurrentProvisioningProgressForTeam(provisioningState, team.teamName),
         leadActivityByTeam,
         nowMs,
-        aliveKnown
+        aliveKnown && !unknownTeams.has(team.teamName)
       );
     result = [...result].sort((a, b) => {
       // 1. Running teams first, including the short ready-before-alive-list gap.
@@ -607,6 +615,7 @@ export const TeamListView = memo(function TeamListView({
     currentProjectPath,
     aliveTeams,
     aliveKnown,
+    unknownTeams,
     filter,
     provisioningState,
     leadActivityByTeam,
@@ -803,6 +812,7 @@ export const TeamListView = memo(function TeamListView({
       await teamStopControl.stopTeam(teamName, {
         refresh: async () => {
           const list = await fetchAliveTeams();
+          // After Stop an unreadable list must not keep the stopped team looking alive.
           setAliveRead(list);
         },
         onOutcome: (outcome, error) => {
@@ -1246,7 +1256,7 @@ export const TeamListView = memo(function TeamListView({
                         getCurrentProvisioningProgressForTeam(provisioningState, team.teamName),
                         leadActivityByTeam,
                         undefined,
-                        aliveKnown
+                        aliveKnown && !unknownTeams.has(team.teamName)
                       );
                       const teamColorSet = team.color
                         ? getTeamColorSet(team.color)

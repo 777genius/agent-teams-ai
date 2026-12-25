@@ -12,6 +12,7 @@ import {
   isLegacySavedTeamProductRecords,
 } from '@main/services/team/LegacySavedTeamNativeIdentity';
 import { findLiveLegacyTeamProcess } from '@main/services/team/provisioning/LegacyTeamLiveProcess';
+import { resolveProjectPathFromConfig } from '@main/services/team/TeamConfigReader';
 import { withTeamLaunchStatePublicationLock } from '@main/services/team/TeamLaunchStateStore';
 import { createLogger } from '@shared/utils/logger';
 
@@ -26,6 +27,8 @@ import type {
   StoppedTeamSource,
 } from '@agent-teams/legacy-agent-host/stopped-team-import';
 import type { TeamLaunchStateStore } from '@main/services/team/TeamLaunchStateStore';
+
+type LegacyConfigPaths = Parameters<typeof resolveProjectPathFromConfig>[0];
 
 export type LegacyStoppedImportReason =
   | 'source-changed'
@@ -198,7 +201,18 @@ export function createLegacyStoppedTeamSource(
         boundary = 'team-meta-read';
         const meta = readOrFromConfig('team.meta.json', (value) => ({
           version: 1,
-          ...(typeof value.projectPath === 'string' ? { cwd: value.projectPath } : {}),
+          // Same lookup as the legacy runtime (lead path when projectPath is absent); an
+          // empty path leaves the project to be chosen at launch.
+          cwd: resolveProjectPathFromConfig(value as LegacyConfigPaths) ?? '',
+          // Kept only when the configuration recorded it; a missing time is never invented.
+          ...(value.createdAt !== undefined ? { createdAt: value.createdAt } : {}),
+          // Without team.meta.json the configuration name is only a display label.
+          ...(typeof value.name === 'string' &&
+          value.name.length > 0 &&
+          value.name === value.name.trim() &&
+          value.name !== binding.teamName
+            ? { displayName: value.name }
+            : {}),
         }));
         boundary = 'members-meta-read';
         const roster = readOrFromConfig('members.meta.json', (value) => ({

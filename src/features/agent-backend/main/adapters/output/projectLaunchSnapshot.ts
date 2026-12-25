@@ -1,3 +1,5 @@
+import { HOST_LAUNCH_MEMBER_REASONS } from '../../../contracts/launch';
+
 import type { BackendLaunchSnapshot } from '../../../contracts/launch';
 
 function row(value: unknown): Record<string, unknown> {
@@ -58,31 +60,7 @@ export function projectLaunchSnapshot(value: unknown): BackendLaunchSnapshot {
       usable: boolean(attempt.usable),
       controlAvailable: boolean(attempt.controlAvailable),
       noAllocation: boolean(attempt.noAllocation),
-      reason: choice(attempt.reason, [
-        // The Host reports these while a launch is still preparing its members' model readiness,
-        // which is what a relaunch of a saved team returns from team.launch.start.
-        'preparing',
-        'preparation-unsettled',
-        'preparation-unavailable',
-        'opening',
-        'runtime-unconfigured',
-        'observation-unavailable',
-        'no-allocation',
-        'stopped',
-        'explicit-stop',
-        'binding-mismatch',
-        'retained-interaction-unavailable',
-        'custody-unresolved',
-        'interaction-expired',
-        'human-decision',
-        'context-applied',
-        'bootstrap-timeout',
-        'runtime-lost',
-        'dependency-unavailable',
-        'context-unconfirmed',
-        'launch-policy',
-        'not-started',
-      ] as const),
+      reason: choice(attempt.reason, HOST_LAUNCH_MEMBER_REASONS),
     };
   });
   const expected = count(source.expected),

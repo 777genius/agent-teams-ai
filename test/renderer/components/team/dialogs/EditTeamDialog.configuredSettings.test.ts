@@ -344,7 +344,7 @@ describe('EditTeamDialog canonical settings', () => {
       await click('Save');
       expect(api.teams.getSavedRequest).toHaveBeenCalledOnce();
       expect(api.teams.replaceMembers).not.toHaveBeenCalled();
-      expect(host.textContent).toContain('Team context changed');
+      expect(host.textContent).toContain('result is unknown');
     } finally {
       await act(() => Promise.resolve(root.unmount()));
     }
@@ -379,7 +379,7 @@ describe('EditTeamDialog canonical settings', () => {
       [0, 1].map(() => ({
         status: 'rejected',
         reason: expect.objectContaining({
-          message: expect.stringContaining('Team context changed'),
+          code: 'context-changed',
         }),
       }))
     );
@@ -473,7 +473,7 @@ describe('EditTeamDialog canonical settings', () => {
       await act(async () => {
         release();
       });
-      expect(host.textContent).toContain('Team context changed');
+      expect(host.textContent).toContain('result is unknown');
       await click('Save');
       expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
       expect(api.gatewayProvider.reconcileGatewayDraftBindings).toHaveBeenCalledOnce();
@@ -641,7 +641,7 @@ describe('EditTeamDialog canonical settings', () => {
       expect(readDrafts(host)[0].model).toBe('TEST-replacement-after-unknown');
       await click('Save');
       expect(replace.mock.calls).toEqual([original, original]);
-      expect(host.textContent).toContain('Retry its original settings');
+      expect(host.textContent).toContain('Retry it with the same settings');
       expect(onSaved).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();
       await act(async () => {
@@ -824,7 +824,7 @@ describe('EditTeamDialog canonical settings', () => {
     expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
     const original = structuredClone(vi.mocked(api.teams.replaceMembers).mock.calls[0]!);
     expect(original[1].configuration?.savedSettings?.prompt).toBe('TEST original authored prompt');
-    await expect(submission.submit(values)).rejects.toThrow('Retry its original settings');
+    await expect(submission.submit(values)).rejects.toMatchObject({ code: 'save-unresolved' });
     expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
     values.prompt = '  TEST original authored prompt  ';
     await submission.submit(values);
@@ -833,7 +833,7 @@ describe('EditTeamDialog canonical settings', () => {
     expect(original[1].command?.commandId).toBe(original[1].command?.idempotencyKey);
     expect(api.teams.getSavedRequest).toHaveBeenCalledOnce();
     current = false;
-    await expect(submission.submit(values)).rejects.toThrow('Team context changed');
+    await expect(submission.submit(values)).rejects.toMatchObject({ code: 'context-changed' });
     expect(api.teams.replaceMembers).toHaveBeenCalledTimes(2);
     expect(api.teams.updateConfig).not.toHaveBeenCalled();
   });
@@ -857,7 +857,7 @@ describe('EditTeamDialog canonical settings', () => {
       expect(readDrafts(host)[0].model).toBe('edited/model');
       await click('Save');
       expect(api.teams.replaceMembers).toHaveBeenCalledTimes(2);
-      expect(host.textContent).toContain('Retry its original settings');
+      expect(host.textContent).toContain('Retry it with the same settings');
       expect(onSaved).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();
     } finally {

@@ -630,7 +630,7 @@ const desktopProofBaseSources = [
   'scripts/legacy-agent-host/desktop-approval-ui-smoke.ts',
   'scripts/legacy-agent-host/desktop-backend-fixture.ts',
   'scripts/legacy-agent-host/desktop-runtime-source-fixture.ts',
-  ...['dev-node', 'dev-custody', 'renderer-failure', 'ipc-pair']
+  ...['dev-node', 'dev-custody', 'renderer-failure', 'ipc-pair', 'child-identity']
     .map(name => `scripts/legacy-agent-host/desktop-${name}.ts`),
   'scripts/legacy-agent-host/desktop-backend-smoke.ts',
   'scripts/legacy-agent-host/desktop-captured-app.ts',

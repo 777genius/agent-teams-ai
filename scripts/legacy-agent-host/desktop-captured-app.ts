@@ -1,6 +1,7 @@
 import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, type ChildProcess } from 'node:child_process';
+import { readProcessBirth, sameChildAfterAncestryRead } from './desktop-child-identity.ts';
 import { constants, realpathSync } from 'node:fs';
 import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
@@ -54,20 +55,12 @@ export function selectedDesktopRuntime(executable: string): ProcessIdentity[] {
 /** Existing producer witness, shared by saved-only and original-Stop source epochs. */
 export function captureDesktopNativeExecutable(executable: string, group: number) {
   const originals = new Map<string, ProcessIdentity & { birth: string; ancestry: number[] }>();
-  const birth = (pid: number): string | undefined => {
-    try {
-      return execFileSync('/bin/ps', ['-p', String(pid), '-o', 'lstart='], {
-        encoding: 'utf8', timeout: 3000,
-      }).trim() || undefined;
-    } catch (error) {
-      if (!processTable().some((entry) => entry.pid === pid)) return undefined;
-      throw error;
-    }
-  };
+  const birth = (pid: number) => readProcessBirth(pid, () => processTable().some((entry) => entry.pid === pid));
   return {
     observe() {
       const table = processTable(), roots = new Set(table.filter((entry) => entry.pgid === group).map((entry) => entry.pid));
       for (const child of selectedDesktopRuntime(executable)) {
+        if (!table.some((entry) => entry.pid === child.pid)) continue; // born after the snapshot; next observe() sees it
         const started = birth(child.pid);
         if (!started) continue;
         const key = String(child.pid) + ':' + started;
@@ -80,7 +73,8 @@ export function captureDesktopNativeExecutable(executable: string, group: number
         }
         assert.ok(roots.has(parent), 'new TEST runtime child descends from the original app, never path-only adoption');
         ancestry.push(parent);
-        assert.equal(birth(child.pid), started, 'same original child before and after ancestry read');
+        // birth() is undefined only for a vanished pid; a different birth still fails.
+        if (!sameChildAfterAncestryRead(started, birth(child.pid))) continue;
         originals.set(key, { ...child, birth: started, ancestry });
         assert.ok(originals.size <= 32, 'finite original runtime child census');
       }
