@@ -203,7 +203,8 @@ export function createHostProjectRuntimeApi(options: {
             await options.lifecycle.stopCaptured(
               connection,
               structuredClone(state.launch),
-              original.current
+              original.current,
+              { awaitAllocation: true }
             );
           } catch (error) {
             failures.push(error);

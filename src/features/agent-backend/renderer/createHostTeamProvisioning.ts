@@ -92,7 +92,8 @@ export function createHostTeamProvisioning(
         await lifecycle.stopCaptured(
           selected.connection,
           selected.configuration.launch,
-          selected.check
+          selected.check,
+          { awaitAllocation: true }
         );
       } finally {
         if (selected.check()) readOrder?.invalidateReads(handleId);
