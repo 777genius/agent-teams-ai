@@ -9,6 +9,15 @@ import {
 import { createRuntimeSourceTimingObserver } from './decodeRuntimeSourceTiming';
 
 /** The existing RPC UUID becomes observable only after original pending admission. */
+/** TEST opt-in: the method name of the newest requests, so a refusal can name it (never params). */
+const requestMethods = new Map<string, string>();
+function rememberRequestMethod(requestId: unknown, method: string): void {
+  if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' || typeof requestId !== 'string')
+    return;
+  requestMethods.set(requestId, method);
+  if (requestMethods.size > 256) requestMethods.delete(requestMethods.keys().next().value!);
+}
+
 export function observeCapturedCatalogRequest(
   requestId: unknown,
   method: string,
@@ -16,6 +25,7 @@ export function observeCapturedCatalogRequest(
   retain: (value: OpenCodeCatalogDiagnostic) => void = (value) =>
     createLogger('Host:OpenCodeCatalog').diagnostic('OpenCode catalog request stage', value)
 ): void {
+  rememberRequestMethod(requestId, method);
   try {
     if (
       method !== 'management.catalog' ||
@@ -224,13 +234,18 @@ let refusedRpcCount = 0;
  * TEST opt-in: a Host reply that the transport itself refused (busy, closing, unknown method, bad
  * params). Only the numeric JSON-RPC code and the client backlog are kept, never method data.
  */
-export function observeCapturedHostRpcRefused(rpcCode: number, backlog: number): void {
+export function observeCapturedHostRpcRefused(
+  rpcCode: number,
+  backlog: number,
+  requestId?: string
+): void {
   if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' || refusedRpcCount >= 32) return;
   try {
     if (!Number.isSafeInteger(rpcCode) || rpcCode < -32768 || rpcCode > 0) return;
     createLogger('TEST:HostRpcRefused').diagnostic('Host transport refused a request', {
       rpcCode,
       backlog,
+      method: requestId === undefined ? undefined : requestMethods.get(requestId),
       observation: ++refusedRpcCount,
       elapsedMs: Math.round(performance.now()),
     });

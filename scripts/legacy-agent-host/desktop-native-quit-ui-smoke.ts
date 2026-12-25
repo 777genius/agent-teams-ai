@@ -240,9 +240,15 @@ export async function runDesktopNativeQuitMode(
     if (options.coldMetadata) await options.coldMetadata.assertNoRuntimeChildren();
     else {
       const table = processTable(), paths = record(options.evidence.paths);
+      // The dev wrapper starts Electron in its own process group, so the Host is matched by its
+      // ancestry to the recorded app process, not by the wrapper's group.
+      const appPid = Number(record(options.evidence.app).pid), parents = new Map(table.map(row => [row.pid, row.ppid]));
+      const underApp = (pid: number) => {
+        for (let hop = 0, at = pid; hop < 16 && at > 1; hop += 1, at = parents.get(at) ?? 0) if (at === appPid) return true;
+        return false;
+      };
       const hosts = table.filter(row =>
-        row.pgid === Number(record(options.evidence.app).processGroup) &&
-        command(row.pid) === `${String(paths.node)} ${String(paths.hostEntry)}`);
+        underApp(row.pid) && command(row.pid) === `${String(paths.node)} ${String(paths.hostEntry)}`);
       if (hosts.length !== 1) {
         // Passive diagnostic: every Host launcher candidate (argv only, no environment) and the app group.
         const rows = table.map(row => ({ pid: row.pid, ppid: row.ppid, pgid: row.pgid, text: command(row.pid).slice(0, 200) }))
