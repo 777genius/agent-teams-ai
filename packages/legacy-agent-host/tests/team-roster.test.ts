@@ -104,6 +104,20 @@ test('live authored settings retain original runtime custody, member IDs and cap
     savedSettings: { ...source.savedSettings!, model: 'TEST-different-model' } }), { code: 'hold' });
 });
 
+test('a role or workflow edit without a settings relaunch intent stays authored and restarts nobody', t => {
+  const f = fixture(t, options => {
+    options.members[1]!.delivery = { ...options.binding, runId: 'TEST-run', memberId: 'alice-id', generation: '1' };
+  });
+  const before = f.state(), live = f.owner.nativeRoster.liveMembership();
+  const input = f.request('TEST-role', [{ name: 'alice', role: 'Reviewer', workflow: 'TEST-workflow' }, { name: 'bob' }]);
+  assert.equal(live.preview('human', input), undefined, 'no live transition may start for authored text');
+  assert.ok(f.owner.nativeRoster.replaceAuthored('human', input));
+  const after = f.state();
+  assert.deepEqual(after.members[1], { ...before.members[1]!, settings: { role: 'Reviewer', workflow: 'TEST-workflow' } });
+  assert.deepEqual(after.grants, before.grants);
+  assert.equal(after.rosterCommands!.at(-1)!.liveMembership, undefined);
+});
+
 test('authored no-op retains the original settings receipt and corrupted authored provenance fails closed', t => {
   const f = fixture(t), request = f.request('TEST-no-changes');
   const receipt = f.owner.nativeRoster.replaceAuthored('human', request)!;
