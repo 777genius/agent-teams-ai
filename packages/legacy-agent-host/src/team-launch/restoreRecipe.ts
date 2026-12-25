@@ -75,4 +75,7 @@ export function restoredRevision(record: TeamLaunchRecord, member: ExpectedLaunc
   );
 }
 
-export type RestoreRecipe = { configuration?: JsonValue; replaces?: RuntimeBinding };
+export interface RestoreRecipe {
+  configuration?: JsonValue;
+  replaces?: RuntimeBinding;
+}

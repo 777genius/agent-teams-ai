@@ -88,8 +88,10 @@ export function codexLaunchArguments(context: MemberProviderContext): string[] {
  */
 export function codexLaunchBinding(context: MemberProviderContext): string {
   if (context.profile.provider !== 'codex') throw new Error('Invalid Codex profile');
-  const { reasoningEffort: _effort, ...nativeOptions } = context.profile.nativeOptions;
-  const { [TEAM_TOKEN_ENV]: _token, ...environment } = context.profile.environment;
+  const nativeOptions = { ...context.profile.nativeOptions };
+  delete nativeOptions.reasoningEffort;
+  const environment = { ...context.profile.environment };
+  delete environment[TEAM_TOKEN_ENV];
   return managementDigest({
     executable: context.profile.executable,
     arguments: codexLaunchArguments({
