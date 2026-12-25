@@ -97,6 +97,8 @@ export interface StoredRosterReceipt extends TeamRosterReceipt {
   /** Original settings member identity, retained atomically with the roster decision. */
   settingsMemberId?: string;
   authored?: import('./authoredRosterChanges.js').AuthoredRosterChange;
+  /** A lead-only restart: the same edge, where only the lead's model or effort differs. */
+  leadRuntime?: import('./authoredRosterChanges.js').AuthoredRosterChange;
   nativeCreation?: import('./nativeMemberCreationContracts.js').NativeMemberCreationRecord;
   /** Private admin membership decision on this original receipt, never a public success flag. */
   liveMembership?: LiveRosterMembershipRecord;

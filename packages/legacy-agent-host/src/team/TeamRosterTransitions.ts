@@ -1,5 +1,5 @@
 import { nativeRosterSuccessor } from './nativeRosterSuccessor.js';
-import { isAuthoredRosterChange, validateAuthoredRosterChanges } from './authoredRosterChanges.js';
+import { isAuthoredRosterChange, isLeadRuntimeChange, validateAuthoredRosterChanges } from './authoredRosterChanges.js';
 import { TeamLiveRosterMembership, validateLiveRosterMembership } from './liveRosterMembership.js';
 import { TeamNativeMemberCreation } from './TeamNativeMemberCreation.js';
 import { validateNativeMemberCreationRecords } from './validateNativeMemberCreation.js';
@@ -26,6 +26,7 @@ import type {
   ReplaceTeamRoster,
   TeamRosterConfiguration,
   TeamRosterReceipt,
+  TeamSavedSettings,
 } from './rosterContracts.js';
 
 const json = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value)) as JsonValue;
@@ -339,6 +340,32 @@ export class TeamRosterTransitions {
 
   /** Authored text/metadata may change while original native bindings and runtime choices stay captured. */
   replaceAuthored(principalId: string, raw: ReplaceTeamRoster): TeamRosterReceipt | undefined {
+    return this.publishInPlace(principalId, raw, 'authored');
+  }
+
+  /** The settings a lead-only restart would publish, or undefined when this edit needs another path. */
+  previewLeadRuntime(principalId: string, raw: ReplaceTeamRoster): TeamSavedSettings | undefined {
+    const input = replaceRosterSchema.parse(raw);
+    return this.options.store.fenced(() => {
+      this.options.authorize(principalId, 'admin'); this.options.authorize(principalId, 'read');
+      const state = this.options.state(); this.validate(state);
+      assertTeamExecutionAllowed(state, this.options.store);
+      if (teamRosterRevision(state.members, state.rosterVersion, state.savedSettings) !== input.expectedRevision)
+        throw new TeamOwnerError('conflict');
+      validateMemberSettingsRelaunch(this.options.binding, state, input, input.expectedRevision);
+      if (!isLeadRuntimeChange(input, state.members, this.members(state, input), state.savedSettings, input.savedSettings))
+        return undefined;
+      this.assertNoUnsettledMembership();
+      return structuredClone(input.savedSettings);
+    });
+  }
+
+  /** Called only once the lead's replacement generation is ready; no member, grant or binding changes here. */
+  publishLeadRuntime(principalId: string, raw: ReplaceTeamRoster): TeamRosterReceipt {
+    return this.publishInPlace(principalId, raw, 'leadRuntime') ?? (() => { throw new TeamOwnerError('invalid'); })();
+  }
+
+  private publishInPlace(principalId: string, raw: ReplaceTeamRoster, kind: 'authored' | 'leadRuntime'): TeamRosterReceipt | undefined {
     const input = replaceRosterSchema.parse(raw), fingerprint = this.replacementFingerprint(principalId, input);
     return this.options.store.fenced(() => {
       this.options.authorize(principalId, 'admin'); this.options.authorize(principalId, 'read');
@@ -350,14 +377,16 @@ export class TeamRosterTransitions {
         throw new TeamOwnerError('conflict');
       validateMemberSettingsRelaunch(this.options.binding, state, input, input.expectedRevision);
       const members = this.members(state, input), savedSettings = input.savedSettings ?? state.savedSettings;
-      if (!isAuthoredRosterChange(state.members, members, state.savedSettings, savedSettings)) return undefined;
+      if (!(kind === 'authored' ? isAuthoredRosterChange(state.members, members, state.savedSettings, savedSettings)
+        : isLeadRuntimeChange(input, state.members, members, state.savedSettings, savedSettings))) return undefined;
       if (this.options.store.read(`commands/${digest(input.commandId)}.json`) ||
           state.runtimeCaptures?.some(row => row.commandId === input.commandId)) throw new TeamOwnerError('conflict');
-      this.assertNoPendingCommands();
+      // Messages queued for the restarted lead keep their own binding and follow it later.
+      if (kind === 'authored') this.assertNoPendingCommands(); else this.assertNoUnsettledMembership();
       const next = structuredClone(state);
       const changed = teamRosterRevision(members, state.rosterVersion, savedSettings) !== input.expectedRevision;
       if (changed) {
-        next.members = members;
+        if (kind === 'authored') next.members = members;
         if (savedSettings === undefined) delete next.savedSettings; else next.savedSettings = savedSettings;
         next.rosterVersion = (state.rosterVersion ?? 0) + 1;
         const before = this.options.store.read<JsonValue>('../config.json');
@@ -367,7 +396,7 @@ export class TeamRosterTransitions {
       const receipt = { commandId: input.commandId, revision: teamRosterRevision(next.members, next.rosterVersion, next.savedSettings) };
       next.rosterCommands = [...(state.rosterCommands ?? []), { ...receipt, principalId, fingerprint,
         expectedRevision: input.expectedRevision, ...this.settingsReceiptMember(state, input),
-        ...(changed ? { authored: { input, beforeVersion: state.rosterVersion ?? 0,
+        ...(changed ? { [kind]: { input, beforeVersion: state.rosterVersion ?? 0,
           afterVersion: next.rosterVersion!, beforeRevision: input.expectedRevision, afterRevision: receipt.revision,
           before: structuredClone(state.members), after: structuredClone(next.members),
           ...(state.savedSettings ? { beforeSettings: state.savedSettings } : {}),
@@ -445,11 +474,15 @@ export class TeamRosterTransitions {
     ];
   }
 
-  private assertNoPendingCommands(originalLiveCommandId?: string): void {
+  private assertNoUnsettledMembership(originalLiveCommandId?: string): void {
     if (this.options.state().rosterCommands?.some(row => row.liveMembership &&
         !['completed', 'rejected'].includes(row.liveMembership.phase) && row.commandId !== originalLiveCommandId))
       throw new TeamOwnerError('hold');
     if (this.options.state().rosterCommands?.some(row => row.nativeCreation && !['completed', 'held'].includes(row.nativeCreation.phase))) throw new TeamOwnerError('hold');
+  }
+
+  private assertNoPendingCommands(originalLiveCommandId?: string): void {
+    this.assertNoUnsettledMembership(originalLiveCommandId);
     const pending = listTeamCommandEntries(this.options.store).some(
       (receipt) => !['completed', 'rejected'].includes(receipt.phase)
     );

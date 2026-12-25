@@ -25,15 +25,25 @@ export function isAuthoredRosterChange(before: readonly TeamMember[], after: rea
   beforeSettings?: TeamSavedSettings, afterSettings?: TeamSavedSettings): boolean {
   return digest(runtimeProduct(before, beforeSettings)) === digest(runtimeProduct(after, afterSettings));
 }
+/** Only the live lead's model or effort differs; every member, identity and other Team setting stays. */
+export function isLeadRuntimeChange(input: ReplaceTeamRoster, before: readonly TeamMember[], after: readonly TeamMember[],
+  beforeSettings?: TeamSavedSettings, afterSettings?: TeamSavedSettings): boolean {
+  if (input.memberSettingsRelaunch?.targetKind !== 'lead' || !beforeSettings || !afterSettings) return false;
+  const rest = (settings: TeamSavedSettings) => ({ ...settings, model: null, effort: null });
+  const members = (rows: readonly TeamMember[]) => rows.map(row => ({ ...row, settings: row.settings ?? {} }));
+  return digest(members(before)) === digest(members(after)) && digest(rest(beforeSettings)) === digest(rest(afterSettings)) &&
+    digest(beforeSettings) !== digest(afterSettings);
+}
 export function validateAuthoredRosterChanges(state: OwnerState): void {
   for (const receipt of state.rosterCommands ?? []) {
-    const edge = receipt.authored;
+    const edge = receipt.authored ?? receipt.leadRuntime;
     if (!edge) continue;
     const input = replaceRosterSchema.safeParse(edge.input);
-    if (!input.success || receipt.liveMembership || receipt.nativeCreation ||
+    if (!input.success || (receipt.authored && receipt.leadRuntime) || receipt.liveMembership || receipt.nativeCreation ||
         input.data.commandId !== receipt.commandId || edge.beforeRevision !== input.data.expectedRevision ||
         !Number.isSafeInteger(edge.beforeVersion) || edge.beforeVersion < 0 || edge.afterVersion !== edge.beforeVersion + 1 ||
-        !isAuthoredRosterChange(edge.before, edge.after, edge.beforeSettings, edge.afterSettings) ||
+        !(receipt.leadRuntime ? isLeadRuntimeChange(input.data, edge.before, edge.after, edge.beforeSettings, edge.afterSettings)
+          : isAuthoredRosterChange(edge.before, edge.after, edge.beforeSettings, edge.afterSettings)) ||
         teamRosterRevision(edge.before, edge.beforeVersion, edge.beforeSettings) !== edge.beforeRevision ||
         teamRosterRevision(edge.after, edge.afterVersion, edge.afterSettings) !== edge.afterRevision ||
         receipt.revision !== edge.afterRevision || receipt.fingerprint !== digest({ binding: state.binding,

@@ -107,7 +107,7 @@ export class TeamOwner {
     | 'nativeCreation'
     | 'capturedMemberCurrent'
     | 'liveMembership'
-    | 'replaceAuthored'
+    | 'replaceAuthored' | 'previewLeadRuntime' | 'publishLeadRuntime'
     | 'replaceWhileOpening'
     | 'readExpectation'
   >;

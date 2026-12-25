@@ -18,10 +18,13 @@ import { isManagedOpenCodeGatewayProviderId } from '../dist/composition/managedO
 import type { LiveRosterOriginal } from '../dist/team/liveRosterMembership.js';
 import type { StoredRosterReceipt } from '../dist/team/rosterContracts.js';
 import type { FilesystemTeamOwnerOptions } from '../dist/adapters/team/createFilesystemTeamOwner.js';
+import { teamRosterRevision } from '../dist/team/rosterSchema.js';
+import type { AuthoredRosterChange } from '../dist/team/authoredRosterChanges.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
 import type {
   ReplaceTeamRoster,
   TeamMemberSettings,
+  TeamSavedSettings,
   TeamRosterConfiguration,
   TeamMemberSettingsRelaunchIntent,
 } from '../dist/team/rosterContracts.js';
@@ -72,6 +75,85 @@ function fixture(t: TestContext, edit?: (options: FilesystemTeamOwnerOptions) =>
     state: () => store.read<OwnerState>('state.json')!,
   };
 }
+
+function leadRuntimeFixture(t: TestContext) {
+  const f = fixture(t, options => {
+    options.savedSettings = { cwd: '/TEST/project', providerId: 'anthropic', model: 'TEST-model', prompt: 'TEST original' };
+    options.members[1]!.delivery = { ...options.binding, runId: 'TEST-run', memberId: 'alice-id', generation: '1' };
+  });
+  const change = (commandId: string, saved: Partial<TeamSavedSettings>, members?: ReplaceTeamRoster['members']) => {
+    const roster = f.human.readRoster(), savedSettings = { ...roster.savedSettings!, ...saved };
+    return { ...f.request(commandId, members), savedSettings, memberSettingsRelaunch:
+      settingsIntent(roster, 'captain', savedSettings.model ?? null, savedSettings.effort ?? null) };
+  };
+  return { ...f, change };
+}
+
+test('a lead-only restart publishes model and effort in place and keeps every captured member current', t => {
+  const f = leadRuntimeFixture(t), before = f.state(), source = f.human.readRoster();
+  const input = f.change('TEST-lead', { model: 'TEST-next', effort: 'high' });
+  assert.deepEqual(f.owner.nativeRoster.previewLeadRuntime('human', input), input.savedSettings);
+  assert.deepEqual(f.state(), before, 'a preview writes nothing');
+  assert.equal(f.owner.nativeRoster.replaceAuthored('human', input), undefined);
+  const receipt = f.owner.nativeRoster.publishLeadRuntime('human', input);
+  assert.deepEqual(f.owner.nativeRoster.publishLeadRuntime('human', input), receipt);
+  const after = f.state(), settings = f.human.readRoster().savedSettings!;
+  assert.equal(settings.model, 'TEST-next'); assert.equal(settings.effort, 'high'); assert.equal(settings.prompt, 'TEST original');
+  assert.deepEqual(after.members, before.members); assert.deepEqual(after.grants, before.grants);
+  f.owner.nativeRoster.replaceAuthored('human', { ...f.request('TEST-text'), savedSettings: { ...settings, prompt: 'TEST later' } });
+  f.owner.nativeRoster.publishLeadRuntime('human', f.change('TEST-lead-2', { model: 'TEST-last' }));
+  const current = (saved = before.savedSettings) =>
+    f.owner.nativeRoster.capturedMemberCurrent('human', source.revision, before.members[1]!, saved);
+  assert.equal(current(), true, 'the walk crosses lead and authored edits');
+  assert.equal(current(settings), false, 'the captured settings themselves must still match');
+  assert.ok(f.human.lookupRoster('TEST-lead', (({ commandId: _id, ...payload }) => payload)(input))!.settingsFingerprint);
+});
+
+test('a lead-only restart refuses every other difference, stale revisions and unsettled membership', t => {
+  const f = leadRuntimeFixture(t), roster = f.owner.nativeRoster;
+  const refused: [string, ReplaceTeamRoster][] = [
+    ['prompt', f.change('TEST-prompt', { model: 'TEST-next', prompt: 'TEST other' })],
+    ['provider', f.change('TEST-provider', { model: 'TEST-next', providerId: 'codex' })],
+    ['member', f.change('TEST-member', { model: 'TEST-next' }, [{ name: 'alice', model: 'TEST-x' }, { name: 'bob' }])],
+    ['nothing', f.change('TEST-nothing', {})],
+    ['no intent', { ...f.request('TEST-plain'), savedSettings: { ...f.human.readRoster().savedSettings!, model: 'TEST-next' } }],
+  ];
+  for (const [name, input] of refused) {
+    assert.equal(roster.previewLeadRuntime('human', input), undefined, name);
+    assert.throws(() => roster.publishLeadRuntime('human', input), { code: 'invalid' }, name);
+  }
+  const late = f.change('TEST-late', { model: 'TEST-next' });
+  roster.replaceAuthored('human', { ...f.request('TEST-text'), savedSettings: { ...f.human.readRoster().savedSettings!, prompt: 'TEST' } });
+  assert.throws(() => roster.previewLeadRuntime('human', late), { code: 'conflict' });
+  assert.throws(() => roster.publishLeadRuntime('human', late), { code: 'conflict' });
+  const removal = f.request('TEST-remove', [{ name: 'alice' }]), now = Date.now(), input = f.change('TEST-lead', { model: 'TEST-next' });
+  roster.liveMembership().begin('human', removal, digest(removal), { launchId: 'TEST-run', sourceCaptureDigest: digest('TEST'),
+    hostIncarnation: 'TEST-host', cutoff: now + 60_000, assertCurrent() {} });
+  assert.throws(() => roster.previewLeadRuntime('human', input), { code: 'hold' });
+  assert.throws(() => roster.publishLeadRuntime('human', input), { code: 'hold' });
+});
+
+test('a forged lead-only record that changes another setting or a member holds the Team', t => {
+  for (const forge of [
+    (edge: AuthoredRosterChange) => { edge.afterSettings!.cwd = '/TEST/other'; },
+    (edge: AuthoredRosterChange) => { edge.after[1]!.settings = { model: 'TEST-forged' }; },
+    (edge: AuthoredRosterChange) => { edge.input.memberSettingsRelaunch!.targetKind = 'member'; },
+  ]) {
+    const f = leadRuntimeFixture(t);
+    f.owner.nativeRoster.publishLeadRuntime('human', f.change('TEST-lead', { model: 'TEST-next' }));
+    f.store.fenced(() => {
+      const state = f.state(), row = state.rosterCommands![0]!, edge = row.leadRuntime!;
+      forge(edge);
+      // A consistent forgery: only the lead-only rule itself can refuse it.
+      edge.afterRevision = row.revision = teamRosterRevision(edge.after, edge.afterVersion, edge.afterSettings);
+      edge.input.savedSettings = edge.afterSettings!;
+      edge.input.members = edge.after.slice(1).map(member => ({ name: member.name, ...member.settings }));
+      row.fingerprint = digest({ binding: state.binding, principalId: row.principalId, operation: 'roster.replace', input: edge.input });
+      f.store.write('state.json', state);
+    });
+    assert.throws(() => f.human.readRoster(), { code: 'hold' });
+  }
+});
 
 test('managed OpenCode provider identity is exact; arbitrary gateway-prefixed providers stay ordinary', () => {
   assert.equal(isManagedOpenCodeGatewayProviderId('gateway-team-lead-0123456789ab'), true);
