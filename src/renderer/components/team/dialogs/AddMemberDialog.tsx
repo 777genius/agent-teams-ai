@@ -276,9 +276,14 @@ export const AddMemberDialog = ({
             onClick={handleSubmit}
           >
             {adding ? <Loader2 className="mr-1.5 size-4 animate-spin" /> : null}
-            {memberCount > 1
-              ? t('memberDraft.addMembers.submitMany', { count: memberCount })
-              : t('memberDraft.addMembers.submitOne')}
+            {adding && submittedNames.length > 1
+              ? t('memberDraft.addMembers.progress', {
+                  current: Math.min(addedNames.length + 1, submittedNames.length),
+                  count: submittedNames.length,
+                })
+              : memberCount > 1
+                ? t('memberDraft.addMembers.submitMany', { count: memberCount })
+                : t('memberDraft.addMembers.submitOne')}
           </Button>
         </DialogFooter>
       </DialogContent>
