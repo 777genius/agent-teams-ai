@@ -3475,6 +3475,71 @@ for (const phase of ['published', 'held', 'preparing'] as const)
       phase === 'preparing' ? f.live.contexts[1]!.profile.model : 'TEST-new-model');
   });
 
+test('a live settings edit interrupted inside a durable artifact write stays held', async t => {
+  const f = await liveMemberEditFixture(t), id = 'TEST-artifact-interrupted';
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+  const original = TeamOwnerStore.prototype.write;
+  let failed = 0;
+  const write = t.mock.method(TeamOwnerStore.prototype, 'write', function(this: TeamOwnerStore,
+    ...args: Parameters<typeof original>) {
+    if (args[0].startsWith('launches/mcp-recipes/')) { failed++; throw new Error('TEST artifact write interrupted'); }
+    return original.apply(this, args);
+  });
+  const result = await f.command(id, payload, { phase: 'capture', remainingMs: 100_000 });
+  write.mock.restore();
+  assert.equal(failed, 1);
+  assert.ok(result.ok && 'liveRosterPending' in result, JSON.stringify(result));
+  assert.equal(result.liveRosterPending.phase, 'held');
+  assert.equal(f.live.sessions[1]!.closeCalls, 0);
+});
+
+/** A change that ended without its target ever opening must not block the next Launch of the team. */
+for (const [kind, stop] of [['refused', 'stop'], ['settled', 'restart'], ['add', 'stop'], ['next Host', 'restart'],
+  ['unclaimed', 'stop'], ['unclaimed', 'restart'], ['unclaimed then retried', 'restart'], ['unreleased', 'restart']] as const)
+  test(`Launch after a live change that ended as ${kind} (${stop})`, async t => {
+    const f = await liveMemberEditFixture(t), { live } = f, id = 'TEST-ended', before = await f.roster();
+    const payload = kind !== 'add' ? f.edit(before, { model: 'TEST-new-model' }) : { expectedRevision: before.revision,
+      members: [...before.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })),
+        { name: 'carol', role: 'Reviewer' }] };
+    const captured = await f.capture(id, payload);
+    if (kind === 'refused' || kind === 'next Host') {
+      const methods = kind === 'refused' ? ['publishTarget'] as const : ['publishTarget', 'rejectReleased', 'hold'] as const;
+      const mocks = methods.map(method => t.mock.method(TeamLiveRosterMembership.prototype, method,
+        () => { throw new Error('TEST refused'); }));
+      await f.resume(id, payload, captured.captureDigest);
+      mocks.forEach(row => { row.mock.restore(); });
+    } else if (kind.startsWith('unclaimed')) {
+      const start = t.mock.method(TeamLaunchOwner.prototype, 'startMember', () => { throw new Error('TEST refused'); });
+      await f.resume(id, payload, captured.captureDigest);
+      start.mock.restore();
+      if (kind !== 'unclaimed') {
+        const current = await f.launch(), attempt = current.members.find(row => row.memberId === 'bob-id')!.attempt;
+        await live.rpc('team.launch.retry', { launchId: current.launchId, rosterRevision: current.rosterRevision,
+          attemptId: 'TEST-retry-attempt', memberIds: ['bob-id'], expectedAttemptId: attempt.attemptId },
+        { commandId: 'TEST-retry' });
+        await eventually(() => live.opens() === 3, 'Retry opens the saved settings');
+      }
+    } else await f.command(id, payload, { phase: 'settle', captureDigest: captured.captureDigest });
+    if (stop === 'restart') await live.restart();
+    else for (const memberId of ['alice-id', 'bob-id']) await live.rpc('runtime.stop', { memberId });
+    if (kind === 'unreleased') {
+      // Absence is accepted for the rejected target; a record that does exist still needs its release.
+      const binding = captured.runtimeBinding!, store = new FileRuntimeStore(live.root);
+      const old = store.fenced(live.runtimeBinding, tx => tx.get())!;
+      delete old.conversation; delete old.explicitStop; delete old.checkpoints;
+      store.fenced(binding, tx => tx.put({ ...old, binding, phase: 'held', custody: 'unknown',
+        sealed: true, nativeReady: false }));
+    }
+    const now = await f.roster(), rosterCommandId = 'TEST-relaunch-roster';
+    const saved = await f.command(rosterCommandId, { expectedRevision: now.revision, savedSettings: now.savedSettings,
+      members: now.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })) },
+    { phase: 'capture', remainingMs: 100_000 });
+    if (kind === 'unreleased') { assert.equal(saved.ok, false, JSON.stringify(saved)); return; }
+    assert.equal(saved.ok, true, JSON.stringify(saved));
+    const relaunch = await live.rpc('team.launch.capture', { rosterCommandId }, { commandId: 'TEST-relaunch' }) as { ok: boolean };
+    assert.equal(relaunch.ok, true, JSON.stringify(relaunch));
+  });
+
 function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<typeof fixture>>,
   coordinator: RuntimeTeamCoordinator, isCurrent: () => boolean): void {
   // Observe the actual first flight retained by the NDJSON composition, not a fabricated receipt.

@@ -4,6 +4,7 @@ import { runtimeDigest, normalizeBinding } from '../runtime/identity.js';
 import { settledRuntimeWork } from '../runtime/settledRuntimeInput.js';
 import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.js';
 import type { TeamLaunchRecord } from '../team-launch/contracts.js';
+import { unopenedGenerations } from '../team-launch/unopenedGenerations.js';
 import { captureTeamAccountRead } from './captureTeamAccountRead.js';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
@@ -463,20 +464,22 @@ export function assertUnavailableRuntimeReleased(options: {
         record.members.every((member) =>
           member.attempts.every((attempt) => attempt.claimed === false)
         );
-      for (const binding of bindings) retain(binding, unclaimed);
+      const unopened = record && unopenedGenerations(record);
+      const neverOpened = (binding: RuntimeBinding | null) =>
+        !!binding && !!unopened?.has(runtimeDigest(normalizeBinding(binding)));
+      for (const binding of bindings) retain(binding, unclaimed || neverOpened(binding));
       for (const member of [
         ...(record?.definition.members ?? []),
         ...(record?.memberActions?.flatMap((row) => [row.source, row.selected]) ?? []),
         ...(record?.restorations?.map((row) => row.member) ?? []),
         ...(record?.nativeAdditions?.map((row) => row.member) ?? []),
-        ...(record?.liveMembership?.flatMap((row) =>
-          [row.intent.source, row.selected].filter(
-            (member): member is NonNullable<typeof member> =>
-              member !== undefined && member !== null
-          )
-        ) ?? []),
+        ...(record?.liveMembership?.flatMap((row) => [
+          ...(row.intent.source ? [row.intent.source] : []),
+          ...(row.selected ? [row.selected] : []),
+        ]) ?? []),
       ]) {
-        retain(member.binding, unclaimed);
+        // An existing record of an unopened generation is still checked for release.
+        retain(member.binding, unclaimed || neverOpened(member.binding));
         retain(member.restore?.sourceBinding, false);
       }
     };
@@ -640,6 +643,9 @@ export function assertRuntimeRosterReleased(
     const unclaimed = record.members.every((member) =>
       member.attempts.every((attempt) => !attempt.claimed)
     );
+    const unopened = unopenedGenerations(record);
+    const neverOpened = (binding: RuntimeBinding | null) =>
+      !!binding && unopened.has(runtimeDigest(normalizeBinding(binding)));
     const bindings = new Map<string, { binding: RuntimeBinding; absentAllowed: boolean }>();
     const retain = (binding: RuntimeBinding | null | undefined, absentAllowed: boolean) => {
       if (!binding) return;
@@ -663,13 +669,12 @@ export function assertRuntimeRosterReleased(
       ...(record.memberActions?.flatMap((action) => [action.source, action.selected]) ?? []),
       ...(record.restorations?.map((restore) => restore.member) ?? []),
       ...(record.nativeAdditions?.map((addition) => addition.member) ?? []),
-      ...(record.liveMembership?.flatMap((action) =>
-        [action.intent.source, action.selected].filter(
-          (member): member is NonNullable<typeof member> => member !== undefined && member !== null
-        )
-      ) ?? []),
+      ...(record.liveMembership?.flatMap((action) => [
+        ...(action.intent.source ? [action.intent.source] : []),
+        ...(action.selected ? [action.selected] : []),
+      ]) ?? []),
     ]) {
-      retain(member.binding, unclaimed);
+      retain(member.binding, unclaimed || neverOpened(member.binding));
       retain(member.restore?.sourceBinding, false);
     }
     for (const { binding, absentAllowed } of bindings.values()) {
