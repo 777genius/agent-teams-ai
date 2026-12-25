@@ -193,7 +193,7 @@ describe('PendingRepliesBlock queued-message discard', () => {
     expect(confirmMock.mock.calls[0][0]).toMatchObject({
       title: 'Discard queued messages',
       message:
-        'Discard 2 queued messages for "alice"? They have not been delivered yet and will be removed permanently. Delivered and agent-to-agent messages are not affected.',
+        'Discard 2 queued messages for "alice"? They have not been delivered yet and will be removed permanently. Delivered and agent-to-agent messages are not affected. Task assignment notices waiting in the queue are discarded as well; the tasks themselves stay on the board.',
       variant: 'danger',
     });
     expect(getDiscardButton()?.disabled).toBe(false);
@@ -214,7 +214,7 @@ describe('PendingRepliesBlock queued-message discard', () => {
     expect(getQueuedUserMessages).toHaveBeenCalledWith(TEAM_NAME, 'alice');
     expect(confirmMock.mock.calls[0][0]).toMatchObject({
       message:
-        'Discard 3 queued messages for "alice"? They have not been delivered yet and will be removed permanently. Delivered and agent-to-agent messages are not affected.',
+        'Discard 3 queued messages for "alice"? They have not been delivered yet and will be removed permanently. Delivered and agent-to-agent messages are not affected. Task assignment notices waiting in the queue are discarded as well; the tasks themselves stay on the board.',
     });
     expect(discardQueuedUserMessages).toHaveBeenCalledWith(TEAM_NAME, 'alice', [
       'inbox-0',
@@ -342,7 +342,9 @@ describe('PendingRepliesBlock queued-message discard', () => {
   });
 
   it('explains a Host refusal in words instead of showing the internal code', async () => {
-    discardQueuedUserMessages.mockRejectedValue(new HostTeamOperationError('hold', 'not-dispatched'));
+    discardQueuedUserMessages.mockRejectedValue(
+      new HostTeamOperationError('hold', 'not-dispatched')
+    );
     await renderBlock();
 
     await clickDiscard();
