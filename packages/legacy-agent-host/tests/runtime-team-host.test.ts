@@ -3534,7 +3534,7 @@ test('a full launch history refuses a live settings edit before the Team journal
   assert.equal(receipts(), 64);
   const full = await f.command('TEST-full', f.edit(await f.roster(), { model: 'TEST-new-model' }),
     { phase: 'capture', remainingMs: 100_000 });
-  assert.deepEqual(full, { ok: false, code: 'hold', outcome: 'rejected' });
+  assert.deepEqual(full, { ok: false, code: 'stop-required', outcome: 'rejected' });
   assert.equal(receipts(), 64, 'the refused edit leaves no Team receipt');
   assert.equal(f.live.sessions[1]!.closeCalls, 0);
   const role = await f.command('TEST-role-after-full', f.edit(await f.roster(), { role: 'Reviewer' }, false),
@@ -3551,7 +3551,7 @@ test('a live Add to a running OpenCode-led team is refused as not applied before
   const add = await f.command('TEST-add-opencode-led', { expectedRevision: before.revision,
     members: [...before.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })),
       { name: 'carol', role: 'Reviewer' }] }, { phase: 'capture', remainingMs: 100_000 });
-  assert.deepEqual(add, { ok: false, code: 'hold', outcome: 'rejected' });
+  assert.deepEqual(add, { ok: false, code: 'stop-required', outcome: 'rejected' });
   assert.equal(receipts(), written, 'the refusal leaves no Team receipt');
   assert.equal(live.opens(), opens);
   assert.deepEqual(await f.roster(), before, 'the Team stays editable and unchanged');

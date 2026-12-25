@@ -29,6 +29,8 @@ export class HostProjectDefinitionEdits {
     teams: ReadonlyMap<string, HostedTeam>; stores: ReadonlyMap<string, TeamStore>;
     assertCurrent(): void; assertNotLaunching(target: HostProjectTarget): void; assertStopped(team: HostedTeam): void;
     executeLive(input: LiveRosterOperation): Promise<unknown>;
+    /** Whether a running copy takes this add/remove in place; reads only. */
+    admitsLiveMembership(teamId: string, commandId: string, payload: unknown, remainingMs: number): boolean;
   }) {}
 
   private current(team: HostedTeam, control = false) {
@@ -67,7 +69,8 @@ export class HostProjectDefinitionEdits {
 
   /** A running copy publishes authored text in place; changed member settings would need its restart. */
   private requiresLiveRestart(child: HostedTeam, roster: ReturnType<HostedTeam['connection']['readRoster']>,
-    input: ProjectDefinitionPlan['payload'], savedSettings: TeamSavedSettings): boolean {
+    input: ProjectDefinitionPlan['payload'], savedSettings: TeamSavedSettings,
+    live: { commandId: string; payload: unknown; remainingMs: number }): boolean {
     const kept = roster.members.filter(row => row.role === 'lead' || input.members.some(next => next.name === row.name))
       .map(row => ({ memberId: row.memberId, name: row.name, role: row.role, settings: row.settings }));
     const next = kept.map(row => {
@@ -79,7 +82,11 @@ export class HostProjectDefinitionEdits {
     const present = new Set(roster.members.filter(row => row.role !== 'lead').map(row => row.name));
     const membershipChanged = input.members.length !== present.size || input.members.some(next => !present.has(next.name));
     if (!input.memberSettingsRelaunch && !membershipChanged && isAuthoredRosterChange(kept, next, roster.savedSettings, savedSettings)) return false;
-    try { this.options.assertStopped(child); return false; } catch { return true; }
+    try { this.options.assertStopped(child); return false; } catch {
+      // A running copy keeps the change only when it takes the add/remove in place; that is read before any write.
+      return !membershipChanged || !this.options.admitsLiveMembership(
+        child.definition.binding.teamId, live.commandId, live.payload, live.remainingMs);
+    }
   }
 
   private child(target: HostProjectTarget, plan: ProjectDefinitionPlan, captured: ProjectDefinitionPlan['children'][number]) {
@@ -125,13 +132,14 @@ export class HostProjectDefinitionEdits {
         const current = this.current(child, true);
         const savedSettings = projectDefinitionSettings(original.savedSettings ?? source.roster.savedSettings,
           current.roster.savedSettings, row.record.projectContext!.projectPath);
-        restart ||= this.requiresLiveRestart(child, current.roster, original, savedSettings);
-        return { record: structuredClone(row.record), authorityRevision: current.authorityRevision,
-          commandId: effectId('project-definition-child', target.team.definition.binding.teamId, input.commandId, row.record.teamId),
-          payload: { expectedRevision: current.roster.revision, members: original.members, savedSettings } };
+        const commandId = effectId('project-definition-child', target.team.definition.binding.teamId, input.commandId, row.record.teamId);
+        const payload = { expectedRevision: current.roster.revision, members: original.members, savedSettings };
+        restart ||= this.requiresLiveRestart(child, current.roster, original, savedSettings,
+          { commandId, payload, remainingMs: input.conversation.remainingMs });
+        return { record: structuredClone(row.record), authorityRevision: current.authorityRevision, commandId, payload };
       });
       // Nothing is written yet: the definition must not outrun a running copy that needs a restart.
-      if (restart) return parseLiveRosterResponse({ ok: false, code: 'hold', outcome: 'rejected' });
+      if (restart) return parseLiveRosterResponse({ ok: false, code: 'stop-required', outcome: 'rejected' });
       const intent = { schemaVersion: 1 as const, commandId: input.commandId, principalId: this.options.principalId,
         logicalHandleId: target.handleId, logicalScopeDigest: digest(target.team.definition.scope),
         authorityRevision: this.current(target.team, true).authorityRevision, payload: original, children,

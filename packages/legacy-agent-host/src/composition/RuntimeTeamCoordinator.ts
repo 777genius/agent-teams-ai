@@ -535,6 +535,9 @@ export class RuntimeTeamCoordinator {
   executeLiveRoster(...args: Parameters<RuntimeOperations['executeLiveRoster']>) {
     return this.operations.executeLiveRoster(...args);
   }
+  admitsLiveRoster(...args: Parameters<RuntimeOperations['admitsLiveRoster']>) {
+    return this.operations.admitsLiveRoster(...args);
+  }
   executeMemberAction(...args: Parameters<RuntimeOperations['executeMemberAction']>) {
     return this.operations.executeMemberAction(...args);
   }

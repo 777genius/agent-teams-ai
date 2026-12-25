@@ -1,7 +1,7 @@
 import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 import { readRuntimeSourceOriginals } from './runtimeSourceOriginals.js';
 import type { RuntimeSourceOriginalsInput } from './runtimeSourceOriginalsSchema.js';
-import { executeLiveRosterMembership } from './executeLiveRosterMembership.js';
+import { executeLiveRosterMembership, liveRosterAdmits } from './executeLiveRosterMembership.js';
 import type { LiveRosterOperation } from './executeLiveRosterMembership.js';
 import { executeRuntimeMemberAction } from './executeRuntimeMemberAction.js';
 import { executeRuntimeLaunch } from './executeRuntimeLaunch.js';
@@ -170,53 +170,64 @@ interface CoordinatedRuntimeContext {
 
 /** Stateless adapters; the Coordinator retains every registry, opening promise and lifecycle owner. */
 export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeContext) {
+  function liveRosterOptions(
+    input: Pick<LiveRosterOperation, 'teamId' | 'conversation'>,
+    admittedAt: number,
+    pending?: () => Promise<unknown> | undefined
+  ) {
+    const excluded = pending?.();
+    return {
+        profile: context.options.profile,
+        ...(context.options.retainedWindowsLaunch
+          ? { retainedWindowsLaunch: context.options.retainedWindowsLaunch }
+          : {}),
+        ...(context.options.sources ? { sources: context.options.sources } : {}),
+        captureFingerprintIdentity: context.options.captureFingerprintIdentity,
+        ...(context.options.prepareTemplates
+          ? { prepareTemplates: context.options.prepareTemplates }
+          : {}),
+        ...(context.options.captureTemplates
+          ? { captureTemplates: context.options.captureTemplates }
+          : {}),
+        ...(context.options.modelReadiness
+          ? { modelReadiness: context.options.modelReadiness }
+          : {}),
+        teams: context.options.teams,
+        capturedTeams: context.capturedTeams,
+        retainedLaunches: context.retainedLaunches,
+        entries: context.entries,
+        runtime: context.runtime,
+        hostIncarnation: context.hostIncarnation,
+        admittedAt,
+        ...(excluded ? { excludeOpening: excluded } : {}),
+        assertCurrent: (teamId) => {
+          context.options.assertWriter();
+          context.assertAvailable(teamId);
+          if (context.isSealed()) throw new TeamLaunchError('hold', 'sealed');
+        },
+        assertRosterEditable: (teamId, members) =>
+          context.assertRosterEditable(teamId, members, pending?.()),
+        trackOpening: (child) =>
+          context.trackOpening(child, {
+            teamId: input.teamId,
+            operation: `live-roster.${input.conversation.phase}.prepare`,
+          }),
+        onProgress: () => context.kick(),
+      };
+  }
+  function admitsLiveRoster(teamId: string, commandId: string, payload: unknown, remainingMs: number): boolean {
+    return liveRosterAdmits(
+      liveRosterOptions({ teamId, conversation: { phase: 'capture', remainingMs } }, Date.now()),
+      { teamId, commandId, payload, remainingMs }
+    );
+  }
   function executeLiveRoster(supplied: LiveRosterOperation) {
     const input = structuredClone(supplied),
       admittedAt = Date.now();
     let pending: ReturnType<typeof executeLiveRosterMembership> | undefined = undefined;
     const run = async () => {
       await context.initialization.beforeOperation(input.conversation.phase);
-      return executeLiveRosterMembership(
-        {
-          profile: context.options.profile,
-          ...(context.options.retainedWindowsLaunch
-            ? { retainedWindowsLaunch: context.options.retainedWindowsLaunch }
-            : {}),
-          ...(context.options.sources ? { sources: context.options.sources } : {}),
-          captureFingerprintIdentity: context.options.captureFingerprintIdentity,
-          ...(context.options.prepareTemplates
-            ? { prepareTemplates: context.options.prepareTemplates }
-            : {}),
-          ...(context.options.captureTemplates
-            ? { captureTemplates: context.options.captureTemplates }
-            : {}),
-          ...(context.options.modelReadiness
-            ? { modelReadiness: context.options.modelReadiness }
-            : {}),
-          teams: context.options.teams,
-          capturedTeams: context.capturedTeams,
-          retainedLaunches: context.retainedLaunches,
-          entries: context.entries,
-          runtime: context.runtime,
-          hostIncarnation: context.hostIncarnation,
-          admittedAt,
-          ...(pending ? { excludeOpening: pending } : {}),
-          assertCurrent: (teamId) => {
-            context.options.assertWriter();
-            context.assertAvailable(teamId);
-            if (context.isSealed()) throw new TeamLaunchError('hold', 'sealed');
-          },
-          assertRosterEditable: (teamId, members) =>
-            context.assertRosterEditable(teamId, members, pending),
-          trackOpening: (child) =>
-            context.trackOpening(child, {
-              teamId: input.teamId,
-              operation: `live-roster.${input.conversation.phase}.prepare`,
-            }),
-          onProgress: () => context.kick(),
-        },
-        input
-      );
+      return executeLiveRosterMembership(liveRosterOptions(input, admittedAt, () => pending), input);
     };
     if (input.conversation.phase === 'read') return run();
     pending = context.trackOpening(run, {
@@ -674,6 +685,7 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
   }
   return {
     executeLiveRoster,
+    admitsLiveRoster,
     executeMemberAction,
     executeLaunch,
     captureLaunchModelProbe,

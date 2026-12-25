@@ -591,6 +591,7 @@ export type BackendOperationResult =
         | 'conflict'
         | 'forbidden'
         | 'hold'
+        | 'stop-required'
         | 'busy'
         | 'unavailable'
         | 'budget-blocked'

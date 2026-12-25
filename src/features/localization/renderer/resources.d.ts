@@ -4744,7 +4744,6 @@ export default interface Resources {
         "forbidden": "You don't have permission to change this team.",
         "generic": "The team could not apply this change. Try again, or stop the team first.",
         "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
-        "holdRejected": "The team can't take this change while it is running. Stop the team, make the change, then launch it again.",
         "invalid": "These changes are not valid for this team. Check the teammates and try again.",
         "invalidResult": "The team service sent an unexpected response.",
         "notApplied": "Nothing was changed.",
@@ -4753,6 +4752,7 @@ export default interface Resources {
         "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
         "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
         "shuttingDown": "The app is shutting down.",
+        "stopRequired": "The team can't take this change while it is running. Stop the team, make the change, then launch it again.",
         "unavailable": "The team service is not available right now. Try again in a moment.",
         "unsupported": "This change is not supported for this team yet."
       },

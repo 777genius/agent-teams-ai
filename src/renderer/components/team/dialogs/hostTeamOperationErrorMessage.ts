@@ -8,6 +8,7 @@ type TeamTranslator = TFunction<TranslationNamespace, undefined>;
 /** The text that explains a refused Host team operation, by the code the Host sent. */
 const HOST_TEAM_OPERATION_ERROR_KEYS = {
   hold: 'editTeam.hostErrors.hold',
+  'stop-required': 'editTeam.hostErrors.stopRequired',
   held: 'editTeam.hostErrors.hold',
   conflict: 'editTeam.hostErrors.conflict',
   invalid: 'editTeam.hostErrors.invalid',
@@ -47,12 +48,9 @@ export function describeHostTeamOperationError(
   overrides?: Readonly<Record<string, string>>
 ): string | null {
   if (!(error instanceof HostTeamOperationError)) return null;
-  // A hold the Host refused outright (running team, full launch history) needs a stop, not a wait.
   const key =
-    (error.code === 'hold' || error.code === 'held') && error.outcome === 'rejected'
-      ? 'editTeam.hostErrors.holdRejected'
-      : ((HOST_TEAM_OPERATION_ERROR_KEYS as Record<string, string | undefined>)[error.code] ??
-        'editTeam.hostErrors.generic');
+    (HOST_TEAM_OPERATION_ERROR_KEYS as Record<string, string | undefined>)[error.code] ??
+    'editTeam.hostErrors.generic';
   const text = overrides?.[error.code] ?? t(key as 'editTeam.hostErrors.generic');
   if (SELF_DESCRIBING_CODES.has(error.code)) return text;
   if (error.outcome === 'unknown') return `${text} ${t('editTeam.hostErrors.outcomeUnknown')}`;
