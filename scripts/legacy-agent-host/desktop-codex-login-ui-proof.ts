@@ -61,7 +61,8 @@ export async function runDesktopCodexLoginUiProof(
   await ui.click('button[aria-label="More actions"]', 'open existing More menu');
   await ui.click('button', 'open existing Settings', 'Settings');
   await ui.click('[data-testid="settings-nav-providers"]', 'open existing Providers settings');
-  const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-codex"]';
+  // Manage is disabled while the provider status loads; a click on it is a silent no-op, so wait for it enabled.
+  const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-codex"]:enabled';
   const dialogButtons = '[role="dialog"] button';
   const openManage = async () => {
     await ui.scrollTo(manage, 'show original Codex Manage action');
