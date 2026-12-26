@@ -214,8 +214,7 @@ export function useHostTeamResume(input: {
       backend: api.agentBackend,
       teamName: input.teamName,
       projectPath: input.projectPath,
-      current: () =>
-        detached ? launchContextKey(useStore.getState()) === context : current(),
+      current: () => (detached ? launchContextKey(useStore.getState()) === context : current()),
       getSavedRequest: (teamName) => api.teams.getSavedRequest(teamName),
     });
     setLoading(true);
@@ -405,7 +404,10 @@ export function useHostTeamResume(input: {
           throw error;
         } finally {
           // The dialog is gone after the handover, so the team page keeps the notice instead.
-          settleCard(keepCardMs, handedOver && unconfirmed ? t(HOST_LAUNCH_UNCONFIRMED) : undefined);
+          settleCard(
+            keepCardMs,
+            handedOver && unconfirmed ? t(HOST_LAUNCH_UNCONFIRMED) : undefined
+          );
           if (busy.current === controller) busy.current = null;
           if (active.current()) {
             setLoading(false);

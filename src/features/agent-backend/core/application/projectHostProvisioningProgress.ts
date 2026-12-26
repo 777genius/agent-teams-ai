@@ -59,21 +59,22 @@ export function projectHostProvisioningProgress(
   const ready = launch.status === 'ready' && allReady;
   if (launch.status === 'ready' && !allReady) throw new Error('Invalid Host aggregate readiness');
   // One unobservable member never hides the progress of the members that are still starting.
-  const state: TeamProvisioningProgress['state'] = unknown && !pending
-    ? 'disconnected'
-    : stopped
+  const state: TeamProvisioningProgress['state'] =
+    unknown && !pending
       ? 'disconnected'
-      : partialStop
-        ? 'assembling'
-        : readyWithFailures
-          ? 'ready'
-          : failed.length && !pending
-            ? 'failed'
-            : ready
-              ? 'ready'
-              : human
-                ? 'verifying'
-                : 'assembling';
+      : stopped
+        ? 'disconnected'
+        : partialStop
+          ? 'assembling'
+          : readyWithFailures
+            ? 'ready'
+            : failed.length && !pending
+              ? 'failed'
+              : ready
+                ? 'ready'
+                : human
+                  ? 'verifying'
+                  : 'assembling';
   const message = unknown
     ? 'Some team members have unavailable runtime observations.'
     : stopped
@@ -135,6 +136,8 @@ export function projectHostProvisioningProgress(
     ...(unknown || human || partialFailure || partialStop || readyWithFailures
       ? { messageSeverity: 'warning' as const }
       : {}),
-    ...(partialFailure || readyWithFailures ? { warnings: ['Some team members failed to start.'] } : {}),
+    ...(partialFailure || readyWithFailures
+      ? { warnings: ['Some team members failed to start.'] }
+      : {}),
   };
 }

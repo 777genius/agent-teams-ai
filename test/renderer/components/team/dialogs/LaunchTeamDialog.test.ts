@@ -2102,7 +2102,10 @@ describe('LaunchTeamDialog', () => {
             await settle();
             // The closed dialog's launch still finishes its own status read, outside the new dialog.
             expect(statusReads()).toBe(readsBefore + 1);
-            expect(settleResumeCard).toHaveBeenCalledWith(0, expect.stringContaining('still starting'));
+            expect(settleResumeCard).toHaveBeenCalledWith(
+              0,
+              expect.stringContaining('still starting')
+            );
             expect(host.textContent).not.toContain('TEST obsolete Restore transport rejection');
             expect(plan()).toBe('resume');
             expect(onClose).toHaveBeenCalledTimes(1);
@@ -2114,7 +2117,10 @@ describe('LaunchTeamDialog', () => {
           } else {
             // The restore was sent, so the team page keeps the unconfirmed notice, not the dialog.
             expect(onClose).toHaveBeenCalledTimes(1);
-            expect(settleResumeCard).toHaveBeenCalledWith(0, expect.stringContaining('still starting'));
+            expect(settleResumeCard).toHaveBeenCalledWith(
+              0,
+              expect.stringContaining('still starting')
+            );
             const freshChecks = vi.mocked(runProviderPrepareDiagnostics).mock.calls.length;
             await act(async () => {
               render();

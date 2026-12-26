@@ -81,7 +81,12 @@ describe('pending provisioning run', () => {
       statuses: {
         alice: { status: 'online', launchState: 'confirmed_alive', updatedAt },
         bob: { status: 'offline', launchState: 'stopped', updatedAt },
-        carol: { status: 'error', launchState: 'failed_to_start', error: 'runtime-lost', updatedAt },
+        carol: {
+          status: 'error',
+          launchState: 'failed_to_start',
+          error: 'runtime-lost',
+          updatedAt,
+        },
       },
     };
     beginHostResumeHold('TEST-team', undefined, 'TEST-run');
