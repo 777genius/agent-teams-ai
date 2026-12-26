@@ -12,6 +12,7 @@ import {
   selectTeamIsAliveForName,
   selectTeamMemberSnapshotsForName,
 } from '@renderer/store/slices/teamSlice';
+import { isPendingProvisioningRunId } from '@renderer/store/team/pendingProvisioningRun';
 import { captureTeamLocalStateEpoch } from '@renderer/store/team/teamLocalStateEpoch';
 import { captureContextScopedRequestEpoch } from '@renderer/store/utils/contextScopedRequestEpoch';
 import { buildTeamMemberLaunchDiagnosticsPayloads } from '@renderer/utils/memberLaunchDiagnostics';
@@ -64,8 +65,10 @@ export function useTeamProvisioningPresentation(
           if (
             !progress ||
             progress.teamName !== teamName ||
-            parseHostTeamRunId(progress.runId).handleId !==
-              parseHostTeamSelectionKey(executionTeamName)
+            // The card shown from the click names no run yet; it belongs to the logical team.
+            (!isPendingProvisioningRunId(progress.runId) &&
+              parseHostTeamRunId(progress.runId).handleId !==
+                parseHostTeamSelectionKey(executionTeamName))
           )
             progress = null;
         } catch {

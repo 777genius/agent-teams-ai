@@ -49,21 +49,31 @@ export function projectHostProvisioningProgress(
         member.status === 'skipped' ||
         (member.status === 'ready' && member.usable && member.nativeReady)
     );
+  const leadId = view.members.find((member) => member.role === 'lead')?.memberId;
+  // A usable lead makes the launch finished with teammate errors, not a failed team.
+  const leadUsable = members.some(
+    (member) => member.memberId === leadId && member.usable && member.nativeReady
+  );
+  const readyWithFailures = failed.length > 0 && !pending && !unknown && leadUsable;
   const ready = launch.status === 'ready' && allReady;
   if (launch.status === 'ready' && !allReady) throw new Error('Invalid Host aggregate readiness');
-  const state: TeamProvisioningProgress['state'] = unknown
-    ? 'disconnected'
-    : stopped
+  // One unobservable member never hides the progress of the members that are still starting.
+  const state: TeamProvisioningProgress['state'] =
+    unknown && !pending
       ? 'disconnected'
-      : partialStop
-        ? 'assembling'
-        : failed.length && !pending
-          ? 'failed'
-          : ready
-            ? 'ready'
-            : human
-              ? 'verifying'
-              : 'assembling';
+      : // Nobody is starting any more once some members were stopped and the rest settled.
+        // A team whose lead works is still running, whoever else was stopped.
+        stopped || (partialStop && !leadUsable)
+        ? 'disconnected'
+        : readyWithFailures || partialStop
+          ? 'ready'
+          : failed.length && !pending
+            ? 'failed'
+            : ready
+              ? 'ready'
+              : human
+                ? 'verifying'
+                : 'assembling';
   const message = unknown
     ? 'Some team members have unavailable runtime observations.'
     : stopped
@@ -122,9 +132,11 @@ export function projectHostProvisioningProgress(
     configReady: true,
     launchDiagnostics: diagnostics,
     ...(state === 'failed' ? { error: message, messageSeverity: 'error' as const } : {}),
-    ...(unknown || human || partialFailure || partialStop
+    ...(unknown || human || partialFailure || (partialStop && !leadUsable) || readyWithFailures
       ? { messageSeverity: 'warning' as const }
       : {}),
-    ...(partialFailure ? { warnings: ['Some team members failed to start.'] } : {}),
+    ...(partialFailure || readyWithFailures
+      ? { warnings: ['Some team members failed to start.'] }
+      : {}),
   };
 }

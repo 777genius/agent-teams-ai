@@ -1,3 +1,4 @@
+import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { captureHostProjectFamily, readHostProjectContext } from '@features/agent-backend/renderer';
 import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
@@ -28,8 +29,35 @@ export interface HostTeamResumeSource {
 /** No restorable launch history exists: the ordinary launch path applies. */
 export class HostTeamResumeUnavailable extends Error {}
 
-/** The original owner definitively refused the prepared map; nothing was allocated. */
+/** The original owner definitively refused the prepared map (by this code); nothing was allocated. */
 export class HostTeamResumeRefused extends Error {}
+
+/** The first member the owner did not restore; nobody after it was requested. */
+export interface HostResumeMemberFailure {
+  member: string;
+  /** The owner's refusal code, or `timeout` when it never answered. */
+  code: string;
+}
+
+class HostAnswerTimeout extends Error {}
+
+/** The owner starts a member within one readiness epoch; a longer silence is no longer a launch. */
+async function answeredInTime<T>(answer: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      answer,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new HostAnswerTimeout('The team service did not answer in time.')),
+          READINESS_EPOCH_MAX_MS
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Owner reasons that clear once the stopping agents release their custody. */
 const TRANSIENT_CHECKPOINT_REASONS: ReadonlySet<BackendCheckpointAvailabilityReason> = new Set([
@@ -67,33 +95,76 @@ export function latestHostCheckpointContinuation(
   return unavailable ? { kind: 'unavailable' } : { kind: 'resume', selections };
 }
 
-export function pendingHostResume(
-  rows: BackendLaunchRestorations
-): BackendResumePreparation | undefined {
-  return rows.preparations.find((preparation) =>
-    preparation.members.some(
-      (member) =>
-        !member.refused &&
-        !rows.restorations.some(
-          (row) =>
-            row.commandId === member.commandId &&
-            row.memberId === member.memberId &&
-            row.reference === member.reference &&
-            row.sourceGeneration === member.sourceGeneration &&
-            row.phase === 'closed' &&
-            row.custody === 'released' &&
-            !row.attached
-        )
+type ResumePreparationMember = BackendResumePreparation['members'][number];
+
+/** The restored session ended, or the owner reports that it failed without ever opening. */
+function isSettledRestoration(
+  row: BackendLaunchRestorations['restorations'][number],
+  launch: BackendLaunchSnapshot
+): boolean {
+  return (
+    row.custody === 'released' &&
+    !row.attached &&
+    (row.phase === 'closed' ||
+      launch.members.some(
+        (member) =>
+          member.memberId === row.memberId &&
+          member.generation === row.selectedGeneration &&
+          member.status === 'failed' &&
+          member.noAllocation
+      ))
+  );
+}
+
+function isSettledMember(
+  member: ResumePreparationMember,
+  rows: BackendLaunchRestorations,
+  launch: BackendLaunchSnapshot
+): boolean {
+  return (
+    Boolean(member.refused) ||
+    rows.restorations.some(
+      (row) =>
+        row.commandId === member.commandId &&
+        row.memberId === member.memberId &&
+        row.reference === member.reference &&
+        row.sourceGeneration === member.sourceGeneration &&
+        isSettledRestoration(row, launch)
     )
   );
 }
 
-export function hasUnresolvedHostResume(rows: BackendLaunchRestorations): boolean {
+export function pendingHostResume(
+  rows: BackendLaunchRestorations,
+  launch: BackendLaunchSnapshot
+): BackendResumePreparation | undefined {
+  return rows.preparations.find((preparation) =>
+    preparation.members.some((member) => !isSettledMember(member, rows, launch))
+  );
+}
+
+export function hasUnresolvedHostResume(
+  rows: BackendLaunchRestorations,
+  launch: BackendLaunchSnapshot
+): boolean {
   return (
-    Boolean(pendingHostResume(rows)) ||
-    rows.restorations.some(
-      (row) => row.phase !== 'closed' || row.custody !== 'released' || row.attached
-    )
+    Boolean(pendingHostResume(rows, launch)) ||
+    rows.restorations.some((row) => !isSettledRestoration(row, launch))
+  );
+}
+
+/**
+ * Every restored member has ended while others were never requested (the app closed, or an earlier
+ * member failed). Only a Stop makes the owner release the rest, so that a new launch is admitted.
+ */
+export function isInterruptedHostResume(
+  rows: BackendLaunchRestorations,
+  launch: BackendLaunchSnapshot
+): boolean {
+  const members = pendingHostResume(rows, launch)?.members ?? [];
+  return (
+    members.some((member) => member.requested) &&
+    members.every((member) => !member.requested || isSettledMember(member, rows, launch))
   );
 }
 
@@ -215,7 +286,7 @@ export function createHostTeamResume(input: {
       throw new Error('Original launch or member generation changed. Refresh its status.');
   }
   function originalPreparation(source: HostTeamResumeSource, rows: BackendLaunchRestorations) {
-    const original = intent ?? pendingHostResume(source.restorations);
+    const original = intent ?? pendingHostResume(source.restorations, source.configuration.launch);
     return (
       original &&
       rows.preparations.find(
@@ -431,7 +502,7 @@ export function createHostTeamResume(input: {
     for (const member of configuration.launch.members) {
       if (member.status === 'skipped') continue;
       if (!member.generation) {
-        if (!hasUnresolvedHostResume(source.restorations))
+        if (!hasUnresolvedHostResume(source.restorations, configuration.launch))
           throw new HostTeamResumeUnavailable('No started agent checkpoint exists.');
         throw new Error('Saved team state status unavailable. Reopen launch to check it.');
       }
@@ -465,10 +536,17 @@ export function createHostTeamResume(input: {
     await assertSource(source, source.restorations);
     return source;
   }
-  /** Continues the prepared map if one exists, otherwise each member's latest checkpoint. */
-  async function submit(source: HostTeamResumeSource) {
+  /**
+   * Continues the prepared map if one exists, otherwise each member's latest checkpoint.
+   * `onDispatch` runs before the first restore: from there the owner reports the launch itself.
+   */
+  async function submit(
+    source: HostTeamResumeSource,
+    onDispatch?: () => void
+  ): Promise<Awaited<ReturnType<typeof progress>> & { memberFailure?: HostResumeMemberFailure }> {
     const observed = await query(source);
-    const pending = pendingHostResume(observed);
+    const { launch } = source.configuration;
+    const pending = pendingHostResume(observed, launch);
     // A requested command alone is not an acknowledged restore. Keep its whole
     // prepared map query-only until the original owner positively observes it.
     if (
@@ -492,7 +570,7 @@ export function createHostTeamResume(input: {
       return progress(source, observed);
     if (pending && pending.members.every((member) => member.requested || member.refused))
       return progress(source, observed);
-    if (!pending && hasUnresolvedHostResume(observed)) return progress(source, observed);
+    if (!pending && hasUnresolvedHostResume(observed, launch)) return progress(source, observed);
     await assertSource(source, observed);
     const continuation = latestHostCheckpointContinuation(source);
     const selections = pending
@@ -533,6 +611,9 @@ export function createHostTeamResume(input: {
         savedSignature(source.savedRequest),
         choices,
       ])}`;
+      // The owner already refused exactly this map; preparing it again could only repeat that.
+      if (observed.preparations.some((preparation) => preparation.resumeId === resumeId))
+        throw new HostTeamResumeRefused('refused');
       const members = [];
       for (const choice of choices)
         members.push({ ...choice, commandId: `restore-${await digest([resumeId, choice])}` });
@@ -561,18 +642,18 @@ export function createHostTeamResume(input: {
     let preparation: BackendResumePreparation;
     try {
       assertCurrent();
-      const result = await input.backend.invoke({
-        handle: source.handle,
-        commandId: captured.resumeId,
-        operation: 'team.launch.resume.prepare',
-        payload: captured,
-      });
+      const result = await answeredInTime(
+        input.backend.invoke({
+          handle: source.handle,
+          commandId: captured.resumeId,
+          operation: 'team.launch.resume.prepare',
+          payload: captured,
+        })
+      );
       assertCurrent();
       if (!result.ok) {
         if (result.outcome === 'unknown') return progress(source, await query(source));
-        throw new HostTeamResumeRefused(
-          `Saved team state could not be restored (${result.code}). Launch again to start the team without it.`
-        );
+        throw new HostTeamResumeRefused(result.code);
       }
       if (
         !result.value ||
@@ -597,7 +678,7 @@ export function createHostTeamResume(input: {
       return progress(source, await query(source));
     }
     await assertSource(source, observed);
-    let halted = false;
+    let memberFailure: HostResumeMemberFailure | undefined;
     for (const member of captured.members) {
       const preparedMember = preparation.members.find((row) => row.memberId === member.memberId);
       if (!preparedMember)
@@ -605,19 +686,26 @@ export function createHostTeamResume(input: {
       if (preparedMember.requested || preparedMember.refused) continue;
       await source.assertExecution?.();
       assertCurrent();
+      if (!requested.size) onDispatch?.();
       requested.add(member.memberId);
+      const failedWith = (code: string): HostResumeMemberFailure => ({
+        member: source.members.find((row) => row.memberId === member.memberId)!.label,
+        code,
+      });
       try {
-        const result = await input.backend.invoke({
-          handle: source.handle,
-          commandId: member.commandId,
-          operation: 'runtime.restore',
-          payload: {
-            memberId: member.memberId,
-            reference: member.reference,
-            expectedGeneration: member.sourceGeneration,
-            resumeId: captured.resumeId,
-          },
-        });
+        const result = await answeredInTime(
+          input.backend.invoke({
+            handle: source.handle,
+            commandId: member.commandId,
+            operation: 'runtime.restore',
+            payload: {
+              memberId: member.memberId,
+              reference: member.reference,
+              expectedGeneration: member.sourceGeneration,
+              resumeId: captured.resumeId,
+            },
+          })
+        );
         assertCurrent();
         if (
           !result.ok ||
@@ -627,16 +715,35 @@ export function createHostTeamResume(input: {
           result.value.generation === member.sourceGeneration
         ) {
           // An UNKNOWN outcome may still be starting; only a definite refusal halts the resume.
-          halted = result.ok || result.outcome !== 'unknown';
+          if (result.ok) memberFailure = failedWith('invalid-result');
+          else if (result.outcome !== 'unknown') memberFailure = failedWith(result.code);
           break;
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof HostAnswerTimeout) memberFailure = failedWith('timeout');
         // Partial or UNKNOWN dispatch freezes the whole prepared map. Missing
         // members remain visible through owner reads and are never dispatched here again.
         break;
       }
     }
-    return progress(source, await query(source), halted);
+    if (!memberFailure) return progress(source, await query(source));
+    try {
+      const settled = await answeredInTime(
+        query(source).then((rows) => progress(source, rows, true))
+      );
+      return { ...settled, memberFailure };
+    } catch {
+      assertCurrent();
+      // The reason is known even when the owner's status is not.
+      return {
+        restorations: observed,
+        ready: false,
+        failed: true,
+        accepted: false,
+        queryOnly: true as const,
+        memberFailure,
+      };
+    }
   }
   return {
     read,

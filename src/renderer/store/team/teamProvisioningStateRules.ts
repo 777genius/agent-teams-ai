@@ -47,14 +47,17 @@ export function shouldIgnoreProvisioningProgressRegression(
 
 /**
  * A Host run keeps its id while a member is retried, so a failed run can legitimately become ready
- * or assemble again. Only progress observed strictly later may do that; an older one never can.
+ * or assemble again, and so can one that finished with member errors. Only progress observed
+ * strictly later may do that; an older one never can.
  */
 export function shouldIgnoreProgressRegression(
   existing: TeamProvisioningProgress,
   next: TeamProvisioningProgress
 ): boolean {
   if (
-    (existing.state === 'failed' || existing.state === 'disconnected') &&
+    (existing.state === 'failed' ||
+      existing.state === 'disconnected' ||
+      (existing.state === 'ready' && existing.messageSeverity === 'warning')) &&
     next.state !== existing.state &&
     isHostTeamRunId(next.runId) &&
     Date.parse(next.updatedAt) > Date.parse(existing.updatedAt)

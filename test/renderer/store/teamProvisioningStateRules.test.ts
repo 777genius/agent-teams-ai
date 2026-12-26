@@ -83,6 +83,17 @@ describe('a retried Host run that keeps its id', () => {
       false
     );
     expect(shouldIgnoreProgressRegression(progress('failed', 5), progress('ready', 6))).toBe(false);
+    // Retrying a member of a launch that finished with errors starts it again; a clean one is final.
+    const withErrors = { ...progress('ready', 5), messageSeverity: 'warning' as const };
+    expect(shouldIgnoreProgressRegression(withErrors, progress('assembling', 6))).toBe(false);
+    expect(shouldIgnoreProgressRegression(withErrors, progress('assembling', 4))).toBe(true);
+    expect(shouldIgnoreProgressRegression(progress('ready', 5), progress('assembling', 6))).toBe(
+      true
+    );
+    // A member may fail after others were stopped.
+    expect(shouldIgnoreProgressRegression(progress('disconnected', 5), progress('failed', 6))).toBe(
+      false
+    );
   });
 
   it('never lets older or equal progress replace a failure, nor a failure replace ready', () => {

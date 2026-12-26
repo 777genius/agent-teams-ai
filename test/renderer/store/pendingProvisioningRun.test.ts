@@ -1,3 +1,4 @@
+import { hostTeamRunId, hostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -5,10 +6,13 @@ import {
   beginHostResumeHold,
   endHostResumeHold,
   holdFailedResumeProgress,
+  presentResumingMembers,
+  stopHostResume,
+  stopHostResumeRun,
   removePendingProvisioningRun,
 } from '../../../src/renderer/store/team/pendingProvisioningRun';
 
-import type { TeamProvisioningProgress } from '@shared/types';
+import type { MemberSpawnStatusesSnapshot, TeamProvisioningProgress } from '@shared/types';
 
 const progress = (state: TeamProvisioningProgress['state']): TeamProvisioningProgress => ({
   runId: 'TEST-run',
@@ -63,13 +67,70 @@ describe('pending provisioning run', () => {
 
   it('holds failures of a resume in flight and gives back only one that still stands', () => {
     expect(holdFailedResumeProgress(progress('failed'))).toBe(false);
-    beginHostResumeHold('TEST-team');
+    const first = beginHostResumeHold('TEST-team');
     expect(holdFailedResumeProgress(progress('failed'))).toBe(true);
     expect(holdFailedResumeProgress(progress('assembling'))).toBe(false);
-    expect(endHostResumeHold('TEST-team')).toEqual({ runId: 'TEST-run' });
-    beginHostResumeHold('TEST-team');
+    endHostResumeHold(first);
+    expect(first).toMatchObject({ runId: 'TEST-run', held: undefined });
+    const second = beginHostResumeHold('TEST-team');
     expect(holdFailedResumeProgress(progress('failed'))).toBe(true);
-    expect(endHostResumeHold('TEST-team').held?.state).toBe('failed');
+    endHostResumeHold(second);
+    expect(second.held?.state).toBe('failed');
     expect(holdFailedResumeProgress(progress('failed'))).toBe(false);
+  });
+
+  it('shows members a resume has not brought back yet as starting until it ends', () => {
+    const updatedAt = '2026-12-25T10:00:01.000Z';
+    const snapshot: MemberSpawnStatusesSnapshot = {
+      runId: 'TEST-run',
+      statuses: {
+        alice: { status: 'online', launchState: 'confirmed_alive', updatedAt },
+        bob: { status: 'offline', launchState: 'stopped', updatedAt },
+        carol: {
+          status: 'error',
+          launchState: 'failed_to_start',
+          error: 'runtime-lost',
+          updatedAt,
+        },
+      },
+    };
+    const hold = beginHostResumeHold('TEST-team', undefined, 'TEST-run');
+    const shown = presentResumingMembers('TEST-team', snapshot).statuses;
+    expect(shown.alice).toBe(snapshot.statuses.alice);
+    expect([shown.bob, shown.carol]).toEqual([
+      { status: 'spawning', launchState: 'starting', updatedAt },
+      { status: 'spawning', launchState: 'starting', updatedAt },
+    ]);
+    endHostResumeHold(hold);
+    expect(presentResumingMembers('TEST-team', snapshot)).toBe(snapshot);
+  });
+
+  it('never revives a stopped resume that is still running while a newer one begins and ends', () => {
+    const stopped = beginHostResumeHold('TEST-team', undefined, 'TEST-run');
+    stopHostResume('TEST-team');
+    expect(stopped.stopped).toBe(true);
+    const newer = beginHostResumeHold('TEST-team', undefined, 'TEST-run');
+    expect([stopped.stopped, newer.stopped]).toEqual([true, false]);
+    // The old one ending does not end the newer one, nor the other way round.
+    endHostResumeHold(stopped);
+    expect(holdFailedResumeProgress(progress('failed'))).toBe(true);
+    const third = beginHostResumeHold('TEST-team', undefined, 'TEST-run');
+    expect(newer.stopped).toBe(true);
+    endHostResumeHold(third);
+    expect(newer.stopped).toBe(true);
+    endHostResumeHold(newer);
+  });
+
+  it('finds the resume behind a cancelled run or its card', () => {
+    const team = hostTeamSelectionKey('TEST-handle');
+    const run = hostTeamRunId('TEST-handle', 'TEST-launch', 'TEST-roster');
+    const byRun = beginHostResumeHold(team, undefined, run);
+    expect(stopHostResumeRun(run)).toBe(run);
+    expect(byRun.stopped).toBe(true);
+    endHostResumeHold(byRun);
+    const byCard = beginHostResumeHold(team, undefined, run);
+    expect(stopHostResumeRun(`pending:${team}:resume-1`)).toBe(run);
+    expect(byCard.stopped).toBe(true);
+    endHostResumeHold(byCard);
   });
 });

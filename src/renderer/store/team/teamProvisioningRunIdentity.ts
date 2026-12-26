@@ -42,6 +42,17 @@ export function addIgnoredTeamRun(
   };
 }
 
+/** Accepts one run of the team again; its other ignored runs stay ignored. */
+export function restoreIgnoredTeamRun(
+  ignored: IgnoredTeamRunOwners,
+  runId: string,
+  teamName: string
+): IgnoredTeamRunOwners {
+  if (!isTeamRunIgnored(ignored, runId, teamName)) return ignored;
+  const { [runId]: owners, ...others } = ignored;
+  return { ...others, ...removeIgnoredTeamRunOwner({ [runId]: owners }, teamName) };
+}
+
 export function removeIgnoredTeamRunOwner(
   ignored: IgnoredTeamRunOwners,
   teamName: string

@@ -7,7 +7,7 @@ import {
 } from '@renderer/utils/memberLaunchFailureReasonText';
 import { AlertTriangle } from 'lucide-react';
 
-import { HOST_LAUNCH_PENDING } from './useHostTeamResume';
+import { HOST_LAUNCH_UNCONFIRMED } from './useHostTeamResume';
 
 interface LaunchDialogErrorProps {
   error: string;
@@ -26,7 +26,7 @@ export const LaunchDialogError = ({
   const { t } = useAppTranslation('team');
   const openTeamTab = useStore((s) => s.openTeamTab);
   const unconfirmed =
-    error === TEAM_LAUNCH_UNCONFIRMED_MESSAGE || error === t(HOST_LAUNCH_PENDING.starting);
+    error === TEAM_LAUNCH_UNCONFIRMED_MESSAGE || error === t(HOST_LAUNCH_UNCONFIRMED);
   return (
     <div className="flex items-start gap-2 rounded border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300">
       <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />

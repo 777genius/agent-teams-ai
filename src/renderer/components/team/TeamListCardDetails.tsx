@@ -1,6 +1,9 @@
+import { useStore } from '@renderer/store';
+import { getCurrentProvisioningProgressForTeam } from '@renderer/store/team/teamProvisioningRunIdentity';
 import { normalizePath } from '@renderer/utils/pathNormalize';
 import { getBaseName } from '@renderer/utils/pathUtils';
 import { buildPendingRuntimeSummaryCopy } from '@renderer/utils/teamLaunchSummaryCopy';
+import { withHostLaunchFailure } from '@renderer/utils/teamListStatus';
 import { FolderOpen } from 'lucide-react';
 
 import { getRecentTeamProjects } from './teamProjectSelection';
@@ -20,6 +23,18 @@ export function renderTeamLaunchSummary(
   team: TeamSummary,
   t: ReturnType<typeof useAppTranslation>['t']
 ): React.JSX.Element | null {
+  return <TeamLaunchSummaryLine team={team} t={t} />;
+}
+
+const TeamLaunchSummaryLine = ({
+  team: listed,
+  t,
+}: {
+  team: TeamSummary;
+  t: ReturnType<typeof useAppTranslation>['t'];
+}): React.JSX.Element | null => {
+  const progress = useStore((s) => getCurrentProvisioningProgressForTeam(s, listed.teamName));
+  const team = withHostLaunchFailure(listed, progress);
   return team.teamLaunchState === 'partial_pending' ? (
     <p className="mt-2 text-[11px] text-amber-300">
       {team.runtimeProcessPendingCount && team.runtimeProcessPendingCount > 0
@@ -51,7 +66,7 @@ export function renderTeamLaunchSummary(
         : t('list.partial.skipped')}
     </p>
   ) : null;
-}
+};
 
 export function renderTeamRecentPaths(
   team: TeamSummary,

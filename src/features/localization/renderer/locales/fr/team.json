@@ -1647,7 +1647,13 @@
       "queuedFresh": "On attend l’arrêt, puis on repart de zéro",
       "queueDropped": "Rien n’a été lancé : le lancement est passé de la reprise de la conversation à un départ de zéro. Lisez la note ci-dessus et relancez.",
       "changed": "Rien n'a été démarré car l'état du lancement a changé. Lisez la note ci-dessus et relancez.",
-      "inProgress": "Le lancement est déjà en cours. Attendez sa fin ou annulez-le."
+      "inProgress": "Le lancement est déjà en cours. Attendez sa fin ou annulez-le.",
+      "memberHold": "{{member}} n’a pas démarré : l’équipe est occupée par une autre opération. Patientez un instant, puis relancez.",
+      "memberConflict": "{{member}} n’a pas démarré : son état enregistré a changé entre-temps. Relancez.",
+      "memberRefused": "{{member}} n’a pas démarré : le service d’équipe a refusé la restauration. Relancez.",
+      "memberTimeout": "{{member}} n’a pas démarré : le service d’équipe n’a pas répondu à temps. Relancez pour vérifier l’équipe.",
+      "interrupted": "Le lancement précédent a été interrompu et l’équipe n’est pas encore libérée. Rien n’a été lancé. Arrêtez l’équipe, puis relancez.",
+      "refused": "La conversation précédente n’a pas pu être restaurée. Relancez pour démarrer l’équipe sans elle."
     }
   },
   "teamImport": {

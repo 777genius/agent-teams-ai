@@ -1647,7 +1647,13 @@
       "queuedFresh": "Chờ dừng xong rồi bắt đầu lại",
       "queueDropped": "Chưa có gì được chạy: việc chạy đã đổi từ tiếp tục cuộc trò chuyện sang bắt đầu lại. Xem ghi chú ở trên và chạy lại.",
       "changed": "Chưa có gì được khởi chạy vì trạng thái khởi chạy đã thay đổi. Xem ghi chú ở trên rồi khởi chạy lại.",
-      "inProgress": "Việc khởi chạy đang diễn ra. Hãy chờ hoàn tất hoặc hủy."
+      "inProgress": "Việc khởi chạy đang diễn ra. Hãy chờ hoàn tất hoặc hủy.",
+      "memberHold": "{{member}} chưa khởi động: nhóm đang bận thao tác khác. Hãy đợi một lát rồi khởi chạy lại.",
+      "memberConflict": "{{member}} chưa khởi động: trạng thái đã lưu đã thay đổi trong lúc đó. Hãy khởi chạy lại.",
+      "memberRefused": "{{member}} chưa khởi động: dịch vụ nhóm từ chối khôi phục. Hãy khởi chạy lại.",
+      "memberTimeout": "{{member}} chưa khởi động: dịch vụ nhóm không phản hồi kịp thời. Hãy khởi chạy lại để kiểm tra nhóm.",
+      "interrupted": "Lần khởi chạy trước bị gián đoạn và nhóm chưa được giải phóng. Chưa có gì được khởi động. Hãy dừng nhóm rồi khởi chạy lại.",
+      "refused": "Không thể khôi phục cuộc trò chuyện trước. Hãy khởi chạy lại để bắt đầu nhóm mà không có nó."
     }
   },
   "teamImport": {

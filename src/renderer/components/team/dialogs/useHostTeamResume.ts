@@ -1,20 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import {
+  hostLaunchRunId,
+  hostTeamSelectionKey,
+  isHostTeamSelectionKey,
+} from '@features/agent-backend/contracts';
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import { useStore } from '@renderer/store';
+import { isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
 
 import {
   createHostTeamResume,
   hasUnresolvedHostResume,
   HostTeamResumeRefused,
   HostTeamResumeUnavailable,
+  isInterruptedHostResume,
   latestHostCheckpointContinuation,
   pendingHostResume,
 } from './createHostTeamResume';
 
-import type { HostCheckpointContinuation, HostTeamResumeSource } from './createHostTeamResume';
+import type {
+  HostCheckpointContinuation,
+  HostResumeMemberFailure,
+  HostTeamResumeSource,
+} from './createHostTeamResume';
+import type { HostResumeCard } from '@renderer/store/team/pendingProvisioningRun';
+import type { AppState } from '@renderer/store/types';
 
 /**
  * How Launch proceeds for a stopped Host team. `resume` continues each member's latest saved
@@ -58,15 +70,42 @@ export const HOST_LAUNCH_NOTICES = {
 
 export type HostLaunchNotice = (typeof HOST_LAUNCH_NOTICES)[keyof typeof HOST_LAUNCH_NOTICES];
 
-/** Translation keys (`team` namespace) of a launch that was submitted but is not ready yet. */
-export const HOST_LAUNCH_PENDING = {
-  failed: 'launch.hostResume.membersFailed',
-  starting: 'launch.hostResume.stillStarting',
+/** Translation key (`team` namespace) of a submitted launch the owner has not confirmed yet. */
+export const HOST_LAUNCH_UNCONFIRMED = 'launch.hostResume.stillStarting';
+
+/** Translation keys (`team` namespace) of a click that started nothing. */
+const HOST_LAUNCH_NOT_STARTED = {
   changed: 'launch.hostResume.changed',
   inProgress: 'launch.hostResume.inProgress',
+  interrupted: 'launch.hostResume.interrupted',
+  refused: 'launch.hostResume.refused',
 } as const;
 
-type HostLaunchPending = (typeof HOST_LAUNCH_PENDING)[keyof typeof HOST_LAUNCH_PENDING];
+type HostLaunchClickNotice =
+  | typeof HOST_LAUNCH_UNCONFIRMED
+  | (typeof HOST_LAUNCH_NOT_STARTED)[keyof typeof HOST_LAUNCH_NOT_STARTED];
+
+/** Translation key (`team` namespace) of a resume whose restored members did not come back. */
+const HOST_LAUNCH_MEMBERS_FAILED = 'launch.hostResume.membersFailed';
+
+/** Translation keys (`team` namespace) of the member a resume stopped at, by the owner's code. */
+const HOST_RESUME_MEMBER_FAILURES = {
+  hold: 'launch.hostResume.memberHold',
+  'lead-busy': 'launch.hostResume.memberHold',
+  conflict: 'launch.hostResume.memberConflict',
+  timeout: 'launch.hostResume.memberTimeout',
+} as const;
+
+/** The app context a launch belongs to; a resume in flight stops only when it changes. */
+const launchContextKey = (state: AppState): string =>
+  JSON.stringify([
+    state.activeContextId,
+    state.targetContextId,
+    state.isContextSwitching,
+    state.connectionMode,
+    state.connectedHost,
+    state.appConfig?.general?.claudeRootPath,
+  ]);
 
 /** One short line next to Launch; never a choice. */
 export interface HostTeamLaunchDecision {
@@ -149,16 +188,7 @@ export function useHostTeamResume(input: {
   projectPath?: string;
 }) {
   const { t } = useAppTranslation('team');
-  const context = useStore((state) =>
-    JSON.stringify([
-      state.activeContextId,
-      state.targetContextId,
-      state.isContextSwitching,
-      state.connectionMode,
-      state.connectedHost,
-      state.appConfig?.general?.claudeRootPath,
-    ])
-  );
+  const context = useStore(launchContextKey);
   const visible = input.enabled && isHostTeamSelectionKey(input.teamName);
   const scope = JSON.stringify([input.open, visible, input.teamName, input.projectPath, context]);
   const latestScope = useRef(scope);
@@ -167,6 +197,10 @@ export function useHostTeamResume(input: {
     scope: string;
     controller: ReturnType<typeof createHostTeamResume>;
     current: () => boolean;
+    /** Ties the reads of a submitted resume to its launch card. */
+    attach: (card: HostResumeCard) => void;
+    /** Lets the submitted resume finish after the dialog closed. */
+    detach: () => void;
     source: HostTeamResumeSource;
   } | null>(null);
   const active = observation?.scope === scope ? observation : null;
@@ -207,12 +241,22 @@ export function useHostTeamResume(input: {
     setLoading(false);
     if (!input.open || !visible) return;
     let cancelled = false;
+    let detached = false;
+    let card: HostResumeCard | undefined;
+    const attach = (next: HostResumeCard) => {
+      card = next;
+    };
     const current = () => !cancelled && latestScope.current === scope;
+    const detach = () => {
+      detached = true;
+    };
     const controller = createHostTeamResume({
       backend: api.agentBackend,
       teamName: input.teamName,
       projectPath: input.projectPath,
-      current,
+      current: () =>
+        card?.isCurrent() !== false &&
+        (detached ? launchContextKey(useStore.getState()) === context : current()),
       getSavedRequest: (teamName) => api.teams.getSavedRequest(teamName),
     });
     setLoading(true);
@@ -220,10 +264,11 @@ export function useHostTeamResume(input: {
       .read()
       .then((source) => {
         if (!current()) return;
-        setObservation({ scope, controller, current, source });
-        const prepared = pendingHostResume(source.restorations);
+        setObservation({ scope, controller, current, attach, detach, source });
+        const { launch } = source.configuration;
+        const prepared = pendingHostResume(source.restorations, launch);
         setSubmitted(
-          hasUnresolvedHostResume(source.restorations) &&
+          hasUnresolvedHostResume(source.restorations, launch) &&
             (!prepared || prepared.members.some((member) => member.requested))
         );
       })
@@ -241,10 +286,13 @@ export function useHostTeamResume(input: {
     return () => {
       cancelled = true;
     };
-  }, [scope, input.open, input.teamName, input.projectPath, visible]);
+  }, [scope, context, input.open, input.teamName, input.projectPath, visible]);
 
   const settled = settledScope === scope;
-  const unresolved = Boolean(active && hasUnresolvedHostResume(active.source.restorations));
+  const unresolved = Boolean(
+    active &&
+    hasUnresolvedHostResume(active.source.restorations, active.source.configuration.launch)
+  );
   // An admitted or prepared original map is only ever continued, never replaced by a launch.
   // A definitive refusal persisted nothing, so only then the ordinary launch applies again.
   const refused = refusedScope === scope;
@@ -351,59 +399,125 @@ export function useHostTeamResume(input: {
         hydrated: form.hydrated,
         changed,
       });
-      async function submit(): Promise<{
-        ready: boolean;
-        message: HostLaunchPending | null;
-        accepted?: boolean;
-      }> {
+      /** Resolves to the notice to keep in the dialog, or null when the team page took over. */
+      async function submit(): Promise<HostLaunchClickNotice | null> {
         // A click that cannot start says why; it never ends without a word.
         if (plan !== 'resume' || !active || !active.current())
-          return { ready: false, message: HOST_LAUNCH_PENDING.changed };
+          return HOST_LAUNCH_NOT_STARTED.changed;
         if (loading || busy.current === active.controller)
-          return { ready: false, message: HOST_LAUNCH_PENDING.inProgress };
-        busy.current = active.controller;
+          return HOST_LAUNCH_NOT_STARTED.inProgress;
+        const { controller } = active;
+        let { source } = active;
+        busy.current = controller;
         setLoading(true);
-        // The launch card is there from the click, not from the first owner report seconds later.
-        const settleCard = useStore.getState().beginHostResume(input.teamName);
-        let keepCardMs = 0;
-        try {
-          const result = await active.controller.submit(active.source);
-          // An accepted restore reports its own progress shortly; the card bridges the gap.
-          if (result.ready || result.accepted) keepCardMs = HOST_RESUME_CARD_KEEP_MS;
-          if (!active.current()) return { ready: false, message: HOST_LAUNCH_PENDING.changed };
-          setObservation({
-            ...active,
-            source: { ...active.source, restorations: result.restorations },
-          });
-          if (result.ready) {
-            await useStore.getState().refreshTeamData(input.teamName);
-            if (active.current()) {
-              useStore
-                .getState()
-                .openTeamTab(
-                  input.teamName,
-                  active.source.executionProjectPath ?? active.source.savedRequest.cwd
-                );
-              form.onReady();
+        const release = () => {
+          if (busy.current === controller) busy.current = null;
+          if (active.current()) setLoading(false);
+        };
+        if (isInterruptedHostResume(source.restorations, source.configuration.launch)) {
+          try {
+            let next = await controller.read();
+            // Nobody runs any more, so the Stop only lets the owner admit the next launch. A resume
+            // still going looks the same between two members and must not be stopped.
+            if (
+              isInterruptedHostResume(next.restorations, next.configuration.launch) &&
+              !isTeamProvisioningActive(useStore.getState(), input.teamName)
+            ) {
+              await api.teams.stop(hostTeamSelectionKey(next.handle.handleId));
+              next = await controller.read();
             }
-            return { ready: true, message: null };
+            if (active.current()) setObservation({ ...active, source: next });
+            source = next;
+          } catch (error) {
+            release();
+            throw error;
           }
-          return {
-            ready: false,
-            message: result.failed ? HOST_LAUNCH_PENDING.failed : HOST_LAUNCH_PENDING.starting,
-            accepted: result.accepted,
-          };
+          if (hasUnresolvedHostResume(source.restorations, source.configuration.launch)) {
+            release();
+            return isTeamProvisioningActive(useStore.getState(), input.teamName)
+              ? HOST_LAUNCH_NOT_STARTED.inProgress
+              : HOST_LAUNCH_NOT_STARTED.interrupted;
+          }
+          // The released team continues in this same click, unless the dialog now offers another way.
+          if (
+            !active.current() ||
+            startFreshScope === scope ||
+            changed ||
+            latestHostCheckpointContinuation(source).kind !== 'resume'
+          ) {
+            release();
+            if (active.current()) setSubmitted(false);
+            return HOST_LAUNCH_NOT_STARTED.changed;
+          }
+        }
+        // The launch card is there from the click, not from the first owner report seconds later.
+        const card = useStore
+          .getState()
+          .beginHostResume(
+            input.teamName,
+            hostLaunchRunId(source.handle.handleId, source.configuration.launch)
+          );
+        active.attach(card);
+        let keepCardMs = 0;
+        let unconfirmed = false;
+        let failed = false;
+        let memberFailure: HostResumeMemberFailure | undefined;
+        let handedOver = false;
+        // The team page shows the progress and every member's status or failure from here on.
+        const handOver = () => {
+          if (handedOver || !active.current()) return;
+          handedOver = true;
+          active.detach();
+          useStore
+            .getState()
+            .openTeamTab(input.teamName, source.executionProjectPath ?? source.savedRequest.cwd);
+          form.onReady();
+        };
+        try {
+          const result = await controller.submit(source, handOver);
+          // An accepted restore reports its own progress shortly; the card bridges the gap.
+          memberFailure = result.memberFailure;
+          failed = result.failed && !result.ready;
+          if (!failed && (result.ready || result.accepted)) keepCardMs = HOST_RESUME_CARD_KEEP_MS;
+          if (result.ready || result.accepted || result.failed) handOver();
+          if (result.ready) await useStore.getState().refreshTeamData(input.teamName);
+          unconfirmed = !result.ready && !result.accepted && !result.failed;
+          if (handedOver) return null;
+          if (!active.current()) return HOST_LAUNCH_NOT_STARTED.changed;
+          setObservation({ ...active, source: { ...source, restorations: result.restorations } });
+          return HOST_LAUNCH_UNCONFIRMED;
         } catch (error) {
-          if (!active.current()) return { ready: false, message: HOST_LAUNCH_PENDING.changed };
-          if (error instanceof HostTeamResumeRefused && !active.controller.hasSubmitted())
+          unconfirmed = true;
+          if (handedOver) return null;
+          if (!active.current()) return HOST_LAUNCH_NOT_STARTED.changed;
+          if (error instanceof HostTeamResumeRefused && !controller.hasSubmitted()) {
             setRefusedScope(scope);
+            return HOST_LAUNCH_NOT_STARTED.refused;
+          }
           throw error;
         } finally {
-          settleCard(keepCardMs);
-          if (busy.current === active.controller) busy.current = null;
+          // The dialog is gone after the handover, so the team page keeps the notice instead.
+          card.settle(
+            keepCardMs,
+            handedOver && (failed || unconfirmed)
+              ? {
+                  error: memberFailure
+                    ? t(
+                        HOST_RESUME_MEMBER_FAILURES[
+                          memberFailure.code as keyof typeof HOST_RESUME_MEMBER_FAILURES
+                        ] ?? 'launch.hostResume.memberRefused',
+                        { member: memberFailure.member }
+                      )
+                    : t(failed ? HOST_LAUNCH_MEMBERS_FAILED : HOST_LAUNCH_UNCONFIRMED),
+                  failed,
+                  ...(memberFailure ? { memberName: memberFailure.member } : {}),
+                }
+              : undefined
+          );
+          if (busy.current === controller) busy.current = null;
           if (active.current()) {
             setLoading(false);
-            setSubmitted(active.controller.hasSubmitted());
+            setSubmitted(controller.hasSubmitted());
           }
         }
       }

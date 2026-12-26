@@ -1649,7 +1649,13 @@
       "queuedFresh": "Tunasubiri kusimama, kisha tunaanza upya",
       "queueDropped": "Hakuna kilichoanza: uzinduzi umebadilika kutoka kuendeleza mazungumzo hadi kuanza upya. Soma maelezo hapo juu kisha zindua tena.",
       "changed": "Hakuna kilichoanzishwa kwa sababu hali ya uzinduzi imebadilika. Angalia dokezo hapo juu na uzindue tena.",
-      "inProgress": "Uzinduzi tayari unaendelea. Subiri ukamilike au ughairi."
+      "inProgress": "Uzinduzi tayari unaendelea. Subiri ukamilike au ughairi.",
+      "memberHold": "{{member}} hakuanza: timu inashughulika na operesheni nyingine. Subiri kidogo kisha uzindue tena.",
+      "memberConflict": "{{member}} hakuanza: hali yake iliyohifadhiwa ilibadilika wakati huo. Zindua tena.",
+      "memberRefused": "{{member}} hakuanza: huduma ya timu ilikataa kumrejesha. Zindua tena.",
+      "memberTimeout": "{{member}} hakuanza: huduma ya timu haikujibu kwa wakati. Zindua tena ili kukagua timu.",
+      "interrupted": "Uzinduzi uliopita ulikatizwa na timu bado haijaachiliwa. Hakuna kilichoanzishwa. Simamisha timu, kisha uzindue tena.",
+      "refused": "Mazungumzo ya awali hayakuweza kurejeshwa. Zindua tena ili kuanza timu bila hayo."
     }
   },
   "teamImport": {

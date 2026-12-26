@@ -1647,7 +1647,13 @@
       "queuedFresh": "Czekamy na zatrzymanie i zaczynamy od nowa",
       "queueDropped": "Nic nie zostało uruchomione: uruchomienie zmieniło się z kontynuacji rozmowy na start od zera. Przeczytaj uwagę powyżej i uruchom ponownie.",
       "changed": "Nic nie zostało uruchomione, bo zmienił się stan uruchamiania. Sprawdź uwagę powyżej i uruchom ponownie.",
-      "inProgress": "Uruchamianie już trwa. Poczekaj na jego zakończenie lub je anuluj."
+      "inProgress": "Uruchamianie już trwa. Poczekaj na jego zakończenie lub je anuluj.",
+      "memberHold": "{{member}} – nie uruchomiono: zespół jest zajęty inną operacją. Poczekaj chwilę i uruchom ponownie.",
+      "memberConflict": "{{member}} – nie uruchomiono: zapisany stan w międzyczasie się zmienił. Uruchom ponownie.",
+      "memberRefused": "{{member}} – nie uruchomiono: usługa zespołu odmówiła przywrócenia. Uruchom ponownie.",
+      "memberTimeout": "{{member}} – nie uruchomiono: usługa zespołu nie odpowiedziała na czas. Uruchom ponownie, aby sprawdzić zespół.",
+      "interrupted": "Poprzednie uruchomienie zostało przerwane, a zespół nie został jeszcze zwolniony. Niczego nie uruchomiono. Zatrzymaj zespół i uruchom ponownie.",
+      "refused": "Nie udało się przywrócić poprzedniej rozmowy. Uruchom ponownie, aby zacząć bez niej."
     }
   },
   "teamImport": {
