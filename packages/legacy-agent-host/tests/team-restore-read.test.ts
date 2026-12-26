@@ -429,16 +429,44 @@ test('a return cannot select another run, checkpoint, source or revision', () =>
   for (const attempt of attempts)
     assert.throws(attempt, (error) => error instanceof TeamLaunchError && ['conflict', 'hold'].includes(error.code));
   assert.equal(JSON.stringify(f.state()), bytes);
-  const plain = fixture();
-  const first = plain.select('TEST-plain');
-  plain.observe(() => {
-    const record = emptySession(first.binding!, 'TEST-profile', 'TEST-host');
+});
+
+test('a plain restore that never opened is replaced by a return only from a released, unattached record', () => {
+  const attempt = (phase: 'closed' | 'held', attached: boolean) => {
+    const plain = fixture();
+    const first = plain.select('TEST-plain');
+    plain.observe(() => {
+      const record = emptySession(first.binding!, 'TEST-profile', 'TEST-host');
+      record.phase = phase;
+      if (phase === 'closed') record.custody = 'released';
+      return { record, attached, nativeReady: false };
+    });
+    const bytes = JSON.stringify(plain.state());
+    const back = () => plain.select('TEST-return', first, 3, undefined, { replaces: first.binding!,
+      member: { restore: { commandId: 'TEST-return', reference: first.restore!.reference,
+        sourceBinding: first.restore!.sourceBinding } } as ExpectedLaunchMember });
+    return { plain, bytes, back };
+  };
+  const released = attempt('closed', false);
+  released.back();
+  assert.equal(released.plain.state().restorations!.length, 2, 'the lost open is replaced by the return');
+  for (const [phase, attached] of [['held', false], ['closed', true]] as const) {
+    const refused = attempt(phase, attached);
+    assert.throws(() => refused.back(), { code: 'hold' });
+    assert.equal(JSON.stringify(refused.plain.state()), refused.bytes);
+  }
+  // A return is never itself replaced: a second loss in a row stays a conflict.
+  const second = attempt('closed', false);
+  const returned = second.back();
+  second.plain.observe(() => {
+    const record = emptySession(returned.binding!, 'TEST-profile', 'TEST-host');
     record.phase = 'closed';
+    record.custody = 'released';
     return { record, attached: false, nativeReady: false };
   });
-  assert.throws(() => plain.select('TEST-return', first, 3, undefined, { replaces: first.binding!,
-    member: { restore: { commandId: 'TEST-return', reference: first.restore!.reference,
-      sourceBinding: first.restore!.sourceBinding } } as ExpectedLaunchMember }), { code: 'conflict' });
+  assert.throws(() => second.plain.select('TEST-return-2', returned, 4, undefined, { replaces: returned.binding!,
+    member: { restore: { commandId: 'TEST-return-2', reference: returned.restore!.reference,
+      sourceBinding: returned.restore!.sourceBinding } } as ExpectedLaunchMember }), { code: 'conflict' });
 });
 
 for (const [name, change] of [
