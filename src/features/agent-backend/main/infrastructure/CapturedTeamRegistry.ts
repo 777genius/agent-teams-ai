@@ -145,6 +145,7 @@ export class CapturedTeamRegistry {
         code: closed(result.code),
         reason: closed(result.reason),
         cause: closed(result.cause),
+        at: Array.isArray(result.at) ? result.at.slice(0, 5).map(closed) : null,
       });
     }
     if (!result || typeof result !== 'object' || Array.isArray(result) || result.ok !== true)
