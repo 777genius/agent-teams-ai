@@ -17,7 +17,8 @@ export function restoreChangesRecipe(row: LaunchRestoration): boolean {
   return row.configuration !== undefined || row.replaces !== undefined;
 }
 
-/** The failed selection which this return undoes: same run, same checkpoint, never itself a return. */
+/** The failed selection which this return undoes (a changed one, or a plain one that never opened):
+ * same run, same checkpoint, never itself a return. */
 export function replacedRestoration(
   rows: readonly LaunchRestoration[],
   row: LaunchRestoration
@@ -30,7 +31,6 @@ export function replacedRestoration(
   if (
     matches.length !== 1 ||
     !failed?.source ||
-    failed.configuration === undefined ||
     failed.replaces !== undefined ||
     failed.member.memberId !== row.member.memberId ||
     failed.member.restore?.reference !== restore?.reference ||
