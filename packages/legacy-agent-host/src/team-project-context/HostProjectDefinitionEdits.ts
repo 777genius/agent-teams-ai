@@ -86,21 +86,25 @@ export class HostProjectDefinitionEdits {
     try { this.options.assertStopped(child); return 'none'; } catch {
       // A running copy keeps the change only when it takes it in place; that is read before any write.
       try { this.options.assertCurrent(); } catch { return 'hold'; } // A closing Host is a wait, not a reason to stop.
-      const leadRestart = input.memberSettingsRelaunch?.targetKind === 'lead';
-      if (membershipChanged ? leadRestart : !leadRestart) return 'stop-required'; // A settings change needs the copy's restart.
+      // A settings change is taken in place only through the restart of the one member it names.
+      const relaunch = input.memberSettingsRelaunch !== undefined;
+      if (membershipChanged ? relaunch : !relaunch) return 'stop-required';
       const admission = this.options.liveMembershipAdmission(
         child.definition.binding.teamId, live.commandId, live.payload, live.remainingMs);
       return admission === 'admit' ? 'none' : admission;
     }
   }
 
-  /** The same lead edit against the running copy's own revision; a stopped copy only saves its settings. */
+  /** The same member edit against the running copy's own revision; a stopped copy only saves its settings. */
   private leadRestart(child: HostedTeam, roster: ReturnType<HostedTeam['connection']['readRoster']>,
     intent: ProjectDefinitionPlan['payload']['memberSettingsRelaunch']): Pick<ProjectDefinitionPlan['payload'], 'memberSettingsRelaunch'> {
-    if (intent?.targetKind !== 'lead') return {};
+    if (!intent) return {};
     try { this.options.assertStopped(child); return {}; } catch { /* The copy is running. */ }
-    const lead = roster.members.find(row => row.role === 'lead')!;
-    return { memberSettingsRelaunch: { ...intent, memberName: lead.name, expectedFingerprint: lead.settingsFingerprint!,
+    // The lead is addressed by its role: its name is the copy's own, not the saved definition's.
+    const target = intent.targetKind === 'lead' ? roster.members.find(row => row.role === 'lead')
+      : roster.members.find(row => row.role !== 'lead' && row.name === intent.memberName);
+    if (!target) throw new TeamOwnerError('conflict'); // Nothing is written for a member the copy lacks.
+    return { memberSettingsRelaunch: { ...intent, memberName: target.name, expectedFingerprint: target.settingsFingerprint!,
       expectedTeamSettingsFingerprint: roster.revision,
       baseline: roster.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })) } };
   }

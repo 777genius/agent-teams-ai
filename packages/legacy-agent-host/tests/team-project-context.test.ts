@@ -386,6 +386,40 @@ for (const outcome of ['published', 'rolled back', 'busy'] as const)
     assert.equal((await f.definitions.execute(target, edit('TEST-lead-again')))?.ok, true, 'the refusal blocks no later edit');
   });
 
+test('a running project copy restarts only the teammate whose settings were edited, at its own revision', async t => {
+  const dispatched: { teamId: string; intent: NonNullable<ReturnType<typeof replaceRosterPayloadSchema.parse>['memberSettingsRelaunch']> }[] = [];
+  const f = projectTeamFixture(t, { liveMembershipAdmission: () => 'admit', async executeLive(input) {
+    const payload = replaceRosterPayloadSchema.parse(input.payload), copy = f.teams.get(input.teamId)!;
+    dispatched.push({ teamId: input.teamId, intent: payload.memberSettingsRelaunch! });
+    f.live.delete(input.teamId); // The fixture owner saves settings only for a stopped team.
+    try { return { ok: true, value: copy.connection.replaceRoster({ ...payload, commandId: input.commandId }) }; }
+    finally { f.live.add(input.teamId); }
+  } });
+  const logical = f.create().record; f.prepare(logical, 'TEST-launch');
+  const target = f.target(logical), child = f.child(logical), source = target.team.connection.readRoster();
+  f.live.add(child.teamId);
+  const alice = source.members.find(row => row.name === 'alice')!;
+  const input = (commandId: string, memberName: string) => ({ teamId: logical.teamId, commandId, method: 'team.roster.replace' as const,
+    payload: { expectedRevision: source.revision, members: [{ name: 'alice', role: 'Researcher' }],
+      memberSettingsRelaunch: { memberName, targetKind: 'member' as const, expectedFingerprint: alice.settingsFingerprint!,
+        expectedTeamSettingsFingerprint: source.revision, model: null, effort: null,
+        baseline: source.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })) } },
+    binding: { ...logical.binding, owner: f.profile.owner }, conversation: { phase: 'capture' as const, remainingMs: 10000 } });
+  await assert.rejects(f.definitions.execute(target, input('TEST-missing', 'nobody')), { code: 'conflict' });
+  assert.deepEqual(dispatched, [], 'an edit naming a member the copy lacks is refused before any effect');
+  assert.deepEqual(target.team.connection.readRoster(), source);
+  const before = f.teams.get(child.teamId)!.connection.readRoster();
+  const response = await f.definitions.execute(target, input('TEST-member', 'alice'));
+  assert.equal(response?.ok, true, JSON.stringify(response));
+  assert.equal(dispatched.length, 1);
+  assert.equal(dispatched[0]!.intent.memberName, 'alice');
+  assert.equal(dispatched[0]!.intent.targetKind, 'member');
+  assert.equal(dispatched[0]!.intent.expectedTeamSettingsFingerprint, before.revision, 'built against the copy revision');
+  assert.equal(dispatched[0]!.intent.expectedFingerprint, before.members.find(row => row.name === 'alice')!.settingsFingerprint);
+  const copy = f.teams.get(child.teamId)!.connection.readRoster();
+  assert.equal(copy.members.find(row => row.name === 'alice')!.settings.role, 'Researcher');
+});
+
 test('a stopped project copy takes an add and a removal without any refusal', async t => {
   const f = projectTeamFixture(t);
   const logical = f.create().record; f.prepare(logical, 'TEST-launch');
