@@ -1,4 +1,5 @@
 {
+  "sponsorsTitle": "赞助商与合作伙伴",
   "nav": {
     "features": "功能",
     "screenshots": "截图",
@@ -19,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "退出全屏",
     "badge": "Agent Teams",
     "downloadNow": "立即下载",
     "ctaPrimary": "下载 {platform} 版",

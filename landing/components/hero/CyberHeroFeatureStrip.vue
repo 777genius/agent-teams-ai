@@ -82,7 +82,7 @@ const reviewerBubbleText = computed(() => {
           {{ reviewerBubbleText }}
         </RobotSpeechBubble>
       </Transition>
-      <div class="cyber-feature-rail__reviewer-card cyber-panel">
+      <div v-if="false" class="cyber-feature-rail__reviewer-card cyber-panel">
         <div class="cyber-feature-rail__reviewer-label">{{ localizedHeroReviewerFeatureCard.label }}</div>
         <ul class="cyber-feature-rail__reviewer-tasks">
           <li v-for="task in localizedHeroReviewerFeatureCard.tasks" :key="task">{{ task }}</li>

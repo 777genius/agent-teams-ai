@@ -19,14 +19,14 @@ const items = computed(() =>
 <template>
   <section id="features" class="features-section section anchor-offset">
     <v-container>
-      <div class="features-section__header">
+      <AnimatedContent class="features-section__header">
         <h2 class="features-section__title">
           {{ t("features.sectionTitle") }}
         </h2>
         <p class="features-section__subtitle">
           {{ t("features.sectionSubtitle") }}
         </p>
-      </div>
+      </AnimatedContent>
 
       <v-row justify="center">
         <v-col
@@ -36,9 +36,9 @@ const items = computed(() =>
           sm="6"
           lg="4"
         >
-          <div
+          <AnimatedContent
             class="features-section__card-wrap"
-            :style="{ '--delay': `${index * 0.06}s` }"
+            :delay="index * 0.06"
           >
             <FeatureCard
               :title="item.title"
@@ -46,7 +46,7 @@ const items = computed(() =>
               :icon="item.icon"
               :accent="item.accent"
             />
-          </div>
+          </AnimatedContent>
         </v-col>
       </v-row>
     </v-container>
@@ -86,20 +86,7 @@ const items = computed(() =>
 }
 
 .features-section__card-wrap {
-  animation: fadeInUp 0.5s ease both;
-  animation-delay: var(--delay, 0s);
   height: 100%;
-}
-
-@keyframes fadeInUp {
-  from {
-    opacity: 0;
-    transform: translateY(24px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .v-theme--light .features-section__title {

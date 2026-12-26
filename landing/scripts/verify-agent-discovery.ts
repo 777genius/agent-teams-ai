@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { guidePages } from "../data/guidePages.ts";
 import { defaultLocale, getLocalizedPagePath, supportedLocales } from "../data/i18n.ts";
 
 // Inspect the actual static output, not source-only helpers. The same generated
@@ -20,6 +21,8 @@ const docsUrl = (
   process.env.NUXT_PUBLIC_DOCS_SITE_URL ||
   `${landingUrl}/docs/`
 ).replace(/\/?$/, "/");
+const canonicalLandingUrl = (process.env.NUXT_PUBLIC_CANONICAL_SITE_URL || landingUrl).replace(/\/+$/, "");
+const canonicalDocsUrl = (process.env.CANONICAL_DOCS_SITE_URL || docsUrl).replace(/\/?$/, "/");
 const appBase = `/${(process.env.NUXT_APP_BASE_URL || "").replace(/^\/+|\/+$/g, "")}/`.replace(/\/+/g, "/");
 const docsBase = `/${(process.env.VITEPRESS_BASE || `${appBase}docs/`).replace(/^\/+|\/+$/g, "")}/`.replace(/\/+/g, "/");
 
@@ -106,6 +109,11 @@ for (const locale of supportedLocales) {
     assert.equal(typeof title, "string", `${name}: missing localized title copy`);
     assert.equal(typeof description, "string", `${name}: missing localized description copy`);
     verifySocial(html, name, title, description, locale.iso.replaceAll("-", "_"));
+    assert.equal(
+      attr(tags(html, "link").find((tag) => attr(tag, "rel") === "canonical") ?? "", "href"),
+      `${canonicalLandingUrl}${route}`,
+      `${name}: wrong canonical`
+    );
     if (locale.code !== defaultLocale) {
       assert.notEqual(description, english.meta[`${key}Description`], `${name}: default English description`);
     }
@@ -117,6 +125,48 @@ for (const locale of supportedLocales) {
     landingChecked++;
   }
 }
+
+// English-only guides must be indexable, self-canonical and reachable from the
+// home page, sitemap and llms.txt, and must not claim localized versions.
+const homeLinks = new Set(tags(read(join(outDir, "index.html")), "a").map((tag) => attr(tag, "href")));
+const sitemap = read(join(outDir, "sitemap.xml"));
+const landingLlms = read(join(outDir, "llms.txt"));
+const guideTitles = new Set<string>();
+for (const { path } of guidePages) {
+  const html = read(join(outDir, path, "index.html"));
+  const head = html.split("</head>")[0];
+  const title = pageTitle(head, path);
+  const description = metadata(head, "description", path);
+  verifySocial(head, path, title, description, "en_US");
+  assert(title.length <= 60, `${path}: title is longer than 60 characters`);
+  assert(description.length <= 160, `${path}: description is longer than 160 characters`);
+  assert.match(metadata(head, "robots", path), /^index, follow/, `${path}: page is not indexable`);
+  assert.equal(tags(html, "h1").length, 1, `${path}: expected one h1`);
+  const links = tags(head, "link");
+  const canonical = links.filter((tag) => attr(tag, "rel") === "canonical").map((tag) => attr(tag, "href"));
+  assert.deepEqual(canonical, [`${canonicalLandingUrl}${path}`], `${path}: wrong canonical`);
+  assert(!links.some((tag) => attr(tag, "hreflang")), `${path}: unexpected hreflang`);
+  const types = structuredData(html).map((item) => item?.["@type"]).sort();
+  assert.deepEqual(
+    types,
+    ["FAQPage", "Organization", "WebPage", "WebSite"],
+    `${path}: wrong structured data`
+  );
+  assert(sitemap.includes(`<loc>${canonicalLandingUrl}${path}</loc>`), `${path}: missing from sitemap`);
+  assert(landingLlms.includes(`${landingUrl}${path} `), `${path}: missing from llms.txt`);
+  assert(homeLinks.has(`${appBase}${path.slice(1)}`), `${path}: not linked from the home page`);
+  guideTitles.add(title);
+  // Guide links to the docs must resolve on the embedded docs mirror.
+  for (const href of tags(html, "a").map((tag) => attr(tag, "href"))) {
+    if (!href?.startsWith(docsBase)) continue;
+    const file = join(docsDir, href.slice(docsBase.length));
+    assert(
+      [`${file}.html`, join(file, "index.html")].some((candidate) => existsSync(candidate)),
+      `${path}: broken docs link ${href}`
+    );
+  }
+}
+assert.equal(guideTitles.size, guidePages.length, "Guide titles must be unique");
 
 function docsRouteFromHtml(filename: string): string {
   return filename.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
@@ -149,7 +199,7 @@ for (const source of sourcePaths) {
   const file = join(docsDir, name);
   assert(existsSync(file), `Missing generated VitePress page: ${name}`);
   generatedPages.add(name);
-  const expected = new URL(docsRouteFromHtml(name), docsUrl).href;
+  const expected = new URL(docsRouteFromHtml(name), canonicalDocsUrl).href;
   const html = read(file).split("</head>")[0];
   const locale = docsLanguages[name.split("/")[0]] ? name.split("/")[0] : "en";
   const [language, ogLocale] = docsLanguages[locale];
@@ -266,5 +316,5 @@ assert.equal(software.offers?.priceCurrency, "USD");
 assert(software.softwareVersion !== "latest", "Do not publish a fake software version");
 
 console.log(
-  `Agent discovery SSG E2E passed: ${landingChecked} localized landing pages, ${checked} docs HTML pages, ${checkedLinks} docs links, ${checkedLandingPages} landing pages, robots, llms, auth and product JSON-LD`
+  `Agent discovery SSG E2E passed: ${landingChecked} localized landing pages, ${guidePages.length} guides, ${checked} docs HTML pages, ${checkedLinks} docs links, ${checkedLandingPages} landing pages, robots, llms, auth and product JSON-LD`
 );

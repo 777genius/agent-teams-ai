@@ -1,4 +1,5 @@
 {
+  "sponsorsTitle": "Sponsor dan Mitra",
   "nav": {
     "features": "Fitur",
     "screenshots": "Cuplikan layar",
@@ -19,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Keluar dari layar penuh",
     "badge": "Agent Teams",
     "downloadNow": "Unduh Sekarang",
     "ctaPrimary": "Unduh untuk {platform}",

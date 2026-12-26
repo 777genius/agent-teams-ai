@@ -71,11 +71,14 @@ watch(iconMenuOpen, (open) => {
 
 const { trackLanguageSwitch } = useAnalytics();
 
-const onChange = async (value: string | LocaleCode) => {
+const onChange = async (value: string | LocaleCode | null) => {
+  if (!supportedLocales.some((item) => item.code === value)) return;
   const nextLocale = value as LocaleCode;
   iconMenuOpen.value = false;
   trackLanguageSwitch(locale.value as string, nextLocale);
   localeStore.setLocale(nextLocale, true);
+  // Write the actual cookie even if another useCookie ref is stale in this tab.
+  document.cookie = `i18n_redirected=${encodeURIComponent(nextLocale)}; Path=/; Max-Age=${60 * 60 * 24 * 365}; SameSite=Lax`;
   const runtimeI18n = nuxtApp.$i18n as RuntimeI18n | undefined;
   if (runtimeI18n?.setLocale) {
     await runtimeI18n.setLocale(nextLocale);
