@@ -35,11 +35,15 @@ function launchHoldOwnerReason(error: unknown, onUnexpected?: () => void): strin
 /** Names only (class, first stack frame): tells which unclassified exception became the closed `unexpected` hold. */
 function writeUnexpectedLaunchDiagnostic(operation: string, error: unknown): void {
   try {
-    const frame = error instanceof Error
-      ? /\(?([^()\s]+:\d+):\d+\)?$/m.exec(error.stack?.split('\n').slice(1).find(line => !line.includes('node:internal')) ?? '')?.[1] ?? null
+    // File basenames and line numbers of the first frames only (directories would be redacted away), plus a closed code.
+    const frames = error instanceof Error
+      ? (error.stack ?? '').split('\n').slice(1).filter(line => !line.includes('node:internal')).slice(0, 5)
+        .map(line => /([^/\\()\s]+:\d+):\d+\)?$/.exec(line)?.[1] ?? null)
       : null;
     const name = error instanceof Error ? error.constructor.name : typeof error;
-    process.stderr.write(`legacy-agent-host: team-launch-unexpected ${JSON.stringify({ operation, name, frame })}\n`);
+    const code = error instanceof Error && typeof (error as { code?: unknown }).code === 'string'
+      ? String((error as { code: string }).code).slice(0, 40) : null;
+    process.stderr.write(`legacy-agent-host: team-launch-unexpected ${JSON.stringify({ operation, name, code, frames })}\n`);
   } catch { /* A diagnostic never changes the closed result. */ }
 }
 
