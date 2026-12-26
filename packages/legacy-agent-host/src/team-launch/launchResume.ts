@@ -39,6 +39,8 @@ export interface ResumePreparation {
   members: (z.infer<typeof choice> & {
     requested: boolean;
     refused?: 'invalid' | 'conflict' | 'hold';
+    /** The Stop which closed this row; a replayed Stop must not close a later attempt. */
+    stopCommandId?: string;
   })[];
 }
 export interface ResumeJournal {
@@ -47,7 +49,9 @@ export interface ResumeJournal {
   authorized<T>(action: () => T): T;
 }
 const choices = (members: ResumePreparation['members']) =>
-  members.map(({ requested: _requested, refused: _refused, ...member }) => member);
+  members.map(
+    ({ requested: _requested, refused: _refused, stopCommandId: _stop, ...member }) => member
+  );
 const fingerprint = (
   input: Pick<ResumePreparationRequest, 'resumeId' | 'rosterRevision' | 'members'>
 ) => runtimeDigest(input);
@@ -247,5 +251,44 @@ export function refuseResumeMember(
       return;
     member.refused = code;
     journal.write(record);
+  });
+}
+
+/**
+ * An explicit Stop of a member's source generation ends the prepared Resume it belongs to: that
+ * member's rows and every row nobody requested yet are refused, so a restore still in flight or
+ * arriving later is refused at its request or at publication and a later Launch prepares anew.
+ * A row already selected or already requested for another member is left to its own outcome.
+ */
+export function closeResumeOnStop(
+  journal: ResumeJournal,
+  memberId: string,
+  sourceGeneration: string,
+  stopCommandId?: string
+): void {
+  journal.authorized(() => {
+    const record = journal.read(),
+      groups = record.resumePreparations ?? [];
+    if (
+      stopCommandId !== undefined &&
+      groups.some((group) => group.members.some((row) => row.stopCommandId === stopCommandId))
+    )
+      return; // A replayed Stop.
+    const open = (row: ResumePreparation['members'][number]) =>
+      !row.refused && !record.restorations?.some((selected) => selected.commandId === row.commandId);
+    const own = (row: ResumePreparation['members'][number]) =>
+      row.memberId === memberId && row.sourceGeneration === sourceGeneration;
+    let changed = false;
+    for (const group of groups) {
+      if (!group.members.some((row) => own(row) && open(row))) continue;
+      for (const row of group.members) {
+        if (!open(row) || !(own(row) || !row.requested)) continue;
+        row.requested = true;
+        row.refused = 'hold';
+        if (stopCommandId !== undefined) row.stopCommandId = stopCommandId;
+        changed = true;
+      }
+    }
+    if (changed) journal.write(record);
   });
 }

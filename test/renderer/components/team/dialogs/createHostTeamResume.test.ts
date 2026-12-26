@@ -345,6 +345,21 @@ describe('Host team Resume source', () => {
     ).toBe(true);
   });
 
+  it('prepares a fresh map after a Stop closed the previous one for the same selection', async () => {
+    vi.stubGlobal('crypto', webcrypto);
+    const f = fixture();
+    const source = await f.controller.read();
+    // The Host keeps the closed map; resubmitting its resumeId would return it unchanged.
+    await f.controller.submit(source);
+    const closed = f.ledger.preparations[0];
+    f.ledger.restorations.length = 0;
+    for (const member of closed.members) Object.assign(member, { requested: true, refused: 'hold' });
+    const result = await f.controller.submit(await f.controller.read());
+    expect(f.ledger.preparations).toHaveLength(2);
+    expect(f.ledger.preparations[1].resumeId).not.toBe(closed.resumeId);
+    expect(result.ready).toBe(true);
+  });
+
   it('finishes the exact prepared Resume after its technical generation advances the live roster revision', async () => {
     vi.stubGlobal('crypto', webcrypto);
     const f = fixture();

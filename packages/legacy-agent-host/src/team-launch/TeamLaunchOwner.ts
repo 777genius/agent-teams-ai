@@ -51,7 +51,12 @@ import type {
   LaunchReadinessCaptureAdmission,
   LiveReadinessCapture,
 } from './launchReadiness.js';
-import { prepareResume, requestResumeMember, refuseResumeMember } from './launchResume.js';
+import {
+  prepareResume,
+  requestResumeMember,
+  refuseResumeMember,
+  closeResumeOnStop,
+} from './launchResume.js';
 import type {
   ResumeJournal,
   ResumePreparation,
@@ -507,6 +512,10 @@ export class TeamLaunchOwner {
   }
   refuseResumeMember(input: ResumeRefusal, prove: () => boolean): void {
     refuseResumeMember(this.resumeJournal(), input.resumeId, input.commandId, input.code, prove);
+  }
+  /** Runs before Stop's first await; throws when the journal cannot be written. */
+  closeResumeOnStop(memberId: string, sourceGeneration: string, stopCommandId?: string): void {
+    closeResumeOnStop(this.resumeJournal(), memberId, sourceGeneration, stopCommandId);
   }
   private resumeJournal(): ResumeJournal {
     return {

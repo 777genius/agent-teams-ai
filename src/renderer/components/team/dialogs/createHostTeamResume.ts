@@ -609,6 +609,7 @@ export function createHostTeamResume(input: {
         source.configuration.launch.launchId,
         source.configuration.launch.rosterRevision,
         savedSignature(source.savedRequest),
+        observed.preparations.length, // A Stop closes a map; the next click prepares anew.
         choices,
       ])}`;
       // The owner already refused exactly this map; preparing it again could only repeat that.

@@ -24,6 +24,7 @@ import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { MemberEntry, HostedTeam } from './MemberEntry.js';
 import type { TeamRuntimeDeliveryPort, TeamBinding } from '../team/contracts.js';
+import { closeLaunchResumeOnStop } from './prepareLaunchResume.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { ModelProbeOwner } from '../management/ModelProbeOwner.js';
 import { withCheckBracket, withVerificationPass } from '../adapters/fs/verificationPass.js';
@@ -160,7 +161,7 @@ export function createRuntimeLifecyclePorts(options: {
           runtimeDigest({ teamId: binding.teamId, launchId: binding.runId })
         )?.launch;
         stopLeadRestart(options.runtime, binding.teamId, binding.memberId, binding.generation);
-        launch?.abandonPreparation(binding.memberId);
+        const closed = closeLaunchResumeOnStop(launch, binding);
         launch?.retireModelReadiness(binding.memberId);
         const entry = options.entries.get(runtimeDigest(binding));
         const result = await options.runtime.stopCapturedSession(binding);
@@ -171,6 +172,7 @@ export function createRuntimeLifecyclePorts(options: {
           await options.closeEndpoint(entry);
         }
         options.assertWriter();
+        closed();
         return result;
       },
     },

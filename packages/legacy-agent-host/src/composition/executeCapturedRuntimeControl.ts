@@ -40,7 +40,7 @@ import {
 import { decodeActivityCursor } from './runtimeActivityProjection.js';
 import { rejectedChange, restoreMemberSession } from './restoreMemberSession.js';
 import { readMemberCheckpoints } from './readMemberCheckpoints.js';
-import { settleLaunchResumeRefusal } from './prepareLaunchResume.js';
+import { closeLaunchResumeOnStop, settleLaunchResumeRefusal } from './prepareLaunchResume.js';
 import type { HostInteractionControls } from './HostInteractionControls.js';
 import type { HostedTeam, MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
@@ -593,7 +593,7 @@ export async function executeCapturedRuntimeControl(
     const launch = options.retainedLaunches.get(
       runtimeDigest({ teamId, launchId: entry.binding.runId })
     )?.launch;
-    launch?.abandonPreparation(entry.profile.memberId);
+    const closed = closeLaunchResumeOnStop(launch, entry.binding, commandId);
     if (entry.profile.provider === 'opencode') {
       launch?.retireModelReadiness(entry.profile.memberId);
       const cancellation = options.modelReadiness?.probes.cancelTeamPreparations(
@@ -613,8 +613,8 @@ export async function executeCapturedRuntimeControl(
       record = await options.runtime.stopSession(entry.binding, assertAuthority, commandId);
       if ('profileIdentity' in entry) await options.closeEndpoint(entry);
     }
-    // Publish the retained Launch's final observation before acknowledging released custody.
-    // Otherwise the next renderer read can be the first writer of an explicit Stop receipt.
+    // Publish the retained Launch's final observation first, or a read writes the Stop receipt.
+    closed(); // The journal failure of the early close is reported only after the physical Stop.
     if (record.phase === 'closed' && record.custody === 'released' && launch) {
       options.assertWriter();
       launch.refresh();

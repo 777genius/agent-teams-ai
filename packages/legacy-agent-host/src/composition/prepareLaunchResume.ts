@@ -81,3 +81,25 @@ export function settleLaunchResumeRefusal(
     /* Failure to prove/persist refusal retains the original requested HOLD. */
   }
 }
+
+/**
+ * Stop abandons the member's preparation and closes the prepared Resume it belongs to before its
+ * first await. A journal that cannot be written must not cancel the physical Stop: the process is
+ * stopped first and the caller then rethrows the returned error, so the Stop is never acknowledged.
+ */
+export function closeLaunchResumeOnStop(
+  launch: Pick<TeamLaunchOwner, 'abandonPreparation' | 'closeResumeOnStop'> | undefined,
+  binding: { memberId: string; generation: string },
+  stopCommandId?: string
+): () => void {
+  let failure: { error: unknown } | undefined;
+  try {
+    launch?.abandonPreparation(binding.memberId);
+    launch?.closeResumeOnStop(binding.memberId, binding.generation, stopCommandId);
+  } catch (error) {
+    failure = { error };
+  }
+  return () => {
+    if (failure) throw failure.error;
+  };
+}
