@@ -5,6 +5,7 @@ import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadines
 import { createLogger } from '@shared/utils/logger';
 
 import { hostTeamSelectionKey } from '../../contracts';
+import { TeamCreationWorkspaceRefused } from '../../contracts/creation';
 import { hostLaunchRunId } from '../../contracts/teamRunSelection';
 
 import { assertBackendRequestGuard, BackendRoutingError } from './backendBinding';
@@ -198,6 +199,10 @@ export async function prepareCreatedHostTeam(options: {
       )
         snapshot = await prepare();
     }
+  } catch (error) {
+    if (error instanceof TeamCreationWorkspaceRefused)
+      return { ready: false, message: error.message };
+    throw error;
   } finally {
     // Cancels only original private probe IDs; never reads a new foreground owner.
     if (active) await options.target.prepare('probe.cancel', input).catch(() => undefined);
