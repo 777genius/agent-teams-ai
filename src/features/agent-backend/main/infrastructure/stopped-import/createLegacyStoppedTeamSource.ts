@@ -7,9 +7,11 @@ import { parseReviewFlowSettings } from '@features/review-flow';
 import { peekAutoResumeService } from '@main/services/team/AutoResumeService';
 import {
   classifyLegacySavedTeamNativeRecords,
+  hasLegacyConfigMembers,
   isCanonicalLegacySavedDraftLead,
   isLegacySavedTeamConfigName,
   isLegacySavedTeamProductRecords,
+  legacyConfigLeads,
 } from '@main/services/team/LegacySavedTeamNativeIdentity';
 import { findLiveLegacyTeamProcess } from '@main/services/team/provisioning/LegacyTeamLiveProcess';
 import { resolveProjectPathFromConfig } from '@main/services/team/TeamConfigReader';
@@ -117,7 +119,9 @@ const memberSettings = [
 ] as const;
 /** A draft saved without a project keeps cwd as ''; that means "choose at launch", not a roster value. */
 const withoutEmptyCwd = (value: Record<string, unknown>) =>
-  value.cwd === '' ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'cwd')) : value;
+  value.cwd === ''
+    ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'cwd'))
+    : value;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const hold = (
   reason: LegacyStoppedImportReason,
@@ -231,7 +235,7 @@ export function createLegacyStoppedTeamSource(
                 const item = row(member);
                 return pick(item, ['name', 'agentType', ...memberSettings]);
               })
-            : value.members,
+            : (value.members ?? []),
         }));
         boundary = 'private-configuration';
         if ([config, meta, roster].some((value) => privateConfiguration(value)))
@@ -242,16 +246,15 @@ export function createLegacyStoppedTeamSource(
           meta.version !== 1 ||
           roster.version !== 1 ||
           !Array.isArray(roster.members) ||
-          (config !== null && !Array.isArray(config.members))
+          (config !== null && !hasLegacyConfigMembers(config))
         )
           return hold('source-unreadable');
         boundary = 'lead-roster';
         const rosterMembers = roster.members.map(row);
         const members = rosterMembers.filter((member) => member.removedAt === undefined);
         // Actual save-only output has metadata/roster, but no CLI config or native lead.
-        const configMembers = config ? (config.members as unknown[]).map(row) : [];
         const leads = config
-          ? configMembers.filter((member) => member.agentType === 'team-lead')
+          ? legacyConfigLeads(config)
           : [{ name: 'team-lead', ...pick(meta, memberSettings) }];
         if (leads.length !== 1 || typeof leads[0].name !== 'string')
           return hold('source-unreadable');
@@ -323,7 +326,11 @@ export function createLegacyStoppedTeamSource(
         });
         if (nativeIdentity === 'unknown') return hold('source-unreadable');
         boundary = 'product-records';
+        // Only a draft is held to the exact saved shape: nothing else shows that it never ran.
+        // A configured Team may carry fields of any earlier version, which the legacy launch
+        // ignores; its live-process check below decides.
         if (
+          config === null &&
           nativeIdentity === 'empty' &&
           !isLegacySavedTeamProductRecords(binding.teamName, { config, meta, roster })
         )
@@ -416,7 +423,10 @@ export function createLegacyStoppedTeamSource(
               name: leadName,
               role: 'lead',
               settings: rosterSettings(
-                normalizeLegacyRuntimeSettings(withoutEmptyCwd(pick(lead, memberSettings)), teamProvider),
+                normalizeLegacyRuntimeSettings(
+                  withoutEmptyCwd(pick(lead, memberSettings)),
+                  teamProvider
+                ),
                 true
               ),
             },
