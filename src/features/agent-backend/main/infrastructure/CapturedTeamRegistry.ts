@@ -155,9 +155,15 @@ export class CapturedTeamRegistry {
       !Array.isArray(result) &&
       result.ok === false &&
       result.code === 'invalid' &&
-      (result.reason === 'creation-workspace-missing' || result.reason === 'creation-workspace')
-    )
-      throw new TeamCreationWorkspaceRefused(result.reason === 'creation-workspace-missing');
+      typeof result.reason === 'string' &&
+      result.reason.startsWith('creation-workspace')
+    ) {
+      const realPrefix = 'creation-workspace-real-path:';
+      throw new TeamCreationWorkspaceRefused(
+        result.reason === 'creation-workspace-missing',
+        result.reason.startsWith(realPrefix) ? result.reason.slice(realPrefix.length) : undefined
+      );
+    }
     if (!result || typeof result !== 'object' || Array.isArray(result) || result.ok !== true)
       throw new BackendRoutingError(
         'hold',

@@ -262,8 +262,10 @@ function assertCreationWorkspace(path: string): void {
       throw new TeamLaunchError('invalid', 'creation-workspace-missing');
     throw new TeamLaunchError('invalid', 'creation-workspace');
   }
-  if (canonical !== path || !statSync(path).isDirectory())
-    throw new TeamLaunchError('invalid', 'creation-workspace');
+  if (!statSync(canonical).isDirectory()) throw new TeamLaunchError('invalid', 'creation-workspace');
+  // Only the real path of the folder the user entered is returned, so the form can show it.
+  if (canonical !== path)
+    throw new TeamLaunchError('invalid', 'creation-workspace-real-path:' + canonical.slice(0, 1024));
 }
 
 export function captureCreateTeamDraftOriginal(
