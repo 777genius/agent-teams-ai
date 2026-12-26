@@ -21,7 +21,13 @@ it('preserves coarse refusal rows and distinguishes a forbidden registry without
   expect(rows.at(-2)?.args).toEqual(['Create check', { stage: 'prepare', reason: 'unavailable' }]);
   expect(rows.at(-1)?.args).toEqual([
     'Create check detail',
-    { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: null },
+    {
+      stage: 'prepare',
+      reason: 'forbidden',
+      site: 'registry',
+      elapsedMs: null,
+      frames: expect.any(Array),
+    },
   ]);
   expect(JSON.stringify(rows)).not.toContain('TEST-private');
 });
@@ -38,6 +44,7 @@ it('classifies the original native Error stack without a caller-provided formatt
       reason: 'forbidden',
       site: 'registry',
       elapsedMs: null,
+      frames: expect.any(Array),
     },
   ]);
 });
@@ -56,7 +63,7 @@ it('projects only closed sender and source-refresh sites', () => {
     reportCreateCheckRefusal('prepare', error);
     expect(rows.at(-1)?.args).toEqual([
       'Create check detail',
-      { stage: 'prepare', reason: 'hold', site, elapsedMs: null },
+      { stage: 'prepare', reason: 'hold', site, elapsedMs: null, frames: expect.any(Array) },
     ]);
   }
 });
@@ -67,7 +74,13 @@ it('retains preparation elapsed time only as a bounded whole millisecond count',
   reportCreateCheckRefusal('prepare', error, 123_456.6);
   expect(rows.at(-1)?.args).toEqual([
     'Create check detail',
-    { stage: 'prepare', reason: 'shutting-down', site: 'source-refresh', elapsedMs: 123_457 },
+    {
+      stage: 'prepare',
+      reason: 'shutting-down',
+      site: 'source-refresh',
+      elapsedMs: 123_457,
+      frames: expect.any(Array),
+    },
   ]);
   reportCreateCheckRefusal('prepare', error, 86_400_001);
   expect(rows.at(-1)?.args[1]).toMatchObject({ elapsedMs: null });
@@ -89,6 +102,7 @@ it('keeps Create action details on their own bound with closed Host client codes
         reason: code === 'TEST-private-code' ? 'unavailable' : code,
         site,
         elapsedMs: null,
+        frames: expect.any(Array),
       },
     ]);
   }
@@ -116,7 +130,13 @@ it('does not invoke a code getter or retain a failed stack formatter', () => {
   expect(stackGetters).toBe(0);
   expect(rows.at(-1)?.args).toEqual([
     'Create check detail',
-    { stage: 'draft', reason: 'unavailable', site: 'unknown', elapsedMs: null },
+    {
+      stage: 'draft',
+      reason: 'unavailable',
+      site: 'unknown',
+      elapsedMs: null,
+      frames: expect.any(Array),
+    },
   ]);
 });
 
