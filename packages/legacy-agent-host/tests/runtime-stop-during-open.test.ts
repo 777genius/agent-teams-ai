@@ -177,29 +177,35 @@ test('a second cleanup that no longer confirms keeps the custody held', async (t
 test('a member whose open ended before its provider existed releases, a cold observation never does', async (t) => {
   const f = await openingMember(t);
   delete f.entry.provider;
-  f.native.reject(new Error('TEST open failed before any process'));
-  await f.opening;
   const stopped = await f.observeStop();
   assert.equal(stopped.phase, 'held');
   const cold = await releaseStopped(f.runtime, { profile: {} } as never, stopped);
   assert.equal(cold.phase, 'held', 'no provider can confirm anything for a cold observation');
-  const released = await releaseStopped(f.runtime, f.entry, stopped);
-  assert.deepEqual(
-    { phase: released.phase, custody: released.custody },
-    { phase: 'closed', custody: 'released' }
-  );
+  await releaseStopped(f.runtime, f.entry, stopped); // The Stop reached the open while it ran.
+  f.native.reject(new Error('TEST open failed before any process'));
+  await f.opening;
+  await f.settle();
+  assert.deepEqual(f.state(), { phase: 'closed', custody: 'released' });
 });
 
 test('a write after the writer was lost is refused and leaves the custody held', async (t) => {
   const f = await openingMember(t);
+  const stopped = await f.observeStop();
+  await releaseStopped(f.runtime, f.entry, stopped, () => {
+    throw new Error('TEST writer lost');
+  });
   f.native.reject(new Error('TEST native process ended'));
   await f.opening;
-  const stopped = await f.observeStop();
-  await assert.rejects(
-    releaseStopped(f.runtime, f.entry, stopped, () => {
-      throw new Error('TEST writer lost');
-    }),
-    /writer lost/
-  );
+  await f.settle();
+  assert.deepEqual(f.state(), { phase: 'held', custody: 'unknown' });
+});
+
+test('an open that failed on its own keeps its unknown custody even when a later Stop and cleanup confirm', async (t) => {
+  const f = await openingMember(t);
+  f.native.reject(new Error('TEST native open failed with no Stop in flight'));
+  await f.opening;
+  assert.equal((await f.stop()).phase, 'held');
+  await f.settle();
+  await f.stop();
   assert.deepEqual(f.state(), { phase: 'held', custody: 'unknown' });
 });

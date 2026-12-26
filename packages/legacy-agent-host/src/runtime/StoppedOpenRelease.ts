@@ -12,6 +12,8 @@ import type { RuntimeBinding, RuntimeSessionRecord } from './contracts.js';
 export class StoppedOpenRelease {
   private readonly attempts = new Map<string, Promise<void>>();
   private readonly following = new Set<Promise<unknown>>();
+  /** Members a Stop reached while their open attempt was still running. */
+  private readonly stopped = new Set<string>();
 
   constructor(
     private readonly activity: Pick<RuntimeActivityCoordinator, 'fenced'>,
@@ -29,6 +31,7 @@ export class StoppedOpenRelease {
       () => undefined,
       () => undefined
     );
+    this.stopped.delete(key); // A new attempt starts without any earlier Stop.
     this.attempts.set(key, settled);
     void settled.then(() => {
       if (this.attempts.get(key) === settled) this.attempts.delete(key);
@@ -46,8 +49,10 @@ export class StoppedOpenRelease {
     assertWriter?: () => void
   ): Promise<RuntimeSessionRecord | undefined> {
     binding = normalizeBinding(binding);
-    const attempt = this.attempts.get(JSON.stringify(binding));
+    const key = JSON.stringify(binding);
+    const attempt = this.attempts.get(key);
     if (attempt) {
+      this.stopped.add(key);
       // The Stop is not held for a provider that never ends its open; the release follows it and
       // shutdown waits for it through settle().
       const job = attempt
@@ -57,7 +62,8 @@ export class StoppedOpenRelease {
       void job.then(() => this.following.delete(job));
       return undefined;
     }
-    if (!(await cleanup())) return undefined;
+    // An open that failed on its own, with no Stop in flight, keeps its unknown custody.
+    if (!this.stopped.has(key) || !(await cleanup())) return undefined;
     assertWriter?.();
     return this.activity.fenced(binding, (tx) => {
       const record = tx.get();
@@ -80,6 +86,7 @@ export class StoppedOpenRelease {
       for (const interaction of record.interactions)
         if (interaction.phase === 'pending') interaction.phase = 'unknown';
       tx.put(record);
+      this.stopped.delete(key);
       return record;
     });
   }
