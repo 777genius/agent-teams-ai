@@ -65,6 +65,7 @@ import {
   settleHostResumeCard,
 } from '../team/pendingProvisioningRun';
 import { removeTeamMember } from '../team/removeTeamMember';
+import { retryHostReadCrossing } from '../team/retryHostReadCrossing';
 import {
   holdSelectTeamLoadForProvisioning,
   isSelectedTeamLoadStillCurrent,
@@ -190,7 +191,6 @@ import {
   projectProvisioningRuntimeAdoption,
   pruneProvisioningRuns,
 } from '../team/teamProvisioningRunIdentity';
-import { retryHostReadCrossing } from '../team/retryHostReadCrossing';
 import {
   isActiveProvisioningState,
   isTerminalProvisioningState,
