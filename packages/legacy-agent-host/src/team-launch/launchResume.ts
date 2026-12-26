@@ -38,7 +38,7 @@ export interface ResumePreparation {
   rosterRevision: string;
   members: (z.infer<typeof choice> & {
     requested: boolean;
-    refused?: 'invalid' | 'conflict' | 'hold';
+    refused?: 'invalid' | 'conflict' | 'hold' | 'stopped';
     /** The Stop which closed this row; a replayed Stop must not close a later attempt. */
     stopCommandId?: string;
   })[];
@@ -85,7 +85,7 @@ export function validateResumePreparations(record: TeamLaunchRecord): void {
           commands.has(member.commandId) ||
           typeof member.requested !== 'boolean' ||
           (member.refused !== undefined &&
-            (!member.requested || !['invalid', 'conflict', 'hold'].includes(member.refused)))
+            (!member.requested || !['invalid', 'conflict', 'hold', 'stopped'].includes(member.refused)))
         )
           throw new Error();
         commands.add(member.commandId);
@@ -284,7 +284,7 @@ export function closeResumeOnStop(
       for (const row of group.members) {
         if (!open(row) || !(own(row) || !row.requested)) continue;
         row.requested = true;
-        row.refused = 'hold';
+        row.refused = 'stopped';
         if (stopCommandId !== undefined) row.stopCommandId = stopCommandId;
         changed = true;
       }

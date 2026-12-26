@@ -161,8 +161,7 @@ export function createRuntimeLifecyclePorts(options: {
           runtimeDigest({ teamId: binding.teamId, launchId: binding.runId })
         )?.launch;
         stopLeadRestart(options.runtime, binding.teamId, binding.memberId, binding.generation);
-        const closed = closeLaunchResumeOnStop(launch, binding);
-        launch?.retireModelReadiness(binding.memberId);
+        const closed = closeLaunchResumeOnStop(launch, binding, undefined, true);
         const entry = options.entries.get(runtimeDigest(binding));
         const result = await options.runtime.stopCapturedSession(binding);
         options.assertWriter();

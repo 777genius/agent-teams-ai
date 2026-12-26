@@ -83,22 +83,30 @@ export function settleLaunchResumeRefusal(
 }
 
 /**
- * Stop abandons the member's preparation and closes the prepared Resume it belongs to before its
- * first await. A journal that cannot be written must not cancel the physical Stop: the process is
- * stopped first and the caller then rethrows the returned error, so the Stop is never acknowledged.
+ * Stop abandons the member's preparation, retires its model readiness when asked and closes the
+ * prepared Resume it belongs to before its first await. Each of these writes the launch journal
+ * and none may cancel the physical Stop: the process is stopped first and the caller then
+ * rethrows the first returned error, so the Stop is never acknowledged.
  */
 export function closeLaunchResumeOnStop(
-  launch: Pick<TeamLaunchOwner, 'abandonPreparation' | 'closeResumeOnStop'> | undefined,
+  launch:
+    | Pick<TeamLaunchOwner, 'abandonPreparation' | 'closeResumeOnStop' | 'retireModelReadiness'>
+    | undefined,
   binding: { memberId: string; generation: string },
-  stopCommandId?: string
+  stopCommandId: string | undefined,
+  retireReadiness: boolean
 ): () => void {
   let failure: { error: unknown } | undefined;
-  try {
-    launch?.abandonPreparation(binding.memberId);
-    launch?.closeResumeOnStop(binding.memberId, binding.generation, stopCommandId);
-  } catch (error) {
-    failure = { error };
-  }
+  const run = (step: () => void) => {
+    try {
+      step();
+    } catch (error) {
+      failure ??= { error };
+    }
+  };
+  run(() => launch?.abandonPreparation(binding.memberId));
+  run(() => launch?.closeResumeOnStop(binding.memberId, binding.generation, stopCommandId));
+  if (retireReadiness) run(() => launch?.retireModelReadiness(binding.memberId));
   return () => {
     if (failure) throw failure.error;
   };

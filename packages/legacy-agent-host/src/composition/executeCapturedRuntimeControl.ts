@@ -593,9 +593,8 @@ export async function executeCapturedRuntimeControl(
     const launch = options.retainedLaunches.get(
       runtimeDigest({ teamId, launchId: entry.binding.runId })
     )?.launch;
-    const closed = closeLaunchResumeOnStop(launch, entry.binding, commandId);
+    const closed = closeLaunchResumeOnStop(launch, entry.binding, commandId, true);
     if (entry.profile.provider === 'opencode') {
-      launch?.retireModelReadiness(entry.profile.memberId);
       const cancellation = options.modelReadiness?.probes.cancelTeamPreparations(
         runtimeDigest(entry.team.definition.binding),
         undefined,
