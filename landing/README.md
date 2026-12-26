@@ -23,6 +23,7 @@ The [landing workflow](../.github/workflows/landing.yml) builds and deploys the 
 - Build: `npm ci` in `landing/`, then `npm run generate:all`.
 - Published directory: `landing/.output/public`.
 - Build URLs: `NUXT_APP_BASE_URL=/agent-teams-ai/` and `NUXT_PUBLIC_SITE_URL=https://777genius.github.io/agent-teams-ai`.
+- Canonical URLs on the mirror point at production: `NUXT_PUBLIC_CANONICAL_SITE_URL=https://agentteams.live` and `CANONICAL_DOCS_SITE_URL=https://docs.agentteams.live/`.
 
 The workflow validates generated docs and canonical URLs before uploading the Pages artifact.
 

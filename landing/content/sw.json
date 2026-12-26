@@ -46,7 +46,7 @@
     },
     {
       "id": "localModels",
-      "title": "Miundo ya ndani na ya seva yako",
+      "title": "Modeli za AI za ndani na za seva yako",
       "description": "Endesha washiriki wa timu kwa Ollama, LM Studio, llama.cpp au seva nyingine inayooana na OpenAI, kwenye kompyuta yako, mtandao wa ndani au seva ya mbali ya HTTPS. Jaribu uoanifu kabla ya kuanza."
     },
     {
