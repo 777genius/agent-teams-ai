@@ -89,7 +89,7 @@ export default defineNuxtConfig({
     "nuxt-icon",
     "@nuxt/eslint"
   ],
-  css: ["@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono", "~/assets/styles/main.scss"],
+  css: ["@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono", "~/assets/styles/vuetify-base.scss", "~/assets/styles/main.scss"],
   components: [
     {
       path: "~/components",
@@ -105,12 +105,7 @@ export default defineNuxtConfig({
     }
   },
   vite: {
-    plugins: [
-      vuetify({
-        autoImport: true,
-        styles: { configFile: resolve(repoRoot, "landing/assets/styles/vuetify-settings.scss") }
-      })
-    ]
+    plugins: [vuetify({ autoImport: true })]
   },
   nitro: {
     compressPublicAssets: true,
