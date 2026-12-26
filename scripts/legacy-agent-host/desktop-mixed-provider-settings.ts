@@ -259,7 +259,8 @@ export async function createMixedProviderSettingsProof(options: {
       // The Host creates the check only after the capture and two serialized catalog reads (the second may start a cold
       // metadata child), so its start is bounded separately; the check itself keeps its 30s from that start.
       await wait(readProbe, row => row !== undefined, label + ' check start', 60_000);
-      receipt = await wait(readProbe, row => row?.phase === 'completed' && row.ok && !row.resourceHeld, label + ' actual completion');
+      receipt = await wait(readProbe, row => row?.phase === 'completed' && row.ok && !row.resourceHeld, label + ' actual completion',
+        60_000); // Measured probe runs: 11 s, 18 s, 29+ s on a loaded runner (Host progressing through every phase).
     } catch (error) {
       const group = options.capturedGroup();
       proof.probeTimeoutSnapshot = { step, clickStartedAt, timedOutAfterMs: Date.now() - clickStartedAt, phases,
