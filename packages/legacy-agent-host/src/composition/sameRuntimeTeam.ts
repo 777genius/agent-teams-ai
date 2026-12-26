@@ -27,7 +27,6 @@ const view = (team: TeamView) => ({
 export function sameRuntimeTeam(entry: HostedTeam, team: HostedTeam, captured: TeamView): boolean {
   return (
     entry === team ||
-    (entry.owner === team.owner &&
-      managementValuesEqual(view(entry), view(captured)))
+    (entry.owner === team.owner && managementValuesEqual(view(entry), view(captured)))
   );
 }

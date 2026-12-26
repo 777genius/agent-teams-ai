@@ -29,8 +29,14 @@ test('a rebuilt Team view is the same Team; Host-moved delivery and launch polic
 
 for (const [name, over] of [
   ['another owner', { owner: {} }],
-  ['another definition', { definition: { scope: { teamId: 'other' }, members: [member()], grants: [] } }],
-  ['another member', { definition: { scope: { teamId: 't' }, members: [member({ name: 'eve' })], grants: [] } }],
+  [
+    'another definition',
+    { definition: { scope: { teamId: 'other' }, members: [member()], grants: [] } },
+  ],
+  [
+    'another member',
+    { definition: { scope: { teamId: 't' }, members: [member({ name: 'eve' })], grants: [] } },
+  ],
   ['another configuration revision', { configurationRevision: 'rev-2' }],
   ['another capture', { capture: { revision: 'x' } }],
   ['another launch', { launchId: 'l2' }],
