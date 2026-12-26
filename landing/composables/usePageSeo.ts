@@ -95,7 +95,7 @@ export const usePageSeo = (
 
   useHead(() => {
     const currentLocale = getLocaleMeta(
-      locale.value as LocaleCode,
+      options.guide === 'comparison' ? defaultLocale : (locale.value as LocaleCode),
     );
     const pageLocales = options.guide === 'comparison' ? [] : options.guide ? supportedLocales.filter(item => isGuideLocale(item.code)) : supportedLocales;
     const links: { rel: string; hreflang?: string; href: string }[] = pageLocales.map(

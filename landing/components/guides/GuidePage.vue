@@ -8,7 +8,7 @@ const { guide, comparison } = defineProps<{ guide: GuideContent; comparison?: bo
 
 const route = useRoute();
 const { locale } = useI18n();
-const ui = getGuideUi(locale.value);
+const ui = getGuideUi(comparison ? 'en' : locale.value);
 const { repoUrl } = useGithubRepo();
 const runtimeConfig = useRuntimeConfig();
 const { baseURL } = runtimeConfig.app;
@@ -41,7 +41,7 @@ usePageSeo(guide.title, guide.description, { guide: comparison ? 'comparison' : 
         <h1 id="guide-title">{{ guide.heading }}</h1>
         <p v-for="text in guide.intro" :key="text" class="guide-page__intro">{{ text }}</p>
         <div class="guide-page__actions">
-          <NuxtLink class="guide-page__button" :to="localePath('/download')">{{ ui.downloadFree }}</NuxtLink>
+          <NuxtLink class="guide-page__button" :to="localePath('/download', ui.locale)">{{ ui.downloadFree }}</NuxtLink>
           <a :href="repoUrl" target="_blank" rel="noopener">{{ ui.source }}</a>
         </div>
       </header>
@@ -102,7 +102,7 @@ usePageSeo(guide.title, guide.description, { guide: comparison ? 'comparison' : 
       <section class="guide-page__cta">
         <h2>{{ ui.tryTask }}</h2>
         <p>{{ ui.setup }}</p>
-        <NuxtLink class="guide-page__button" :to="localePath('/download')">{{ ui.download }}</NuxtLink>
+        <NuxtLink class="guide-page__button" :to="localePath('/download', ui.locale)">{{ ui.download }}</NuxtLink>
       </section>
 
       <div class="guide-page__more">
