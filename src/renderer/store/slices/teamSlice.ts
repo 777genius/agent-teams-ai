@@ -55,14 +55,15 @@ import { calculateTaskImplementationDuration } from '@shared/utils/taskWorkDurat
 import { buildTeamGraphDefaultLayoutSeed } from '@shared/utils/teamGraphDefaultLayout';
 
 import { createHostTeamFromDialog } from '../team/createHostTeamFromDialog';
-import { createOpenTeamTabAction } from '../team/openTeamTabNavigation';
 import { notifyHostLaunchFinished } from '../team/hostLaunchNotifications';
+import { createOpenTeamTabAction } from '../team/openTeamTabNavigation';
 import {
   addPendingProvisioningRun,
   createHostResumeCardAction,
   holdFailedResumeProgress,
   isPendingProvisioningRunId,
   isUnknownLaunchOutcome,
+  presentFailedResume,
   removePendingProvisioningRun,
   stopHostResume,
   stopHostResumeRun,
@@ -4531,7 +4532,8 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
 
   beginHostResume: createHostResumeCardAction(get, set),
 
-  onProvisioningProgress: (progress: TeamProvisioningProgress) => {
+  onProvisioningProgress: (reported: TeamProvisioningProgress) => {
+    let progress = reported;
     const verifiedOwners = hostProjectProgressOwners(progress);
     if (verifiedOwners === null) return;
     const held = verifiedOwners !== undefined && holdFailedResumeProgress(progress);
@@ -4562,6 +4564,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       if (hostProvisioningMemberSnapshot(progress) !== members) return;
     }
     if (held) return;
+    progress = presentFailedResume(progress, members);
 
     const currentRunId = get().currentProvisioningRunIdByTeam[progress.teamName];
     const existingProgress = get().provisioningRuns[progress.runId];

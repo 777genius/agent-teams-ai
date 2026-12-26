@@ -14,7 +14,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 
 import { HostTeamOperationError } from '../../../src/features/agent-backend/contracts/taskSubmission';
-import { createHostMemberSpawnStatuses } from '../../../src/features/agent-backend/renderer/createHostMemberSpawnStatuses';
+import {
+  captureHostProvisioningMemberSnapshot,
+  createHostMemberSpawnStatuses,
+  projectHostMemberSpawnStatuses,
+} from '../../../src/features/agent-backend/renderer/createHostMemberSpawnStatuses';
 import { createHostTeamChanges } from '../../../src/features/agent-backend/renderer/createHostTeamChanges';
 import { createHostTeamProvisioning } from '../../../src/features/agent-backend/renderer/createHostTeamProvisioning';
 import { projectHostProjectProgress } from '../../../src/features/agent-backend/renderer/hostProjectProvisioningOwner';
@@ -28,6 +32,7 @@ import {
   runComposerSubmission,
 } from '../../../src/renderer/components/team/messages/composerSubmission';
 import { useComposerSubmissionFeedback } from '../../../src/renderer/components/team/messages/useComposerSubmissionFeedback';
+import { getLaunchJoinMilestonesFromMembers } from '../../../src/renderer/components/team/provisioningSteps';
 import { createTeamTaskDetailStoreSlices } from '../../../src/renderer/store/slices/taskDetailStoreSlices';
 import {
   __getTeamScopedTransientStateForTests,
@@ -45,7 +50,10 @@ import {
   selectTeamMessages,
 } from '../../../src/renderer/store/slices/teamSlice';
 import { invalidateTeamLocalStateEpoch } from '../../../src/renderer/store/team/teamLocalStateEpoch';
-import { holdFailedResumeProgress } from '../../../src/renderer/store/team/pendingProvisioningRun';
+import {
+  holdFailedResumeProgress,
+  stopHostResume,
+} from '../../../src/renderer/store/team/pendingProvisioningRun';
 import {
   __resetTeamRefreshFanoutDiagnosticsForTests,
   getTeamRefreshFanoutSnapshotForTests,
@@ -155,6 +163,7 @@ vi.mock('@renderer/api', () => ({
       getMemberSpawnStatuses: hoisted.getMemberSpawnStatuses,
       getTeamAgentRuntime: hoisted.getTeamAgentRuntime,
       cancelProvisioning: hoisted.cancelProvisioning,
+      showMessageNotification: vi.fn(async () => undefined),
       deleteTeam: hoisted.deleteTeam,
       restoreTeam: hoisted.restoreTeam,
       permanentlyDeleteTeam: hoisted.permanentlyDeleteTeam,
@@ -1144,6 +1153,130 @@ describe('teamSlice actions', () => {
         });
         return { store, settle: store.getState().beginHostResume(ownerTeam).settle };
       };
+
+      /** One owner observation: `lead` plus teammates, as the launch poll delivers it. */
+      const observe = (
+        teammates: Record<string, 'ready' | 'stopped' | 'starting'>,
+        options: { roster?: string; admitted?: boolean; at?: number } = {}
+      ): TeamProvisioningProgress => {
+        const rows = Object.entries<'ready' | 'stopped' | 'starting'>({
+          lead: 'ready',
+          ...teammates,
+        });
+        const roster = options.roster ?? 'TEST-revision';
+        const at = Date.parse('2026-12-25T10:00:05.000Z') + (options.at ?? 0);
+        const ready = rows.filter(([, status]) => status === 'ready').length;
+        const view: BackendLaunchConfigurationView = {
+          members: rows.map(([label]) => ({
+            memberId: `TEST-${label}`,
+            label,
+            role: label === 'lead' ? 'lead' : 'member',
+            selected: null,
+          })),
+          launch: {
+            launchId: 'TEST-launch',
+            rosterRevision: roster,
+            startedAtMs: Date.parse('2026-12-25T10:00:00.000Z'),
+            observedAtMs: at,
+            status: ready === rows.length ? 'ready' : 'partial',
+            ready,
+            expected: rows.length,
+            retryCapability: 'same-binding-no-allocation-only',
+            ...(options.admitted
+              ? { admission: { commandId: 'TEST-start', sourceRosterRevision: 'TEST-revision' } }
+              : {}),
+            members: rows.map(([label, status]) => ({
+              memberId: `TEST-${label}`,
+              generation: 'TEST-generation',
+              attemptId: `TEST-attempt-${label}`,
+              status:
+                status === 'ready'
+                  ? 'ready'
+                  : status === 'stopped'
+                    ? 'failed'
+                    : 'pending-bootstrap',
+              nativeReady: status === 'ready',
+              usable: status === 'ready',
+              controlAvailable: status === 'ready',
+              noAllocation: false,
+              reason: status === 'stopped' ? 'explicit-stop' : 'context-applied',
+            })),
+          },
+        };
+        const current = () => {};
+        return captureHostProvisioningMemberSnapshot(
+          projectHostProjectProgress(
+            projectHostProvisioningProgress(handleId, view),
+            snapshot,
+            current
+          ),
+          projectHostMemberSpawnStatuses(handleId, view),
+          current
+        );
+      };
+      const joined = (store: ReturnType<typeof createSliceStore>) =>
+        getLaunchJoinMilestonesFromMembers({
+          members: [],
+          memberSpawnStatuses: store.getState().memberSpawnStatusesByTeam[ownerTeam],
+          memberSpawnSnapshot: store.getState().memberSpawnSnapshotsByTeam[ownerTeam],
+        });
+
+      it.each([true, false])(
+        'counts a teammate added to the running launch (admitted: %s)',
+        (admitted) => {
+          const store = createSliceStore(true);
+          const report = (progress: TeamProvisioningProgress) =>
+            store.getState().onProvisioningProgress(progress);
+          report(observe({ alice: 'ready' }, { admitted }));
+          expect(joined(store)).toMatchObject({
+            expectedTeammateCount: 1,
+            heartbeatConfirmedCount: 1,
+          });
+          const after = { admitted, roster: 'TEST-revision-2' };
+          report(observe({ alice: 'ready', bob: 'starting' }, { ...after, at: 1_000 }));
+          report(observe({ alice: 'ready', bob: 'ready' }, { ...after, at: 2_000 }));
+          expect(joined(store)).toMatchObject({
+            expectedTeammateCount: 2,
+            heartbeatConfirmedCount: 2,
+          });
+          const run = store.getState().currentProvisioningRunIdByTeam[ownerTeam]!;
+          expect(store.getState().provisioningRuns[run]?.state).toBe('ready');
+        }
+      );
+
+      it('names the member the owner refused to restore, even when that shows only later', async () => {
+        const store = createSliceStore(true);
+        const { settle } = store.getState().beginHostResume(ownerTeam, ownerRun);
+        const error = 'TEST bob was refused';
+        // The lead is still starting when the resume ends at the refused teammate.
+        hoisted.getProvisioningStatus.mockResolvedValue(
+          observe({ alice: 'starting', bob: 'stopped' })
+        );
+        settle(0, { error, failed: true, memberName: 'bob' });
+        await vi.waitFor(() =>
+          expect(store.getState().currentProvisioningRunIdByTeam[ownerTeam]).toBe(ownerRun)
+        );
+        expect(store.getState().provisioningRuns[ownerRun]?.state).toBe('assembling');
+        expect(store.getState().memberSpawnStatusesByTeam[ownerTeam]?.bob).toMatchObject({
+          launchState: 'failed_to_start',
+          hardFailureReason: error,
+        });
+        store
+          .getState()
+          .onProvisioningProgress(observe({ alice: 'ready', bob: 'stopped' }, { at: 1_000 }));
+        expect(store.getState().provisioningRuns[ownerRun]).toMatchObject({
+          state: 'ready',
+          messageSeverity: 'warning',
+          message: error,
+        });
+        // A later Stop of the team is just a stopped team again.
+        stopHostResume(ownerTeam);
+        store
+          .getState()
+          .onProvisioningProgress(observe({ alice: 'stopped', bob: 'stopped' }, { at: 2_000 }));
+        expect(store.getState().provisioningRuns[ownerRun]?.state).toBe('disconnected');
+        hoisted.getProvisioningStatus.mockReset();
+      });
 
       it('holds a verified failure and writes it back when the reads fail', async () => {
         const { store, settle } = begin();

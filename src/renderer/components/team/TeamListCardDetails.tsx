@@ -26,13 +26,13 @@ export function renderTeamLaunchSummary(
   return <TeamLaunchSummaryLine team={team} t={t} />;
 }
 
-function TeamLaunchSummaryLine({
+const TeamLaunchSummaryLine = ({
   team: listed,
   t,
 }: {
   team: TeamSummary;
   t: ReturnType<typeof useAppTranslation>['t'];
-}): React.JSX.Element | null {
+}): React.JSX.Element | null => {
   const progress = useStore((s) => getCurrentProvisioningProgressForTeam(s, listed.teamName));
   const team = withHostLaunchFailure(listed, progress);
   return team.teamLaunchState === 'partial_pending' ? (
@@ -66,7 +66,7 @@ function TeamLaunchSummaryLine({
         : t('list.partial.skipped')}
     </p>
   ) : null;
-}
+};
 
 export function renderTeamRecentPaths(
   team: TeamSummary,

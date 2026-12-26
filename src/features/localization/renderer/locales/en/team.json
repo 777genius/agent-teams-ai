@@ -1865,7 +1865,11 @@
       "queuedFresh": "Waiting for the stop, then starting fresh",
       "queueDropped": "Nothing was started: the launch changed from continuing the conversation to a clean start. Check the note above and launch again.",
       "changed": "Nothing was started because the launch state changed. Check the note above and launch again.",
-      "inProgress": "The launch is already in progress. Wait for it to finish or cancel it."
+      "inProgress": "The launch is already in progress. Wait for it to finish or cancel it.",
+      "memberHold": "{{member}} did not start: the team is busy with another operation. Wait a moment and launch again.",
+      "memberConflict": "{{member}} did not start: its saved state changed in the meantime. Launch again.",
+      "memberRefused": "{{member}} did not start: the team service refused to restore it. Launch again.",
+      "memberTimeout": "{{member}} did not start: the team service did not answer in time. Launch again to check the team."
     }
   },
   "teamImport": {

@@ -34,7 +34,10 @@ export {
   withoutStoppedHostRuntime,
 } from './HostBackendRetryAction';
 export { captureHostProjectFamily } from './hostProjectBindings';
-export { hostProjectProgressOwners } from './hostProjectProvisioningOwner';
+export {
+  cloneHostProjectProgress,
+  hostProjectProgressOwners,
+} from './hostProjectProvisioningOwner';
 export { HostReviewOperationError } from './HostReviewOperationError';
 export { HostTeamFeedHealth, hostTeamFeedHealth } from './hostTeamFeedHealth';
 export { isExplicitlyStoppedHostLaunch } from './isExplicitlyStoppedHostLaunch';

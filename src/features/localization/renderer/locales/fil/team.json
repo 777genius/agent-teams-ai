@@ -1647,7 +1647,11 @@
       "queuedFresh": "Hinihintay ang paghinto, saka magsisimula nang bago",
       "queueDropped": "Walang nasimulan: nagbago ang launch mula sa pagpapatuloy ng usapan tungo sa bagong simula. Basahin ang tala sa itaas at i-launch ulit.",
       "changed": "Walang nasimulan dahil nagbago ang estado ng paglulunsad. Basahin ang tala sa itaas at ilunsad ulit.",
-      "inProgress": "Kasalukuyan nang inilulunsad. Hintayin itong matapos o kanselahin."
+      "inProgress": "Kasalukuyan nang inilulunsad. Hintayin itong matapos o kanselahin.",
+      "memberHold": "Hindi nagsimula si {{member}}: abala ang team sa ibang gawain. Maghintay sandali at ilunsad muli.",
+      "memberConflict": "Hindi nagsimula si {{member}}: nagbago ang naka-save na estado. Ilunsad muli.",
+      "memberRefused": "Hindi nagsimula si {{member}}: tumanggi ang serbisyo ng team na ibalik ito. Ilunsad muli.",
+      "memberTimeout": "Hindi nagsimula si {{member}}: hindi sumagot sa oras ang serbisyo ng team. Ilunsad muli para suriin ang team."
     }
   },
   "teamImport": {

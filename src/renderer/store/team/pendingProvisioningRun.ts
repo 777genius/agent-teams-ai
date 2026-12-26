@@ -4,6 +4,7 @@ import {
   isHostTeamRunId,
   parseHostTeamRunId,
 } from '@features/agent-backend/contracts';
+import { cloneHostProjectProgress } from '@features/agent-backend/renderer';
 import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '@renderer/utils/memberLaunchFailureReasonText';
 import { IpcError } from '@renderer/utils/unwrapIpc';
 
@@ -86,6 +87,8 @@ interface ResumeCardState extends PendingRunState {
 export interface ResumeFailure {
   error: string;
   failed: boolean;
+  /** The member the owner did not restore. */
+  memberName?: string;
 }
 
 const withoutTeam = <T>(byTeam: Record<string, T>, teamName: string): Record<string, T> =>
@@ -218,6 +221,51 @@ const settlingHolds = new Map<string, ResumeHold>();
 const currentHold = (teamName: string): ResumeHold | undefined =>
   [...resumeHolds].find((hold) => hold.teamName === teamName && !hold.superseded);
 
+interface RunOwner {
+  readonly teamName: string;
+  readonly runId?: string;
+}
+/** A per-project launch is resumed under the logical team, its members live under the execution one. */
+const isOwnedBy = (teamName: string, owner: RunOwner): boolean =>
+  owner.teamName === teamName ||
+  (owner.runId !== undefined &&
+    isHostTeamRunId(owner.runId) &&
+    hostTeamSelectionKey(parseHostTeamRunId(owner.runId).handleId) === teamName);
+
+/**
+ * Runs whose resume ended at a member the owner did not restore. The owner itself reports such a
+ * member as stopped, possibly long after the resume ended, while the earlier ones still start.
+ */
+const failedResumes = new Map<string, RunOwner & { failure: ResumeFailure }>();
+
+function forgetFailedResumes(teamName: string): void {
+  for (const [runId, owner] of failedResumes)
+    if (isOwnedBy(teamName, owner)) failedResumes.delete(runId);
+}
+
+/** The owner's "some members are stopped" with the reason why they did not come back. */
+export function presentFailedResume(
+  progress: TeamProvisioningProgress,
+  members?: MemberSpawnStatusesSnapshot
+): TeamProvisioningProgress {
+  const failure = failedResumes.get(progress.runId)?.failure;
+  if (!failure) return progress;
+  if (progress.state === 'ready') failedResumes.delete(progress.runId);
+  if (progress.state !== 'disconnected') return progress;
+  const { error, memberName } = failure;
+  // With the lead back, the launch finished with a teammate error rather than failed.
+  const finished =
+    memberName !== undefined &&
+    members?.expectedMembers?.includes(memberName) === true &&
+    progress.launchDiagnostics?.some((item) => item.code === 'bootstrap_confirmed') === true;
+  return Object.assign(
+    cloneHostProjectProgress(progress),
+    finished
+      ? { state: 'ready', message: error, messageSeverity: 'warning', warnings: [error] }
+      : { state: 'failed', message: error, error, messageSeverity: 'error' }
+  );
+}
+
 /** States that only say which members are not back yet; they count once the resume has ended. */
 function isUnsettledResumeProgress(progress: TeamProvisioningProgress): boolean {
   return (
@@ -229,18 +277,12 @@ function isUnsettledResumeProgress(progress: TeamProvisioningProgress): boolean 
 }
 
 function resumeHoldsOf(teamName: string): ResumeHold[] {
-  // A per-project launch is resumed under the logical team, its members live under the execution one.
-  return [...resumeHolds].filter(
-    (hold) =>
-      hold.teamName === teamName ||
-      (hold.runId !== undefined &&
-        isHostTeamRunId(hold.runId) &&
-        hostTeamSelectionKey(parseHostTeamRunId(hold.runId).handleId) === teamName)
-  );
+  return [...resumeHolds].filter((hold) => isOwnedBy(teamName, hold));
 }
 
 /** Stop wins over a resume in flight, which restores its members one after another. */
 export function stopHostResume(teamName: string): void {
+  forgetFailedResumes(teamName);
   for (const hold of resumeHoldsOf(teamName)) hold.stopped = true;
 }
 
@@ -264,7 +306,24 @@ export function presentResumingMembers(
   teamName: string,
   snapshot: MemberSpawnStatusesSnapshot
 ): MemberSpawnStatusesSnapshot {
-  if (!resumeHoldsOf(teamName).some((hold) => !hold.stopped)) return snapshot;
+  if (!resumeHoldsOf(teamName).some((hold) => !hold.stopped)) {
+    const failure = snapshot.runId ? failedResumes.get(snapshot.runId)?.failure : undefined;
+    const entry = failure?.memberName ? snapshot.statuses[failure.memberName] : undefined;
+    if (!failure?.memberName || entry?.status !== 'offline') return snapshot;
+    return {
+      ...snapshot,
+      statuses: {
+        ...snapshot.statuses,
+        [failure.memberName]: {
+          ...entry,
+          status: 'error',
+          launchState: 'failed_to_start',
+          error: failure.error,
+          hardFailureReason: failure.error,
+        },
+      },
+    };
+  }
   return {
     ...snapshot,
     statuses: Object.fromEntries(
@@ -295,6 +354,7 @@ export function beginHostResumeHold(
     superseded: false,
   };
   if (running) Object.assign(running, { stopped: true, superseded: true });
+  forgetFailedResumes(teamName);
   resumeHolds.add(hold);
   return hold;
 }
@@ -398,6 +458,8 @@ export function createHostResumeCardAction(
     return {
       isCurrent: () => !hold.stopped && inContext(),
       settle(keepCardMs = 0, failure) {
+        if (failure?.failed && !hold.stopped && hold.runId && inContext())
+          failedResumes.set(hold.runId, { teamName, runId: hold.runId, failure });
         void settleHostResumeCard({
           hold,
           keepCardMs,
@@ -407,7 +469,10 @@ export function createHostResumeCardAction(
             if (!inContext()) return false;
             const read = await get().getProvisioningStatus(id);
             const stored = get().provisioningRuns[id];
-            return stored?.state === read.state && stored.updatedAt === read.updatedAt;
+            return (
+              stored?.updatedAt === read.updatedAt &&
+              (stored.state === read.state || failedResumes.has(id))
+            );
           },
           remove: (held, previous) => {
             // The store already belongs to another app context.

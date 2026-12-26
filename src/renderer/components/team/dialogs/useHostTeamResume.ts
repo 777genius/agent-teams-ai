@@ -8,6 +8,7 @@ import {
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import { useStore } from '@renderer/store';
+import { isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
 
 import {
   createHostTeamResume,
@@ -19,9 +20,11 @@ import {
   pendingHostResume,
 } from './createHostTeamResume';
 
-import type { HostCheckpointContinuation, HostTeamResumeSource } from './createHostTeamResume';
-import { isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
-
+import type {
+  HostCheckpointContinuation,
+  HostResumeMemberFailure,
+  HostTeamResumeSource,
+} from './createHostTeamResume';
 import type { HostResumeCard } from '@renderer/store/team/pendingProvisioningRun';
 import type { AppState } from '@renderer/store/types';
 
@@ -82,6 +85,14 @@ type HostLaunchClickNotice =
 
 /** Translation key (`team` namespace) of a resume whose restored members did not come back. */
 const HOST_LAUNCH_MEMBERS_FAILED = 'launch.hostResume.membersFailed';
+
+/** Translation keys (`team` namespace) of the member a resume stopped at, by the owner's code. */
+const HOST_RESUME_MEMBER_FAILURES = {
+  hold: 'launch.hostResume.memberHold',
+  'lead-busy': 'launch.hostResume.memberHold',
+  conflict: 'launch.hostResume.memberConflict',
+  timeout: 'launch.hostResume.memberTimeout',
+} as const;
 
 /** The app context a launch belongs to; a resume in flight stops only when it changes. */
 const launchContextKey = (state: AppState): string =>
@@ -429,6 +440,7 @@ export function useHostTeamResume(input: {
         let keepCardMs = 0;
         let unconfirmed = false;
         let failed = false;
+        let memberFailure: HostResumeMemberFailure | undefined;
         let handedOver = false;
         // The team page shows the progress and every member's status or failure from here on.
         const handOver = () => {
@@ -443,6 +455,7 @@ export function useHostTeamResume(input: {
         try {
           const result = await controller.submit(source, handOver);
           // An accepted restore reports its own progress shortly; the card bridges the gap.
+          memberFailure = result.memberFailure;
           failed = result.failed && !result.ready;
           if (!failed && (result.ready || result.accepted)) keepCardMs = HOST_RESUME_CARD_KEEP_MS;
           if (result.ready || result.accepted || result.failed) handOver();
@@ -464,7 +477,18 @@ export function useHostTeamResume(input: {
           card.settle(
             keepCardMs,
             handedOver && (failed || unconfirmed)
-              ? { error: t(failed ? HOST_LAUNCH_MEMBERS_FAILED : HOST_LAUNCH_UNCONFIRMED), failed }
+              ? {
+                  error: memberFailure
+                    ? t(
+                        HOST_RESUME_MEMBER_FAILURES[
+                          memberFailure.code as keyof typeof HOST_RESUME_MEMBER_FAILURES
+                        ] ?? 'launch.hostResume.memberRefused',
+                        { member: memberFailure.member }
+                      )
+                    : t(failed ? HOST_LAUNCH_MEMBERS_FAILED : HOST_LAUNCH_UNCONFIRMED),
+                  failed,
+                  ...(memberFailure ? { memberName: memberFailure.member } : {}),
+                }
               : undefined
           );
           if (busy.current === controller) busy.current = null;

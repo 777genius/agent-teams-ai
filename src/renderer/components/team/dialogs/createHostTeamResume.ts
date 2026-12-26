@@ -1,3 +1,4 @@
+import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { captureHostProjectFamily, readHostProjectContext } from '@features/agent-backend/renderer';
 import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
@@ -30,6 +31,33 @@ export class HostTeamResumeUnavailable extends Error {}
 
 /** The original owner definitively refused the prepared map; nothing was allocated. */
 export class HostTeamResumeRefused extends Error {}
+
+/** The first member the owner did not restore; nobody after it was requested. */
+export interface HostResumeMemberFailure {
+  member: string;
+  /** The owner's refusal code, or `timeout` when it never answered. */
+  code: string;
+}
+
+class HostAnswerTimeout extends Error {}
+
+/** The owner starts a member within one readiness epoch; a longer silence is no longer a launch. */
+async function answeredInTime<T>(answer: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      answer,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new HostAnswerTimeout('The team service did not answer in time.')),
+          READINESS_EPOCH_MAX_MS
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Owner reasons that clear once the stopping agents release their custody. */
 const TRANSIENT_CHECKPOINT_REASONS: ReadonlySet<BackendCheckpointAvailabilityReason> = new Set([
@@ -512,7 +540,10 @@ export function createHostTeamResume(input: {
    * Continues the prepared map if one exists, otherwise each member's latest checkpoint.
    * `onDispatch` runs before the first restore: from there the owner reports the launch itself.
    */
-  async function submit(source: HostTeamResumeSource, onDispatch?: () => void) {
+  async function submit(
+    source: HostTeamResumeSource,
+    onDispatch?: () => void
+  ): Promise<Awaited<ReturnType<typeof progress>> & { memberFailure?: HostResumeMemberFailure }> {
     const observed = await query(source);
     const { launch } = source.configuration;
     const pending = pendingHostResume(observed, launch);
@@ -613,12 +644,14 @@ export function createHostTeamResume(input: {
     let preparation: BackendResumePreparation;
     try {
       assertCurrent();
-      const result = await input.backend.invoke({
-        handle: source.handle,
-        commandId: captured.resumeId,
-        operation: 'team.launch.resume.prepare',
-        payload: captured,
-      });
+      const result = await answeredInTime(
+        input.backend.invoke({
+          handle: source.handle,
+          commandId: captured.resumeId,
+          operation: 'team.launch.resume.prepare',
+          payload: captured,
+        })
+      );
       assertCurrent();
       if (!result.ok) {
         if (result.outcome === 'unknown') return progress(source, await query(source));
@@ -649,7 +682,7 @@ export function createHostTeamResume(input: {
       return progress(source, await query(source));
     }
     await assertSource(source, observed);
-    let halted = false;
+    let memberFailure: HostResumeMemberFailure | undefined;
     for (const member of captured.members) {
       const preparedMember = preparation.members.find((row) => row.memberId === member.memberId);
       if (!preparedMember)
@@ -659,18 +692,24 @@ export function createHostTeamResume(input: {
       assertCurrent();
       if (!requested.size) onDispatch?.();
       requested.add(member.memberId);
+      const failedWith = (code: string): HostResumeMemberFailure => ({
+        member: source.members.find((row) => row.memberId === member.memberId)!.label,
+        code,
+      });
       try {
-        const result = await input.backend.invoke({
-          handle: source.handle,
-          commandId: member.commandId,
-          operation: 'runtime.restore',
-          payload: {
-            memberId: member.memberId,
-            reference: member.reference,
-            expectedGeneration: member.sourceGeneration,
-            resumeId: captured.resumeId,
-          },
-        });
+        const result = await answeredInTime(
+          input.backend.invoke({
+            handle: source.handle,
+            commandId: member.commandId,
+            operation: 'runtime.restore',
+            payload: {
+              memberId: member.memberId,
+              reference: member.reference,
+              expectedGeneration: member.sourceGeneration,
+              resumeId: captured.resumeId,
+            },
+          })
+        );
         assertCurrent();
         if (
           !result.ok ||
@@ -680,16 +719,35 @@ export function createHostTeamResume(input: {
           result.value.generation === member.sourceGeneration
         ) {
           // An UNKNOWN outcome may still be starting; only a definite refusal halts the resume.
-          halted = result.ok || result.outcome !== 'unknown';
+          if (result.ok) memberFailure = failedWith('invalid-result');
+          else if (result.outcome !== 'unknown') memberFailure = failedWith(result.code);
           break;
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof HostAnswerTimeout) memberFailure = failedWith('timeout');
         // Partial or UNKNOWN dispatch freezes the whole prepared map. Missing
         // members remain visible through owner reads and are never dispatched here again.
         break;
       }
     }
-    return progress(source, await query(source), halted);
+    if (!memberFailure) return progress(source, await query(source));
+    try {
+      const settled = await answeredInTime(
+        query(source).then((rows) => progress(source, rows, true))
+      );
+      return { ...settled, memberFailure };
+    } catch {
+      assertCurrent();
+      // The reason is known even when the owner's status is not.
+      return {
+        restorations: observed,
+        ready: false,
+        failed: true,
+        accepted: false,
+        queryOnly: true as const,
+        memberFailure,
+      };
+    }
   }
   return {
     read,

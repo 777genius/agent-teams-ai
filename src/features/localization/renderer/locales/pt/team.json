@@ -1647,7 +1647,11 @@
       "queuedFresh": "Aguardando a parada e depois começamos do zero",
       "queueDropped": "Nada foi iniciado: o lançamento mudou de continuar a conversa para começar do zero. Veja a nota acima e inicie de novo.",
       "changed": "Nada foi iniciado porque o estado do lançamento mudou. Veja a nota acima e lance de novo.",
-      "inProgress": "O lançamento já está em andamento. Aguarde terminar ou cancele."
+      "inProgress": "O lançamento já está em andamento. Aguarde terminar ou cancele.",
+      "memberHold": "{{member}} não foi iniciado: a equipe está ocupada com outra operação. Aguarde um momento e inicie novamente.",
+      "memberConflict": "{{member}} não foi iniciado: o estado salvo mudou nesse meio-tempo. Inicie novamente.",
+      "memberRefused": "{{member}} não foi iniciado: o serviço da equipe recusou a restauração. Inicie novamente.",
+      "memberTimeout": "{{member}} não foi iniciado: o serviço da equipe não respondeu a tempo. Inicie novamente para verificar a equipe."
     }
   },
   "teamImport": {

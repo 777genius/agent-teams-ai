@@ -1,3 +1,4 @@
+import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
 import {
   createHostTeamResume,
@@ -582,6 +583,31 @@ describe('Host team Resume source', () => {
     const result = await f.controller.submit(await f.controller.read());
     expect(result.ready).toBe(false);
     expect(result.failed).toBe(true);
+    expect(result.memberFailure).toEqual({ member: 'TEST-second', code: 'hold' });
+  });
+  it('stops waiting for a restore the owner never answers and names the member', async () => {
+    vi.stubGlobal('crypto', webcrypto);
+    const f = fixture();
+    const source = await f.controller.read();
+    const answer = f.invoke.getMockImplementation()!;
+    f.invoke.mockImplementation((request) =>
+      request.operation === 'runtime.restore' ? new Promise(() => {}) : answer(request)
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const submitted = f.controller.submit(source);
+      await vi.waitFor(() =>
+        expect(f.invoke.mock.calls.some(([row]) => row.operation === 'runtime.restore')).toBe(true)
+      );
+      await vi.advanceTimersByTimeAsync(READINESS_EPOCH_MAX_MS);
+      expect(await submitted).toMatchObject({
+        ready: false,
+        failed: true,
+        memberFailure: { member: 'TEST-worker', code: 'timeout' },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('reads exact published member generations without selecting a checkpoint or starting effects', async () => {
     const f = fixture();
