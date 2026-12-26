@@ -4,9 +4,9 @@ import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 // Source preparation only. The existing desktop smoke owns all import/Launch acceptance.
 import assert from 'node:assert/strict';
 import { createWriteStream } from 'node:fs';
-import { chmod, copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { runControlledPriorRun } from './desktop-stopped-import-controlled-prior-run.ts';
 import {
   LEGACY_IMPORT_TEAM,
@@ -76,6 +76,11 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     await copyFile(join(fixture.root, 'bin', name), join(bin, name));
     await chmod(join(bin, name), 0o700);
   }
+  // The current frontend creates the source through its Host, whose Claude is the native CLI
+  // (never the orchestrator). Give it the reviewed native binary, answering the local model only.
+  const nativeClaude = process.env.LEGACY_DESKTOP_CLAUDE_PATH;
+  assert.ok(nativeClaude && isAbsolute(nativeClaude), 'reviewed native Claude path required');
+  await symlink(nativeClaude, join(bin, 'claude'));
   const runtimeCache = process.env.LEGACY_DESKTOP_CURRENT_RUNTIME_CACHE;
   const env: Record<string, string> = {
     HOME: join(fixture.root, 'home'),
@@ -113,6 +118,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     pnpm_config_verify_deps_before_run: 'warn',
     ANTHROPIC_BASE_URL: model.url,
     ANTHROPIC_API_KEY: 'TEST-current-legacy-only-key',
+    AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL: '1',
     DISABLE_AUTOUPDATER: '1',
     DISABLE_TELEMETRY: '1',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
