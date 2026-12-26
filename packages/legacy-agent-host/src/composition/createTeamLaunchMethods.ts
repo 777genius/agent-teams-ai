@@ -25,10 +25,22 @@ function requestsReleasedAbsence(payload: unknown): boolean {
 }
 
 /** Closed provenance for an owner hold that carries no launch reason of its own. */
-function launchHoldOwnerReason(error: unknown): string {
+function launchHoldOwnerReason(error: unknown, onUnexpected?: () => void): string {
   if (error instanceof TeamOwnerError) return error.reason ?? 'team-owner';
   if (error instanceof RuntimeOwnerError) return 'runtime-owner';
+  onUnexpected?.();
   return 'unexpected';
+}
+
+/** Names only (class, first stack frame): tells which unclassified exception became the closed `unexpected` hold. */
+function writeUnexpectedLaunchDiagnostic(operation: string, error: unknown): void {
+  try {
+    const frame = error instanceof Error
+      ? /\(?([^()\s]+:\d+):\d+\)?$/m.exec(error.stack?.split('\n').slice(1).find(line => !line.includes('node:internal')) ?? '')?.[1] ?? null
+      : null;
+    const name = error instanceof Error ? error.constructor.name : typeof error;
+    process.stderr.write(`legacy-agent-host: team-launch-unexpected ${JSON.stringify({ operation, name, frame })}\n`);
+  } catch { /* A diagnostic never changes the closed result. */ }
 }
 
 /** Captured launch and original model-readiness routes share the project admission gate. */
@@ -148,7 +160,7 @@ export function createTeamLaunchMethods(options: {
             ...(error instanceof TeamLaunchError || error instanceof ActionModelReadinessHeld
               ? { reason: error.reason }
               : code === 'hold'
-                ? { reason: launchHoldOwnerReason(error) }
+                ? { reason: launchHoldOwnerReason(error, () => writeUnexpectedLaunchDiagnostic(operation, error)) }
                 : {}),
           };
         }
