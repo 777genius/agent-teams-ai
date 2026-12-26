@@ -1925,7 +1925,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   );
 
   // Validation
-
   const validationErrors = validateScheduleForm({
     isSchedule,
     usesSavedTeamRuntime: usesSavedTeamRuntime && !(projectScope && !isEditing),
