@@ -62,10 +62,9 @@ import { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import { MAX_RUNTIME_INPUT_BYTES, RuntimeOwnerError } from '../runtime/contracts.js';
 import { createCoordinatedRuntimeDeliveryPort } from './runtimeDeliveryPort.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
-
+import { recoverStopped } from './confirmedDisposeSteps.js';
 import type { JsonValue } from '../contracts.js';
 import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.js';
-
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import { readMemberProfilePairs } from './createMemberEntry.js';
 import { displayCurrent, inDisplayRead } from './displayReadCache.js';
@@ -151,6 +150,7 @@ export class RuntimeTeamCoordinator {
         options.assertWriter();
         if (this.sealed) throw new RuntimeOwnerError('hold');
       },
+      recoverStopped: () => recoverStopped(this.runtime, this.captures, options.assertWriter),
       ...(options.initializeSources ? { prepareSources: options.initializeSources } : {}),
     });
     this.runtime = new RuntimeOwner({
@@ -405,7 +405,6 @@ export class RuntimeTeamCoordinator {
       entries: this.entries,
       isCurrent: (entry) => this.isCurrent(entry),
       isSealed: () => this.sealed,
-      // Original publication can be held before there is any input for goal settlement to inspect.
       settleGoal: (entry) => {
         this.kick();
         return this.goalWorkSync.settle(entry.team);

@@ -10,6 +10,7 @@ import {
   selectThenComparePairs,
 } from './runtimeControlAuthority.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { markConfirmedDispose, pendingOpenEntries } from './confirmedDisposeSteps.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
@@ -25,6 +26,7 @@ import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { MemberEntry, HostedTeam } from './MemberEntry.js';
 import type { TeamRuntimeDeliveryPort, TeamBinding } from '../team/contracts.js';
 import { closeLaunchResumeOnStop } from './prepareLaunchResume.js';
+import { releaseStopped } from './releaseStopped.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { ModelProbeOwner } from '../management/ModelProbeOwner.js';
 import { withCheckBracket, withVerificationPass } from '../adapters/fs/verificationPass.js';
@@ -163,12 +165,13 @@ export function createRuntimeLifecyclePorts(options: {
         stopLeadRestart(options.runtime, binding.teamId, binding.memberId, binding.generation);
         const closed = closeLaunchResumeOnStop(launch, binding, undefined, true);
         const entry = options.entries.get(runtimeDigest(binding));
-        const result = await options.runtime.stopCapturedSession(binding);
+        let result = await options.runtime.stopCapturedSession(binding);
         options.assertWriter();
         if (entry) {
-          if (entry.provider && !(await entry.provider.cleanup()))
-            throw new RuntimeOwnerError('hold');
+          const provider = entry.provider;
+          if (provider && !(await provider.cleanup())) throw new RuntimeOwnerError('hold');
           await options.closeEndpoint(entry);
+          result = await releaseStopped(options.runtime, entry, result, options.assertWriter);
         }
         options.assertWriter();
         closed();
@@ -185,10 +188,18 @@ export function sealRuntimeEntries(
 ): void {
   let failure: { error: unknown } | undefined;
   for (const { launch } of launches) {
-    try { launch.seal(); } catch (error) { failure ??= { error }; }
+    try {
+      launch.seal();
+    } catch (error) {
+      failure ??= { error };
+    }
   }
   for (const entry of entries) {
-    try { entry.provider?.seal(); } catch (error) { failure ??= { error }; }
+    try {
+      entry.provider?.seal();
+    } catch (error) {
+      failure ??= { error };
+    }
   }
   if (failure) throw failure.error;
 }
@@ -199,8 +210,16 @@ export async function closeRuntimeAfterSeal(
   close: () => Promise<void>
 ): Promise<void> {
   let failure: { error: unknown } | undefined;
-  try { seal(); } catch (error) { failure = { error }; }
-  try { await close(); } catch (error) { failure ??= { error }; }
+  try {
+    seal();
+  } catch (error) {
+    failure = { error };
+  }
+  try {
+    await close();
+  } catch (error) {
+    failure ??= { error };
+  }
   if (failure) throw failure.error;
 }
 
@@ -215,6 +234,7 @@ export async function closeRuntimeEntries(options: {
   closeEndpoint(entry: MemberEntry): Promise<void>;
   assertUnavailableReleased(): void;
 }): Promise<void> {
+  const pendingOpens = pendingOpenEntries(options.runtime, options.entries.values());
   const openingEntries = [...options.entries.values()].filter((entry) => {
     try {
       return !!entry.provider && !options.runtime.readCapturedSession(entry.binding).attached;
@@ -249,6 +269,7 @@ export async function closeRuntimeEntries(options: {
     ...options.opening,
     ...(options.pumping ? [options.pumping] : []),
   ]);
+  await options.runtime.stoppedOpens.settle(); // A Stop's release that followed its open.
   let complete = true;
   for (const binding of originals.values()) {
     try {
@@ -266,7 +287,9 @@ export async function closeRuntimeEntries(options: {
       complete = false;
     }
     try {
-      if (!(await (openingCleanup.get(entry) ?? cleanup(entry)))) complete = false;
+      const confirmed = await (openingCleanup.get(entry) ?? cleanup(entry));
+      if (!confirmed) complete = false;
+      else if (pendingOpens.has(entry)) markConfirmedDispose(options.runtime, entry.binding);
     } catch {
       complete = false;
     }
