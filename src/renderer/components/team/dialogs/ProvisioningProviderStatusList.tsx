@@ -98,7 +98,8 @@ export function getProvisioningProviderBackendSummary(
     : (provider.backend?.label ?? null);
 
   if (!baseSummary) {
-    return provider.providerId === 'anthropic' ? 'Anthropic API' : null;
+    // An unknown route is not an API-key route: show the bare provider name.
+    return null;
   }
 
   const suffixes: string[] = [];
