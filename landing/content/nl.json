@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Communicatie tussen teams",
-      "description": "Agents berichten elkaar binnen en tussen teams. Directe berichten, taakcomments en snelle acties."
+      "description": "Agents berichten elkaar binnen en tussen teams. Directe berichten, taakcomments en snelle acties. Maak groepschats met geselecteerde teamleden en koppel ze aan taken."
     },
     {
       "id": "soloMode",
       "title": "Solo-modus",
       "description": "Start met een enkele agent die taken zelf beheert. Breid uit naar een volledig team wanneer je meer kracht nodig hebt."
+    },
+    {
+      "id": "localModels",
+      "title": "Lokale en zelf gehoste modellen",
+      "description": "Laat teamleden draaien op Ollama, LM Studio, llama.cpp of een ander OpenAI-compatibel endpoint, op je eigen computer, lokale netwerk of een externe HTTPS-server. Test de compatibiliteit vóór de start."
+    },
+    {
+      "id": "scheduled",
+      "title": "Geplande automatisering",
+      "description": "Plan losse agents of hele teams met cron en tijdzones. Bekijk komende runs, koppel ze aan taken op het bord en stel budgetlimieten in."
+    },
+    {
+      "id": "attention",
+      "title": "Wat jouw aandacht vraagt",
+      "description": "Zie taken die op jou wachten en ongelezen berichten van alle teams op één plek, en ga direct naar de taak of het gesprek."
+    },
+    {
+      "id": "templates",
+      "title": "Herbruikbare teamsjablonen",
+      "description": "Begin met ingebouwde sjablonen of maak, importeer en exporteer je eigen voor ontwikkeling, sales, support, operations en leren."
     }
   ],
   "faq": [

@@ -72,6 +72,9 @@ jobs:
           CI_LINUX_RUNNER: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
         run: |
           node --test test/scripts/ciOptionalWorkflows.test.mts
+          # Planning runs before dependency installation. MCP integration tests
+          # run in agent-debug-desktop-e2e after the isolated tools are installed.
+          node --test tools/agent-debug/config.test.mts tools/agent-debug/group-members.test.mts tools/agent-debug/supervisor.test.mts
           node scripts/ci/ci-feedback.mts plan
 
   feedback:
@@ -247,7 +250,7 @@ jobs:
         if: matrix.shard == 1
         run: |
           set -o pipefail
-          node --test test/scripts/auditDependencies.test.mjs test/scripts/installDependenciesWithRetry.test.mjs test/scripts/proveOpenCode*.test.mjs test/scripts/opencodeProofVitest.integration.test.mjs 2>&1 | tail -20
+          node --test test/scripts/auditDependencies.test.mjs test/scripts/ciDependencyCompatibility.test.mjs test/scripts/installDependenciesWithRetry.test.mjs test/scripts/proveOpenCode*.test.mjs test/scripts/opencodeProofVitest.integration.test.mjs 2>&1 | tail -20
 
       - name: Build MCP server for root integration tests
         run: pnpm --filter agent-teams-mcp build

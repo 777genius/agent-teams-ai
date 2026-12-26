@@ -1,4 +1,5 @@
 {
+  "sponsorsTitle": "الرعاة والشركاء",
   "nav": {
     "features": "المميزات",
     "screenshots": "لقطات الشاشة",
@@ -19,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "الخروج من ملء الشاشة",
     "badge": "Agent Teams",
     "downloadNow": "حمّل الآن",
     "ctaPrimary": "تحميل لـ {platform}",

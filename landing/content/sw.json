@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Mawasiliano kati ya timu",
-      "description": "Agents hutumiana ujumbe ndani ya timu na kati ya timu. Direct messages, task comments na quick actions."
+      "description": "Agents hutumiana ujumbe ndani ya timu na kati ya timu. Direct messages, task comments na quick actions. Unda mazungumzo ya kikundi na washiriki uliowachagua na uyaunganishe na kazi."
     },
     {
       "id": "soloMode",
       "title": "Solo mode",
       "description": "Anza na agent mmoja anayejisimamia tasks. Panua kuwa timu kamili unapohitaji nguvu zaidi."
+    },
+    {
+      "id": "localModels",
+      "title": "Modeli za AI za ndani na za seva yako",
+      "description": "Endesha washiriki wa timu kwa Ollama, LM Studio, llama.cpp au seva nyingine inayooana na OpenAI, kwenye kompyuta yako, mtandao wa ndani au seva ya mbali ya HTTPS. Jaribu uoanifu kabla ya kuanza."
+    },
+    {
+      "id": "scheduled",
+      "title": "Uendeshaji kwa ratiba",
+      "description": "Panga wakala mmoja au timu nzima kwa cron na saa za maeneo. Ona utekelezaji unaofuata, uunganishe na kazi na uweke kikomo cha bajeti."
+    },
+    {
+      "id": "attention",
+      "title": "Yanayohitaji umakini wako",
+      "description": "Ona mahali pamoja kazi zinazokusubiri na ujumbe ambao haujasomwa kutoka timu zote, kisha nenda moja kwa moja kwenye kazi au mazungumzo."
+    },
+    {
+      "id": "templates",
+      "title": "Violezo vya timu vya kutumia tena",
+      "description": "Anza na violezo vilivyomo au unda, ingiza na toa vyako kwa maendeleo ya programu, mauzo, usaidizi, shughuli na mafunzo."
     }
   ],
   "faq": [

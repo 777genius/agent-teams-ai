@@ -1,4 +1,5 @@
 {
+  "sponsorsTitle": "Patrocinadores y colaboradores",
   "nav": {
     "features": "Funciones",
     "screenshots": "Capturas",
@@ -19,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Salir de pantalla completa",
     "badge": "Agent Teams",
     "downloadNow": "Descargar ahora",
     "ctaPrimary": "Descargar para {platform}",

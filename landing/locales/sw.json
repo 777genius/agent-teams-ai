@@ -1,4 +1,5 @@
 {
+  "sponsorsTitle": "Wadhamini na Washirika",
   "nav": {
     "features": "Vipengele",
     "screenshots": "Picha za skrini",
@@ -19,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Ondoka kwenye skrini nzima",
     "badge": "Agent Teams",
     "downloadNow": "Pakua Sasa",
     "ctaPrimary": "Pakua kwa {platform}",

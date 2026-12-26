@@ -1,0 +1,67 @@
+name: Agent debug desktop E2E
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths:
+      - .github/workflows/agent-debug-desktop-e2e.yml
+      - .mcp.json
+      - .node-version
+      - package.json
+      - pnpm-lock.yaml
+      - src/renderer/index.html
+      - src/renderer/entry.ts
+      - src/types/react-devtools-cdt-mcp.d.ts
+      - src/renderer/store/index.ts
+      - tools/agent-debug/**
+
+permissions:
+  contents: read
+
+# Canonical run supersession; see docs/ci-qualification.md#run-supersession.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/') }}
+
+jobs:
+  desktop:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install application dependencies
+        run: node ./scripts/ci/install-dependencies-with-retry.mjs
+      - name: Install pinned agent tools
+        run: npm ci --prefix tools/agent-debug --no-audit --no-fund
+      - name: Typecheck and test tool configuration
+        run: |
+          pnpm debug:tools:typecheck
+          node --test tools/agent-debug/*.test.mts
+      - name: Exercise Electron and MCP clients
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          xvfb-run -a node tools/agent-debug/smoke.mts
+          xvfb-run -a node tools/agent-debug/smoke.mts --no-react
+          xvfb-run -a node tools/agent-debug/smoke.mts --interrupt-launcher
+          xvfb-run -a node tools/agent-debug/smoke.mts --hangup-launcher
+      - name: Preserve disposable evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-debug-desktop-${{ github.sha }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/agent-debug-TEST-*/desktop.log
+            ${{ runner.temp }}/agent-debug-TEST-*/playwright-snapshot.json
+            ${{ runner.temp }}/agent-debug-TEST-*/react-tree.json
+            ${{ runner.temp }}/agent-debug-TEST-*/react-hooks.json
+            ${{ runner.temp }}/agent-debug-TEST-*/stagewright-snapshot.json
