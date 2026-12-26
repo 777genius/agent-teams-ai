@@ -208,7 +208,8 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
   const poll = async <T>(read: () => T | Promise<T>, accept: (value: T) => boolean, label: string) => {
     const until = Date.now() + 60000; let value: T;
     do { observe(); value = await read(); if (accept(value)) return value; await tick(); } while (Date.now() < until);
-    assert.ok(accept(value!), label); return value!;
+    assert.ok(accept(value!), `${label}: ${JSON.stringify(value, (key, item) => key === 'sourceRevision' ? undefined : item)?.slice(0, 1200)}`);
+    return value!;
   };
   const status = async () => {
     const value = await cdp.evaluate(`(()=>{const s=window.__agentTeamsDevStore?.getState();const r=s?.codexRuntimeStatus;
