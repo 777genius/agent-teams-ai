@@ -175,10 +175,18 @@ export class TeamTaskAttachmentStore {
         attachmentId,
         mimeType
       );
+      let historicalPath: string | undefined;
+      if (!currentPath && getHistoricalPath) {
+        try {
+          historicalPath = await getHistoricalPath();
+        } catch {
+          logger.warn('Historical task attachment metadata lookup failed');
+        }
+      }
       const filePath =
         currentPath ??
-        (getHistoricalPath &&
-          (await this.resolveHistoricalPath(await getHistoricalPath(), taskId, attachmentId)));
+        (historicalPath &&
+          (await this.resolveHistoricalPath(historicalPath, taskId, attachmentId)));
       if (!filePath) return null;
       const buffer = await fs.promises.readFile(filePath);
       return buffer.toString('base64');

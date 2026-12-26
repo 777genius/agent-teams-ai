@@ -76,6 +76,53 @@ describe('TeamTaskAttachmentStore historical paths', () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
+  it.each(['throw', 'reject'])(
+    'returns null for a missing attachment when metadata lookup fails with %s',
+    async (failure) => {
+      const lookup = vi.fn(() => {
+        const error = new Error('Task board unavailable');
+        if (failure === 'throw') throw error;
+        return Promise.reject(error);
+      });
+
+      await expect(
+        store.getAttachment(projectTeam, taskId, 'image', 'image/png', lookup)
+      ).resolves.toBeNull();
+      expect(lookup).toHaveBeenCalledOnce();
+      expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+        '[Service:TeamTaskAttachmentStore]',
+        'Historical task attachment metadata lookup failed'
+      );
+      vi.mocked(console.warn).mockClear();
+    }
+  );
+
+  it('preserves historical bytes still used by the source team when deleting a migrated reference', async () => {
+    const payload = Buffer.from('shared historical image').toString('base64');
+    const meta = await store.saveAttachment(
+      previousTeam,
+      taskId,
+      'image',
+      'image.png',
+      'image/png',
+      payload
+    );
+
+    await expect(
+      store.getAttachment(
+        projectTeam,
+        taskId,
+        'image',
+        'image/png',
+        async () => meta.filePath ?? undefined
+      )
+    ).resolves.toBe(payload);
+    await store.deleteAttachment(projectTeam, taskId, 'image', 'image/png');
+    await expect(store.getAttachment(previousTeam, taskId, 'image', 'image/png')).resolves.toBe(
+      payload
+    );
+  });
+
   it('rejects paths outside the attachment store or belonging to a different task or attachment', async () => {
     const outside = path.join(profile, previousTeam, taskId, 'image--outside.png');
     await fs.mkdir(path.dirname(outside), { recursive: true });
