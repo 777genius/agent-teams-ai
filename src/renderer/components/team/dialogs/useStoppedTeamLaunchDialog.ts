@@ -4,6 +4,7 @@ import { api } from '@renderer/api';
 import { useStore } from '@renderer/store';
 
 import { showStoppedTeamLaunchHold, stoppedTeamLaunchSelection } from './stoppedTeamLaunch';
+import { findSupersededTeamTab } from './supersededTeamTab';
 import { useLaunchIntentOwner } from './useLaunchIntentOwner';
 
 import type { TeamLaunchDialogState } from '../definitionEdit/changeRuntimeLaunch';
@@ -91,9 +92,16 @@ export function useStoppedTeamLaunchDialog(
   );
   const closeLaunchDialog = useCallback(() => {
     owner.close();
+    // A launch that moved the team to a new Host identity opened that team's tab; this one is the
+    // same team under its old name, so it gives way instead of leaving two tabs.
+    if (launchTarget) {
+      const state = useStore.getState();
+      const stale = findSupersededTeamTab(state.getAllPaneTabs(), teamName, launchTarget.teamName);
+      if (stale) state.closeTab(stale);
+    }
     setLaunchDialogState((prev) => ({ ...prev, open: false }));
     setLaunchTarget(undefined);
-  }, [owner]);
+  }, [owner, launchTarget, teamName]);
   const handleRestartTeam = useCallback(() => openLaunchDialog('relaunch'), [openLaunchDialog]);
   return {
     launchDialogState,
