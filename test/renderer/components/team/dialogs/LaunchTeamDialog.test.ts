@@ -2153,7 +2153,6 @@ describe('LaunchTeamDialog', () => {
         await act(async () => {
           root.unmount();
           rejectRestore?.(new Error('TEST fixture cleanup'));
-          releaseStatus?.();
           releaseBindings?.();
           await flush();
         });
