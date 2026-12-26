@@ -459,7 +459,7 @@ onUnmounted(() => {
   font-size: 12px;
   font-weight: 800;
   color: rgba(0, 240, 255, 0.9);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--at-font-mono);
   letter-spacing: 0.05em;
   text-transform: uppercase;
   text-shadow: 0 0 16px rgba(0, 240, 255, 0.42);
@@ -546,7 +546,7 @@ onUnmounted(() => {
   font-size: 13px;
   font-weight: 800;
   color: rgba(0, 240, 255, 0.88);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--at-font-mono);
   letter-spacing: 0.05em;
   text-transform: uppercase;
   text-shadow: 0 0 16px rgba(0, 240, 255, 0.42);
@@ -589,7 +589,7 @@ onUnmounted(() => {
 .hero-video__error-text {
   font-size: 13px;
   color: #8892b0;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--at-font-mono);
   text-align: center;
 }
 

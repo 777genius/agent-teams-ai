@@ -1,3 +1,4 @@
+import { guidePages } from "~/data/guidePages";
 import { defaultLocale, getLocalizedPagePath, sitemapPages, supportedLocales } from "~/data/i18n";
 import { screenshots } from "~/data/screenshots";
 
@@ -11,7 +12,7 @@ const escapeXml = (value: string) =>
 
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig();
-  const siteUrl = ((config.public.siteUrl as string) || "https://agentteams.live").replace(/\/+$/, "");
+  const siteUrl = ((config.public.canonicalSiteUrl as string) || "https://agentteams.live").replace(/\/+$/, "");
   const toSiteUrl = (path: string) => `${siteUrl}${path === "/" ? "/" : `/${path.replace(/^\/+/, "")}`}`;
   const ogImagePath = "og-image-agent-teams-v7.png";
   const homeImagePaths = [ogImagePath, ...screenshots.map((screenshot) => screenshot.path)];
@@ -46,9 +47,9 @@ ${entries
     }
   )
   .join("\n")}
-  <url>
-    <loc>${escapeXml(toSiteUrl("/privacy"))}</loc>
-  </url>
+${[...guidePages.map((page) => page.path), "/privacy"]
+  .map((path) => `  <url>\n    <loc>${escapeXml(toSiteUrl(path))}</loc>\n  </url>`)
+  .join("\n")}
 </urlset>
 `;
 

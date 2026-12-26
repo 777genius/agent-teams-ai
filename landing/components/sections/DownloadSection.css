@@ -387,7 +387,7 @@
   margin-bottom: 3px;
   letter-spacing: -0.01em;
   color: #e0e6ff;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--at-font-mono);
 }
 
 .download-section__card-arch {
@@ -417,7 +417,7 @@
     box-shadow 0.25s ease,
     filter 0.25s ease;
   box-shadow: 0 4px 16px rgba(0, 240, 255, 0.3);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--at-font-mono);
 }
 
 .download-section__btn:hover {
@@ -444,7 +444,7 @@
   font-weight: 600;
   color: #39ff14;
   opacity: 0.9;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--at-font-mono);
 }
 
 /* Release info */
@@ -458,7 +458,7 @@
   letter-spacing: 0.01em;
   position: relative;
   z-index: 1;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--at-font-mono);
 }
 
 /* Light Theme */
