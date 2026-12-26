@@ -131,6 +131,8 @@ export function createTeamCreationMethods(options: {
             code,
             outcome: code === 'hold' ? 'unknown' : 'rejected',
             ...(error instanceof TeamLaunchError ? { reason: error.reason } : {}),
+            // Closed diagnostic only: the error class name, never its message.
+            ...(code === 'hold' && error instanceof Error ? { cause: error.name.slice(0, 48) } : {}),
           };
         }
       },

@@ -14,6 +14,8 @@ import {
   modelProbeWaitingStatusSchema,
 } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 
+import { createLogger } from '@shared/utils/logger';
+
 import { TeamCreationRefusal } from '../../contracts/creation';
 import {
   assertBackendRequestGuard,
@@ -134,6 +136,17 @@ export class CapturedTeamRegistry {
         result.code === 'unavailable')
     )
       throw new TeamCreationRefusal(result.code, 'rejected');
+    if (result && typeof result === 'object' && !Array.isArray(result) && result.ok === false) {
+      // Closed identifiers only; the Host never sends messages or user data here.
+      const closed = (value: unknown) =>
+        typeof value === 'string' && /^[A-Za-z0-9_.-]{1,48}$/.test(value) ? value : null;
+      createLogger('Host:TeamRegistry').diagnostic('Host refusal', {
+        method,
+        code: closed(result.code),
+        reason: closed(result.reason),
+        cause: closed(result.cause),
+      });
+    }
     if (!result || typeof result !== 'object' || Array.isArray(result) || result.ok !== true)
       throw new BackendRoutingError(
         'hold',
