@@ -40,7 +40,12 @@ export async function prepareDesktopNativeExtensionSkillsUi(
     'return r.width>0&&r.height>0&&hit&&(e===hit||e.contains(hit))?{x,y}:null;})()';
   // The team tab may already carry the workspace project (the palette then scopes to it and lists no
   // projects); only an unselected project needs the original project search.
-  if (!await cdp.evaluate('Boolean(window.__agentTeamsDevStore?.getState().selectedProjectId)')) {
+  // The selection can arrive asynchronously after the Team tab opens (run34: the palette opened already
+  // scoped to the project), so give it a bounded moment before falling back to the project search.
+  const projectSelected = () => cdp.evaluate('Boolean(window.__agentTeamsDevStore?.getState().selectedProjectId)');
+  for (let waited = 0; waited < 10_000 && !await projectSelected(); waited += 250)
+    await new Promise<void>(done => setTimeout(done, 250));
+  if (!await projectSelected()) {
     await ui.click('button[aria-label="More actions"]', 'open existing More menu for project search');
     await ui.clickExpression(centeredHit(
       '[...document.querySelectorAll(\'button\')].filter(e=>e.querySelector(\':scope > span.flex-1\')?.textContent.trim()==="Search")'),
