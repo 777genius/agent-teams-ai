@@ -8,7 +8,7 @@ import type { HostedTeam } from './MemberEntry.js';
 export function sameRuntimeTeam(
   entry: HostedTeam,
   team: HostedTeam,
-  captured: Pick<HostedTeam, 'definition' | 'capture' | 'configurationRevision'>
+  captured: { definition: unknown; capture: unknown; configurationRevision: unknown }
 ): boolean {
   return (
     entry === team ||
