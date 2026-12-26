@@ -1792,6 +1792,7 @@
       "openCodeLeadModelRequired": "Для lead на OpenCode нужно выбрать модель.",
       "openCodeTeammateRequired": "Для lead на OpenCode нужен хотя бы один teammate OpenCode.",
       "selectWorkingDirectory": "Выберите рабочую директорию (cwd)",
+      "workingDirectoryRequired": "Выберите папку проекта, в которой запустить команду.",
       "fixMemberNames": "Исправьте имена участников перед запуском",
       "memberNamesUnique": "Имена участников должны быть уникальными перед запуском"
     },

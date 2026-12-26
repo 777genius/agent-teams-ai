@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "OpenCode lideri seçili bir model gerektirir.",
       "openCodeTeammateRequired": "OpenCode lideri en az bir OpenCode takım arkadaşı gerektirir.",
       "selectWorkingDirectory": "Çalışma dizinini seçin (cwd)",
+      "workingDirectoryRequired": "Ekibi başlatmak için bir proje klasörü seçin.",
       "fixMemberNames": "Başlatmadan önce üye adlarını düzeltin",
       "memberNamesUnique": "Başlatmadan önce üye adları benzersiz olmalıdır"
     },

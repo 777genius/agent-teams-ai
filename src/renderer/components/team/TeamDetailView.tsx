@@ -3635,7 +3635,7 @@ export const TeamDetailView = memo(function TeamDetailView({
   const isDraftTeamView = error === 'TEAM_DRAFT';
   const launchDialogDefaultProjectPath = isDraftTeamView
     ? useStore.getState().teamByName[teamName]?.projectPath
-    : data?.config.projectPath;
+    : data?.config.projectPath || useStore.getState().teamByName[teamName]?.projectPath;
 
   return (
     <>

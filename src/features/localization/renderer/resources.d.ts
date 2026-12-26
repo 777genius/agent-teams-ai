@@ -5265,7 +5265,8 @@ export default interface Resources {
         "memberNamesUnique": "Member names must be unique before launch",
         "openCodeLeadModelRequired": "OpenCode lead requires a selected model.",
         "openCodeTeammateRequired": "OpenCode lead requires at least one OpenCode teammate.",
-        "selectWorkingDirectory": "Select working directory (cwd)"
+        "selectWorkingDirectory": "Select working directory (cwd)",
+        "workingDirectoryRequired": "Choose a project folder to launch the team in."
       },
       "workspaceTrust": {
         "description": "Project hooks and MCP servers may run when the team starts.",

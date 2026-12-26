@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "OpenCode Blei erfordert ein ausgewähltes Modell.",
       "openCodeTeammateRequired": "OpenCode Blei erfordert mindestens einen OpenCode Teammate.",
       "selectWorkingDirectory": "Arbeitsverzeichnis auswählen (cwd)",
+      "workingDirectoryRequired": "Wähle einen Projektordner, in dem das Team gestartet wird.",
       "fixMemberNames": "Mitgliedernamen vor dem Start beheben",
       "memberNamesUnique": "Die Mitgliedstaaten müssen vor dem Start eindeutig sein"
     },

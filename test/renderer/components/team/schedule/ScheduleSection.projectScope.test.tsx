@@ -266,10 +266,11 @@ describe('schedules of a team with separate history per project', () => {
       worktreeGitBlockingMessage: null,
       rosterUnavailable: 'roster',
       recipientUnavailable: 'recipient',
+      workingDirectoryRequired: 'pick a folder',
     };
     // A scoped team is validated like a one-shot schedule: the folder is its own, not the saved one.
     expect(validateScheduleForm({ ...base, usesSavedTeamRuntime: false, cwd: '' })).toContain(
-      'Working directory is required'
+      'pick a folder'
     );
     expect(validateScheduleForm({ ...base, usesSavedTeamRuntime: false, cwd: '/work/a' })).toEqual(
       []

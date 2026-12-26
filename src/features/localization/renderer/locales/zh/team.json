@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "OpenCode 引线需要选定的模型。",
       "openCodeTeammateRequired": "OpenCode 领导者需要至少一名 OpenCode 队友。",
       "selectWorkingDirectory": "选择工作目录（cwd）",
+      "workingDirectoryRequired": "请选择用于启动团队的项目文件夹。",
       "fixMemberNames": "启动前修复成员名称",
       "memberNamesUnique": "启动前成员名称必须是唯一的"
     },

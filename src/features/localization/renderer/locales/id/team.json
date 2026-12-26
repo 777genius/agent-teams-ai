@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "OpenCode memimpin membutuhkan model yang dipilih.",
       "openCodeTeammateRequired": "OpenCode memimpin membutuhkan setidaknya satu teman satu tim OpenCode.",
       "selectWorkingDirectory": "Pilih direktori kerja (cwd)",
+      "workingDirectoryRequired": "Pilih folder proyek untuk menjalankan tim.",
       "fixMemberNames": "Perbaiki nama anggota sebelum peluncuran",
       "memberNamesUnique": "Nama anggota harus unik sebelum diluncurkan"
     },

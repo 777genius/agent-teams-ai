@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "OpenChod এর নেতৃত্বের জন্য একটি নির্বাচিত মডেল প্রয়োজন ।",
       "openCodeTeammateRequired": "ওপেনCod এর নেতৃত্ব অন্তত একটি ওপেনCod দলের সদস্য হওয়া প্রয়োজন।",
       "selectWorkingDirectory": "সক্রিয় ডিরেক্টরি নির্বাচন করুন (cd)",
+      "workingDirectoryRequired": "টিম চালু করার জন্য প্রজেক্ট ফোল্ডার বেছে নিন।",
       "fixMemberNames": "আরম্ভের পূর্বে ফাইলের নাম সংশোধন করা হবে",
       "memberNamesUnique": "আরম্ভের পূর্বে সদস্য নাম উপস্থিত থাকা আবশ্যক"
     },

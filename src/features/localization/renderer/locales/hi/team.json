@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "ओपनकोड लीड को एक चयनित मॉडल की आवश्यकता होती है।",
       "openCodeTeammateRequired": "ओपनकोड लीड को कम से कम एक ओपनकोड टीममेट की आवश्यकता होती है।",
       "selectWorkingDirectory": "चयन कार्य निर्देशिका (cwd)",
+      "workingDirectoryRequired": "टीम शुरू करने के लिए प्रोजेक्ट फ़ोल्डर चुनें।",
       "fixMemberNames": "लॉन्च से पहले सदस्य नामों को ठीक करें",
       "memberNamesUnique": "सदस्य नाम लॉन्च से पहले अद्वितीय होना चाहिए"
     },

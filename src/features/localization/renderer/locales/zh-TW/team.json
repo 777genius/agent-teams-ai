@@ -1828,6 +1828,7 @@
       "openCodeLeadModelRequired": "OpenCode 負責人需要選擇模型。",
       "openCodeTeammateRequired": "OpenCode 負責人需要至少一名 OpenCode 隊友。",
       "selectWorkingDirectory": "選擇工作目錄（cwd）",
+      "workingDirectoryRequired": "請選擇用於啟動團隊的專案資料夾。",
       "fixMemberNames": "啟動前修復成員名稱",
       "memberNamesUnique": "啟動前成員名稱必須是唯一的"
     },

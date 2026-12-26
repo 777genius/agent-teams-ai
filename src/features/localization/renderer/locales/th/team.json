@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "หัวหน้า OpenCode ต้องเลือกโมเดล",
       "openCodeTeammateRequired": "หัวหน้า OpenCode ต้องมีเพื่อนร่วมทีม OpenCode อย่างน้อยหนึ่งคน",
       "selectWorkingDirectory": "เลือกไดเรกทอรีทำงาน (cwd)",
+      "workingDirectoryRequired": "เลือกโฟลเดอร์โปรเจกต์เพื่อเริ่มทีม",
       "fixMemberNames": "แก้ไขชื่อสมาชิกก่อนเริ่ม",
       "memberNamesUnique": "ชื่อสมาชิกต้องไม่ซ้ำกันก่อนเริ่ม"
     },

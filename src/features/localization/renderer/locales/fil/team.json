@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "Nangangailangan ang OpenCode lead ng napiling model.",
       "openCodeTeammateRequired": "Nangangailangan ang OpenCode lead ng kahit isang OpenCode teammate.",
       "selectWorkingDirectory": "Pumili ng working directory (cwd)",
+      "workingDirectoryRequired": "Pumili ng folder ng proyekto kung saan ilulunsad ang team.",
       "fixMemberNames": "Ayusin ang mga pangalan ng miyembro bago ilunsad",
       "memberNamesUnique": "Ang mga pangalan ng miyembro ay dapat natatangi bago ilunsad"
     },

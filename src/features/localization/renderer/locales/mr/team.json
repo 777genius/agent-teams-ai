@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "OpenCode लीडला निवडलेले मॉडेल आवश्यक आहे.",
       "openCodeTeammateRequired": "OpenCode लीडला किमान एक OpenCode सहकारी आवश्यक आहे.",
       "selectWorkingDirectory": "वर्किंग डिरेक्टरी निवडा (cwd)",
+      "workingDirectoryRequired": "टीम सुरू करण्यासाठी प्रोजेक्ट फोल्डर निवडा.",
       "fixMemberNames": "सुरू करण्यापूर्वी सदस्य नावे दुरुस्त करा",
       "memberNamesUnique": "सुरू करण्यापूर्वी सदस्य नावे अद्वितीय असणे आवश्यक आहे"
     },

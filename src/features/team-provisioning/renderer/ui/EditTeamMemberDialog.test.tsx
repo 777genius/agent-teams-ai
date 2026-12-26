@@ -963,6 +963,7 @@ describe('EditTeamMemberDialog', () => {
     act(() => host.querySelector<HTMLButtonElement>('[data-testid="editor"]')?.click());
     expect(host.textContent).toContain('detail.actions.task: task-42');
     expect(host.textContent).toContain('liveRuntimeStatus.lane');
+    expect(host.textContent?.match(/editTeam\.memberRestartWarning/g)).toHaveLength(1);
   });
 
   it('updates the task warning from live props without resetting the open draft', async () => {
