@@ -119,6 +119,8 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     ANTHROPIC_BASE_URL: model.url,
     ANTHROPIC_API_KEY: 'TEST-current-legacy-only-key',
     AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL: '1',
+    // The explicit override outranks every PATH lookup, so no sentinel `claude` can be selected.
+    CLAUDE_CLI_PATH: nativeClaude,
     DISABLE_AUTOUPDATER: '1',
     DISABLE_TELEMETRY: '1',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
