@@ -406,7 +406,7 @@ test('a running project copy restarts only the teammate whose settings were edit
         baseline: source.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })) } },
     binding: { ...logical.binding, owner: f.profile.owner }, conversation: { phase: 'capture' as const, remainingMs: 10000 } });
   await assert.rejects(f.definitions.execute(target, input('TEST-missing', 'nobody')), { code: 'conflict' });
-  assert.deepEqual(dispatched, [], 'an edit naming a member the copy lacks is refused before any effect');
+  assert.equal(dispatched.length, 0, 'an edit naming a member the copy lacks is refused before any effect');
   assert.deepEqual(target.team.connection.readRoster(), source);
   const before = f.teams.get(child.teamId)!.connection.readRoster();
   const response = await f.definitions.execute(target, input('TEST-member', 'alice'));
