@@ -48,6 +48,8 @@ vi.mock('@renderer/store', () => ({
       selectedTeamName: f.selectedTeamName,
       selectedTeamError: f.selectedTeamError,
       fetchTeams: f.fetchTeams,
+      getAllPaneTabs: () => [],
+      closeTab: vi.fn(),
     }),
   },
 }));
