@@ -63,22 +63,15 @@ export class StoppedOpenRelease {
       return undefined;
     }
     // An open that failed on its own, with no Stop in flight, keeps its unknown custody.
-    if (!this.stopped.has(key) || !(await cleanup())) return undefined;
+    if (!this.stopped.has(key)) return undefined;
+    // Cheap check first: a provider is only asked to confirm for a record this can settle.
+    if (!this.activity.fenced(binding, (tx) => this.settleable(tx.get(), binding)))
+      return undefined;
+    if (!(await cleanup())) return undefined;
     assertWriter?.();
     return this.activity.fenced(binding, (tx) => {
       const record = tx.get();
-      if (
-        !record ||
-        record.hostIncarnation !== this.options.hostIncarnation ||
-        this.drivers.has(JSON.stringify(binding)) ||
-        !record.sealed ||
-        record.sessionRef !== undefined ||
-        record.closeClaimed ||
-        record.phase !== 'held' ||
-        record.custody !== 'unknown' ||
-        record.diagnostic !== 'open-unknown'
-      )
-        return undefined;
+      if (!record || !this.settleable(record, binding)) return undefined;
       record.phase = 'closed';
       record.custody = 'released';
       record.diagnostic = 'open-refused';
@@ -89,6 +82,20 @@ export class StoppedOpenRelease {
       this.stopped.delete(key);
       return record;
     });
+  }
+
+  private settleable(record: RuntimeSessionRecord | undefined, binding: RuntimeBinding): boolean {
+    return (
+      !!record &&
+      record.hostIncarnation === this.options.hostIncarnation &&
+      !this.drivers.has(JSON.stringify(binding)) &&
+      !!record.sealed &&
+      record.sessionRef === undefined &&
+      !record.closeClaimed &&
+      record.phase === 'held' &&
+      record.custody === 'unknown' &&
+      record.diagnostic === 'open-unknown'
+    );
   }
 
   /** Waits for every release that was left to follow its open attempt. */
