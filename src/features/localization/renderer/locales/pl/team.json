@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Wybierz katalog roboczy (cwd)",
       "workingDirectoryRequired": "Wybierz folder projektu, w którym uruchomić zespół.",
       "fixMemberNames": "Popraw nazwy członków przed uruchomieniem",
-      "memberNamesUnique": "Nazwy członków muszą być unikalne przed uruchomieniem"
+      "memberNamesUnique": "Nazwy członków muszą być unikalne przed uruchomieniem",
+      "projectFolderMissing": "Wybrany folder projektu już nie istnieje.",
+      "projectFolderUnavailable": "Folder projektu jest niedostępny."
     },
     "optionalSettings": {
       "relaunchTitle": "Ustawienia ponownego uruchomienia",

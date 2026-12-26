@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "সক্রিয় ডিরেক্টরি নির্বাচন করুন (cd)",
       "workingDirectoryRequired": "টিম চালু করার জন্য প্রজেক্ট ফোল্ডার বেছে নিন।",
       "fixMemberNames": "আরম্ভের পূর্বে ফাইলের নাম সংশোধন করা হবে",
-      "memberNamesUnique": "আরম্ভের পূর্বে সদস্য নাম উপস্থিত থাকা আবশ্যক"
+      "memberNamesUnique": "আরম্ভের পূর্বে সদস্য নাম উপস্থিত থাকা আবশ্যক",
+      "projectFolderMissing": "নির্বাচিত প্রজেক্ট ফোল্ডারটি আর নেই।",
+      "projectFolderUnavailable": "প্রজেক্ট ফোল্ডারটি পাওয়া যাচ্ছে না।"
     },
     "optionalSettings": {
       "relaunchTitle": "পুনরায় আরম্ভ করুন",

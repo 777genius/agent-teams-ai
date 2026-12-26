@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Selectează directorul de lucru (cwd)",
       "workingDirectoryRequired": "Alege un folder de proiect în care să pornească echipa.",
       "fixMemberNames": "Corectează numele membrilor înainte de lansare",
-      "memberNamesUnique": "Numele membrilor trebuie să fie unice înainte de lansare"
+      "memberNamesUnique": "Numele membrilor trebuie să fie unice înainte de lansare",
+      "projectFolderMissing": "Folderul de proiect selectat nu mai există.",
+      "projectFolderUnavailable": "Folderul proiectului nu este disponibil."
     },
     "optionalSettings": {
       "relaunchTitle": "Setări de relansare",

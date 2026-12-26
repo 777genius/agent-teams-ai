@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "เลือกไดเรกทอรีทำงาน (cwd)",
       "workingDirectoryRequired": "เลือกโฟลเดอร์โปรเจกต์เพื่อเริ่มทีม",
       "fixMemberNames": "แก้ไขชื่อสมาชิกก่อนเริ่ม",
-      "memberNamesUnique": "ชื่อสมาชิกต้องไม่ซ้ำกันก่อนเริ่ม"
+      "memberNamesUnique": "ชื่อสมาชิกต้องไม่ซ้ำกันก่อนเริ่ม",
+      "projectFolderMissing": "โฟลเดอร์โปรเจกต์ที่เลือกไม่มีอยู่แล้ว",
+      "projectFolderUnavailable": "ไม่สามารถใช้โฟลเดอร์โปรเจกต์ได้"
     },
     "optionalSettings": {
       "relaunchTitle": "การตั้งค่าการเริ่มใหม่",

@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Pilih direktori kerja (cwd)",
       "workingDirectoryRequired": "Pilih folder proyek untuk menjalankan tim.",
       "fixMemberNames": "Perbaiki nama anggota sebelum peluncuran",
-      "memberNamesUnique": "Nama anggota harus unik sebelum diluncurkan"
+      "memberNamesUnique": "Nama anggota harus unik sebelum diluncurkan",
+      "projectFolderMissing": "Folder proyek yang dipilih sudah tidak ada.",
+      "projectFolderUnavailable": "Folder proyek tidak tersedia."
     },
     "optionalSettings": {
       "relaunchTitle": "Pengaturan relachdown",

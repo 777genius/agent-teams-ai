@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "دليل عمل مختار",
       "workingDirectoryRequired": "اختر مجلد المشروع لتشغيل الفريق فيه.",
       "fixMemberNames": "أسماء الأعضاء الستة قبل الإطلاق",
-      "memberNamesUnique": "يجب أن تكون أسماء الأعضاء فريدة قبل الإطلاق"
+      "memberNamesUnique": "يجب أن تكون أسماء الأعضاء فريدة قبل الإطلاق",
+      "projectFolderMissing": "مجلد المشروع المحدد لم يعد موجودًا.",
+      "projectFolderUnavailable": "مجلد المشروع غير متاح."
     },
     "optionalSettings": {
       "relaunchTitle": "إعادة التشغيل",

@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Seleziona la directory di lavoro (cwd)",
       "workingDirectoryRequired": "Scegli una cartella di progetto in cui avviare il team.",
       "fixMemberNames": "Correggi i nomi dei membri prima dell'avvio",
-      "memberNamesUnique": "I nomi dei membri devono essere univoci prima dell'avvio"
+      "memberNamesUnique": "I nomi dei membri devono essere univoci prima dell'avvio",
+      "projectFolderMissing": "La cartella di progetto selezionata non esiste più.",
+      "projectFolderUnavailable": "La cartella del progetto non è disponibile."
     },
     "optionalSettings": {
       "relaunchTitle": "Impostazioni di riavvio",

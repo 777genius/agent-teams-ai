@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Selecteer werkdirectory (cwd)",
       "workingDirectoryRequired": "Kies een projectmap om het team in te starten.",
       "fixMemberNames": "Herstel ledennamen vóór het starten",
-      "memberNamesUnique": "Ledennamen moeten uniek zijn vóór het starten"
+      "memberNamesUnique": "Ledennamen moeten uniek zijn vóór het starten",
+      "projectFolderMissing": "De gekozen projectmap bestaat niet meer.",
+      "projectFolderUnavailable": "De projectmap is niet beschikbaar."
     },
     "optionalSettings": {
       "relaunchTitle": "Instellingen opnieuw starten",

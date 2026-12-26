@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Sélectionner le répertoire de travail (cwd)",
       "workingDirectoryRequired": "Choisissez un dossier de projet pour lancer l'équipe.",
       "fixMemberNames": "Correction des noms de membres avant le lancement",
-      "memberNamesUnique": "Les noms de membres doivent être uniques avant le lancement"
+      "memberNamesUnique": "Les noms de membres doivent être uniques avant le lancement",
+      "projectFolderMissing": "Le dossier de projet sélectionné n'existe plus.",
+      "projectFolderUnavailable": "Le dossier du projet n'est pas disponible."
     },
     "optionalSettings": {
       "relaunchTitle": "Relancer les paramètres",

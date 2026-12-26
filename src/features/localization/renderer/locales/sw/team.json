@@ -1623,7 +1623,9 @@
       "selectWorkingDirectory": "Chagua saraka ya kazi (cwd)",
       "workingDirectoryRequired": "Chagua folda ya mradi ya kuzindua timu.",
       "fixMemberNames": "Rekebisha majina ya wanachama kabla ya uzinduzi",
-      "memberNamesUnique": "Majina ya wanachama lazima yawe ya kipekee kabla ya uzinduzi"
+      "memberNamesUnique": "Majina ya wanachama lazima yawe ya kipekee kabla ya uzinduzi",
+      "projectFolderMissing": "Folda ya mradi iliyochaguliwa haipo tena.",
+      "projectFolderUnavailable": "Folda ya mradi haipatikani."
     },
     "optionalSettings": {
       "relaunchTitle": "Mipangilio ya kuzindua tena",

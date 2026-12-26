@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "انتخاب دایرکتوری کاری (cwd)",
       "workingDirectoryRequired": "پوشه پروژه‌ای را برای اجرای تیم انتخاب کنید.",
       "fixMemberNames": "نام اعضا را پیش از راه‌اندازی اصلاح کنید",
-      "memberNamesUnique": "نام اعضا باید پیش از راه‌اندازی یکتا باشند"
+      "memberNamesUnique": "نام اعضا باید پیش از راه‌اندازی یکتا باشند",
+      "projectFolderMissing": "پوشه پروژه انتخاب‌شده دیگر وجود ندارد.",
+      "projectFolderUnavailable": "پوشه پروژه در دسترس نیست."
     },
     "optionalSettings": {
       "relaunchTitle": "تنظیمات راه‌اندازی مجدد",

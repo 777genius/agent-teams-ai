@@ -1690,7 +1690,9 @@
       "selectWorkingDirectory": "Виберіть робочий каталог (cwd)",
       "workingDirectoryRequired": "Виберіть папку проєкту, у якій запустити команду.",
       "fixMemberNames": "Виправте імена учасників перед запуском",
-      "memberNamesUnique": "Імена учасників мають бути унікальними перед запуском"
+      "memberNamesUnique": "Імена учасників мають бути унікальними перед запуском",
+      "projectFolderMissing": "Вибрана папка проєкту більше не існує.",
+      "projectFolderUnavailable": "Папка проєкту недоступна."
     },
     "optionalSettings": {
       "relaunchTitle": "Налаштування перезапуску",

@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Selecionar diretório de trabalho (cwd)",
       "workingDirectoryRequired": "Escolha uma pasta de projeto para iniciar a equipe.",
       "fixMemberNames": "Corrigir os nomes dos membros antes do lançamento",
-      "memberNamesUnique": "Os nomes dos membros devem ser únicos antes do lançamento"
+      "memberNamesUnique": "Os nomes dos membros devem ser únicos antes do lançamento",
+      "projectFolderMissing": "A pasta de projeto selecionada não existe mais.",
+      "projectFolderUnavailable": "A pasta do projeto não está disponível."
     },
     "optionalSettings": {
       "relaunchTitle": "Configuração da retransmissão",

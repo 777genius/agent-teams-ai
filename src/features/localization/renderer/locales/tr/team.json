@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Çalışma dizinini seçin (cwd)",
       "workingDirectoryRequired": "Ekibi başlatmak için bir proje klasörü seçin.",
       "fixMemberNames": "Başlatmadan önce üye adlarını düzeltin",
-      "memberNamesUnique": "Başlatmadan önce üye adları benzersiz olmalıdır"
+      "memberNamesUnique": "Başlatmadan önce üye adları benzersiz olmalıdır",
+      "projectFolderMissing": "Seçilen proje klasörü artık yok.",
+      "projectFolderUnavailable": "Proje klasörü kullanılamıyor."
     },
     "optionalSettings": {
       "relaunchTitle": "Yeniden başlatma ayarları",

@@ -1940,9 +1940,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     isCustomCwd: cwdMode === 'custom',
     customFolderBlocksSubmit: customProjectFolder.blocksSubmit,
     worktreeGitBlockingMessage,
-    rosterUnavailable: t('members.list.unavailable'),
-    recipientUnavailable: t('messages.manualQueue.recipientUnavailable'),
-    workingDirectoryRequired: t('launch.validation.workingDirectoryRequired'),
+    t,
   });
   // On the Host path the captured Host checks every selected model itself and the launch guard stays blocked
   // until that proof exists; the status-based availability check cannot know it there, so it is not shown.

@@ -1839,7 +1839,9 @@
       "selectWorkingDirectory": "Select working directory (cwd)",
       "workingDirectoryRequired": "Choose a project folder to launch the team in.",
       "fixMemberNames": "Fix member names before launch",
-      "memberNamesUnique": "Member names must be unique before launch"
+      "memberNamesUnique": "Member names must be unique before launch",
+      "projectFolderMissing": "The selected project folder no longer exists.",
+      "projectFolderUnavailable": "The project folder is not available."
     },
     "optionalSettings": {
       "relaunchTitle": "Relaunch settings",

@@ -5265,6 +5265,8 @@ export default interface Resources {
         "memberNamesUnique": "Member names must be unique before launch",
         "openCodeLeadModelRequired": "OpenCode lead requires a selected model.",
         "openCodeTeammateRequired": "OpenCode lead requires at least one OpenCode teammate.",
+        "projectFolderMissing": "The selected project folder no longer exists.",
+        "projectFolderUnavailable": "The project folder is not available.",
         "selectWorkingDirectory": "Select working directory (cwd)",
         "workingDirectoryRequired": "Choose a project folder to launch the team in."
       },
