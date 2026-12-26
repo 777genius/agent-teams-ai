@@ -321,7 +321,11 @@ describe(
     let originalWorkspaceTrustEnv: Partial<Record<WorkspaceTrustTestEnvName, string | undefined>>;
     let runtimePidProbe: ReturnType<typeof stubFakeOpenCodeRuntimePidProbes> | undefined;
 
-    const launchStateQueuesToDrain: { svc: TeamProvisioningService; teamName: string }[] = [];
+    const launchStateQueuesToDrain: {
+      svc: TeamProvisioningService;
+      teamName: string;
+      run?: { mixedSecondaryLaneLaunchQueue?: Promise<void> };
+    }[] = [];
 
     const blockedMixedLaunches: {
       adapter: { releaseLaunches(): void };
@@ -349,16 +353,18 @@ describe(
       for (const { adapter } of launchesToDrain) {
         adapter.releaseLaunches();
       }
-      const launchResults = await Promise.allSettled(
-        launchesToDrain.map(({ run }) => Promise.resolve(run.mixedSecondaryLaneLaunchQueue))
-      );
+      const stateQueuesToDrain = launchStateQueuesToDrain.splice(0);
+      const launchResults = await Promise.allSettled([
+        ...launchesToDrain.map(({ run }) => Promise.resolve(run.mixedSecondaryLaneLaunchQueue)),
+        ...stateQueuesToDrain.map(({ run }) => Promise.resolve(run?.mixedSecondaryLaneLaunchQueue)),
+      ]);
       // Lane status publishes are fire-and-forget: a launch-state persist can still be in
       // flight after the lane queue above settles. Drain it before the temp dir it writes
       // into is removed, so a straggling write cannot race the cleanup below.
       const persistenceResults = await Promise.allSettled(
         [
           ...launchesToDrain.map(({ svc, run }) => ({ svc, teamName: run.teamName })),
-          ...launchStateQueuesToDrain.splice(0),
+          ...stateQueuesToDrain,
         ].map(({ svc, teamName }) => waitForLaunchStateQueueIdle(svc, teamName))
       );
       runtimePidProbe?.restore();
@@ -5294,6 +5300,9 @@ describe(
       const run = createMixedLiveRun({ teamName, projectPath });
       run.child = { kill: () => undefined };
       trackLiveRun(svc, run);
+      // Even a successful fake launch can still have a status publication in
+      // flight. Drain both the lane queue and publication before teardown.
+      launchStateQueuesToDrain.push({ svc, teamName, run });
 
       try {
         await (svc as any).launchMixedSecondaryLaneIfNeeded(run);
@@ -5313,10 +5322,15 @@ describe(
       await waitForCondition(() =>
         run.mixedSecondaryLanes.every((lane: { state: string }) => lane.state === 'finished')
       );
+      await waitForMixedSecondaryLaunchQueue(svc, run);
       expect(run.mixedSecondaryLanes.map((lane: { state: string }) => lane.state)).toEqual([
         'finished',
         'finished',
       ]);
+      const summary = JSON.parse(
+        await fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-summary.json'), 'utf8')
+      ) as { teamName: string; publicationRunId: string };
+      expect(summary).toMatchObject({ teamName, publicationRunId: run.runId });
     });
 
     it('stopAllTeams stops in-flight mixed OpenCode secondary lanes without late failure degrading launch state', async () => {

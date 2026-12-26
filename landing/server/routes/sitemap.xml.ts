@@ -1,3 +1,4 @@
+import { guidePages } from "~/data/guidePages";
 import { defaultLocale, getLocalizedPagePath, sitemapPages, supportedLocales } from "~/data/i18n";
 import { screenshots } from "~/data/screenshots";
 
@@ -9,11 +10,9 @@ const escapeXml = (value: string) =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&apos;");
 
-const buildDate = new Date().toISOString().split("T")[0];
-
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig();
-  const siteUrl = ((config.public.siteUrl as string) || "https://agentteams.live").replace(/\/+$/, "");
+  const siteUrl = ((config.public.canonicalSiteUrl as string) || "https://agentteams.live").replace(/\/+$/, "");
   const toSiteUrl = (path: string) => `${siteUrl}${path === "/" ? "/" : `/${path.replace(/^\/+/, "")}`}`;
   const ogImagePath = "og-image-agent-teams-v7.png";
   const homeImagePaths = [ogImagePath, ...screenshots.map((screenshot) => screenshot.path)];
@@ -44,14 +43,13 @@ ${entries
         .map((imagePath) => `    <image:image>\n      <image:loc>${escapeXml(toSiteUrl(imagePath))}</image:loc>\n    </image:image>`)
         .join("\n");
       const defaultHref = toSiteUrl(getLocalizedPagePath(page, defaultLocale));
-      return `  <url>\n    <loc>${escapeXml(toSiteUrl(path))}</loc>\n${alternates}\n    <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(defaultHref)}" />\n${images}\n    <lastmod>${buildDate}</lastmod>\n  </url>`;
+      return `  <url>\n    <loc>${escapeXml(toSiteUrl(path))}</loc>\n${alternates}\n    <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(defaultHref)}" />\n${images}\n  </url>`;
     }
   )
   .join("\n")}
-  <url>
-    <loc>${escapeXml(toSiteUrl("/privacy"))}</loc>
-    <lastmod>${buildDate}</lastmod>
-  </url>
+${[...guidePages.map((page) => page.path), "/privacy"]
+  .map((path) => `  <url>\n    <loc>${escapeXml(toSiteUrl(path))}</loc>\n  </url>`)
+  .join("\n")}
 </urlset>
 `;
 

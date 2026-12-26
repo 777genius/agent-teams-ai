@@ -38,7 +38,7 @@ const { baseURL } = useRuntimeConfig().app;
 }
 
 .app-logo__text {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
   font-weight: 700;
   font-size: 14px;
   letter-spacing: 0.05em;

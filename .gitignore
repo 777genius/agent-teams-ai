@@ -1,5 +1,6 @@
 # Dependencies
 node_modules/
+tools/agent-debug/.install-lock
 
 # Build output
 dist/

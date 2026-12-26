@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Comunicazione tra team",
-      "description": "Gli agenti si scrivono dentro lo stesso team e tra team diversi. Messaggi diretti, commenti ai task e azioni rapide."
+      "description": "Gli agenti si scrivono dentro lo stesso team e tra team diversi. Messaggi diretti, commenti ai task e azioni rapide. Crea chat di gruppo con i membri scelti e collegale alle attività."
     },
     {
       "id": "soloMode",
       "title": "Modalita solo",
       "description": "Parti con un solo agente che si gestisce i task. Quando serve piu potenza, espandi a un team completo."
+    },
+    {
+      "id": "localModels",
+      "title": "Modelli locali e self-hosted",
+      "description": "Fai lavorare i membri del team con Ollama, LM Studio, llama.cpp o un altro endpoint compatibile con OpenAI, sul tuo computer, in rete locale o su un server HTTPS remoto. Verifica la compatibilità prima dell’avvio."
+    },
+    {
+      "id": "scheduled",
+      "title": "Automazione pianificata",
+      "description": "Pianifica un singolo agente o un intero team con cron e fusi orari. Controlla le prossime esecuzioni, collegale alle attività e imposta tetti di budget."
+    },
+    {
+      "id": "attention",
+      "title": "Cosa richiede la tua attenzione",
+      "description": "Trovi in un unico posto le attività che aspettano te e i messaggi non letti di tutti i team, e apri subito l’attività o la conversazione."
+    },
+    {
+      "id": "templates",
+      "title": "Template di team riutilizzabili",
+      "description": "Parti dai template inclusi oppure crea, importa ed esporta i tuoi per sviluppo, vendite, supporto, operazioni e formazione."
     }
   ],
   "faq": [

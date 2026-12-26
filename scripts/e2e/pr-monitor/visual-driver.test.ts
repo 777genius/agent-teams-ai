@@ -233,9 +233,13 @@ test('a DOM probe exception fails closed and releases the target and exception o
   await fixture.assertReleased();
 });
 
-function openedMarkerFixture(t: TestContext) {
+function openedMarkerFixture(
+  t: TestContext,
+  options: { targetX?: number; targetWidth?: number; gutterRight?: number } = {}
+) {
   const state = { scrollLeft: 9811, blocked: false };
   const markerHeight = 8.48529052734375;
+  const gutterRight = options.gutterRight ?? 532;
   const rect = (x: number, y: number, width: number, height: number) => ({
     x,
     y,
@@ -251,7 +255,7 @@ function openedMarkerFixture(t: TestContext) {
   const gutter = {
     tagName: 'DIV',
     className: 'tooltip__trigger state num truncate tone-ship',
-    getBoundingClientRect: () => rect(12, 166, 520, 58),
+    getBoundingClientRect: () => rect(12, 166, gutterRight - 12, 58),
   };
   const row = { querySelector: (selector: string) => (selector === '.gutter' ? gutter : null) };
   const scroller = {
@@ -272,13 +276,18 @@ function openedMarkerFixture(t: TestContext) {
   const target = {
     closest: (selector: string) => (selector === '.track' ? track : null),
     getBoundingClientRect: () =>
-      rect(481.6640625 + 9811 - state.scrollLeft, 190 - markerHeight / 2, 8.484375, markerHeight),
+      rect(
+        (options.targetX ?? 481.6640625) + 9811 - state.scrollLeft,
+        190 - markerHeight / 2,
+        options.targetWidth ?? 8.484375,
+        markerHeight
+      ),
     scrollIntoView() {},
     contains: () => false,
     ownerDocument: {
       elementFromPoint(x: number, y: number): unknown {
         if (state.blocked) return blocker;
-        if (x < 532) return gutter;
+        if (x < gutterRight) return gutter;
         const box = target.getBoundingClientRect();
         return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom ? target : rail;
       },
@@ -327,6 +336,27 @@ test('native horizontal pan exposes the original opened marker and detects focus
   assert.equal(new Set(probes.map((call) => call.params.functionDeclaration)).size, 1);
   assert(probes.every((call) => !String(call.params.functionDeclaration).includes(fixture.root)));
   assert(probes.every((call) => JSON.stringify(call.params.arguments) === '[]'));
+  await fixture.assertReleased();
+});
+
+test('a forecast hidden under the sticky gutter is exposed by native pan before hover', async (t) => {
+  const fixture = openedMarkerFixture(t, {
+    targetX: 531.46875,
+    targetWidth: 20,
+    gutterRight: 557,
+  });
+  const pan = await fixture.board.revealTimelineTarget(fixture.root);
+  assert(pan);
+  assert(pan.before.target.x + pan.before.target.width <= pan.before.left);
+  assert.equal(pan.after.deltaX, 0);
+  await fixture.board.point(fixture.root, 'hover');
+  const inputs = fixture.trace
+    .filter((call) => call.method === 'Input.dispatchMouseEvent')
+    .map((call) => call.params);
+  assert.equal(inputs.length, 2);
+  assert.equal(inputs[0]?.type, 'mouseWheel');
+  assert.equal(inputs[1]?.type, 'mouseMoved');
+  assert(Number(inputs[1]?.x) > 557);
   await fixture.assertReleased();
 });
 
