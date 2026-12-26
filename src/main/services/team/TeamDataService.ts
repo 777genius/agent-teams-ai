@@ -2576,9 +2576,12 @@ export class TeamDataService {
         recoverPending: true,
       });
     } catch (error) {
-      logger.warn(`[TeamDataService] Clarification answer notification pending for ${teamName}#${taskId}`, {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      logger.warn(
+        `[TeamDataService] Clarification answer notification pending for ${teamName}#${taskId}`,
+        {
+          error: error instanceof Error ? error.message : String(error),
+        }
+      );
     }
   }
 
@@ -2949,8 +2952,12 @@ export class TeamDataService {
         // Send a user answer to the active owner, or to the lead if unassigned.
         // Ordinary teammate comments still route to the lead as before.
         recipientName:
-          isUserAnswer && !comment.id.startsWith('clarification-questions-') && owner &&
-          !this.isLeadOwner(owner, leadName) ? owner : leadName,
+          isUserAnswer &&
+          !comment.id.startsWith('clarification-questions-') &&
+          owner &&
+          !this.isLeadOwner(owner, leadName)
+            ? owner
+            : leadName,
         isUserAnswer,
         leadName,
         leadSessionId,

@@ -176,6 +176,7 @@ describe('TeamProvisioningLaunchTeamFlow', () => {
       kind: 'blocked',
       message:
         'Team "demo" is already running in "/repo". Stop it before launching with cwd "/repo-next".',
+      projectPath: '/repo',
     });
   });
 

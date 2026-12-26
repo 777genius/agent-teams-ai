@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "Jawab soalan tentang {{subject}} dalam {{team}}",
+      "openTask": "Buka tugasan",
+      "progress": "{{answered}} daripada {{total}} jawapan disimpan",
+      "required": "wajib",
+      "optional": "pilihan",
+      "missing": "Teks soalan tidak tersedia. Buka tugasan untuk melihat konteks.",
+      "save": "Simpan jawapan",
+      "saving": "Menyimpan jawapan…",
+      "saveHint": "Anda boleh menyimpan jawapan secara berperingkat. Permintaan ditutup setelah semua soalan wajib dijawab.",
+      "resolved": "Jawapan disimpan. Permintaan ditutup.",
+      "saveFailed": "Jawapan tidak dapat disimpan. Jika permintaan telah berubah, buka semula untuk melihat soalan terkini dan jawapan tersimpan."
+    },
     "title": "Memerlukan perhatian anda",
     "tab": "Perhatian",
     "viewAll": "Lihat semua",

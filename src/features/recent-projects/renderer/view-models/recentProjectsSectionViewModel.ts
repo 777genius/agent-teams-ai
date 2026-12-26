@@ -1,9 +1,6 @@
 import { uniqueProjectPaths } from '@features/project-workspace/renderer';
 import { formatProjectPath } from '@renderer/utils/pathDisplay';
-import {
-  normalizePath,
-  type TaskStatusCounts,
-} from '@renderer/utils/pathNormalize';
+import { normalizePath, type TaskStatusCounts } from '@renderer/utils/pathNormalize';
 import { formatDistanceToNow } from 'date-fns';
 
 import { sortDashboardProviderIds } from '../utils/projectDecorations';
@@ -45,7 +42,10 @@ function sumTaskCounts(
   project: DashboardRecentProject,
   taskCountsByProject: Map<string, TaskStatusCounts>
 ): TaskStatusCounts | undefined {
-  const total = uniqueProjectPaths([project.primaryPath, ...project.associatedPaths]).reduce<TaskStatusCounts>(
+  const total = uniqueProjectPaths([
+    project.primaryPath,
+    ...project.associatedPaths,
+  ]).reduce<TaskStatusCounts>(
     (counts, currentPath) => {
       const next = taskCountsByProject.get(normalizePath(currentPath));
       if (!next) {

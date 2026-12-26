@@ -1332,6 +1332,7 @@ export default interface Resources {
       }
     },
     "projectWorkspace": {
+      "needsFix": "Needs fix",
       "active": "In progress",
       "approved": "Approved",
       "attention": "Needs your answer",

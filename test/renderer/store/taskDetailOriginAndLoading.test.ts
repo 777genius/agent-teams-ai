@@ -426,6 +426,7 @@ describe('task detail origin and loading postconditions', () => {
       full.resolve(destinationProject);
       thin.resolve(destinationProject);
       await Promise.allSettled([selection, detail]);
+      apiMock.teams.getData.mockReset();
     }
   });
 

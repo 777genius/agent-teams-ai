@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "回答 {{team}} 中关于 {{subject}} 的问题",
+      "openTask": "打开任务",
+      "progress": "已保存 {{answered}} 个回答，共 {{total}} 个",
+      "required": "必填",
+      "optional": "选填",
+      "missing": "问题文本不可用。请打开任务查看上下文。",
+      "save": "保存回答",
+      "saving": "正在保存回答…",
+      "saveHint": "您可以逐步保存回答。所有必填问题都得到回答后，请求将关闭。",
+      "resolved": "回答已保存。请求已关闭。",
+      "saveFailed": "无法保存回答。如果请求已更改，请重新打开以查看最新问题和已保存的回答。"
+    },
     "title": "需要你处理",
     "tab": "待处理",
     "viewAll": "查看全部",

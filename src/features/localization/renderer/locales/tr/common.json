@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "{{team}} ekibinde {{subject}} hakkındaki soruları yanıtla",
+      "openTask": "Görevi aç",
+      "progress": "{{total}} yanıttan {{answered}} tanesi kaydedildi",
+      "required": "zorunlu",
+      "optional": "isteğe bağlı",
+      "missing": "Soru metni kullanılamıyor. Bağlamı görmek için görevi açın.",
+      "save": "Yanıtları kaydet",
+      "saving": "Yanıtlar kaydediliyor…",
+      "saveHint": "Yanıtları ilerledikçe kaydedebilirsiniz. Tüm zorunlu sorular yanıtlandığında istek kapanır.",
+      "resolved": "Yanıtlar kaydedildi. İstek kapatıldı.",
+      "saveFailed": "Yanıtlar kaydedilemedi. İstek değiştiyse güncel soruları ve kaydedilmiş yanıtları görmek için yeniden açın."
+    },
     "title": "İlginizi gerektiriyor",
     "tab": "Dikkat",
     "viewAll": "Tümünü göster",

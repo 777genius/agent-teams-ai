@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 
 import { api, isElectronMode } from '@renderer/api';
 import { useStore } from '@renderer/store';
@@ -13,18 +13,72 @@ import type { SaveClarificationAnswersRequest } from '@shared/types/clarificatio
 
 export function useClarificationAnswers(refresh: () => void) {
   const contextId = useStore((state) => state.activeContextId);
-  const epoch = useSyncExternalStore(subscribeContextScopedRequestEpoch, captureContextScopedRequestEpoch);
+  const epoch = useSyncExternalStore(
+    subscribeContextScopedRequestEpoch,
+    captureContextScopedRequestEpoch
+  );
+  const pendingOpen = useRef<{ epoch: number } | null>(null);
+  const [openingEpoch, setOpeningEpoch] = useState<number | null>(null);
+  const [errorEpoch, setErrorEpoch] = useState<number | null>(null);
+  const isCurrent = () =>
+    useStore.getState().activeContextId === contextId && isContextScopedRequestEpochCurrent(epoch);
+
+  const open = async (
+    task: AttentionTaskCandidate
+  ): Promise<AttentionTaskCandidate | undefined> => {
+    if (!isCurrent() || pendingOpen.current?.epoch === epoch) return undefined;
+    const request = { epoch };
+    pendingOpen.current = request;
+    setOpeningEpoch(epoch);
+    setErrorEpoch(null);
+    try {
+      // A row may predate a rejected save or a replacement made by another client.
+      // Fetch before opening so recovery cannot reopen the same stale question set.
+      const snapshot = await api.getUserAttentionSnapshot(task.teamName);
+      if (!isCurrent()) return undefined;
+      if (snapshot.contextId !== contextId) throw new Error('The task workspace changed');
+      const team = snapshot.teams.find((entry) => entry.teamName === task.teamName);
+      if (team?.error || (!team && !snapshot.complete)) throw new Error('Task refresh unavailable');
+      const current = team?.tasks.find((entry) => entry.taskId === task.taskId);
+      // A resolved/plain request remains reachable through its normal task view.
+      return current ?? { ...task, questionSet: undefined };
+    } catch {
+      if (isCurrent()) setErrorEpoch(epoch);
+      return undefined;
+    } finally {
+      if (pendingOpen.current === request) {
+        pendingOpen.current = null;
+        setOpeningEpoch(null);
+      }
+      if (isCurrent()) refresh();
+    }
+  };
+
   const save = async (
     task: AttentionTaskCandidate,
     request: Pick<SaveClarificationAnswersRequest, 'requestId' | 'revision' | 'answers'>
   ) => {
-    if (!api.saveClarificationAnswers || useStore.getState().activeContextId !== contextId ||
-        !isContextScopedRequestEpochCurrent(epoch)) {
+    if (!api.saveClarificationAnswers || !isCurrent()) {
       throw new Error('Clarification answers are unavailable');
     }
-    const updated = await api.saveClarificationAnswers({ ...request, contextId, teamName: task.teamName, taskId: task.taskId });
-    if (isContextScopedRequestEpochCurrent(epoch)) refresh();
-    return updated;
+    try {
+      return await api.saveClarificationAnswers({
+        ...request,
+        contextId,
+        teamName: task.teamName,
+        taskId: task.taskId,
+      });
+    } finally {
+      // Conflicts and uncertain delivery need reconciliation just as successful saves do.
+      if (isCurrent()) refresh();
+    }
   };
-  return { epoch, canSave: isElectronMode() && typeof api.saveClarificationAnswers === 'function', save };
+  return {
+    epoch,
+    canSave: isElectronMode() && typeof api.saveClarificationAnswers === 'function',
+    open,
+    opening: openingEpoch === epoch,
+    openError: errorEpoch === epoch ? 'Unable to load clarification questions' : null,
+    save,
+  };
 }

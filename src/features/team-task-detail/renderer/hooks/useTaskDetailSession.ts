@@ -239,29 +239,26 @@ export function useTaskDetailSession({
     );
   }, [identity, identityKey, isOriginCurrent, scope, session.ownerRevision, surfaceId]);
 
-  const persistDraft = useCallback(
-    () => {
-      const draft = useStore.getState().taskDetailSessionById[identityKey];
-      if (!draft) return;
-      setIsDraftSaved(false);
-      // Capture a COMPLETE same-revision snapshot. Persisting only one changed
-      // field could pair stale on-disk text with a new request identity if an
-      // earlier save failed. Never merge the generation with unrelated content.
-      void taskDraftStorage
-        .save(identity, {
-          text: draft.commentText,
-          commentChips: draft.commentChips,
-          answerClarificationRequestId: draft.answerClarificationRequestId ?? null,
-        })
-        .then(() => {
-          if (isOriginCurrent()) setIsDraftSaved(true);
-        })
-        .catch(() => {
-          if (isOriginCurrent()) setIsDraftSaved(false);
-        });
-    },
-    [identity, identityKey, isOriginCurrent, setIsDraftSaved]
-  );
+  const persistDraft = useCallback(() => {
+    const draft = useStore.getState().taskDetailSessionById[identityKey];
+    if (!draft) return;
+    setIsDraftSaved(false);
+    // Capture a COMPLETE same-revision snapshot. Persisting only one changed
+    // field could pair stale on-disk text with a new request identity if an
+    // earlier save failed. Never merge the generation with unrelated content.
+    void taskDraftStorage
+      .save(identity, {
+        text: draft.commentText,
+        commentChips: draft.commentChips,
+        answerClarificationRequestId: draft.answerClarificationRequestId ?? null,
+      })
+      .then(() => {
+        if (isOriginCurrent()) setIsDraftSaved(true);
+      })
+      .catch(() => {
+        if (isOriginCurrent()) setIsDraftSaved(false);
+      });
+  }, [identity, identityKey, isOriginCurrent, setIsDraftSaved]);
 
   const setCommentText = useCallback(
     (text: string) => {
@@ -417,10 +414,13 @@ export function useTaskDetailSession({
     const activeCycle = getLegacyClarificationRequestId(activeTask);
     const revision = state.beginTaskDetailSubmitSession(identity);
     if (activeCycle && boundCycle !== activeCycle) {
-      useStore.getState().failTaskDetailSubmitSession(
-        identity, revision,
-        'The clarification changed while this answer was drafted. Copy your text and start a fresh answer.'
-      );
+      useStore
+        .getState()
+        .failTaskDetailSubmitSession(
+          identity,
+          revision,
+          'The clarification changed while this answer was drafted. Copy your text and start a fresh answer.'
+        );
       return;
     }
     const answerClarificationRequestId = typeof boundCycle === 'string' ? boundCycle : undefined;

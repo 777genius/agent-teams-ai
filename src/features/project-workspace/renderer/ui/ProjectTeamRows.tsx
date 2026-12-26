@@ -12,7 +12,7 @@ import type { ProjectTeamRow } from '../workspaceModel';
 
 type RuntimeData = Pick<
   ReturnType<typeof useWorkspaceData>,
-  'aliveNames' | 'progressForTeam' | 'openTeam'
+  'aliveNames' | 'progressForTeam' | 'openTeam' | 'leadActivityByTeam'
 >;
 
 export const ProjectTeamRows = ({
@@ -35,7 +35,13 @@ export const ProjectTeamRows = ({
         const shared = team.projectContextMode !== 'per_project';
         const aliveNames = runtime.aliveNames;
         const progress = runtime.progressForTeam(team.teamName);
-        const status = resolveTeamStatus(team, team.teamName, aliveNames ?? [], progress, {});
+        const status = resolveTeamStatus(
+          team,
+          team.teamName,
+          aliveNames ?? [],
+          progress,
+          runtime.leadActivityByTeam
+        );
         const runtimePath = resolveTeamStatusProjectPath(team, status, aliveNames ?? [], progress);
         const here =
           runtimePath &&

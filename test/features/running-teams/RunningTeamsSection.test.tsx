@@ -59,21 +59,31 @@ vi.mock('@features/user-attention/renderer', () => ({
   }),
 }));
 
-it('opens the running project and shows only its attention count', async () => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  try {
-    await act(async () => root.render(<RunningTeamsSection searchQuery="" />));
-    const row = host.querySelector('button')!;
-    expect(row.textContent).toContain('runningTeams.status.idle · TEST-A');
-    expect(row.querySelector('[aria-label="attention.tasks"]')?.textContent).toBe('1');
-    await act(async () => row.click());
-    expect(fixture.state.openTeamTab).toHaveBeenCalledWith('builders', fixture.projectA);
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-    vi.unstubAllGlobals();
+it.each([
+  ['C:/TEST-A', 'C:/TEST-B', 'TEST-A'],
+  ['/tmp/repo', '/tmp/Repo', 'repo'],
+])(
+  'opens the running project %s and shows only its attention count',
+  async (projectPath, otherPath, label) => {
+    fixture.state.teams[0].projectHistoryContexts = [
+      { executionTeamName: 'ptc-b', projectPath: otherPath },
+      { executionTeamName: 'ptc-a', projectPath },
+    ];
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<RunningTeamsSection searchQuery="" />));
+      const row = host.querySelector('button')!;
+      expect(row.textContent).toContain('runningTeams.status.idle · ' + label);
+      expect(row.querySelector('[aria-label="attention.tasks"]')?.textContent).toBe('1');
+      await act(async () => row.click());
+      expect(fixture.state.openTeamTab).toHaveBeenCalledWith('builders', projectPath);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
   }
-});
+);

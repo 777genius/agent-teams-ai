@@ -10,8 +10,10 @@ export type UserAttentionFeatureFacade = UserAttentionApi;
 export function createUserAttentionFeature(deps: {
   getContextId(): string;
   listGroupNames?: (teamName: string) => Promise<Record<string, string>>;
-  getTeamDataService(): Pick<TeamDataService,
-    'listTeams' | 'getUserAttentionTasks' | 'getMessageFeed'> &
+  getTeamDataService(): Pick<
+    TeamDataService,
+    'listTeams' | 'getUserAttentionTasks' | 'getMessageFeed'
+  > &
     Partial<Pick<TeamDataService, 'saveTaskClarificationAnswers'>>;
 }): UserAttentionFeatureFacade {
   const source = new TeamDataAttentionSource(deps);

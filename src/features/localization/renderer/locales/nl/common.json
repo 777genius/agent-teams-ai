@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "Vragen over {{subject}} in {{team}} beantwoorden",
+      "openTask": "Taak openen",
+      "progress": "{{answered}} van {{total}} antwoorden opgeslagen",
+      "required": "verplicht",
+      "optional": "optioneel",
+      "missing": "De vraagtekst is niet beschikbaar. Open de taak voor context.",
+      "save": "Antwoorden opslaan",
+      "saving": "Antwoorden opslaan…",
+      "saveHint": "Je kunt antwoorden gaandeweg opslaan. Het verzoek sluit zodra alle verplichte vragen zijn beantwoord.",
+      "resolved": "Antwoorden opgeslagen. Het verzoek is gesloten.",
+      "saveFailed": "Antwoorden konden niet worden opgeslagen. Als het verzoek is gewijzigd, open het dan opnieuw om de nieuwste vragen en opgeslagen antwoorden te zien."
+    },
     "title": "Vereist uw aandacht",
     "tab": "Aandacht",
     "viewAll": "Alles bekijken",

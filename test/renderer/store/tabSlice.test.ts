@@ -39,6 +39,40 @@ describe('tabSlice', () => {
     vi.restoreAllMocks();
   });
 
+  it('cancels deferred team navigation when activating a newer session and when opening a new view', () => {
+    store
+      .getState()
+      .openTab({ type: 'session', sessionId: 'session-a', projectId: 'project-a', label: 'A' });
+    const sessionTabId = store.getState().activeTabId!;
+    store
+      .getState()
+      .openTab({ type: 'team', teamName: 'builders', teamProjectPath: '/TEST/B', label: 'B' });
+    store.setState({
+      teamTabProjectNavigationIntent: { teamName: 'builders', projectPath: '/TEST/B' },
+    });
+    store.getState().setActiveTab(sessionTabId);
+    expect(store.getState().teamTabProjectNavigationIntent).toBeNull();
+    store.setState({
+      teamTabProjectNavigationIntent: { teamName: 'builders', projectPath: '/TEST/B' },
+    });
+    store.getState().openTab({ type: 'dashboard', label: 'Dashboard' });
+    expect(store.getState().teamTabProjectNavigationIntent).toBeNull();
+  });
+
+  it('retains deferred navigation while its scoped team tab is still current', () => {
+    store
+      .getState()
+      .openTab({ type: 'team', teamName: 'builders', teamProjectPath: '/TEST/B', label: 'B' });
+    store.setState({
+      teamTabProjectNavigationIntent: { teamName: 'builders', projectPath: '/TEST/B' },
+    });
+    store.getState().setActiveTab(store.getState().activeTabId!);
+    expect(store.getState().teamTabProjectNavigationIntent).toEqual({
+      teamName: 'builders',
+      projectPath: '/TEST/B',
+    });
+  });
+
   describe('openTab', () => {
     describe('deduplication', () => {
       it('should focus existing tab when opening same session', () => {

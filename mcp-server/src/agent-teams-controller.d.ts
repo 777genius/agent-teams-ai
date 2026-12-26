@@ -43,7 +43,11 @@ declare module 'agent-teams-controller' {
     attachCommentFile(taskId: string, commentId: string, flags: Record<string, unknown>): unknown;
     addTaskAttachmentMeta(taskId: string, meta: Record<string, unknown>): unknown;
     removeTaskAttachment(taskId: string, attachmentId: string): unknown;
-    setNeedsClarification(taskId: string, value: string | null, questionSet?: Record<string, unknown>): unknown;
+    setNeedsClarification(
+      taskId: string,
+      value: string | null,
+      questionSet?: Record<string, unknown>
+    ): unknown;
     linkTask(taskId: string, targetId: string, linkType: string): unknown;
     unlinkTask(taskId: string, targetId: string, linkType: string): unknown;
     memberBriefing(
@@ -71,7 +75,11 @@ declare module 'agent-teams-controller' {
     attachCommentFile(taskId: string, commentId: string, flags: Record<string, unknown>): unknown;
     addTaskAttachmentMeta(taskId: string, meta: Record<string, unknown>): unknown;
     removeTaskAttachment(taskId: string, attachmentId: string): unknown;
-    setNeedsClarification(taskId: string, value: string | null, questionSet?: Record<string, unknown>): unknown;
+    setNeedsClarification(
+      taskId: string,
+      value: string | null,
+      questionSet?: Record<string, unknown>
+    ): unknown;
     linkTask(taskId: string, targetId: string, linkType: string): unknown;
     unlinkTask(taskId: string, targetId: string, linkType: string): unknown;
   }

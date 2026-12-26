@@ -3315,6 +3315,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "Dieses Team läuft bereits in „{{project}}“. Öffnen Sie dieses Projekt, um das laufende Team zu prüfen.",
+    "launchBlockedTransition": "Das Team wird in „{{project}}“ noch gestartet oder gestoppt. Warten Sie, bis der Vorgang beendet ist, und versuchen Sie es erneut.",
+    "launchBlockedUnresolved": "Der vorherige Lauf des Teams in „{{project}}“ erfordert Aufmerksamkeit. Öffnen Sie das Projekt, prüfen Sie den Status und versuchen Sie es erneut.",
+    "openBlockingProject": "Team in diesem Projekt öffnen",
     "incomplete": "Der Teamstart im Projekt „{{project}}“ wurde nicht abgeschlossen. Starte das Team erneut.",
     "unknown": "Es ist nicht bestätigt, dass der vorherige Lauf im Projekt „{{project}}“ gestoppt wurde. Prüfe seinen Status vor einem erneuten Start.",
     "retryLaunch": "Erneut starten",

@@ -3315,6 +3315,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "Dit team is al actief in “{{project}}”. Open dat project om het actieve team te controleren.",
+    "launchBlockedTransition": "Het team wordt nog gestart of gestopt in “{{project}}”. Wacht tot dit klaar is en probeer het opnieuw.",
+    "launchBlockedUnresolved": "De vorige uitvoering van het team in “{{project}}” heeft aandacht nodig. Open dat project, controleer de status en probeer het opnieuw.",
+    "openBlockingProject": "Team in dat project openen",
     "incomplete": "Het starten van het team in project “{{project}}” is niet voltooid. Probeer opnieuw.",
     "unknown": "Het is niet bevestigd dat de vorige uitvoering in project “{{project}}” is gestopt. Controleer de status voordat je opnieuw start.",
     "retryLaunch": "Opnieuw starten",

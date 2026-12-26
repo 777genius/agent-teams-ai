@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "Responder preguntas sobre {{subject}} en {{team}}",
+      "openTask": "Abrir tarea",
+      "progress": "{{answered}} de {{total}} respuestas guardadas",
+      "required": "obligatoria",
+      "optional": "opcional",
+      "missing": "El texto de la pregunta no está disponible. Abre la tarea para ver el contexto.",
+      "save": "Guardar respuestas",
+      "saving": "Guardando respuestas…",
+      "saveHint": "Puedes guardar las respuestas a medida que avanzas. La solicitud se cierra cuando todas las preguntas obligatorias tienen respuesta.",
+      "resolved": "Respuestas guardadas. La solicitud está cerrada.",
+      "saveFailed": "No se pudieron guardar las respuestas. Si la solicitud ha cambiado, ábrela de nuevo para ver las preguntas actuales y las respuestas guardadas."
+    },
     "title": "Requiere tu atención",
     "tab": "Atención",
     "viewAll": "Ver todo",

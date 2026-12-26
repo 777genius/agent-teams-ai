@@ -62,11 +62,11 @@ export function openTeamProfile(teamName: string): void {
   const existing = state
     .getAllPaneTabs()
     .find((tab) => tab.type === 'team-profile' && tab.teamName === teamName);
-  if (existing) state.setActiveTab(existing.id);
-  else
-    state.openTab({
-      type: 'team-profile',
-      label: state.teamByName[teamName]?.displayName ?? teamName,
-      teamName,
-    });
+  const label = state.teamByName[teamName]?.displayName ?? teamName;
+  if (existing) {
+    if (existing.label !== label) state.updateTabLabel(existing.id, label);
+    state.setActiveTab(existing.id);
+  } else {
+    state.openTab({ type: 'team-profile', label, teamName });
+  }
 }

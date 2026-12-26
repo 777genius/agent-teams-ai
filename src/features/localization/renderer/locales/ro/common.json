@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "Răspunde la întrebările despre {{subject}} în {{team}}",
+      "openTask": "Deschide sarcina",
+      "progress": "{{answered}} din {{total}} răspunsuri salvate",
+      "required": "obligatoriu",
+      "optional": "opțional",
+      "missing": "Textul întrebării nu este disponibil. Deschide sarcina pentru context.",
+      "save": "Salvează răspunsurile",
+      "saving": "Se salvează răspunsurile…",
+      "saveHint": "Poți salva răspunsurile pe parcurs. Cererea se închide când toate întrebările obligatorii au răspuns.",
+      "resolved": "Răspunsurile au fost salvate. Cererea este închisă.",
+      "saveFailed": "Răspunsurile nu au putut fi salvate. Dacă cererea s-a modificat, redeschide-o pentru a vedea întrebările actuale și răspunsurile salvate."
+    },
     "title": "Necesită atenția ta",
     "tab": "Atenție",
     "viewAll": "Afișează tot",

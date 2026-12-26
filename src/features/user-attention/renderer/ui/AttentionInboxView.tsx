@@ -1,5 +1,7 @@
 import { useState } from 'react';
 
+import { useAppTranslation } from '@features/localization/renderer';
+
 import { useAttentionInbox } from '../hooks/useAttentionInbox';
 import { useAttentionInboxNavigation } from '../hooks/useAttentionInboxNavigation';
 import { useClarificationAnswers } from '../hooks/useClarificationAnswers';
@@ -9,13 +11,19 @@ import { ClarificationQuestionsDialog } from './ClarificationQuestionsDialog';
 
 import type { AttentionTaskCandidate } from '../../contracts';
 
-export function AttentionInboxView({ variant = 'full' }: Readonly<{
+export function AttentionInboxView({
+  variant = 'full',
+}: Readonly<{
   variant?: 'compact' | 'full';
 }>): React.JSX.Element | null {
+  const { t } = useAppTranslation('common');
   const { model, loading, error, refresh, supported } = useAttentionInbox();
   const { onOpenTask, onOpenChat, onOpenFull } = useAttentionInboxNavigation();
-  const { canSave, epoch, save } = useClarificationAnswers(refresh);
-  const [selection, setSelection] = useState<{ task: AttentionTaskCandidate; epoch: number } | null>(null);
+  const { canSave, epoch, save, open, opening, openError } = useClarificationAnswers(refresh);
+  const [selection, setSelection] = useState<{
+    task: AttentionTaskCandidate;
+    epoch: number;
+  } | null>(null);
   const active = selection?.epoch === epoch ? selection.task : null;
   if (!supported) return null;
 
@@ -25,16 +33,25 @@ export function AttentionInboxView({ variant = 'full' }: Readonly<{
         <AttentionInboxPanel
           variant={variant}
           model={model}
-          loading={loading}
-          error={error}
+          loading={loading || opening}
+          error={error || openError}
           onRetry={refresh}
           onOpenTask={(task) => {
-            if (canSave && task.questionSet) setSelection({ task, epoch });
-            else onOpenTask(task);
+            if (canSave && task.questionSet) {
+              void open(task).then((current) => {
+                if (current?.questionSet) setSelection({ task: current, epoch });
+                else if (current) onOpenTask(current);
+              });
+            } else onOpenTask(task);
           }}
           onOpenChat={onOpenChat}
           onOpenFull={variant === 'compact' ? onOpenFull : undefined}
         />
+        {opening && (
+          <p role="status" className="mt-2 text-xs text-text-muted">
+            {t('attention.loading')}
+          </p>
+        )}
         {active?.questionSet && (
           <ClarificationQuestionsDialog
             key={active.questionSet.requestId}

@@ -219,8 +219,11 @@ export const AttentionInboxPanel = ({
               {shownTasks.map((task) => {
                 const age = relativeAttentionAge(task.requestedAt, now, resolvedLanguage, '');
                 const questions = task.questionSet;
-                const project = task.projectPath && (getBaseName(task.projectPath) || task.projectPath);
-                const teamContext = project ? `${task.teamDisplayName} · ${project}` : task.teamDisplayName;
+                const project =
+                  task.projectPath && (getBaseName(task.projectPath) || task.projectPath);
+                const teamContext = project
+                  ? `${task.teamDisplayName} · ${project}`
+                  : task.teamDisplayName;
                 return (
                   <button
                     type="button"
@@ -257,10 +260,13 @@ export const AttentionInboxPanel = ({
                         )}
                       </span>
                       <span className="mt-1 block text-xs text-text-secondary">
-                        {questions ? t('attention.questionSets.progress', {
-                          answered: questions.questions.filter(({ answer }) => Boolean(answer)).length,
-                          total: questions.questions.length,
-                        }) : t('attention.questionSets.missing')}
+                        {questions
+                          ? t('attention.questionSets.progress', {
+                              answered: questions.questions.filter(({ answer }) => Boolean(answer))
+                                .length,
+                              total: questions.questions.length,
+                            })
+                          : t('attention.questionSets.missing')}
                       </span>
                       {questions && (
                         <span className="mt-1 block truncate text-xs text-text-muted">
@@ -311,7 +317,9 @@ export const AttentionInboxPanel = ({
                   <div key={['chat', chat.teamName, item.scope.kind, scopeKey].join(':')}>
                     <div className="px-2 text-xs text-text-secondary">
                       {chat.teamDisplayName}
-                      {chat.projectPath ? ` · ${getBaseName(chat.projectPath) || chat.projectPath}` : ''}
+                      {chat.projectPath
+                        ? ` · ${getBaseName(chat.projectPath) || chat.projectPath}`
+                        : ''}
                       {age ? ' · ' + age : ''}
                     </div>
                     <ChatListRow
@@ -338,7 +346,8 @@ export const AttentionInboxPanel = ({
                 {Math.min(
                   variant === 'compact' ? COMPACT_CHAT_BATCH_SIZE : 50,
                   chats.length - shownChats.length
-                )})
+                )}
+                )
               </button>
             )}
           </div>

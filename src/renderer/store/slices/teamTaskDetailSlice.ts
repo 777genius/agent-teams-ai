@@ -40,10 +40,10 @@ import {
 import { api } from '@renderer/api';
 import { isTaskDetailTab } from '@renderer/types/tabs';
 import { unwrapIpc } from '@renderer/utils/unwrapIpc';
-import { getLegacyClarificationRequestId } from '@shared/utils/clarificationQuestions';
 import { deriveTaskDisplayId } from '@shared/utils/taskIdentity';
 
 import { createTaskDetailActivationFeedbackActions } from '../team/taskDetailActivationFeedbackActions';
+import { bindTaskDetailClarificationDraft } from '../team/taskDetailClarificationDraft';
 import {
   queueTaskDetailEditor,
   type TaskDetailEditorIntent,
@@ -528,7 +528,7 @@ export const createTeamTaskDetailSlice: StateCreator<AppState, [], [], TeamTaskD
     const key = taskDetailKey(identity);
     set((state) => {
       const current = state.taskDetailSessionById[key] ?? EMPTY_TASK_DETAIL_SESSION;
-      const next = { ...touchTaskDetailPart(current, part) };
+      let next = { ...touchTaskDetailPart(current, part) };
       if (part === 'commentText') next.commentText = String(value);
       if (part === 'commentChips')
         next.commentChips = [...(value as TaskDetailSession['commentChips'])];
@@ -537,17 +537,8 @@ export const createTeamTaskDetailSlice: StateCreator<AppState, [], [], TeamTaskD
       if (part === 'reply') next.reply = value as TaskDetailSession['reply'];
       if (part === 'subject') next.subjectDraft = String(value);
       if (part === 'description') next.descriptionDraft = String(value);
-      // Capture the active clarification when this draft FIRST acquires content.
-      // Later task snapshots cannot silently rebind an unsent answer to a new
-      // question. Clearing the draft releases the binding for a fresh answer.
       if (part === 'commentText' || part === 'commentChips' || part === 'reply') {
-        const hasContent = Boolean(next.commentText.trim() || next.commentChips.length ||
-          next.pendingAttachments.length || next.reply);
-        if (!hasContent) next.answerClarificationRequestId = undefined;
-        else if (next.answerClarificationRequestId === undefined) {
-          const task = state.taskDetailById[key]?.full;
-          next.answerClarificationRequestId = getLegacyClarificationRequestId(task) ?? null;
-        }
+        next = bindTaskDetailClarificationDraft(next, state.taskDetailById[key]?.full);
       }
       return {
         taskDetailSessionById: { ...state.taskDetailSessionById, [key]: next },
@@ -648,17 +639,12 @@ export const createTeamTaskDetailSlice: StateCreator<AppState, [], [], TeamTaskD
       const current = state.taskDetailSessionById[key] ?? EMPTY_TASK_DETAIL_SESSION;
       const next = beginTaskDetailPendingAttachment(current, attachment);
       if (next === current) return state;
-      if (next.answerClarificationRequestId === undefined) {
-        const task = state.taskDetailById[key]?.full;
-        return { taskDetailSessionById: {
+      return {
+        taskDetailSessionById: {
           ...state.taskDetailSessionById,
-          [key]: {
-            ...next,
-            answerClarificationRequestId: getLegacyClarificationRequestId(task) ?? null,
-          },
-        } };
-      }
-      return { taskDetailSessionById: { ...state.taskDetailSessionById, [key]: next } };
+          [key]: bindTaskDetailClarificationDraft(next, state.taskDetailById[key]?.full),
+        },
+      };
     });
   },
 
@@ -688,9 +674,12 @@ export const createTeamTaskDetailSlice: StateCreator<AppState, [], [], TeamTaskD
           ...state.taskDetailSessionById,
           [key]: (() => {
             const next = ignoreTaskDetailPendingAttachment(current, id);
-            return next.commentText.trim() || next.commentChips.length ||
-              next.pendingAttachments.length || next.reply
-              ? next : { ...next, answerClarificationRequestId: undefined };
+            return next.commentText.trim() ||
+              next.commentChips.length ||
+              next.pendingAttachments.length ||
+              next.reply
+              ? next
+              : { ...next, answerClarificationRequestId: undefined };
           })(),
         },
       };

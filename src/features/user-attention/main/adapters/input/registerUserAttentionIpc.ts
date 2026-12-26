@@ -1,4 +1,7 @@
-import { SAVE_CLARIFICATION_ANSWERS_CHANNEL, USER_ATTENTION_CHANNEL } from '@features/user-attention/contracts';
+import {
+  SAVE_CLARIFICATION_ANSWERS_CHANNEL,
+  USER_ATTENTION_CHANNEL,
+} from '@features/user-attention/contracts';
 import { validateTeamName } from '@main/services/team/TeamIdentifierValidation';
 
 import { validateClarificationAnswers } from './validateClarificationAnswers';

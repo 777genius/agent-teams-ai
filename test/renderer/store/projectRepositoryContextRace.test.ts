@@ -3,6 +3,7 @@ import { create } from 'zustand';
 
 import { createProjectSlice } from '../../../src/renderer/store/slices/projectSlice';
 import { createRepositorySlice } from '../../../src/renderer/store/slices/repositorySlice';
+import { createTeamTabNavigationActions } from '../../../src/renderer/store/team/teamTabNavigation';
 import {
   invalidateContextScopedRequestEpoch,
   resetContextScopedRequestEpochForTests,
@@ -67,14 +68,17 @@ function repositoryGroup(id: string, path = `/${id}`): RepositoryGroup {
 }
 
 function createProjectRepositoryStore() {
-  return create<AppState>()((set, get, store) =>
-    ({
-      ...createProjectSlice(set as never, get as never, store as never),
-      ...createRepositorySlice(set as never, get as never, store as never),
-      activeContextId: 'local',
-      activeProjectId: null,
-      fetchSessionsInitial: vi.fn(async () => undefined),
-    }) as unknown as AppState
+  return create<AppState>()(
+    (set, get, store) =>
+      ({
+        ...createProjectSlice(set as never, get as never, store as never),
+        ...createRepositorySlice(set as never, get as never, store as never),
+        ...createTeamTabNavigationActions(set, get),
+        teamTabProjectNavigationIntent: null,
+        activeContextId: 'local',
+        activeProjectId: null,
+        fetchSessionsInitial: vi.fn(async () => undefined),
+      }) as unknown as AppState
   );
 }
 

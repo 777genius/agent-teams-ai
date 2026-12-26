@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "Trả lời câu hỏi về {{subject}} trong {{team}}",
+      "openTask": "Mở nhiệm vụ",
+      "progress": "Đã lưu {{answered}} trên {{total}} câu trả lời",
+      "required": "bắt buộc",
+      "optional": "không bắt buộc",
+      "missing": "Không có nội dung câu hỏi. Mở nhiệm vụ để xem ngữ cảnh.",
+      "save": "Lưu câu trả lời",
+      "saving": "Đang lưu câu trả lời…",
+      "saveHint": "Bạn có thể lưu câu trả lời dần dần. Yêu cầu sẽ đóng khi tất cả câu hỏi bắt buộc đã được trả lời.",
+      "resolved": "Đã lưu câu trả lời. Yêu cầu đã đóng.",
+      "saveFailed": "Không thể lưu câu trả lời. Nếu yêu cầu đã thay đổi, hãy mở lại để xem các câu hỏi mới nhất và câu trả lời đã lưu."
+    },
     "title": "Cần bạn chú ý",
     "tab": "Cần chú ý",
     "viewAll": "Xem tất cả",

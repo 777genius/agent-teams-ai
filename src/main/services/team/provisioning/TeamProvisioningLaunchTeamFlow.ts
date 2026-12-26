@@ -117,7 +117,7 @@ export interface MaterializeDeterministicLaunchBootstrapFilesResult {
 export type ExistingLaunchRunReuseDecision =
   | { kind: 'continue' }
   | { kind: 'reuse'; runId: string }
-  | { kind: 'blocked'; message: string };
+  | { kind: 'blocked'; message: string; projectPath?: string };
 
 export function parseLaunchConfigProjectPath(configRaw: string): string | null {
   try {
@@ -175,6 +175,7 @@ export function resolveExistingLaunchRunReuse(input: {
       message:
         `Team "${input.teamName}" is already running in "${existingRunCwd}". ` +
         `Stop it before launching with cwd "${input.cwd}".`,
+      projectPath: existingRunCwd,
     };
   }
 

@@ -19,7 +19,10 @@ const { state, getView, launchTeam, launchTeamIpc, openTeamTab, selectTeam } = v
     teamByName: {
       builders: { displayName: 'Builders' },
     },
-    provisioningRuns: {} as Record<string, { runId: string; teamName: string; state: string }>,
+    provisioningRuns: {} as Record<
+      string,
+      { runId: string; teamName: string; state: string; projectPath?: string }
+    >,
     currentProvisioningRunIdByTeam: {} as Record<string, string>,
     provisioningErrorByTeam: {} as Record<string, string | null>,
   };
@@ -522,6 +525,32 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     expect(host.querySelector('[data-testid="team-detail"]')?.getAttribute('data-team')).toBe(
       'ptc-a'
     );
+  });
+
+  it('shows a blocking project for case-distinct POSIX paths', async () => {
+    getView.mockResolvedValue({ mode: 'per_project', state: 'empty' });
+    state.currentProvisioningRunIdByTeam.builders = 'case-run';
+    state.provisioningRuns['case-run'] = {
+      runId: 'case-run',
+      teamName: 'builders',
+      state: 'spawning',
+      projectPath: '/TEST/A',
+    };
+    await act(async () =>
+      root.render(
+        React.createElement(ProjectScopedTeamDetailView, {
+          teamName: 'builders',
+          projectPath: '/TEST/a',
+        })
+      )
+    );
+    await settle();
+    expect(host.textContent).toContain('projectContextView.launchBlockedTransition');
+    const open = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'projectContextView.openBlockingProject'
+    );
+    await act(async () => open?.click());
+    expect(openTeamTab).toHaveBeenCalledWith('builders', '/TEST/A');
   });
 
   it('keeps another project active run out of a launching project banner', async () => {

@@ -1,4 +1,7 @@
-import type { ClarificationQuestionSet, SaveClarificationAnswersRequest } from '@shared/types/clarification';
+import type {
+  ClarificationQuestionSet,
+  SaveClarificationAnswersRequest,
+} from '@shared/types/clarification';
 import type { InboxMessage } from '@shared/types/team';
 
 export const USER_ATTENTION_CHANNEL = 'user-attention:get-snapshot';
@@ -51,5 +54,7 @@ export interface AttentionSnapshot {
 
 export interface UserAttentionApi {
   getUserAttentionSnapshot(teamName?: string): Promise<AttentionSnapshot>;
-  saveClarificationAnswers?(request: SaveClarificationAnswersRequest): Promise<ClarificationQuestionSet>;
+  saveClarificationAnswers?(
+    request: SaveClarificationAnswersRequest
+  ): Promise<ClarificationQuestionSet>;
 }

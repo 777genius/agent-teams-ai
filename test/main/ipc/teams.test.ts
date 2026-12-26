@@ -6,6 +6,7 @@ import {
 import {
   TEAM_PROJECT_CONTEXT_VIEW_CHANNEL,
 } from '@features/team-project-context/contracts';
+import { TeamProjectContextLaunchConflictError } from '@features/team-project-context/main';
 import { TeamReadFailureError } from '@features/team-read-recovery/main';
 import { bindTeamProvisioningStartApi } from '@main/services/team/contracts/TeamProvisioningApis';
 import {
@@ -8527,6 +8528,31 @@ describe('ipc teams handlers', () => {
       expect(result.error).toBe('allowExperimentalLocalModels must be a boolean');
       expect(teamHandlerMocks.launchTeam).not.toHaveBeenCalled();
       expect(teamHandlerMocks.createTeam).not.toHaveBeenCalled();
+    });
+
+    it('preserves the blocking shared-team project in a native launch refusal', async () => {
+      teamHandlerMocks.launchTeam.mockRejectedValueOnce(
+        new TeamProjectContextLaunchConflictError(
+          'This team is already running in another project',
+          'running',
+          '/repo/active'
+        )
+      );
+      const result = await handlers.get(TEAM_LAUNCH)!({ sender: { send: vi.fn() } } as never, {
+        teamName: 'shared-team',
+        cwd: os.tmpdir(),
+        providerId: 'codex',
+      });
+      expect(result).toMatchObject({
+        success: false,
+        failure: {
+          code: 'TEAM_PROJECT_CONTEXT_RUNNING',
+          reason: 'running',
+          projectPath: '/repo/active',
+        },
+      });
+      expect(vi.mocked(console.error).mock.calls[0]?.join(' ')).toContain('[teams:launch]');
+      vi.mocked(console.error).mockClear();
     });
 
     it('launchTeam preserves top-level OpenCode provider and backend', async () => {

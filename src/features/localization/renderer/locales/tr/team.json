@@ -3315,6 +3315,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "Bu ekip zaten “{{project}}” içinde çalışıyor. Çalışan ekibi kontrol etmek için o projeyi açın.",
+    "launchBlockedTransition": "Ekip “{{project}}” içinde hâlâ başlatılıyor veya durduruluyor. Tamamlanmasını bekleyip yeniden deneyin.",
+    "launchBlockedUnresolved": "Ekibin “{{project}}” içindeki önceki çalışmasıyla ilgilenmeniz gerekiyor. O projeyi açıp durumunu kontrol edin ve yeniden deneyin.",
+    "openBlockingProject": "Ekibi o projede aç",
     "incomplete": "“{{project}}” projesinde ekip başlatılamadı. Yeniden başlatmayı deneyin.",
     "unknown": "“{{project}}” projesindeki önceki çalışmanın durduğu doğrulanmadı. Yeniden başlatmadan önce durumunu kontrol edin.",
     "retryLaunch": "Yeniden başlatmayı dene",
