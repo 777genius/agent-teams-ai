@@ -39,6 +39,22 @@ export const TeamProfile = ({
           {team?.description && (
             <p className="break-words text-sm text-text-secondary">{team.description}</p>
           )}
+          {data.loading && (
+            <p role="status" className="text-sm text-text-secondary">
+              {t('projectWorkspace.loading')}
+            </p>
+          )}
+          {data.error && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center gap-2 text-sm text-text-secondary"
+            >
+              {t('projectWorkspace.tasksUnavailable')}
+              <Button size="sm" variant="outline" onClick={() => void data.refreshTasks()}>
+                {t('projectWorkspace.retry')}
+              </Button>
+            </div>
+          )}
         </header>
         {!team ? (
           <p role="status" className="text-sm text-text-secondary">

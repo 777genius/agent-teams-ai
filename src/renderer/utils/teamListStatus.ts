@@ -1,4 +1,4 @@
-import { normalizePathForMatching } from './pathNormalize';
+import { normalizePath } from './pathNormalize';
 
 import type { LeadActivityState, TeamProvisioningProgress, TeamSummary } from '@shared/types';
 
@@ -51,17 +51,13 @@ export function resolveTeamStatus(
   const belongsToLiveProject =
     !liveProject ||
     !currentProgress?.projectPath ||
-    normalizePathForMatching(currentProgress.projectPath) ===
-      normalizePathForMatching(liveProject.projectPath);
-  if (
-    belongsToLiveProject &&
-    currentProgress &&
-    ACTIVE_PROVISIONING_STATES.has(currentProgress.state)
-  ) {
+    normalizePath(currentProgress.projectPath) === normalizePath(liveProject.projectPath);
+  // Accepted current-run progress is newer than the async alive-list cache.
+  if (currentProgress && ACTIVE_PROVISIONING_STATES.has(currentProgress.state)) {
     return 'provisioning';
   }
 
-  const leadActivity = leadActivityByTeam[teamName];
+  const leadActivity = leadActivityByTeam[liveProject?.executionTeamName ?? teamName];
 
   // The renderer keeps an async alive-list cache. After a stop/cancel event,
   // that cache can briefly still include the team, but terminal progress is
@@ -74,7 +70,7 @@ export function resolveTeamStatus(
     return 'offline';
   }
 
-  if (liveProject || (leadActivity !== 'offline' && aliveTeams.includes(teamName))) {
+  if (leadActivity !== 'offline' && (liveProject || aliveTeams.includes(teamName))) {
     return leadActivity === 'active' ? 'active' : 'idle';
   }
   if (leadActivity === 'offline') return 'offline';
@@ -122,5 +118,7 @@ export function resolveTeamStatusProjectPath(
   if (team.projectContextMode !== 'per_project' || !isTeamListStatusRunning(status)) {
     return team.projectPath;
   }
-  return findLiveTeamProject(team, aliveTeams)?.projectPath ?? progress?.projectPath;
+  return (
+    findLiveTeamProject(team, aliveTeams)?.projectPath ?? progress?.projectPath ?? team.projectPath
+  );
 }

@@ -19,6 +19,7 @@ export function useWorkspaceData(isActive: boolean) {
       openDashboard: store.openDashboard,
       openTeam: store.openTeamTab,
       openTask: store.openGlobalTaskDetail,
+      leadActivityByTeam: store.leadActivityByTeam,
       provisioningRuns: store.provisioningRuns,
       currentProvisioningRunIdByTeam: store.currentProvisioningRunIdByTeam,
     }))
@@ -55,9 +56,10 @@ export function useWorkspaceData(isActive: boolean) {
 }
 
 export function useProjectFolderMissing(path: string, isActive: boolean): boolean {
+  const contextId = useStore((store) => store.activeContextId);
   const [missingPath, setMissingPath] = useState<string | null>(null);
   useEffect(() => {
-    if (!isActive) return;
+    if (!isActive || contextId !== 'local') return;
     let active = true;
     void api
       .validatePath('.', path)
@@ -68,6 +70,6 @@ export function useProjectFolderMissing(path: string, isActive: boolean): boolea
     return () => {
       active = false;
     };
-  }, [path, isActive]);
-  return missingPath === path;
+  }, [path, isActive, contextId]);
+  return contextId === 'local' && missingPath === path;
 }

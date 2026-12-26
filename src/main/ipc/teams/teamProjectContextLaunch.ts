@@ -33,9 +33,12 @@ const logger = createLogger('IPC:teams:projectLaunch');
 export type { ProjectContextProgressMapper };
 export type ProjectContextRuntimeParts = ReturnType<typeof createProjectContextRuntimeParts>;
 
-export function projectContextLaunchFailureResult(error: unknown): IpcResult<TeamLaunchResponse> {
-  const result = teamReadFailureResult<TeamLaunchResponse>(error);
-  if (!(error instanceof TeamProjectContextLaunchConflictError) || !error.projectPath) return result;
+export function projectContextLaunchFailureResult<T = TeamLaunchResponse>(
+  error: unknown
+): IpcResult<T> {
+  const result = teamReadFailureResult<T>(error);
+  if (!(error instanceof TeamProjectContextLaunchConflictError) || !error.projectPath)
+    return result;
   return {
     ...result,
     failure: { code: error.code, reason: error.reason, projectPath: error.projectPath },
@@ -125,7 +128,11 @@ export async function prepareTeamContextLaunch(
       recordLaunch: (response) =>
         recordAcceptedLaunch(parts.launchSettings, request, physical.executionTeamName, response),
       mapProgress: (progress, deliver) => {
-        const logicalProgress = { ...progress, teamName: address.logicalTeamName, projectPath: canonicalAddress.projectPath };
+        const logicalProgress = {
+          ...progress,
+          teamName: address.logicalTeamName,
+          projectPath: canonicalAddress.projectPath,
+        };
         if (progress.state !== 'ready') {
           deliver(logicalProgress);
           return;

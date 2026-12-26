@@ -45,7 +45,11 @@ import {
 import { getBaseName } from '@renderer/utils/pathUtils';
 import { nameColorSet } from '@renderer/utils/projectColor';
 import { buildPendingRuntimeSummaryCopy } from '@renderer/utils/teamLaunchSummaryCopy';
-import { isTeamListStatusRunning, resolveTeamStatus, resolveTeamStatusProjectPath } from '@renderer/utils/teamListStatus';
+import {
+  isTeamListStatusRunning,
+  resolveTeamStatus,
+  resolveTeamStatusProjectPath,
+} from '@renderer/utils/teamListStatus';
 import {
   Copy,
   FolderOpen,
@@ -60,6 +64,10 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { assignCreatedTeamToOrganization } from './dialogs/assignCreatedTeamToOrganization';
 import { CreateTeamPageLoadingFallback } from './dialogs/CreateTeamPageLoadingFallback';
+import {
+  resolveLaunchDialogMembers,
+  resolveSavedLaunchDialogMembers,
+} from './dialogs/launchDialogMembers';
 import { LaunchTeamDialogLoadingFallback } from './dialogs/LaunchTeamDialogLoadingFallback';
 import { executeTeamRelaunch } from './dialogs/teamRelaunchFlow';
 import { buildCopiedTeamMembers, generateUniqueName } from './teamCopyData';
@@ -95,7 +103,6 @@ import type {
   ResolvedTeamMember,
   TeamCreateRequest,
   TeamLaunchRequest,
-  TeamMemberSnapshot,
   TeamSummary,
 } from '@shared/types';
 
@@ -122,31 +129,6 @@ function getRecentProjects(team: TeamSummary): string[] {
 
 function folderName(fullPath: string): string {
   return getBaseName(fullPath) || fullPath;
-}
-
-function resolveLaunchDialogMembers(members: readonly TeamMemberSnapshot[]): ResolvedTeamMember[] {
-  return members.map((member) => {
-    return {
-      ...member,
-      status: member.currentTaskId ? 'active' : 'idle',
-      messageCount: 0,
-      lastActiveAt: null,
-    };
-  });
-}
-
-function resolveSavedLaunchDialogMembers(
-  members: TeamCreateRequest['members']
-): ResolvedTeamMember[] {
-  return members.map((member) => ({
-    ...member,
-    joinedAt: 0,
-    currentTaskId: null,
-    taskCount: 0,
-    messageCount: 0,
-    lastActiveAt: null,
-    status: 'idle' as const,
-  }));
 }
 
 function renderTeamRecentPaths(
@@ -294,7 +276,11 @@ const ActiveTeamCard = ({
               {team.displayName}
             </h3>
             <div className="pointer-events-none min-w-0 max-w-[55%]">
-              <TeamStatusBadge status={status} teamName={team.teamName} projectPath={targetProjectPath} />
+              <TeamStatusBadge
+                status={status}
+                teamName={team.teamName}
+                projectPath={targetProjectPath}
+              />
             </div>
           </div>
           <div className="flex min-h-6 items-center justify-between gap-2">
@@ -1372,7 +1358,10 @@ export const TeamListView = memo(function TeamListView({
                   ) : null}
                   <div className="team-row-zebra-grid grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                     {visibleTeams.map((team) => {
-                      const progress = getCurrentProvisioningProgressForTeam(provisioningState, team.teamName);
+                      const progress = getCurrentProvisioningProgressForTeam(
+                        provisioningState,
+                        team.teamName
+                      );
                       const status = resolveTeamStatus(
                         team,
                         team.teamName,
@@ -1393,7 +1382,12 @@ export const TeamListView = memo(function TeamListView({
                           budgetStatus={budgetStatus}
                           managementChange={teamManagementNoticeByTeam[team.teamName]}
                           status={status}
-                          statusProjectPath={resolveTeamStatusProjectPath(team, status, aliveTeams, progress)}
+                          statusProjectPath={resolveTeamStatusProjectPath(
+                            team,
+                            status,
+                            aliveTeams,
+                            progress
+                          )}
                           teamColorSet={teamColorSet}
                           isLight={isLight}
                           matchesCurrentProject={matchesCurrentProject}

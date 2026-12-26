@@ -218,8 +218,11 @@ export const AttentionInboxPanel = ({
             <div className="flex flex-col gap-1">
               {shownTasks.map((task) => {
                 const age = relativeAttentionAge(task.requestedAt, now, resolvedLanguage, '');
-                const project = task.projectPath && (getBaseName(task.projectPath) || task.projectPath);
-                const teamContext = project ? `${task.teamDisplayName} · ${project}` : task.teamDisplayName;
+                const project =
+                  task.projectPath && (getBaseName(task.projectPath) || task.projectPath);
+                const teamContext = project
+                  ? `${task.teamDisplayName} · ${project}`
+                  : task.teamDisplayName;
                 return (
                   <button
                     type="button"
@@ -299,7 +302,9 @@ export const AttentionInboxPanel = ({
                   <div key={['chat', chat.teamName, item.scope.kind, scopeKey].join(':')}>
                     <div className="px-2 text-xs text-text-secondary">
                       {chat.teamDisplayName}
-                      {chat.projectPath ? ` · ${getBaseName(chat.projectPath) || chat.projectPath}` : ''}
+                      {chat.projectPath
+                        ? ` · ${getBaseName(chat.projectPath) || chat.projectPath}`
+                        : ''}
                       {age ? ' · ' + age : ''}
                     </div>
                     <ChatListRow
@@ -326,7 +331,8 @@ export const AttentionInboxPanel = ({
                 {Math.min(
                   variant === 'compact' ? COMPACT_CHAT_BATCH_SIZE : 50,
                   chats.length - shownChats.length
-                )})
+                )}
+                )
               </button>
             )}
           </div>

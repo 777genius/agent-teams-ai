@@ -19,9 +19,6 @@ export function buildActiveTeamsByProject({
   provisioningProgressForTeam,
 }: BuildActiveTeamsByProjectInput): Map<string, TeamSummary[]> {
   const activeTeamNames = new Set<string>([...aliveTeamNames, ...provisioningTeamNames]);
-  if (activeTeamNames.size === 0) {
-    return new Map();
-  }
 
   const existingTeamNames = new Set(teams.map((team) => team.teamName));
   const syntheticProvisioningTeams = provisioningTeamNames

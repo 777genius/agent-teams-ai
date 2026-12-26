@@ -1,3 +1,4 @@
+import { TeamProjectContextLaunchConflictError } from '@features/team-project-context/main';
 import {
   resolveWorkspaceTrustFeatureFlags,
   type WorkspaceTrustCoordinator,
@@ -210,6 +211,13 @@ export async function prepareDeterministicLaunchSetup<TMixedSecondaryLane>(
   });
   if (existingRunReuse.kind === 'blocked') {
     ports.deleteProvisioningRunByTeam(request.teamName);
+    if (existingRunReuse.projectPath) {
+      throw new TeamProjectContextLaunchConflictError(
+        existingRunReuse.message,
+        'running',
+        existingRunReuse.projectPath
+      );
+    }
     throw new Error(existingRunReuse.message);
   }
   if (existingRunReuse.kind === 'reuse') {

@@ -18,6 +18,35 @@ function makeTeamSummary(
 }
 
 describe('buildActiveTeamsByProject', () => {
+  it('keeps the first recently ready team visible before aliveList catches up', () => {
+    const team = makeTeamSummary({
+      teamName: 'ready-team',
+      displayName: 'Ready',
+      projectPath: '/TEST/ready',
+    });
+    const result = buildActiveTeamsByProject({
+      teams: [team],
+      aliveTeamNames: [],
+      provisioningTeamNames: [],
+      provisioningSnapshotByTeam: {},
+      provisioningProgressForTeam: () =>
+        ({
+          state: 'ready',
+          projectPath: '/TEST/ready',
+          updatedAt: new Date().toISOString(),
+        }) as never,
+    });
+    expect(result.get('/TEST/ready')).toEqual([team]);
+    expect(
+      buildActiveTeamsByProject({
+        teams: [team],
+        aliveTeamNames: [],
+        provisioningTeamNames: [],
+        provisioningSnapshotByTeam: {},
+      }).size
+    ).toBe(0);
+  });
+
   it('treats provisioning-active existing teams as active before aliveList catches up', () => {
     const lintai = makeTeamSummary({
       teamName: 'signal-ops-3',

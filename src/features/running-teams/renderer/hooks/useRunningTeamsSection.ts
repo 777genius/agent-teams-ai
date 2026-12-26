@@ -7,7 +7,7 @@ import {
   getCurrentProvisioningProgressForTeam,
   isTeamProvisioningActive,
 } from '@renderer/store/slices/teamSlice';
-import { buildTaskCountsByTeam, normalizePathForMatching } from '@renderer/utils/pathNormalize';
+import { buildTaskCountsByTeam, normalizePath } from '@renderer/utils/pathNormalize';
 import { resolveTeamStatus, resolveTeamStatusProjectPath } from '@renderer/utils/teamListStatus';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -54,8 +54,7 @@ function toCandidate(input: {
   const context =
     projectPath &&
     input.team.projectHistoryContexts?.find(
-      (history) =>
-        normalizePathForMatching(history.projectPath) === normalizePathForMatching(projectPath)
+      (history) => normalizePath(history.projectPath) === normalizePath(projectPath)
     );
   const taskTeamName =
     input.team.projectContextMode === 'per_project'

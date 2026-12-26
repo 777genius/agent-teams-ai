@@ -3315,6 +3315,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "このチームはすでに「{{project}}」で実行中です。そのプロジェクトを開いて実行中のチームを確認してください。",
+    "launchBlockedTransition": "チームはまだ「{{project}}」で起動または停止の処理中です。完了するまで待ってから再試行してください。",
+    "launchBlockedUnresolved": "「{{project}}」でのチームの前回の実行に対応が必要です。そのプロジェクトを開いて状態を確認し、再試行してください。",
+    "openBlockingProject": "そのプロジェクトでチームを開く",
     "incomplete": "プロジェクト「{{project}}」でチームの起動が完了しませんでした。もう一度起動してください。",
     "unknown": "プロジェクト「{{project}}」で前回の実行が停止したことを確認できません。再起動する前に状態を確認してください。",
     "retryLaunch": "起動を再試行",

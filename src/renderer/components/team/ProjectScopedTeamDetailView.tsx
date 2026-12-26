@@ -11,7 +11,7 @@ import {
   registerFocusedProjectTeam,
   registerVisiblePhysicalTeam,
 } from '@renderer/store/team/teamViewVisibility';
-import { normalizePathForMatching } from '@renderer/utils/pathNormalize';
+import { getProjectWorkspacePathKey } from '@renderer/utils/pathNormalize';
 import { getBaseName } from '@renderer/utils/pathUtils';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -114,8 +114,11 @@ export const ProjectScopedTeamDetailView = ({
       : null;
   const selectedProjectPath = projectPath ?? pendingNavigationPath ?? resolvedSelectionPath;
   const otherLaunchingProject =
-    provisioningActive && provisioningProjectPath && selectedProjectPath &&
-    normalizePathForMatching(provisioningProjectPath) !== normalizePathForMatching(selectedProjectPath)
+    provisioningActive &&
+    provisioningProjectPath &&
+    selectedProjectPath &&
+    getProjectWorkspacePathKey(provisioningProjectPath) !==
+      getProjectWorkspacePathKey(selectedProjectPath)
       ? provisioningProjectPath
       : null;
   const key = `${teamName}\u0000${selectedProjectPath ?? ''}`;
@@ -299,13 +302,25 @@ export const ProjectScopedTeamDetailView = ({
   );
 
   const projectHeader = projectPath && (
-    <nav aria-label={logicalDisplayName} className="flex flex-wrap items-center gap-x-1 border-b border-border px-3 py-1">
+    <nav
+      aria-label={logicalDisplayName}
+      className="flex flex-wrap items-center gap-x-1 border-b border-border px-3 py-1"
+    >
       <Button size="sm" variant="ghost" onClick={() => openProjectOverviewForPath(projectPath)}>
         {getBaseName(projectPath) || projectPath}
       </Button>
-      <span className="text-xs text-text-muted" aria-hidden="true">/</span>
-      <span className="min-w-0 break-words text-xs text-text-secondary" aria-current="page">{logicalDisplayName}</span>
-      <Button size="sm" variant="ghost" className="ml-auto" onClick={() => openTeamProfile(teamName)}>
+      <span className="text-xs text-text-muted" aria-hidden="true">
+        /
+      </span>
+      <span className="min-w-0 break-words text-xs text-text-secondary" aria-current="page">
+        {logicalDisplayName}
+      </span>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="ml-auto"
+        onClick={() => openTeamProfile(teamName)}
+      >
         {dashboardT('projectWorkspace.profile')}
       </Button>
     </nav>

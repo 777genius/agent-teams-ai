@@ -4,7 +4,10 @@ import { useAppTranslation } from '@features/localization/renderer';
 import { Button } from '@renderer/components/ui/button';
 import { Input } from '@renderer/components/ui/input';
 import { getBaseName } from '@renderer/utils/pathUtils';
-import { getTeamTaskWorkflowColumn } from '@shared/utils/teamTaskState';
+import {
+  getTeamTaskWorkflowColumn,
+  isTeamTaskNeedsFixActionable,
+} from '@shared/utils/teamTaskState';
 
 import type { IndexedProjectTask } from '../workspaceModel';
 import type { GlobalTask } from '@shared/types';
@@ -15,6 +18,7 @@ function getStatusKey(task: GlobalTask) {
   const column = getTeamTaskWorkflowColumn(task);
   if (column === 'review') return 'projectWorkspace.review';
   if (column === 'approved') return 'projectWorkspace.approved';
+  if (isTeamTaskNeedsFixActionable(task)) return 'projectWorkspace.needsFix';
   if (task.status === 'completed') return 'projectWorkspace.done';
   return task.status === 'in_progress' ? 'projectWorkspace.active' : 'projectWorkspace.pending';
 }

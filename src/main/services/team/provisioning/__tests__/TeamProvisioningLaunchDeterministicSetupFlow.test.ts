@@ -180,6 +180,21 @@ describe('TeamProvisioningLaunchDeterministicSetupFlow', () => {
     expect(ports.normalizeTeamConfigForLaunch).not.toHaveBeenCalled();
   });
 
+  it('reports the blocking shared-team project without mutating its config', async () => {
+    const ports = createPorts({
+      getExistingAliveRunId: vi.fn(() => 'run-existing'),
+      getExistingRun: vi.fn(() => ({ child: {}, processKilled: false, cancelRequested: false })),
+      getRunTrackedCwd: vi.fn(() => '/repo/active'),
+    });
+    await expect(prepareDeterministicLaunchSetup(request, ports)).rejects.toMatchObject({
+      code: 'TEAM_PROJECT_CONTEXT_RUNNING',
+      reason: 'running',
+      projectPath: '/repo/active',
+    });
+    expect(ports.normalizeTeamConfigForLaunch).not.toHaveBeenCalled();
+    expect(ports.updateConfigProjectPath).not.toHaveBeenCalled();
+  });
+
   it('restores the prelaunch config when CLI resolution fails after normalization', async () => {
     const ports = createPorts({
       resolveClaudePath: vi.fn(async () => null),

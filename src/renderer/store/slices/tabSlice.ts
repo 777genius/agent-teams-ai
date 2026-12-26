@@ -14,6 +14,7 @@ import {
   truncateLabel,
 } from '@renderer/types/tabs';
 import { deferTabMutationForActiveChangeReview } from '@renderer/utils/changeReviewLifecycleCoordinator';
+import { getProjectWorkspacePathKey } from '@renderer/utils/pathNormalize';
 
 import { syncActiveTeamTab } from '../team/teamTabNavigation';
 import {
@@ -24,10 +25,7 @@ import {
   syncFocusedPaneState,
   updatePane,
 } from '../utils/paneHelpers';
-import {
-  getFullResetState,
-  getSessionResetState,
-} from '../utils/stateResetHelpers';
+import { getFullResetState, getSessionResetState } from '../utils/stateResetHelpers';
 import {
   leaveTeamsCreation,
   navigateToTeamsCreation,
@@ -36,7 +34,14 @@ import {
 
 import type { AppState, SearchNavigationContext } from '../types';
 import type { PaneLayout } from '@renderer/types/panes';
-import type { OpenTabOptions, ProjectOverviewTarget, Tab, TabInput, TabNavigationRequest, TeamsCreationSeed } from '@renderer/types/tabs';
+import type {
+  OpenTabOptions,
+  ProjectOverviewTarget,
+  Tab,
+  TabInput,
+  TabNavigationRequest,
+  TeamsCreationSeed,
+} from '@renderer/types/tabs';
 import type { StateCreator } from 'zustand';
 
 // =============================================================================
@@ -112,6 +117,20 @@ function syncFromLayout(layout: PaneLayout): Record<string, unknown> {
   };
 }
 
+function teamNavigationIntentAfterTabActivation(state: AppState, tab: TabInput): Partial<AppState> {
+  const intent = state.teamTabProjectNavigationIntent;
+  if (
+    intent &&
+    (tab.teamName !== intent.teamName ||
+      !tab.teamProjectPath ||
+      getProjectWorkspacePathKey(tab.teamProjectPath) !==
+        getProjectWorkspacePathKey(intent.projectPath))
+  ) {
+    return { teamTabProjectNavigationIntent: null };
+  }
+  return {};
+}
+
 // =============================================================================
 // Slice Creator
 // =============================================================================
@@ -172,7 +191,10 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
           activeTabId: replacementTab.id,
         };
         const newLayout = updatePane(paneLayout, updatedPane);
-        set(syncFromLayout(newLayout));
+        set({
+          ...syncFromLayout(newLayout),
+          ...teamNavigationIntentAfterTabActivation(state, tab),
+        });
         return;
       }
     }
@@ -191,16 +213,22 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
       activeTabId: newTab.id,
     };
     const newLayout = updatePane(paneLayout, updatedPane);
-    set(syncFromLayout(newLayout));
+    set({ ...syncFromLayout(newLayout), ...teamNavigationIntentAfterTabActivation(state, tab) });
   },
 
   openTeamsCreationPage: (seed, replaceExisting) =>
     navigateToTeamsCreation(get(), (layout) => set(syncFromLayout(layout)), seed, replaceExisting),
 
   updateProjectOverview: (tabId, project) =>
-    set(syncFromLayout(updateTabInLayout(get().paneLayout, tabId, (tab) =>
-      tab.type === 'project-overview' ? { ...tab, label: truncateLabel(project.name), projectOverview: project } : tab
-    ))),
+    set(
+      syncFromLayout(
+        updateTabInLayout(get().paneLayout, tabId, (tab) =>
+          tab.type === 'project-overview'
+            ? { ...tab, label: truncateLabel(project.name), projectOverview: project }
+            : tab
+        )
+      )
+    ),
 
   closeTeamsCreationPage: (tabId) =>
     leaveTeamsCreation(get(), (layout) => set(syncFromLayout(layout)), tabId),
@@ -284,7 +312,7 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
     const updatedPane = { ...pane, activeTabId: tabId };
     let newLayout = updatePane(paneLayout, updatedPane);
     newLayout = { ...newLayout, focusedPaneId: pane.id };
-    set(syncFromLayout(newLayout));
+    set({ ...syncFromLayout(newLayout), ...teamNavigationIntentAfterTabActivation(state, tab) });
     // For session tabs, sync sidebar state to match
     if (tab.type === 'session' && tab.sessionId && tab.projectId) {
       const sessionId = tab.sessionId;

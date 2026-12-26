@@ -3315,6 +3315,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "Tim ini sudah berjalan di “{{project}}”. Buka proyek tersebut untuk memeriksa tim yang berjalan.",
+    "launchBlockedTransition": "Tim masih memulai atau berhenti di “{{project}}”. Tunggu hingga selesai, lalu coba lagi.",
+    "launchBlockedUnresolved": "Proses tim sebelumnya di “{{project}}” memerlukan perhatian. Buka proyek tersebut, periksa statusnya, lalu coba lagi.",
+    "openBlockingProject": "Buka tim di proyek tersebut",
     "incomplete": "Peluncuran tim di proyek “{{project}}” belum selesai. Coba luncurkan lagi.",
     "unknown": "Proses sebelumnya di proyek “{{project}}” belum dipastikan berhenti. Periksa statusnya sebelum meluncurkan lagi.",
     "retryLaunch": "Coba luncurkan lagi",

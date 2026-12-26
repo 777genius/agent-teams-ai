@@ -4,7 +4,10 @@ import { countProjectsTasks, indexProjectTasks } from '@features/project-workspa
 import { type DashboardRecentProject } from '@features/recent-projects/contracts';
 import { api, isElectronMode } from '@renderer/api';
 import { useStore } from '@renderer/store';
-import { getCurrentProvisioningProgressForTeam, isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
+import {
+  getCurrentProvisioningProgressForTeam,
+  isTeamProvisioningActive,
+} from '@renderer/store/slices/teamSlice';
 import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
@@ -262,7 +265,8 @@ export function useRecentProjectsSection(
       aliveTeamNames: aliveTeams,
       provisioningTeamNames,
       provisioningSnapshotByTeam,
-      provisioningProgressForTeam: (name) => getCurrentProvisioningProgressForTeam(provisioningState, name),
+      provisioningProgressForTeam: (name) =>
+        getCurrentProvisioningProgressForTeam(provisioningState, name),
     });
   }, [aliveTeams, provisioningSnapshotByTeam, provisioningState, provisioningTeamNames, teams]);
 

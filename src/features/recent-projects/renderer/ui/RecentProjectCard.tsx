@@ -40,8 +40,12 @@ export const RecentProjectCard = ({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <h3 className="min-w-0 truncate text-sm font-medium text-text transition-colors duration-200 group-hover:text-text">
-              <button type="button" disabled={isDeleted} onClick={onClick}
-                className="max-w-full truncate text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-border-emphasis">
+              <button
+                type="button"
+                disabled={isDeleted}
+                onClick={onClick}
+                className="max-w-full truncate text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-border-emphasis"
+              >
                 {card.name}
               </button>
             </h3>
@@ -60,9 +64,14 @@ export const RecentProjectCard = ({
             {card.pathSummary && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span className="relative z-10 inline-flex shrink-0 items-center rounded-full bg-surface-overlay px-1.5 py-0.5 text-[9px] font-medium text-text-muted">
+                  <button
+                    type="button"
+                    disabled={isDeleted}
+                    onClick={onClick}
+                    className="relative z-10 inline-flex shrink-0 items-center rounded-full bg-surface-overlay px-1.5 py-0.5 text-[9px] font-medium text-text-muted"
+                  >
                     {card.pathSummary.badgeLabel}
-                  </span>
+                  </button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" align="start" className="max-w-sm">
                   <div className="space-y-2">
@@ -101,7 +110,10 @@ export const RecentProjectCard = ({
       <div className="flex w-full min-w-0 items-center gap-1 font-mono text-[10px] text-text-muted">
         <Tooltip>
           <TooltipTrigger asChild>
-            <button type="button" disabled={isDeleted} onClick={onOpenPath}
+            <button
+              type="button"
+              disabled={isDeleted}
+              onClick={onOpenPath}
               aria-label={tCommon('actions.open')}
               className={cn(
                 'relative z-10 shrink-0 rounded p-0.5 transition-colors',
@@ -119,7 +131,14 @@ export const RecentProjectCard = ({
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="relative z-10 truncate">{card.formattedPath}</span>
+            <button
+              type="button"
+              disabled={isDeleted}
+              onClick={onClick}
+              className="relative z-10 truncate text-left"
+            >
+              {card.formattedPath}
+            </button>
           </TooltipTrigger>
           <TooltipContent side="bottom" align="start">
             <p className="font-mono text-[11px]">{card.project.primaryPath}</p>

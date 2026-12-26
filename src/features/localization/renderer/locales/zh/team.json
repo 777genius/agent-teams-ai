@@ -3315,6 +3315,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "此团队已在“{{project}}”中运行。请打开该项目以检查运行中的团队。",
+    "launchBlockedTransition": "团队仍在“{{project}}”中启动或停止。请等待操作完成后重试。",
+    "launchBlockedUnresolved": "团队在“{{project}}”中的上次运行需要处理。请打开该项目检查状态，然后重试。",
+    "openBlockingProject": "在该项目中打开团队",
     "incomplete": "团队在项目“{{project}}”中的启动未完成。请重试启动。",
     "unknown": "尚未确认项目“{{project}}”中的上一次运行已停止。请先检查状态，再重新启动。",
     "retryLaunch": "重试启动",
