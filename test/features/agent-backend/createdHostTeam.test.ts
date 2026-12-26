@@ -6,7 +6,7 @@ import {
   createLaunchedHostTeam,
   prepareCreatedHostTeam,
 } from '../../../src/features/agent-backend/main/application/createdHostTeam';
-import { TeamCreationWorkspaceMissing } from '../../../src/features/agent-backend/contracts/creation';
+import { TeamCreationWorkspaceRefused } from '../../../src/features/agent-backend/contracts/creation';
 import { createdTeamSelectionSignature } from '../../../src/shared/utils/createdTeamReadiness';
 import { ForegroundModelChecks } from '../../../src/features/agent-backend/main/application/ForegroundModelChecks';
 import { CapturedCreationAccounts } from '../../../src/features/agent-backend/main/composition/CapturedCreationAccounts';
@@ -137,7 +137,7 @@ describe('captured Create application boundary', () => {
   it('explains a missing project folder instead of reporting a hold', async () => {
     const target: CapturedTeamCreationPort = {
       prepare: vi.fn(async (action) => {
-        if (action === 'prepare') throw new TeamCreationWorkspaceMissing();
+        if (action === 'prepare') throw new TeamCreationWorkspaceRefused(true);
         return snapshot(false);
       }),
       status: vi.fn(),

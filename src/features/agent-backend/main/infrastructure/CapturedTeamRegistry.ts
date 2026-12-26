@@ -16,7 +16,7 @@ import {
 
 import { createLogger } from '@shared/utils/logger';
 
-import { TeamCreationRefusal, TeamCreationWorkspaceMissing } from '../../contracts/creation';
+import { TeamCreationRefusal, TeamCreationWorkspaceRefused } from '../../contracts/creation';
 import {
   assertBackendRequestGuard,
   BackendRoutingError,
@@ -155,9 +155,9 @@ export class CapturedTeamRegistry {
       !Array.isArray(result) &&
       result.ok === false &&
       result.code === 'invalid' &&
-      result.reason === 'creation-workspace-missing'
+      (result.reason === 'creation-workspace-missing' || result.reason === 'creation-workspace')
     )
-      throw new TeamCreationWorkspaceMissing();
+      throw new TeamCreationWorkspaceRefused(result.reason === 'creation-workspace-missing');
     if (!result || typeof result !== 'object' || Array.isArray(result) || result.ok !== true)
       throw new BackendRoutingError(
         'hold',

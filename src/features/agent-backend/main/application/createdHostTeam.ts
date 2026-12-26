@@ -5,7 +5,7 @@ import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadines
 import { createLogger } from '@shared/utils/logger';
 
 import { hostTeamSelectionKey } from '../../contracts';
-import { TeamCreationWorkspaceMissing } from '../../contracts/creation';
+import { TeamCreationWorkspaceRefused } from '../../contracts/creation';
 import { hostLaunchRunId } from '../../contracts/teamRunSelection';
 
 import { assertBackendRequestGuard, BackendRoutingError } from './backendBinding';
@@ -200,7 +200,7 @@ export async function prepareCreatedHostTeam(options: {
         snapshot = await prepare();
     }
   } catch (error) {
-    if (error instanceof TeamCreationWorkspaceMissing)
+    if (error instanceof TeamCreationWorkspaceRefused)
       return { ready: false, message: error.message };
     throw error;
   } finally {

@@ -35,10 +35,14 @@ export function parseTeamCreationFailure(value: unknown): TeamCreationFailure | 
   };
 }
 
-/** The Host found no project folder yet; the form explains it instead of reporting a hold. */
-export class TeamCreationWorkspaceMissing extends Error {
-  constructor() {
-    super('Project folder does not exist. Create it first.');
-    this.name = 'TeamCreationWorkspaceMissing';
+/** The Host refused the project folder; the form explains it instead of reporting a hold. */
+export class TeamCreationWorkspaceRefused extends Error {
+  constructor(missing: boolean) {
+    super(
+      missing
+        ? 'Project folder does not exist. Create it first.'
+        : 'Project folder must be a directory given by its real path (no symlinked path).'
+    );
+    this.name = 'TeamCreationWorkspaceRefused';
   }
 }
