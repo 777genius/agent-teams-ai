@@ -1,3 +1,5 @@
+import { stopHostResume } from '@renderer/store/team/pendingProvisioningRun';
+
 import type { ReplaceMembersRequest, TeamCreateRequest, TeamLaunchRequest } from '@shared/types';
 
 export interface TeamRelaunchContinuation {
@@ -116,6 +118,7 @@ export async function executeTeamRelaunch({
   if (committedReplacement === undefined) {
     if (!rosterReadOnly) await validateBeforeReplace?.();
     if (isTeamAlive) {
+      stopHostResume(teamName);
       await stopTeam(teamName);
       if (!rosterReadOnly) await validateBeforeReplace?.();
     }
