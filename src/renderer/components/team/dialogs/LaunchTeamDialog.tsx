@@ -57,10 +57,7 @@ import { useTeamSuggestions } from '@renderer/hooks/useTeamSuggestions';
 import { useTheme } from '@renderer/hooks/useTheme';
 import { useStore } from '@renderer/store';
 import { createLoadingMultimodelCliStatus } from '@renderer/store/slices/cliInstallerSlice';
-import {
-  isTeamProvisioningActive,
-  selectResolvedMembersForTeamName,
-} from '@renderer/store/slices/teamSlice';
+import { selectResolvedMembersForTeamName } from '@renderer/store/slices/teamSlice';
 import { resolveAnthropicProviderRuntimeSelection } from '@renderer/utils/anthropicRuntimeSelection';
 import { isGeminiUiFrozen } from '@renderer/utils/geminiUiFreeze';
 import { normalizePath } from '@renderer/utils/pathNormalize';
@@ -191,6 +188,7 @@ import { useOpenCodeProviderScopedDialogModelState } from './useOpenCodeProvider
 import { useProjectScopedRuntimeProviderStatuses } from './useProjectScopedRuntimeProviderStatuses';
 import { useProviderModelChecks } from './useProviderModelChecks';
 import { useProvisioningPreparePresentationState } from './useProvisioningPreparePresentationState';
+import { useLaunchHandover } from './useLaunchHandover';
 import { queuedLaunchTimeoutMs, useQueuedSubmit } from './useQueuedSubmit';
 import {
   getWorktreeGitBlockingMessage,
@@ -2060,27 +2058,18 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     prepareMessage: effectivePrepare.message,
     prepareChecks,
   });
-  const launchInFlight = useStore((s) =>
-    isLaunchMode && effectiveTeamName ? isTeamProvisioningActive(s, effectiveTeamName) : false
-  );
-
-  useEffect(() => {
-    // The team page shows the progress, member statuses and any failure of a launch in flight.
-    if (!open || !effectiveTeamName || !launchInFlight) return;
-    if (!resumeSource.canFreshPreflight) return;
-
-    openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
+  const handOverToTeamPage = useCallback(() => {
+    if (effectiveTeamName) openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
     closeDialog();
-  }, [
-    closeDialog,
-    defaultProjectPath,
-    effectiveCwd,
-    effectiveTeamName,
-    launchInFlight,
+  }, [closeDialog, defaultProjectPath, effectiveCwd, effectiveTeamName, openTeamTab]);
+  const handover = useLaunchHandover({
     open,
-    openTeamTab,
-    resumeSource.canFreshPreflight,
-  ]);
+    enabled: resumeSource.canFreshPreflight,
+    teamName: isLaunchMode ? effectiveTeamName : null,
+    isSubmitting,
+    handOver: handOverToTeamPage,
+  });
+  const { launchInFlight } = handover;
 
   const launchSubmission = buildLaunchDialogSubmission({
     runtimeSelectionVersion,
@@ -2192,6 +2181,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     if (launchGuard.reject(isLaunchMode && !canSkipPreflight(), rejectProviderLaunch)) return;
     if (!submissionFence.acquire(prepareRequestSeqRef)) return;
     setLocalError(null);
+    handover.markSubmit();
     setIsSubmitting(true);
     const session = dialogSession.current;
 

@@ -1,4 +1,4 @@
-import { stopHostResume } from '@renderer/store/team/pendingProvisioningRun';
+import { stopHostResume, stopHostResumeRun } from '@renderer/store/team/pendingProvisioningRun';
 
 import type { ReplaceMembersRequest, TeamCreateRequest, TeamLaunchRequest } from '@shared/types';
 
@@ -84,7 +84,7 @@ export async function executeTeamRelaunch({
       if (isTeamAlive) {
         if (!relaunch.originalRunId || !stopRun)
           throw new Error('Original team run unavailable. Close and reopen relaunch.');
-        await stopRun(relaunch.originalRunId);
+        await stopRun(stopHostResumeRun(relaunch.originalRunId));
       }
       relaunch.stopConfirmed = true;
     }
@@ -100,7 +100,7 @@ export async function executeTeamRelaunch({
           if (isTeamAlive) {
             if (!relaunch.originalRunId || !stopRun)
               throw new Error('Original team run unavailable. Close and reopen relaunch.');
-            await stopRun(relaunch.originalRunId);
+            await stopRun(stopHostResumeRun(relaunch.originalRunId));
           }
           relaunch.stopConfirmed = true;
         }

@@ -39,7 +39,7 @@ import {
 import { decodeActivityCursor } from './runtimeActivityProjection.js';
 import { rejectedChange, restoreMemberSession } from './restoreMemberSession.js';
 import { readMemberCheckpoints } from './readMemberCheckpoints.js';
-import { settleLaunchResumeRefusal } from './prepareLaunchResume.js';
+import { refuseStoppedLaunchResume, settleLaunchResumeRefusal } from './prepareLaunchResume.js';
 import type { HostInteractionControls } from './HostInteractionControls.js';
 import type { HostedTeam, MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
@@ -593,6 +593,7 @@ export async function executeCapturedRuntimeControl(
       runtimeDigest({ teamId, launchId: entry.binding.runId })
     )?.launch;
     launch?.abandonPreparation(entry.profile.memberId);
+    refuseStoppedLaunchResume(entry.binding, launch ?? options.launches.get(teamId));
     if (entry.profile.provider === 'opencode') {
       launch?.retireModelReadiness(entry.profile.memberId);
       const cancellation = options.modelReadiness?.probes.cancelTeamPreparations(

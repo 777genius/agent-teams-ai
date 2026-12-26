@@ -48,7 +48,11 @@ import {
 } from '@renderer/utils/pathNormalize';
 import { nameColorSet } from '@renderer/utils/projectColor';
 import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
-import { isTeamListStatusRunning, resolveTeamStatus } from '@renderer/utils/teamListStatus';
+import {
+  isTeamListStatusRunning,
+  resolveTeamStatus,
+  withHostLaunchFailure,
+} from '@renderer/utils/teamListStatus';
 import { isTeamReadUnavailable } from '@shared/utils/normalizeTeamAggregateRead';
 import { Copy, GitBranch, Play, RotateCcw, Square, Trash2, UsersRound } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -1279,7 +1283,10 @@ export const TeamListView = memo(function TeamListView({
                       return (
                         <ActiveTeamCard
                           key={team.teamName}
-                          team={team}
+                          team={withHostLaunchFailure(
+                            team,
+                            getCurrentProvisioningProgressForTeam(provisioningState, team.teamName)
+                          )}
                           budgetStatus={budgetStatus}
                           managementChange={teamManagementNoticeByTeam[team.teamName]}
                           status={status}

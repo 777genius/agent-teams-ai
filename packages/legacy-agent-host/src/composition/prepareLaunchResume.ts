@@ -46,6 +46,18 @@ export function prepareLaunchResume(
   return { ...prepared, members: prepared.members.map((member) => ({ ...member })) };
 }
 
+/** Runs before Stop's first await, so the journal refuses a restore of this member arriving later. */
+export function refuseStoppedLaunchResume(
+  binding: { memberId: string; generation: string },
+  launch: Pick<TeamLaunchOwner, 'refuseUnrequestedResumeMember'> | undefined
+): void {
+  try {
+    launch?.refuseUnrequestedResumeMember(binding.memberId, binding.generation);
+  } catch {
+    /* An unwritten refusal keeps the prepared Resume pending; it never blocks the Stop itself. */
+  }
+}
+
 /** Only a known normalized handler refusal can settle a requested-but-unselected member. */
 export function settleLaunchResumeRefusal(
   entry: MemberEntry,

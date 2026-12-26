@@ -987,7 +987,7 @@ describe('teamSlice actions', () => {
         ignoredRuntimeRunIds: { 'TEST-run': team },
         provisioningStartedAtFloorByTeam: { [team]: '2026-12-25T11:00:00.000Z' },
       });
-      const settle = store.getState().beginHostResume(team, 'TEST-run');
+      const { settle } = store.getState().beginHostResume(team, 'TEST-run');
       store.getState().onProvisioningProgress(run('assembling'));
       expect(store.getState().currentProvisioningRunIdByTeam[team]).toBe('TEST-run');
       expect(store.getState().ignoredProvisioningRunIds).toEqual({ 'TEST-other': team });
@@ -997,7 +997,7 @@ describe('teamSlice actions', () => {
 
     it('reads the final state back after a failed run of the same id', async () => {
       const store = start('failed');
-      const settle = store.getState().beginHostResume(team);
+      const { settle } = store.getState().beginHostResume(team);
       expect(store.getState().provisioningRuns['TEST-run']).toBeUndefined();
       hoisted.getProvisioningStatus.mockResolvedValueOnce(run('ready'));
       settle();
@@ -1008,7 +1008,7 @@ describe('teamSlice actions', () => {
 
     it('ends a resume whose members came back stopped as a failed launch, not an endless one', async () => {
       const store = createSliceStore(true);
-      const settle = store.getState().beginHostResume(team, 'TEST-run');
+      const { settle } = store.getState().beginHostResume(team, 'TEST-run');
       store.getState().onProvisioningProgress(run('disconnected'));
       settle(0, { error: 'TEST members failed', failed: true });
       await settled(store);
@@ -1022,7 +1022,7 @@ describe('teamSlice actions', () => {
     it('gives the replaced run back when every read fails, whatever state it had', async () => {
       for (const state of ['failed', 'ready'] as const) {
         const store = start(state);
-        const settle = store.getState().beginHostResume(team);
+        const { settle } = store.getState().beginHostResume(team);
         hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
         settle();
         await settled(store);
@@ -1034,7 +1034,7 @@ describe('teamSlice actions', () => {
 
     it('keeps the failure that stood through the resume when the read fails', async () => {
       const store = start('ready');
-      const settle = store.getState().beginHostResume(team);
+      const { settle } = store.getState().beginHostResume(team);
       // Progress arrives while the resume runs: a failure is held, not shown.
       store.getState().onProvisioningProgress(run('failed'));
       hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
@@ -1046,7 +1046,7 @@ describe('teamSlice actions', () => {
 
     it('keeps a failure that arrived after the run moved on to assembling', async () => {
       const store = start('failed');
-      const settle = store.getState().beginHostResume(team);
+      const { settle } = store.getState().beginHostResume(team);
       store.getState().onProvisioningProgress(run('assembling'));
       // Host-owned progress is held by the resume; the store route for it needs a verified owner.
       expect(holdFailedResumeProgress({ ...run('failed'), error: 'TEST member failed' })).toBe(

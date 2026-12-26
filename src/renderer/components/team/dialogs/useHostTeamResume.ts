@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { hostLaunchRunId, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import {
+  hostLaunchRunId,
+  hostTeamSelectionKey,
+  isHostTeamSelectionKey,
+} from '@features/agent-backend/contracts';
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import { useStore } from '@renderer/store';
-import { isHostResumeStopped } from '@renderer/store/team/pendingProvisioningRun';
 
 import {
   createHostTeamResume,
   hasUnresolvedHostResume,
   HostTeamResumeRefused,
   HostTeamResumeUnavailable,
+  isInterruptedHostResume,
   latestHostCheckpointContinuation,
   pendingHostResume,
 } from './createHostTeamResume';
 
 import type { HostCheckpointContinuation, HostTeamResumeSource } from './createHostTeamResume';
+import type { HostResumeCard } from '@renderer/store/team/pendingProvisioningRun';
 import type { AppState } from '@renderer/store/types';
 
 /**
@@ -167,6 +172,8 @@ export function useHostTeamResume(input: {
     scope: string;
     controller: ReturnType<typeof createHostTeamResume>;
     current: () => boolean;
+    /** Ties the reads of a submitted resume to its launch card. */
+    attach: (card: HostResumeCard) => void;
     /** Lets the submitted resume finish after the dialog closed. */
     detach: () => void;
     source: HostTeamResumeSource;
@@ -210,6 +217,10 @@ export function useHostTeamResume(input: {
     if (!input.open || !visible) return;
     let cancelled = false;
     let detached = false;
+    let card: HostResumeCard | undefined;
+    const attach = (next: HostResumeCard) => {
+      card = next;
+    };
     const current = () => !cancelled && latestScope.current === scope;
     const detach = () => {
       detached = true;
@@ -219,10 +230,8 @@ export function useHostTeamResume(input: {
       teamName: input.teamName,
       projectPath: input.projectPath,
       current: () =>
-        detached
-          ? launchContextKey(useStore.getState()) === context &&
-            !isHostResumeStopped(input.teamName)
-          : current(),
+        card?.isCurrent() !== false &&
+        (detached ? launchContextKey(useStore.getState()) === context : current()),
       getSavedRequest: (teamName) => api.teams.getSavedRequest(teamName),
     });
     setLoading(true);
@@ -230,10 +239,11 @@ export function useHostTeamResume(input: {
       .read()
       .then((source) => {
         if (!current()) return;
-        setObservation({ scope, controller, current, detach, source });
-        const prepared = pendingHostResume(source.restorations);
+        setObservation({ scope, controller, current, attach, detach, source });
+        const { launch } = source.configuration;
+        const prepared = pendingHostResume(source.restorations, launch);
         setSubmitted(
-          hasUnresolvedHostResume(source.restorations) &&
+          hasUnresolvedHostResume(source.restorations, launch) &&
             (!prepared || prepared.members.some((member) => member.requested))
         );
       })
@@ -254,7 +264,10 @@ export function useHostTeamResume(input: {
   }, [scope, context, input.open, input.teamName, input.projectPath, visible]);
 
   const settled = settledScope === scope;
-  const unresolved = Boolean(active && hasUnresolvedHostResume(active.source.restorations));
+  const unresolved = Boolean(
+    active &&
+    hasUnresolvedHostResume(active.source.restorations, active.source.configuration.launch)
+  );
   // An admitted or prepared original map is only ever continued, never replaced by a launch.
   // A definitive refusal persisted nothing, so only then the ordinary launch applies again.
   const refused = refusedScope === scope;
@@ -374,13 +387,29 @@ export function useHostTeamResume(input: {
         const { controller, source } = active;
         busy.current = controller;
         setLoading(true);
+        if (isInterruptedHostResume(source.restorations, source.configuration.launch)) {
+          // Nobody runs any more; the Stop only lets the owner admit the next launch.
+          try {
+            await api.teams.stop(hostTeamSelectionKey(source.handle.handleId));
+            const next = await controller.read();
+            if (active.current()) setObservation({ ...active, source: next });
+            return null;
+          } finally {
+            if (busy.current === controller) busy.current = null;
+            if (active.current()) {
+              setLoading(false);
+              setSubmitted(false);
+            }
+          }
+        }
         // The launch card is there from the click, not from the first owner report seconds later.
-        const settleCard = useStore
+        const card = useStore
           .getState()
           .beginHostResume(
             input.teamName,
             hostLaunchRunId(source.handle.handleId, source.configuration.launch)
           );
+        active.attach(card);
         let keepCardMs = 0;
         let unconfirmed = false;
         let failed = false;
@@ -414,9 +443,9 @@ export function useHostTeamResume(input: {
           throw error;
         } finally {
           // The dialog is gone after the handover, so the team page keeps the notice instead.
-          settleCard(
+          card.settle(
             keepCardMs,
-            handedOver && (failed || unconfirmed) && !isHostResumeStopped(input.teamName)
+            handedOver && (failed || unconfirmed)
               ? { error: t(failed ? HOST_LAUNCH_MEMBERS_FAILED : HOST_LAUNCH_UNCONFIRMED), failed }
               : undefined
           );

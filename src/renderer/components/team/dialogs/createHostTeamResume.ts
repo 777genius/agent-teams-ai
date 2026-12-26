@@ -67,33 +67,76 @@ export function latestHostCheckpointContinuation(
   return unavailable ? { kind: 'unavailable' } : { kind: 'resume', selections };
 }
 
-export function pendingHostResume(
-  rows: BackendLaunchRestorations
-): BackendResumePreparation | undefined {
-  return rows.preparations.find((preparation) =>
-    preparation.members.some(
-      (member) =>
-        !member.refused &&
-        !rows.restorations.some(
-          (row) =>
-            row.commandId === member.commandId &&
-            row.memberId === member.memberId &&
-            row.reference === member.reference &&
-            row.sourceGeneration === member.sourceGeneration &&
-            row.phase === 'closed' &&
-            row.custody === 'released' &&
-            !row.attached
-        )
+type ResumePreparationMember = BackendResumePreparation['members'][number];
+
+/** The restored session ended, or the owner reports that it failed without ever opening. */
+function isSettledRestoration(
+  row: BackendLaunchRestorations['restorations'][number],
+  launch: BackendLaunchSnapshot
+): boolean {
+  return (
+    row.custody === 'released' &&
+    !row.attached &&
+    (row.phase === 'closed' ||
+      launch.members.some(
+        (member) =>
+          member.memberId === row.memberId &&
+          member.generation === row.selectedGeneration &&
+          member.status === 'failed' &&
+          member.noAllocation
+      ))
+  );
+}
+
+function isSettledMember(
+  member: ResumePreparationMember,
+  rows: BackendLaunchRestorations,
+  launch: BackendLaunchSnapshot
+): boolean {
+  return (
+    Boolean(member.refused) ||
+    rows.restorations.some(
+      (row) =>
+        row.commandId === member.commandId &&
+        row.memberId === member.memberId &&
+        row.reference === member.reference &&
+        row.sourceGeneration === member.sourceGeneration &&
+        isSettledRestoration(row, launch)
     )
   );
 }
 
-export function hasUnresolvedHostResume(rows: BackendLaunchRestorations): boolean {
+export function pendingHostResume(
+  rows: BackendLaunchRestorations,
+  launch: BackendLaunchSnapshot
+): BackendResumePreparation | undefined {
+  return rows.preparations.find((preparation) =>
+    preparation.members.some((member) => !isSettledMember(member, rows, launch))
+  );
+}
+
+export function hasUnresolvedHostResume(
+  rows: BackendLaunchRestorations,
+  launch: BackendLaunchSnapshot
+): boolean {
   return (
-    Boolean(pendingHostResume(rows)) ||
-    rows.restorations.some(
-      (row) => row.phase !== 'closed' || row.custody !== 'released' || row.attached
-    )
+    Boolean(pendingHostResume(rows, launch)) ||
+    rows.restorations.some((row) => !isSettledRestoration(row, launch))
+  );
+}
+
+/**
+ * Every restored member has ended while others were never requested (the app closed, or an earlier
+ * member failed). Only a Stop makes the owner release the rest, so that a new launch is admitted.
+ */
+export function isInterruptedHostResume(
+  rows: BackendLaunchRestorations,
+  launch: BackendLaunchSnapshot
+): boolean {
+  const members = pendingHostResume(rows, launch)?.members ?? [];
+  return (
+    members.some((member) => member.requested) &&
+    members.every((member) => !member.requested || isSettledMember(member, rows, launch))
   );
 }
 
@@ -215,7 +258,7 @@ export function createHostTeamResume(input: {
       throw new Error('Original launch or member generation changed. Refresh its status.');
   }
   function originalPreparation(source: HostTeamResumeSource, rows: BackendLaunchRestorations) {
-    const original = intent ?? pendingHostResume(source.restorations);
+    const original = intent ?? pendingHostResume(source.restorations, source.configuration.launch);
     return (
       original &&
       rows.preparations.find(
@@ -424,7 +467,7 @@ export function createHostTeamResume(input: {
     for (const member of configuration.launch.members) {
       if (member.status === 'skipped') continue;
       if (!member.generation) {
-        if (!hasUnresolvedHostResume(source.restorations))
+        if (!hasUnresolvedHostResume(source.restorations, configuration.launch))
           throw new HostTeamResumeUnavailable('No started agent checkpoint exists.');
         throw new Error('Saved team state status unavailable. Reopen launch to check it.');
       }
@@ -464,7 +507,8 @@ export function createHostTeamResume(input: {
    */
   async function submit(source: HostTeamResumeSource, onDispatch?: () => void) {
     const observed = await query(source);
-    const pending = pendingHostResume(observed);
+    const { launch } = source.configuration;
+    const pending = pendingHostResume(observed, launch);
     // A requested command alone is not an acknowledged restore. Keep its whole
     // prepared map query-only until the original owner positively observes it.
     if (
@@ -488,7 +532,7 @@ export function createHostTeamResume(input: {
       return progress(source, observed);
     if (pending && pending.members.every((member) => member.requested || member.refused))
       return progress(source, observed);
-    if (!pending && hasUnresolvedHostResume(observed)) return progress(source, observed);
+    if (!pending && hasUnresolvedHostResume(observed, launch)) return progress(source, observed);
     await assertSource(source, observed);
     const continuation = latestHostCheckpointContinuation(source);
     const selections = pending
@@ -529,6 +573,11 @@ export function createHostTeamResume(input: {
         savedSignature(source.savedRequest),
         choices,
       ])}`;
+      // The owner already refused exactly this map; preparing it again could only repeat that.
+      if (observed.preparations.some((preparation) => preparation.resumeId === resumeId))
+        throw new HostTeamResumeRefused(
+          'Saved team state could not be restored. Launch again to start the team without it.'
+        );
       const members = [];
       for (const choice of choices)
         members.push({ ...choice, commandId: `restore-${await digest([resumeId, choice])}` });

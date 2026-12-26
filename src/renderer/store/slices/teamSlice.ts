@@ -56,6 +56,7 @@ import { buildTeamGraphDefaultLayoutSeed } from '@shared/utils/teamGraphDefaultL
 
 import { createHostTeamFromDialog } from '../team/createHostTeamFromDialog';
 import { createOpenTeamTabAction } from '../team/openTeamTabNavigation';
+import { notifyHostLaunchFinished } from '../team/hostLaunchNotifications';
 import {
   addPendingProvisioningRun,
   createHostResumeCardAction,
@@ -63,6 +64,8 @@ import {
   isPendingProvisioningRunId,
   isUnknownLaunchOutcome,
   removePendingProvisioningRun,
+  stopHostResume,
+  stopHostResumeRun,
 } from '../team/pendingProvisioningRun';
 import { removeTeamMember } from '../team/removeTeamMember';
 import { retryHostReadCrossing } from '../team/retryHostReadCrossing';
@@ -4330,6 +4333,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
   },
 
   launchTeam: async (request: TeamLaunchRequest, dispatch?: typeof api.teams.launchTeam) => {
+    stopHostResume(request.teamName);
     // Host API property access returns a fresh launchTeam closure.
     const isDefaultDispatcher = dispatch === undefined;
     const launch = dispatch ?? api.teams.launchTeam;
@@ -4521,7 +4525,8 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
   },
 
   cancelProvisioning: async (runId: string) => {
-    await unwrapIpc('team:cancelProvisioning', () => api.teams.cancelProvisioning(runId));
+    const run = stopHostResumeRun(runId);
+    await unwrapIpc('team:cancelProvisioning', () => api.teams.cancelProvisioning(run));
   },
 
   beginHostResume: createHostResumeCardAction(get, set),
@@ -4560,6 +4565,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
 
     const currentRunId = get().currentProvisioningRunIdByTeam[progress.teamName];
     const existingProgress = get().provisioningRuns[progress.runId];
+    const replacedState = currentRunId && get().provisioningRuns[currentRunId]?.state;
     const becameConfigReady =
       progress.configReady === true && existingProgress?.configReady !== true;
     const isDuplicateProgress =
@@ -4675,6 +4681,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     let hydratedVisibleTeam = false;
     if (isCanonicalRun && isTerminalProvisioningState(progress.state)) {
       recordTeamLaunchTerminalProgress(progress, selectTeamDataForName(get(), progress.teamName));
+      notifyHostLaunchFinished(progress, replacedState, get());
     }
 
     if (isCanonicalRun && becameConfigReady) {

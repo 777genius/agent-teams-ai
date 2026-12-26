@@ -132,6 +132,7 @@ const storeSubscriptions = new Set<() => void>();
 const settleResumeCard = vi.fn();
 
 const storeState = {
+  currentProvisioningRunIdByTeam: {} as Record<string, string>,
   activeContextId: 'TEST-local',
   isContextSwitching: false,
   appConfig: { general: { multimodelEnabled: true } },
@@ -152,7 +153,7 @@ const storeState = {
   openDashboard,
   openTeamTab,
   refreshTeamData: vi.fn(async () => {}),
-  beginHostResume: vi.fn(() => settleResumeCard),
+  beginHostResume: vi.fn(() => ({ isCurrent: () => true, settle: settleResumeCard })),
 };
 
 vi.mock('@renderer/api', () => ({
@@ -1748,6 +1749,8 @@ describe('LaunchTeamDialog', () => {
           if (outcome !== 'ready' && outcome !== 'pending' && outcome !== 'failed')
             throw new Error('TEST original restore ACK unknown before selection');
           provisioningActivity.active = outcome === 'pending';
+          // The generation that never opened has no checkpoint of its own.
+          if (outcome === 'failed') eligible = false;
           launch.rosterRevision = 'TEST-live-restored-roster';
           ledger.rosterRevision = launch.rosterRevision;
           Object.assign(launch.members[0], {
@@ -2076,13 +2079,14 @@ describe('LaunchTeamDialog', () => {
               await flush();
             });
             await settle();
+            // The failed restore was released, so launching again is an ordinary new launch.
+            expect(plan()).toBe('fresh');
             await act(async () => {
               launchButton().click();
               await flush();
             });
             await settle();
-            // Launching again only reads the admitted restore and returns to the team page.
-            expect(onClose).toHaveBeenCalledTimes(2);
+            expect(onLaunch).toHaveBeenCalledTimes(1);
             expect(operations('runtime.restore')).toHaveLength(1);
             expect(operations('team.launch.resume.prepare')).toHaveLength(1);
           } else if (outcome === 'late-rejection') {
@@ -2443,8 +2447,16 @@ describe('LaunchTeamDialog', () => {
         await flush();
       });
       expect(onLaunch).toHaveBeenCalledTimes(1);
-      // The store marks this very submit in flight while the Host captures and starts it.
+      // A run that was already there says nothing about this submit, which may still be stopping it.
       provisioningActivity.active = true;
+      storeState.currentProvisioningRunIdByTeam = { [key]: 'TEST-earlier-run' };
+      await act(async () => {
+        render();
+        await flush();
+      });
+      expect(onClose).not.toHaveBeenCalled();
+      // The store marks this very submit in flight while the Host captures and starts it.
+      storeState.currentProvisioningRunIdByTeam = { [key]: `pending:${key}:1` };
       await act(async () => {
         render();
         await flush();
