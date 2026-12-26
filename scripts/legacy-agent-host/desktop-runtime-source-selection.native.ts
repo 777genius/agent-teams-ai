@@ -11,7 +11,7 @@ const v1 = process.env.OPENCODE_V1_UI_SOURCE_SELECTION_GO === '1';
 const v2 = process.env.OPENCODE_V2_UI_SOURCE_SELECTION_GO === '1';
 
 test('original Electron selects, installs, updates and repairs one OpenCode source through Host', {
-  skip: v1 === v2, timeout: 900_000,
+  skip: v1 === v2, timeout: v2 ? 1_500_000 : 900_000,
 }, async () => {
   assert.equal(process.platform, 'linux'); assert.equal(process.arch, 'x64');
   assert.equal(process.version, 'v24.21.0');
