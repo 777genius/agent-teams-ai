@@ -28,11 +28,12 @@ export function readMemberCheckpoints(
   if (runtime.readSession(entry.binding).attached) return unavailable('custody-unreleased');
   if (!Number.isSafeInteger(entry.profile.generation + 1))
     return unavailable('generation-conflict');
-  if (rejectedChange(entry)) {
+  if (rejectedChange(entry, runtime)) {
     // The change itself has nothing to continue; offer the exact checkpoint it started from.
     const { restore, restoreSource } = entry.selection!;
+    const configRevision = restoreSource?.configRevision ?? entry.config.configRevision;
     const original = runtime.readCheckpoints(restore!.sourceBinding, {
-      ...entry.config, configRevision: restoreSource!.configRevision, generation: entry.profile.generation + 1,
+      ...entry.config, configRevision, generation: entry.profile.generation + 1,
     });
     const checkpoints = original.checkpoints.filter((row) => row.reference === restore!.reference);
     if (!checkpoints.length) return unavailable('checkpoint-unavailable');

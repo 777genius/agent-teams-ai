@@ -244,7 +244,7 @@ export async function executeCapturedRuntimeControl(
         commandId,
         reference: input.reference,
         expectedGeneration: input.expectedGeneration,
-        ...(rejectedChange(entry) ? { returnFromFailed: true } : {}),
+        ...(rejectedChange(entry, options.runtime) ? { returnFromFailed: true } : {}),
         assertAuthority,
         rekey: options.rekey,
       });

@@ -3217,12 +3217,14 @@ test('NDJSON roster replacement refuses live allocation, then saves only after c
 
 /** A live Anthropic lead (alice) with one edited member (bob); `failing` models never become ready. */
 async function liveMemberEditFixture(t: TestContext, failing: Record<string, CloseReceipt['cleanup']> = {},
-  history = false, onCleanup?: () => void | Promise<void>) {
+  history = false, onCleanup?: () => void | Promise<void>,
+  beforeOpen?: (context: MemberProviderContext) => void | Promise<void>) {
   const live: Awaited<ReturnType<typeof fixture>> = await fixture(t, {
     independentProviders: true,
     ...(history ? { checkpointHistory: true } : {}),
     ...(onCleanup ? { onCleanup } : {}),
-    onOpen(context) {
+    async onOpen(context) {
+      await beforeOpen?.(context);
       const cleanup = failing[context.profile.model];
       if (!cleanup) return;
       const session = live.sessions[live.contexts.indexOf(context)]!;
@@ -10438,6 +10440,50 @@ for (const history of [false, true] as const)
     const native = (generation: number) => `TEST-native-${generation}`;
     assert.deepEqual(proofs, history ? [undefined, undefined] : [[native(1)], [native(2), native(1)]]);
   });
+
+test('a restore generation lost to a Host quit during its open offers the original checkpoint again', { timeout: 180000 }, async (t) => {
+  const gate = deferred<void>(), entered = deferred<void>();
+  let hold = false;
+  const f = await liveMemberEditFixture(t, {}, true, () => gate.resolve(), async (context) => {
+    if (!hold || !context.request.checkpointRef) return;
+    entered.resolve();
+    await gate.promise;
+    throw new Error('TEST native transport closed during restore open');
+  });
+  const { live } = f, members = ['alice-id', 'bob-id'];
+  const scope = await f.launch();
+  const generations: Record<string, string> = {}, references: Record<string, string> = {};
+  for (const memberId of members) {
+    generations[memberId] = scope.members.find((row) => row.memberId === memberId)!.binding!.generation;
+    const cp = await live.rpc('runtime.checkpoint', { memberId, expectedGeneration: generations[memberId],
+      checkpointId: `TEST-quit-cp-${memberId}` }) as { ok: boolean; value: { reference: string } };
+    assert.equal(cp.ok, true, JSON.stringify(cp));
+    references[memberId] = cp.value.reference;
+    assert.equal((await live.rpc('runtime.stop', { memberId, expectedGeneration: generations[memberId] }) as { ok: boolean }).ok, true);
+  }
+  const prepared = await live.rpc('team.launch.resume.prepare', { launchId: scope.launchId,
+    rosterRevision: scope.rosterRevision, resumeId: 'TEST-quit-resume',
+    members: members.map((memberId) => ({ memberId, sourceGeneration: generations[memberId], reference: references[memberId],
+      commandId: `TEST-quit-restore-${memberId}` })) }, { commandId: 'TEST-quit-prepare' }) as { ok: boolean };
+  assert.equal(prepared.ok, true, JSON.stringify(prepared));
+  hold = true;
+  const restoring = live.send('runtime.restore', { commandId: 'TEST-quit-restore-alice-id', binding: live.binding,
+    payload: { memberId: 'alice-id', reference: references['alice-id'],
+      expectedGeneration: generations['alice-id'], resumeId: 'TEST-quit-resume' } });
+  await Promise.race([entered.promise, live.answer(restoring).then((r) => assert.fail(JSON.stringify(r)))]);
+  await live.restart('failed');
+  hold = false;
+  const offered = async (generation: string) => ((await live.rpc('runtime.checkpoints.read', { memberId: 'alice-id',
+    expectedGeneration: generation }) as { value?: { checkpoints: { reference: string; status: string }[] } }).value
+    ?.checkpoints.filter((row) => row.status === 'owner-eligible') ?? []);
+  const after = await f.launch();
+  const lost = after.members.find((row) => row.memberId === 'alice-id')!.binding!.generation;
+  assert.notEqual(lost, generations['alice-id'], 'the lost restore generation is the current one');
+  assert.deepEqual((await offered(lost)).map((row) => row.reference), [references['alice-id']]);
+  const again = await live.rpc('runtime.restore', { memberId: 'alice-id', reference: references['alice-id'],
+    expectedGeneration: lost }, { commandId: 'TEST-quit-restore-again' }) as { ok: boolean };
+  assert.equal(again.ok, true, JSON.stringify(again));
+});
 
 test('a Stop between a requested restore and its selection leaves the member stopped and the next Launch prepares anew', async (t) => {
   let gate: (() => void) | undefined, hold: Promise<void> | undefined, entered: (() => void) | undefined;

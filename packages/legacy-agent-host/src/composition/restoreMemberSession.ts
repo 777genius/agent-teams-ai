@@ -64,11 +64,22 @@ export function restoreMemberSession(options: RestoreOptions): Promise<RestoreRe
   return pending;
 }
 
-/** The lead's settings change never became ready: its conversation continues only through the return. */
-export function rejectedChange(entry: Pick<MemberEntry, 'selection' | 'team'>): boolean {
+/**
+ * The lead's settings change never became ready, or a restore generation was released without ever
+ * owning a session (the Host quit during its open): either way its conversation continues only
+ * through the return to the checkpoint it started from.
+ */
+export function rejectedChange(
+  entry: Pick<MemberEntry, 'selection' | 'team' | 'binding'>,
+  runtime?: Pick<RuntimeOwner, 'readSession'>
+): boolean {
   const { restore, restoreSource } = entry.selection ?? {};
-  return !!restore && !!restoreSource &&
-    entry.team.owner.nativeRoster.leadRuntime(restore.commandId)?.phase === 'rejected';
+  if (!restore) return false;
+  if (restoreSource && entry.team.owner.nativeRoster.leadRuntime(restore.commandId)?.phase === 'rejected')
+    return true;
+  const record = runtime?.readSession(entry.binding).record;
+  return !!record && record.phase === 'closed' && record.custody === 'released' &&
+    record.sessionRef === undefined && record.restoredFrom !== undefined;
 }
 
 /** The target generation names its whole command, so a replay with other options is a conflict. */
@@ -94,7 +105,9 @@ function selectedProfile(options: RestoreOptions, generation: number): RuntimeMe
   const { entry, configuration } = options;
   const earlier = entry.selection?.restoreSource;
   if (options.returnFromFailed) {
-    if (configuration !== undefined || !earlier) throw new RuntimeOwnerError('invalid');
+    if (configuration !== undefined) throw new RuntimeOwnerError('invalid');
+    // A restore that never opened and changed nothing returns to the same selection.
+    if (!earlier) return { ...structuredClone(entry.profile), generation };
     const profile =
       earlier.configuration === undefined
         ? structuredClone(entry.baseProfile)
