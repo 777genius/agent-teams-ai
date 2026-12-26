@@ -98,7 +98,7 @@ export function getProvisioningProviderBackendSummary(
     : (provider.backend?.label ?? null);
 
   if (!baseSummary) {
-    return provider.providerId === 'anthropic' ? 'Anthropic API' : null;
+    return null;
   }
 
   const suffixes: string[] = [];
