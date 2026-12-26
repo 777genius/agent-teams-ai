@@ -163,12 +163,18 @@ export function createRuntimeLifecyclePorts(options: {
         stopLeadRestart(options.runtime, binding.teamId, binding.memberId, binding.generation);
         const closed = closeLaunchResumeOnStop(launch, binding, undefined, true);
         const entry = options.entries.get(runtimeDigest(binding));
-        const result = await options.runtime.stopCapturedSession(binding);
+        let result = await options.runtime.stopCapturedSession(binding);
         options.assertWriter();
         if (entry) {
-          if (entry.provider && !(await entry.provider.cleanup()))
-            throw new RuntimeOwnerError('hold');
+          const provider = entry.provider;
+          if (provider && !(await provider.cleanup())) throw new RuntimeOwnerError('hold');
           await options.closeEndpoint(entry);
+          // A Stop that found the native open still pending leaves held custody; the provider's
+          // confirmed exit settles it once that open attempt has ended.
+          if (provider && result.phase === 'held' && result.custody === 'unknown')
+            result =
+              (await options.runtime.stoppedOpens.release(binding, () => provider.cleanup())) ??
+              result;
         }
         options.assertWriter();
         closed();
@@ -185,10 +191,18 @@ export function sealRuntimeEntries(
 ): void {
   let failure: { error: unknown } | undefined;
   for (const { launch } of launches) {
-    try { launch.seal(); } catch (error) { failure ??= { error }; }
+    try {
+      launch.seal();
+    } catch (error) {
+      failure ??= { error };
+    }
   }
   for (const entry of entries) {
-    try { entry.provider?.seal(); } catch (error) { failure ??= { error }; }
+    try {
+      entry.provider?.seal();
+    } catch (error) {
+      failure ??= { error };
+    }
   }
   if (failure) throw failure.error;
 }
@@ -199,8 +213,16 @@ export async function closeRuntimeAfterSeal(
   close: () => Promise<void>
 ): Promise<void> {
   let failure: { error: unknown } | undefined;
-  try { seal(); } catch (error) { failure = { error }; }
-  try { await close(); } catch (error) { failure ??= { error }; }
+  try {
+    seal();
+  } catch (error) {
+    failure = { error };
+  }
+  try {
+    await close();
+  } catch (error) {
+    failure ??= { error };
+  }
   if (failure) throw failure.error;
 }
 

@@ -49,12 +49,13 @@ async function openingMember(t: { after(fn: () => Promise<void>): void }) {
   });
   let cleanups = 0;
   let onCleanup = () => {};
+  let confirmed = true;
   const entry = {
     provider: {
       async cleanup() {
         cleanups++;
         onCleanup();
-        return true;
+        return confirmed;
       },
     },
   } as unknown as MemberEntry;
@@ -76,6 +77,9 @@ async function openingMember(t: { after(fn: () => Promise<void>): void }) {
       return { phase: record?.phase, custody: record?.custody };
     },
     cleanups: () => cleanups,
+    confirm: (value: boolean) => {
+      confirmed = value;
+    },
     onCleanup: (action: () => void) => {
       onCleanup = action;
     },
@@ -95,17 +99,33 @@ test('Stop during an opening that still returns its driver closes that driver an
   assert.deepEqual(f.state(), { phase: 'closed', custody: 'released' });
 });
 
-test(
-  'Stop during an opening ended by its own confirmed cleanup releases custody',
-  { todo: 'the confirmed cleanup never reaches the Runtime record, so custody stays unknown' },
-  async (t) => {
-    const f = await openingMember(t);
-    // Actual providers: cleanup ends the process, and only that makes the pending open reject.
-    f.onCleanup(() => f.native.reject(new Error('TEST native process ended')));
-    await f.stop();
-    await f.opening;
-    await f.stop();
-    assert.ok(f.cleanups() >= 1, 'the process exit was confirmed');
-    assert.deepEqual(f.state(), { phase: 'closed', custody: 'released' });
-  }
-);
+test('Stop during an opening ended by its own confirmed cleanup releases custody', async (t) => {
+  const f = await openingMember(t);
+  // Actual providers: cleanup ends the process, and only that makes the pending open reject.
+  f.onCleanup(() => f.native.reject(new Error('TEST native process ended')));
+  await f.stop();
+  await f.opening;
+  await f.stop();
+  assert.ok(f.cleanups() >= 1, 'the process exit was confirmed');
+  assert.deepEqual(f.state(), { phase: 'closed', custody: 'released' });
+});
+
+test('an unconfirmed cleanup never releases the custody of a stopped opening', async (t) => {
+  const f = await openingMember(t);
+  f.confirm(false);
+  f.onCleanup(() => f.native.reject(new Error('TEST native process ended')));
+  await assert.rejects(f.stop(), { code: 'hold' });
+  await f.opening;
+  await assert.rejects(f.stop(), { code: 'hold' });
+  assert.deepEqual(f.state(), { phase: 'held', custody: 'unknown' });
+});
+
+test('a Stop is not held for an opening that never ends, and the release follows once it does', async (t) => {
+  const f = await openingMember(t);
+  assert.equal((await f.stop()).phase, 'held'); // Returns although the native open is still pending.
+  assert.deepEqual(f.state(), { phase: 'held', custody: 'unknown' });
+  f.native.reject(new Error('TEST native process ended'));
+  await f.opening;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(f.state(), { phase: 'closed', custody: 'released' });
+});
