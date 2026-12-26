@@ -737,6 +737,7 @@ export async function readRendererFailureSnapshot(cdp: UiCdpPort): Promise<unkno
             kind:row.kind,teamName:typeof row.teamName==='string'?row.teamName.slice(0,256):null,
             code:typeof row.code==='string'?row.code.slice(0,64):null,outcome:typeof row.outcome==='string'?row.outcome.slice(0,64):null}:null)}:null,
         selectedTeamName:s.selectedTeamName,selectedTeamError:s.selectedTeamError?.slice(0,300),
+        review:{changeSetLoading:s.changeSetLoading,changeSetError:s.changeSetError?.slice(0,300),decisionHydrationStatus:s.decisionHydrationStatus,decisionHydrationScoped:s.decisionHydrationScopeKey!==null,applyError:s.applyError?.slice(0,300)},
         selectedRawMemberCapabilities:(()=>{
           const source=s.selectedTeamData?'selected':s.selectedTeamName&&s.teamDataCacheByName?.[s.selectedTeamName]?'cache':'unavailable';
           const data=source==='selected'?s.selectedTeamData:source==='cache'?s.teamDataCacheByName[s.selectedTeamName]:null;
