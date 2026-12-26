@@ -39,7 +39,7 @@ vi.mock('@renderer/store', () => ({
 }));
 
 const unmounts = new Set<() => void>();
-async function render(onManageProviders?: (providerId: 'codex') => void) {
+async function render(onManageProviders?: (providerId: string) => void) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
