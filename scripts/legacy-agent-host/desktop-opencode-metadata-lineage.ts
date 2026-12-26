@@ -314,6 +314,8 @@ export function captureDesktopSourceMetadataLineage(options: {
   witness?: DesktopMetadataWitness;
   birthWitness?: DesktopMetadataBirthWitness;
   released?: boolean;
+  /** A freshly started Host has legitimately created no metadata child yet. */
+  allowEmpty?: boolean;
 }, sampledEvents?: readonly DesktopMetadataEvent[]): DesktopSourceMetadataLineage {
   const { host, profileHashes, observed } = options;
   const witnessed = options.witness?.read(), original = witnessed ?? options.original;
@@ -329,8 +331,8 @@ export function captureDesktopSourceMetadataLineage(options: {
   assert.ok(profileHashes.length >= 1 && profileHashes.length <= 3);
   assert.equal(new Set(profileHashes).size, profileHashes.length);
   assert.ok(profileHashes.every(hash));
-  const events = sampledEvents ?? readEvents(options.root, host.pid);
-  assert.ok(events.length > 0 && events.length <= 128, 'finite original metadata lifecycle observations');
+  const events = sampledEvents ?? readEvents(options.root, host.pid, options.allowEmpty);
+  assert.ok((options.allowEmpty || events.length > 0) && events.length <= 128, 'finite original metadata lifecycle observations');
   if (original) {
     assert.deepEqual(host, original.host, 'same original source-selection Host');
     assert.deepEqual(profileHashes.slice(0, original.profileHashes.length), original.profileHashes);
