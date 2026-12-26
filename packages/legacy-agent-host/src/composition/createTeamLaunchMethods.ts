@@ -41,8 +41,8 @@ function writeUnexpectedLaunchDiagnostic(operation: string, error: unknown): voi
         .map(line => /([^/\\()\s]+:\d+):\d+\)?$/.exec(line)?.[1] ?? null)
       : null;
     const name = error instanceof Error ? error.constructor.name : typeof error;
-    const code = error instanceof Error && typeof (error as { code?: unknown }).code === 'string'
-      ? String((error as { code: string }).code).slice(0, 40) : null;
+    const raw = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;
+    const code = typeof raw === 'string' ? raw.slice(0, 40) : null;
     process.stderr.write(`legacy-agent-host: team-launch-unexpected ${JSON.stringify({ operation, name, code, frames })}\n`);
   } catch { /* A diagnostic never changes the closed result. */ }
 }
