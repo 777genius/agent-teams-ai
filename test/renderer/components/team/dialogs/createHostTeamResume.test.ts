@@ -76,6 +76,7 @@ function fixture() {
   const fault = {
     prepareAck: false,
     restoreAck: false,
+    refuseMember: '',
     advanceRevision: false,
     proofMismatch: '' as '' | 'resumeId' | 'commandId',
   };
@@ -119,6 +120,8 @@ function fixture() {
           (entry) => entry.resumeId === request.payload.resumeId
         )!;
         const member = prepared.members.find((entry) => entry.commandId === request.commandId)!;
+        if (fault.refuseMember === member.memberId)
+          return { ok: false, code: 'hold', outcome: 'rejected' } as BackendOperationResult;
         member.requested = true;
         if (fault.restoreAck) throw new Error('TEST restore ACK lost before selection');
         const generation = `TEST-restored-${member.memberId}`;
@@ -526,6 +529,23 @@ describe('Host team Resume source', () => {
     expect(
       f.invoke.mock.calls.filter(([request]) => request.operation === 'team.launch.resume.prepare')
     ).toHaveLength(1);
+  });
+  it('reports a failed resume when a later member is refused and never dispatches the rest', async () => {
+    vi.stubGlobal('crypto', webcrypto);
+    const f = fixture();
+    f.fault.refuseMember = 'TEST-second';
+    f.configuration.launch.members.push({
+      ...f.configuration.launch.members[0],
+      memberId: 'TEST-second',
+    });
+    f.configuration.members.push({
+      ...f.configuration.members[0],
+      memberId: 'TEST-second',
+      label: 'TEST-second',
+    });
+    const result = await f.controller.submit(await f.controller.read());
+    expect(result.ready).toBe(false);
+    expect(result.failed).toBe(true);
   });
   it('reads exact published member generations without selecting a checkpoint or starting effects', async () => {
     const f = fixture();

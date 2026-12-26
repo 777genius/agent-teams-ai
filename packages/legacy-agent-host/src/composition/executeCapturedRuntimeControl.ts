@@ -3,6 +3,7 @@ import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { readMemberProfileOriginal, readMemberProfilePairs } from './createMemberEntry.js';
+import { sameRuntimeTeam } from './sameRuntimeTeam.js';
 import { stopLeadRestart } from './executeLeadSettingsRestart.js';
 import { selectedLaunchConfiguration } from './launchConfiguration.js';
 import {
@@ -717,7 +718,7 @@ function captureRuntimePreparationContinuation(
       }
       const entry = prepared;
       if (
-        entry.team !== team ||
+        !sameRuntimeTeam(entry.team, team, captured) ||
         !managementValuesEqual(entry.binding, captured.binding) ||
         !managementValuesEqual(entry.delivery, captured.delivery) ||
         !managementValuesEqual(entry.config, captured.config) ||
