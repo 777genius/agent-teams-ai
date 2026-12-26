@@ -3,6 +3,7 @@ import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { readMemberProfileOriginal, readMemberProfilePairs } from './createMemberEntry.js';
+import { sameRuntimeTeam } from './sameRuntimeTeam.js';
 import { stopLeadRestart } from './executeLeadSettingsRestart.js';
 import { selectedLaunchConfiguration } from './launchConfiguration.js';
 import {
@@ -669,33 +670,6 @@ export async function executeCapturedRuntimeControl(
 }
 
 /** Only this selected preparation may advance from absent pairs to its own published proof. */
-/**
- * A live-roster member's Team view is rebuilt on every inventory read, so object identity cannot
- * prove it is the same Team. Same owner, scope and published definition do.
- */
-function sameRuntimeTeam(
-  entry: MemberEntry['team'],
-  team: MemberEntry['team'],
-  captured: { definition: unknown; capture: unknown; configurationRevision: unknown }
-): boolean {
-  return (
-    entry === team ||
-    (entry.owner === team.owner &&
-      managementValuesEqual(
-        {
-          definition: entry.definition,
-          capture: entry.capture,
-          configurationRevision: entry.configurationRevision,
-        },
-        {
-          definition: captured.definition,
-          capture: captured.capture,
-          configurationRevision: captured.configurationRevision,
-        }
-      ))
-  );
-}
-
 function captureRuntimePreparationContinuation(
   original: MemberEntry | RuntimeMemberObservation,
   assertAuthority: () => void
