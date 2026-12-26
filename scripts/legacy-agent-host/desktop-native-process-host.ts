@@ -565,6 +565,7 @@ export async function qualifyNativeRegistrationThenStop(
       reportNativeNeighborLifecycleFailure(error, neighborLifecycleObservation);
     }
     const neighborLifecycle = await lifecycle('neighbor');
+    proof.neighborLifecycle = neighborLifecycle; await retain();
     const neighbor = qualifyNativeServiceCompletion('neighbor', before.services.neighbor, neighborLifecycle);
     assert.equal(neighbor.exitReason, 'SIGTERM', 'neighbor TTL is not proof of owner cleanup');
     proof.neighborLifecycle = neighborLifecycle;
