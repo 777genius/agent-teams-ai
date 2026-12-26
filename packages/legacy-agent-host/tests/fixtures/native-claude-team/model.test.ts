@@ -123,6 +123,11 @@ test('current legacy source has one text turn and closes before ordinary Host pr
     assert.equal((await catalog('?limit=1000')).status, 200);
     assert.equal(model.currentLegacyCatalogRequests, 2);
     assert.equal((await post('Output only the single word PONG.', [{ name: 'Bash' }])).status, 200);
+    assert.equal(
+      (await post('Reply only OK. Do not use tools, access files or run commands.')).status,
+      200
+    );
+    assert.equal(model.currentLegacyHostProbes!.length, 1, 'a Host model check inside the source epoch');
     const response = await post(prompt, [{ name: 'Bash' }]);
     assert.equal(response.status, 200);
     const text = await response.text();

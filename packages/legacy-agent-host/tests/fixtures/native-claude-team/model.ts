@@ -253,6 +253,7 @@ export async function startNativeTeamModel(
     advertisedTools: string[];
   }[] = [];
   const currentLegacyProbes: string[] = [];
+  const currentLegacyHostProbes: string[] = [];
   let currentLegacyTokenRequests = 0;
   let currentLegacyCatalogRequests = 0;
   let currentLegacyPreconnectRequests = 0;
@@ -432,6 +433,18 @@ export async function startNativeTeamModel(
           assert.ok(currentLegacyProbes.length < 8, 'bounded current legacy model checks');
           currentLegacyProbes.push(String(body.model));
           emitResponse(response, ++sequence, { type: 'text', text: 'PONG' }, String(body.model));
+          return;
+        }
+        if (
+          options.allowModelProbes &&
+          tools.length === 0 &&
+          probeText === 'Reply only OK. Do not use tools, access files or run commands.'
+        ) {
+          // The current-frontend producer's own Create model check inside the source epoch. It is
+          // never the business turn and stays apart from the consumer's probes after the boundary.
+          assert.ok(currentLegacyHostProbes.length < 8, 'bounded current legacy Host model checks');
+          currentLegacyHostProbes.push(String(body.model));
+          emitResponse(response, ++sequence, { type: 'text', text: 'OK' }, String(body.model));
           return;
         }
         const source = options.currentLegacySource!;
@@ -939,6 +952,7 @@ export async function startNativeTeamModel(
       ? {
           currentLegacyTurns,
           currentLegacyProbes,
+          currentLegacyHostProbes,
           currentLegacyCatalogRequests,
           finishCurrentLegacySource: async () => {
             assert.ok(currentLegacyOpen, 'close the original current-legacy epoch once');
