@@ -156,6 +156,27 @@ describe('captured Create application boundary', () => {
       message: 'Project folder does not exist. Create it first.',
     });
   });
+  it('shows the real path of a symlinked project folder', async () => {
+    const target: CapturedTeamCreationPort = {
+      prepare: vi.fn(async () => {
+        throw new TeamCreationWorkspaceRefused(false, '/TEST/real/workspace');
+      }),
+      status: vi.fn(),
+      submit: vi.fn(),
+    };
+    const checked = await prepareCreatedHostTeam({
+      target,
+      contextId: 'local',
+      preparationId: 'TEST-preparation',
+      draft,
+      guard: { isCurrent: () => true },
+      wait: async () => {},
+    });
+    expect(checked).toEqual({
+      ready: false,
+      message: 'Project folder must be given by its real path: /TEST/real/workspace',
+    });
+  });
   it('treats a failed or unknown status as "read in full now", never as an outcome', async () => {
     for (const status of [
       async () => {

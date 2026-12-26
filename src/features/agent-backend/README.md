@@ -604,3 +604,7 @@ and lookup behavior, including records written before the optional failure guard
 existed. An uncertain result stops the bulk action; it does not create a new
 command or claim that the selected replacement is ready. Ordinary manual Restart
 keeps its existing behavior and returns the shared typed restart result.
+
+## Create form: known limits
+
+- A project by a symlink path in Host mode requires entering its real path; main stores the path as entered.
