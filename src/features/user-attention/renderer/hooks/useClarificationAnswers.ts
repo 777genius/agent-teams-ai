@@ -38,8 +38,11 @@ export function useClarificationAnswers(refresh: () => void) {
       if (!isCurrent()) return undefined;
       if (snapshot.contextId !== contextId) throw new Error('The task workspace changed');
       const team = snapshot.teams.find((entry) => entry.teamName === task.teamName);
-      if (team?.error || (!team && !snapshot.complete)) throw new Error('Task refresh unavailable');
       const current = team?.tasks.find((entry) => entry.taskId === task.taskId);
+      // A messages-only failure must not hide an authoritative task candidate.
+      if (!current && (team?.error || (!team && !snapshot.complete))) {
+        throw new Error('Task refresh unavailable');
+      }
       // A resolved/plain request remains reachable through its normal task view.
       return current ?? { ...task, questionSet: undefined };
     } catch {
@@ -52,6 +55,12 @@ export function useClarificationAnswers(refresh: () => void) {
       }
       if (isCurrent()) refresh();
     }
+  };
+
+  const retry = (): void => {
+    if (!isCurrent()) return;
+    setErrorEpoch(null);
+    refresh();
   };
 
   const save = async (
@@ -77,6 +86,7 @@ export function useClarificationAnswers(refresh: () => void) {
     epoch,
     canSave: isElectronMode() && typeof api.saveClarificationAnswers === 'function',
     open,
+    retry,
     opening: openingEpoch === epoch,
     openError: errorEpoch === epoch ? 'Unable to load clarification questions' : null,
     save,

@@ -9,6 +9,7 @@ import { constants as fsConstants } from 'fs';
 import { access } from 'fs/promises';
 import { join } from 'path';
 
+import { registerGlobalTasksRoute } from './teams/globalTasksRoute';
 import { registerProjectBoardRoute } from './teams/projectBoardRoute';
 import { createProjectContextHttp } from './teams/projectContextHttp';
 import { registerTeamLaunchRoute } from './teams/teamLaunchRoute';
@@ -251,6 +252,7 @@ export function registerTeamRoutes(app: FastifyInstance, services: HttpServices)
     management: managementFeature,
   });
   registerProjectBoardRoute(app, services);
+  registerGlobalTasksRoute(app, services);
 
   app.get('/api/teams', async (_request, reply) => {
     try {

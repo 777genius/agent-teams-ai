@@ -147,6 +147,7 @@ import type {
 } from '@shared/types';
 import type { AgentActionMode } from '@shared/types';
 import type { SaveClarificationAnswersRequest } from '@shared/types/clarification';
+import type { GlobalTaskQuery } from '@shared/types/globalTaskQuery';
 import type { AgentTeamsController } from 'agent-teams-controller';
 
 const { createController } = agentTeamsControllerModule;
@@ -1061,7 +1062,7 @@ export class TeamDataService {
     );
   }
 
-  async getAllTasks(): Promise<GlobalTask[]> {
+  async getAllTasks(query: GlobalTaskQuery = {}): Promise<GlobalTask[]> {
     const taskReader = this.taskReader as TeamTaskReader & {
       getAllTasksProjectionSnapshot?: () => Promise<readonly (TeamTask & { teamName: string })[]>;
     };
@@ -1073,7 +1074,7 @@ export class TeamDataService {
 
     const MAX_GLOBAL_TASKS_EXPORTED = 500;
     let tasksToExport = rawTasks.filter((task) => teamInfoMap.has(task.teamName));
-    if (tasksToExport.length > MAX_GLOBAL_TASKS_EXPORTED) {
+    if (!query.includeHistory && tasksToExport.length > MAX_GLOBAL_TASKS_EXPORTED) {
       // Prefer newest first before reading kanban and building the lightweight IPC projection.
       tasksToExport = tasksToExport
         .slice()

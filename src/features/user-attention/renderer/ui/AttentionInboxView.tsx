@@ -19,7 +19,8 @@ export function AttentionInboxView({
   const { t } = useAppTranslation('common');
   const { model, loading, error, refresh, supported } = useAttentionInbox();
   const { onOpenTask, onOpenChat, onOpenFull } = useAttentionInboxNavigation();
-  const { canSave, epoch, save, open, opening, openError } = useClarificationAnswers(refresh);
+  const { canSave, epoch, save, open, retry, opening, openError } =
+    useClarificationAnswers(refresh);
   const [selection, setSelection] = useState<{
     task: AttentionTaskCandidate;
     epoch: number;
@@ -35,7 +36,7 @@ export function AttentionInboxView({
           model={model}
           loading={loading || opening}
           error={error || openError}
-          onRetry={refresh}
+          onRetry={retry}
           onOpenTask={(task) => {
             if (canSave && task.questionSet) {
               void open(task).then((current) => {

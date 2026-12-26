@@ -177,6 +177,7 @@ import type {
   SessionsPaginationOptions,
   SubagentDetail,
 } from '@main/types';
+import type { GlobalTaskQuery } from '@shared/types/globalTaskQuery';
 export type {
   ClaudeRootFolderSelection,
   ClaudeRootInfo,
@@ -528,7 +529,7 @@ export interface TeamsAPI
   getMemberStats: (teamName: string, memberName: string) => Promise<MemberFullStats>;
   launchTeam: (request: TeamLaunchRequest) => Promise<TeamLaunchResponse>;
   launchTeamResult?: (request: TeamLaunchRequest) => Promise<IpcResult<TeamLaunchResponse>>;
-  getAllTasks: () => Promise<GlobalTask[]>;
+  getAllTasks: (query?: GlobalTaskQuery) => Promise<GlobalTask[]>;
   addTaskComment: (
     teamName: string,
     taskId: string,

@@ -1,0 +1,119 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+
+import { AttentionInboxView } from '@features/user-attention/renderer/ui/AttentionInboxView';
+import { expect, it, vi } from 'vitest';
+
+import type { AttentionTaskCandidate } from '@features/user-attention/contracts';
+
+const state = vi.hoisted(() => ({
+  activeContextId: 'local',
+  refresh: vi.fn(),
+  getUserAttentionSnapshot: vi.fn(),
+}));
+vi.mock('@renderer/api', () => ({
+  api: {
+    getUserAttentionSnapshot: state.getUserAttentionSnapshot,
+    saveClarificationAnswers: vi.fn(),
+  },
+  isElectronMode: () => true,
+}));
+vi.mock('@renderer/store', () => ({
+  useStore: Object.assign((select: (value: typeof state) => unknown) => select(state), {
+    getState: () => state,
+  }),
+}));
+vi.mock('@renderer/store/utils/contextScopedRequestEpoch', () => ({
+  captureContextScopedRequestEpoch: () => 0,
+  isContextScopedRequestEpochCurrent: (epoch: number) => epoch === 0,
+  subscribeContextScopedRequestEpoch: () => () => undefined,
+}));
+vi.mock('@features/localization/renderer', () => ({
+  useAppTranslation: () => ({ t: (key: string) => key }),
+}));
+vi.mock('@features/user-attention/renderer/hooks/useAttentionInbox', () => ({
+  useAttentionInbox: () => ({
+    model: null,
+    loading: false,
+    error: null,
+    supported: true,
+    refresh: state.refresh,
+  }),
+}));
+vi.mock('@features/user-attention/renderer/hooks/useAttentionInboxNavigation', () => ({
+  useAttentionInboxNavigation: () => ({
+    onOpenTask: vi.fn(),
+    onOpenChat: vi.fn(),
+    onOpenFull: vi.fn(),
+  }),
+}));
+vi.mock('@features/user-attention/renderer/ui/AttentionInboxPanel', () => ({
+  AttentionInboxPanel: ({
+    error,
+    onOpenTask,
+    onRetry,
+  }: {
+    error: string | null;
+    onOpenTask: (task: AttentionTaskCandidate) => void;
+    onRetry: () => void;
+  }) => (
+    <div>
+      <button
+        type="button"
+        onClick={() =>
+          onOpenTask({
+            teamName: 'test-team',
+            teamDisplayName: 'Builders',
+            taskId: 'scope',
+            subject: 'Scope',
+            requestedAt: null,
+            questionSet: {
+              requestId: 'request',
+              revision: 0,
+              requestedBy: 'lead',
+              questions: [{ id: '1', prompt: 'Region?', required: true }],
+            },
+          })
+        }
+      >
+        Open questions
+      </button>
+      {error && (
+        <p role="alert">
+          Unable to load{' '}
+          <button type="button" onClick={onRetry}>
+            Retry
+          </button>
+        </p>
+      )}
+    </div>
+  ),
+}));
+
+it('clears a failed question-load alert and reconciles the inbox when its Retry action is clicked', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  state.getUserAttentionSnapshot.mockRejectedValueOnce(new Error('Offline'));
+  try {
+    act(() => root.render(<AttentionInboxView />));
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button')?.click();
+      await Promise.resolve();
+    });
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    const priorRefreshes = state.refresh.mock.calls.length;
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[role="alert"] button')?.click();
+      await Promise.resolve();
+    });
+    expect(state.refresh).toHaveBeenCalledTimes(priorRefreshes + 1);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.resetAllMocks();
+    vi.unstubAllGlobals();
+  }
+});

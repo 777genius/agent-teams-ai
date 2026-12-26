@@ -2,6 +2,11 @@ import { useMemo, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { Button } from '@renderer/components/ui/button';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@renderer/components/ui/collapsible';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@renderer/components/ui/tabs';
 import { ArrowLeft, FolderOpen, GitBranch } from 'lucide-react';
 
@@ -58,16 +63,18 @@ export const ProjectOverview = ({
             )}
           </div>
           {paths.length > 1 && (
-            <details className="text-xs text-text-secondary">
-              <summary className="w-fit cursor-pointer">
+            <Collapsible className="text-xs text-text-secondary">
+              <CollapsibleTrigger className="w-fit cursor-pointer">
                 {t('projectWorkspace.relatedFolders', { count: paths.length })}
-              </summary>
-              <ul className="mt-2 space-y-1 break-all font-mono">
-                {paths.map((path) => (
-                  <li key={path}>{path}</li>
-                ))}
-              </ul>
-            </details>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <ul className="mt-2 space-y-1 break-all font-mono">
+                  {paths.map((path) => (
+                    <li key={path}>{path}</li>
+                  ))}
+                </ul>
+              </CollapsibleContent>
+            </Collapsible>
           )}
           {folderMissing && (
             <p role="status" className="text-sm text-amber-500">
@@ -80,7 +87,12 @@ export const ProjectOverview = ({
               className="flex flex-wrap items-center gap-2 text-sm text-text-secondary"
             >
               {t('projectWorkspace.tasksUnavailable')}
-              <Button size="sm" variant="outline" onClick={() => void data.refreshTasks()}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={data.loading}
+                onClick={() => void data.refreshTasks()}
+              >
                 {t('projectWorkspace.retry')}
               </Button>
             </div>
@@ -146,15 +158,17 @@ export const ProjectOverview = ({
               )
             )}
             {model.sharedTasks.length > 0 && (
-              <details className="space-y-2 border-t border-border pt-3">
-                <summary className="cursor-pointer text-sm font-medium text-text">
+              <Collapsible className="space-y-2 border-t border-border pt-3">
+                <CollapsibleTrigger className="cursor-pointer text-sm font-medium text-text">
                   {t('projectWorkspace.sharedHistory')} ({model.sharedTasks.length})
-                </summary>
-                <p className="text-xs text-text-secondary">
-                  {t('projectWorkspace.sharedHistoryDescription')}
-                </p>
-                <WorkspaceTasks rows={model.sharedTasks} names={names} openTask={data.openTask} />
-              </details>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="space-y-2">
+                  <p className="text-xs text-text-secondary">
+                    {t('projectWorkspace.sharedHistoryDescription')}
+                  </p>
+                  <WorkspaceTasks rows={model.sharedTasks} names={names} openTask={data.openTask} />
+                </CollapsibleContent>
+              </Collapsible>
             )}
           </TabsContent>
           <TabsContent value="teams" className="mt-5">

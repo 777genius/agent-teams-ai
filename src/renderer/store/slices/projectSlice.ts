@@ -8,6 +8,7 @@ import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
 } from '../utils/contextScopedRequestEpoch';
+import { supersedeProjectNavigation } from '../utils/projectNavigationRevision';
 import { getSessionResetState } from '../utils/stateResetHelpers';
 
 import type { AppState } from '../types';
@@ -92,7 +93,7 @@ export const createProjectSlice: StateCreator<AppState, [], [], ProjectSlice> = 
     // Select a project and fetch its sessions (paginated)
     selectProject: (id: string) => {
       set({
-        teamTabProjectNavigationIntent: null,
+        ...supersedeProjectNavigation(get),
         selectedRepositoryId: null,
         selectedWorktreeId: null,
         selectedProjectId: id,

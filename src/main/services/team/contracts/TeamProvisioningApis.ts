@@ -8,9 +8,11 @@ import {
 
 import type { OpenCodeRuntimeControlAck, OpenCodeRuntimeControlApi } from '../runtime-control';
 import type { TeamProvisioningStatusApi as FeatureTeamProvisioningStatusApi } from '@features/team-provisioning/contracts';
+import type { GlobalTaskQuery } from '@shared/types/globalTaskQuery';
 import type {
   AgentActionMode,
   AttachmentPayload,
+  GlobalTask,
   InboxMessage,
   LeadActivitySnapshot,
   LeadContextUsageSnapshot,
@@ -125,6 +127,7 @@ export interface TeamHttpRuntimeApi {
 }
 
 export interface TeamHttpDataApi {
+  getAllTasks?(query?: GlobalTaskQuery): Promise<GlobalTask[]>;
   listTeams(): Promise<TeamSummary[]>;
   getTeamData(teamName: string): Promise<TeamViewSnapshot>;
   getSavedRequest(teamName: string): Promise<TeamCreateRequest | null>;
@@ -526,6 +529,7 @@ export function bindTeamHttpRuntimeApi(source: TeamHttpRuntimeApi): TeamHttpRunt
 
 export function bindTeamHttpDataApi(source: TeamHttpDataApi): TeamHttpDataApi {
   return {
+    getAllTasks: source.getAllTasks?.bind(source),
     listTeams: source.listTeams.bind(source),
     getTeamData: source.getTeamData.bind(source),
     getSavedRequest: source.getSavedRequest.bind(source),

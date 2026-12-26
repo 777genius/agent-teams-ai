@@ -144,3 +144,31 @@ it('does not open stale questions when the authoritative refresh fails', async (
   expect(answers.openError).toBeTruthy();
   expect(answers.opening).toBe(false);
 });
+
+it('opens an authoritative task when only another source in the snapshot failed', async () => {
+  mount();
+  state.getUserAttentionSnapshot.mockResolvedValueOnce({
+    contextId: 'local',
+    complete: false,
+    teams: [{ teamName: task.teamName, tasks: [task], error: 'Messages unavailable' }],
+  });
+  let opened: AttentionTaskCandidate | undefined;
+  await act(async () => {
+    opened = await answers.open(task);
+  });
+  expect(opened).toEqual(task);
+  expect(answers.openError).toBeNull();
+});
+
+it('rejects a partial snapshot without an authoritative task instead of opening cached questions', async () => {
+  mount();
+  state.getUserAttentionSnapshot.mockResolvedValueOnce({
+    contextId: 'local',
+    complete: false,
+    teams: [{ teamName: task.teamName, tasks: [], error: 'Tasks unavailable' }],
+  });
+  await act(async () => {
+    expect(await answers.open(task)).toBeUndefined();
+  });
+  expect(answers.openError).toBeTruthy();
+});
