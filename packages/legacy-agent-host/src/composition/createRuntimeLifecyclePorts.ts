@@ -10,11 +10,7 @@ import {
   selectThenComparePairs,
 } from './runtimeControlAuthority.js';
 import { runtimeDigest } from '../runtime/identity.js';
-import {
-  markConfirmedDispose,
-  pendingOpenEntries,
-  recoverConfirmedDispose,
-} from './confirmedDisposeSteps.js';
+import { markConfirmedDispose, pendingOpenEntries } from './confirmedDisposeSteps.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
@@ -498,7 +494,6 @@ export function createRuntimeLaunchOpeningPorts(
               }
             : assertAuthority;
       evidence.assertCurrent();
-      recoverConfirmedDispose(runtime, entry.binding, authority);
       return runtime.prepareSession(input, authority, evidence);
     },
     async open(memberId, assertAuthority, prepared) {

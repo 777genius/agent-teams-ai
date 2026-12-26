@@ -6565,6 +6565,33 @@ for (const outcome of ['late-driver', 'unknown-driver', 'factory-rejection'] as 
   });
 }
 
+test('a Host closed during a pending open leaves it for the next Host start to release', { timeout: 180000 }, async (t) => {
+  const entered = deferred<void>();
+  const opening = deferred<Awaited<ReturnType<DriverFactory['open']>>>();
+  const f = await fixture(t, {
+    open: opening.promise.then(() => {
+      throw new Error('TEST native transport closed during open');
+    }),
+    disposeTimeoutMs: 180000,
+    onProvider: () => entered.resolve(),
+    onCleanup: () => opening.resolve({ driver: f.session(), capabilities: ['session.conversation'] }),
+  });
+  f.send('runtime.open', { commandId: 'quit-open', binding: f.binding, payload: { memberId: 'alice-id' } });
+  await entered.promise;
+  await tick();
+  const store = new FileRuntimeStore(f.root);
+  await f.restart('failed', () => {
+    const held = store.fenced(f.runtimeBinding, (tx) => tx.get());
+    assert.equal(held?.phase, 'held', 'the closing Host cannot release its own open');
+    assert.ok(held?.cleanupConfirmed);
+  });
+  assert.equal((await f.rpc('team.snapshot', {}) as { ok: boolean }).ok, true);
+  const released = store.fenced(f.runtimeBinding, (tx) => tx.get());
+  assert.equal(released?.phase, 'closed');
+  assert.equal(released?.custody, 'released');
+  assert.ok(released?.cleanupConfirmed);
+});
+
 for (const transition of ['stop', 'reconcile'] as const) {
   test(`pending provider cleanup survives ${transition} before dispose`, { timeout: 180000 }, async (t) => {
     const entered = deferred<void>();

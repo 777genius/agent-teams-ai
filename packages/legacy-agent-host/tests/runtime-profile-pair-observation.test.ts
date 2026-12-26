@@ -490,7 +490,6 @@ test('a launch preparation check reads the selected pairs once per stable check 
     {
       entries: [entry],
       runtime: {
-        confirmedDispose: { recover() {} },
         prepareSession: (
           _input: unknown,
           _authority: unknown,

@@ -1,5 +1,6 @@
 import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { MemberEntry } from './MemberEntry.js';
+import type { RuntimeTeamCaptures } from './RuntimeTeamCaptures.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 
 /** Dispose already reports the open's hold; failing to leave evidence only keeps it held. */
@@ -9,15 +10,6 @@ export function markConfirmedDispose(runtime: RuntimeOwner, binding: RuntimeBind
   } catch {
     /* The record stays held, which is the safe state. */
   }
-}
-
-/** Earlier incarnations' confirmed disposes are resolved before this open reads its siblings. */
-export function recoverConfirmedDispose(
-  runtime: RuntimeOwner,
-  binding: RuntimeBinding,
-  assertWriter?: () => void
-): void {
-  runtime.confirmedDispose.recover(binding, assertWriter);
 }
 
 /** Only an open still in flight when dispose began can leave the physical-only hold this resolves. */
@@ -35,4 +27,23 @@ export function pendingOpenEntries(
     }
   }
   return pending;
+}
+
+/** At Host start, before any Team projection reads them, resolve every original member once. */
+export function recoverStopped(
+  runtime: RuntimeOwner,
+  captures: Pick<RuntimeTeamCaptures, 'readOriginalRuntimeBindings'>,
+  assertWriter: () => void
+): void {
+  const members = new Set<string>();
+  for (const binding of captures.readOriginalRuntimeBindings().bindings) {
+    const member = JSON.stringify([binding.backendId, binding.teamId, binding.memberId]);
+    if (members.has(member)) continue;
+    members.add(member);
+    try {
+      runtime.confirmedDispose.recover(binding, assertWriter);
+    } catch {
+      /* A record that cannot be resolved stays held and is reported by its own read. */
+    }
+  }
 }
