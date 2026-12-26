@@ -379,18 +379,10 @@ export class TeamLaunchOwner {
     if (this.sealed) throw new TeamLaunchError('hold', 'sealed');
     this.options.store.fenced(() => this.write(consumeLaunchReadiness(this.load(), consumerId)));
   }
-  /** A named generation retires only while it is still the member's: a late Stop cannot reach a newer one. */
   retireModelReadiness(memberId?: string, generation?: string): void {
-    this.options.store.fenced(() => {
-      const record = this.load();
-      if (
-        generation !== undefined &&
-        record.definition.members.find((row) => row.memberId === memberId)?.binding?.generation !==
-          generation
-      )
-        return;
-      this.write(retireLaunchReadiness(record, memberId));
-    });
+    this.options.store.fenced(() =>
+      this.write(retireLaunchReadiness(this.load(), memberId, generation))
+    );
   }
   start(
     commandId: string,
@@ -523,7 +515,6 @@ export class TeamLaunchOwner {
   refuseResumeMember(input: ResumeRefusal, prove: () => boolean): void {
     refuseResumeMember(this.resumeJournal(), input.resumeId, input.commandId, input.code, prove);
   }
-  /** Runs before Stop's first await; throws when the journal cannot be written. */
   closeResumeOnStop(memberId: string, sourceGeneration: string, stopCommandId?: string): void {
     closeResumeOnStop(this.resumeJournal(), memberId, sourceGeneration, stopCommandId);
   }
