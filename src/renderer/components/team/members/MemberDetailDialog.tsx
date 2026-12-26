@@ -346,7 +346,7 @@ export const MemberDetailDialog = ({
         <Tabs
           value={activeTab}
           onValueChange={(v) => setActiveTab(v as MemberDetailTab)}
-          className="min-w-0 overflow-hidden"
+          className="min-h-min min-w-0 overflow-hidden"
         >
           <TabsList className="w-full">
             <TabsTrigger value="tasks" className="flex-1 gap-1.5">
