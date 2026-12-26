@@ -41,6 +41,7 @@ import { decodeActivityCursor } from './runtimeActivityProjection.js';
 import { rejectedChange, restoreMemberSession } from './restoreMemberSession.js';
 import { readMemberCheckpoints } from './readMemberCheckpoints.js';
 import { closeLaunchResumeOnStop, settleLaunchResumeRefusal } from './prepareLaunchResume.js';
+import { releaseStopped } from './releaseStopped.js';
 import type { HostInteractionControls } from './HostInteractionControls.js';
 import type { HostedTeam, MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
@@ -137,7 +138,8 @@ export async function executeCapturedRuntimeControl(
     if (parsed.expectedGeneration === undefined && readSelectedTeam() !== selectedTeam)
       throw new RuntimeOwnerError('hold');
   };
-  if (operation === 'stop') stopLeadRestart(options.runtime, teamId, parsed.memberId, parsed.expectedGeneration);
+  if (operation === 'stop')
+    stopLeadRestart(options.runtime, teamId, parsed.memberId, parsed.expectedGeneration);
   const entries = [...(options.readObservations?.(teamId) ?? options.entries.values())];
   let original: MemberEntry | RuntimeMemberObservation;
   try {
@@ -151,7 +153,6 @@ export async function executeCapturedRuntimeControl(
       assertWriter: options.assertWriter,
     });
   } catch (error) {
-    // A roster-removed member's released generation stays in the launch history Stop walks.
     if (operation !== 'stop') throw error;
     return readRemovedMemberStop({ ...options, entries, teamId, parsed }, error);
   }
@@ -612,11 +613,11 @@ export async function executeCapturedRuntimeControl(
       record = await options.runtime.stopSession(entry.binding, assertAuthority, commandId);
       if ('profileIdentity' in entry) await options.closeEndpoint(entry);
     }
-    // Publish the retained Launch's final observation first, or a read writes the Stop receipt.
-    closed(); // The journal failure of the early close is reported only after the physical Stop.
+    record = await releaseStopped(options.runtime, entry, record, options.assertWriter);
+    closed(); // A journal failure of the early close surfaces only after the physical Stop.
     if (record.phase === 'closed' && record.custody === 'released' && launch) {
       options.assertWriter();
-      launch.refresh();
+      launch.refresh(); // The final observation precedes the Stop receipt.
     }
   } else if (operation === 'reconcile') record = options.runtime.reconcileSession(entry.binding);
   else if (operation === 'interrupt')

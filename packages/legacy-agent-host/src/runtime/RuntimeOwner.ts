@@ -5,6 +5,7 @@ import {
 } from './prepareSessionOpen.js';
 import { normalizeRuntimeDelivery, findRuntimeInput, runtimeAdmission } from './runtimeDelivery.js';
 import { commitRuntimeInput } from './commitRuntimeInput.js';
+import { StoppedOpenRelease } from './StoppedOpenRelease.js';
 import { hasRuntimeMemberHandle, RuntimeOpenPreparation } from './RuntimeOpenPreparation.js';
 import { preparedInputProof, prepareRuntimeInput } from './inputPreparation.js';
 import { randomUUID } from 'node:crypto';
@@ -59,6 +60,7 @@ export class RuntimeOwner {
   private readonly controls = new Map<string, Set<Promise<unknown>>>();
   private readonly checkpoints: CheckpointCoordinator;
   private readonly opening: RuntimeOpenPreparation;
+  readonly stoppedOpens: StoppedOpenRelease;
 
   sealPreparations(): void {
     this.opening.sealPreparations();
@@ -109,6 +111,7 @@ export class RuntimeOwner {
       this.authorize.bind(this),
       (binding) => this.drivers.has(this.key(binding))
     );
+    this.stoppedOpens = new StoppedOpenRelease(this.activity, this.drivers, options);
     this.opening = new RuntimeOpenPreparation(
       { ...options, store: this.activity },
       this.checkpoints,
@@ -125,7 +128,7 @@ export class RuntimeOwner {
             ...[...this.controls].filter(([, pending]) => pending.size > 0).map(([key]) => key),
           ]),
         allocate: (binding, config, authority, prepared) =>
-          this.allocate(binding, config, authority, prepared),
+          this.stoppedOpens.track(binding, this.allocate(binding, config, authority, prepared)),
       }
     );
   }
@@ -300,9 +303,8 @@ export class RuntimeOwner {
           queued.reduce((bytes, input) => bytes + Buffer.byteLength(input.intent.content), 0) +
             Buffer.byteLength(intent.content) >
             this.maxQueuedBytes)
-      ) {
+      )
         throw new RuntimeOwnerError('busy');
-      }
       // Without a Runtime receipt, the Team outbox retries same-ID admission on its next progress pass.
       if (this.opening.isPreparing(intent.binding))
         return { inputId: intent.inputId, outcome: 'not_admitted' };
@@ -389,9 +391,8 @@ export class RuntimeOwner {
         record.control ||
         record.checkpoints?.some((attempt) => attempt.status === 'capturing') ||
         record.inputs.some(active)
-      ) {
+      )
         throw new RuntimeOwnerError('hold');
-      }
       const input = record.inputs.find((item) => item.phase === 'admitted');
       if (!input) return { record, driver, input: undefined };
       if (!this.options.canDispatch?.(binding, input.intent)) throw new RuntimeOwnerError('hold');
@@ -646,10 +647,7 @@ export class RuntimeOwner {
         record.hostIncarnation === this.options.hostIncarnation
           ? this.drivers.get(this.key(binding))
           : undefined;
-      if (!driver) {
-        record.phase = 'held';
-        record.custody = 'unknown';
-      }
+      if (!driver) this.stoppedOpens.holdWithoutDriver(record, binding);
       const controls = this.controls.get(this.key(binding));
       if (!record.closeClaimed && controls?.size) {
         persistStop();
