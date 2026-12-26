@@ -11,6 +11,7 @@ import type { RuntimeBinding, RuntimeSessionRecord } from './contracts.js';
  */
 export class StoppedOpenRelease {
   private readonly attempts = new Map<string, Promise<void>>();
+  private readonly following = new Set<Promise<unknown>>();
 
   constructor(
     private readonly activity: Pick<RuntimeActivityCoordinator, 'fenced'>,
@@ -35,19 +36,29 @@ export class StoppedOpenRelease {
     return attempt;
   }
 
-  /** Trusted composition only. `cleanup` must physically confirm that the provider process ended. */
+  /**
+   * Trusted composition only. `cleanup` must physically confirm that the provider process ended;
+   * `assertWriter` runs right before the record is written, after every await.
+   */
   async release(
     binding: RuntimeBinding,
-    cleanup: () => Promise<boolean>
+    cleanup: () => Promise<boolean>,
+    assertWriter?: () => void
   ): Promise<RuntimeSessionRecord | undefined> {
     binding = normalizeBinding(binding);
     const attempt = this.attempts.get(JSON.stringify(binding));
     if (attempt) {
-      // The Stop is not held for a provider that never ends its open; the release follows it.
-      void attempt.then(() => this.release(binding, cleanup)).catch(() => undefined);
+      // The Stop is not held for a provider that never ends its open; the release follows it and
+      // shutdown waits for it through settle().
+      const job = attempt
+        .then(() => this.release(binding, cleanup, assertWriter))
+        .catch(() => undefined);
+      this.following.add(job);
+      void job.then(() => this.following.delete(job));
       return undefined;
     }
     if (!(await cleanup())) return undefined;
+    assertWriter?.();
     return this.activity.fenced(binding, (tx) => {
       const record = tx.get();
       if (
@@ -71,5 +82,10 @@ export class StoppedOpenRelease {
       tx.put(record);
       return record;
     });
+  }
+
+  /** Waits for every release that was left to follow its open attempt. */
+  async settle(): Promise<void> {
+    while (this.following.size) await Promise.allSettled([...this.following]);
   }
 }

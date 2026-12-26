@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
-import { createRuntimeLifecyclePorts } from '../dist/composition/createRuntimeLifecyclePorts.js';
+import {
+  closeRuntimeEntries,
+  createRuntimeLifecyclePorts,
+} from '../dist/composition/createRuntimeLifecyclePorts.js';
+import { releaseStopped } from '../dist/composition/releaseStopped.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import type { MemberEntry } from '../dist/composition/MemberEntry.js';
@@ -50,15 +54,18 @@ async function openingMember(t: { after(fn: () => Promise<void>): void }) {
   let cleanups = 0;
   let onCleanup = () => {};
   let confirmed = true;
+  let confirmedFn: (() => boolean) | undefined;
   const entry = {
+    profileIdentity: 'TEST-profile',
+    binding,
     provider: {
       async cleanup() {
         cleanups++;
         onCleanup();
-        return confirmed;
+        return confirmedFn ? confirmedFn() : confirmed;
       },
     },
-  } as unknown as MemberEntry;
+  } as unknown as MemberEntry & { provider?: unknown };
   const ports = createRuntimeLifecyclePorts({
     runtime,
     entries: new Map([[runtimeDigest(binding), entry]]),
@@ -71,6 +78,20 @@ async function openingMember(t: { after(fn: () => Promise<void>): void }) {
   return {
     native,
     opening,
+    runtime,
+    entry,
+    settle: () => runtime.stoppedOpens.settle(),
+    closeEntries: () =>
+      closeRuntimeEntries({
+        runtime,
+        entries: new Map([[runtimeDigest(binding), entry]]),
+        opening: new Set(),
+        disposeWake: async () => {},
+        closeEndpoint: async () => {},
+        assertUnavailableReleased() {},
+      }),
+    observeStop: () => runtime.stopCapturedSession(binding),
+    binding,
     stop: () => ports.runtime.stopCapturedSession(binding),
     state: () => {
       const { record } = runtime.readSession(binding);
@@ -79,6 +100,11 @@ async function openingMember(t: { after(fn: () => Promise<void>): void }) {
     cleanups: () => cleanups,
     confirm: (value: boolean) => {
       confirmed = value;
+    },
+    /** The next cleanups answer `answers` in order, then stay unconfirmed. */
+    confirmOnly: (...answers: boolean[]) => {
+      const queue = [...answers];
+      confirmedFn = () => queue.shift() ?? false;
     },
     onCleanup: (action: () => void) => {
       onCleanup = action;
@@ -126,6 +152,54 @@ test('a Stop is not held for an opening that never ends, and the release follows
   assert.deepEqual(f.state(), { phase: 'held', custody: 'unknown' });
   f.native.reject(new Error('TEST native process ended'));
   await f.opening;
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await f.settle();
   assert.deepEqual(f.state(), { phase: 'closed', custody: 'released' });
+});
+
+test('a Host close during an opening releases it after the open attempt ended', async (t) => {
+  const f = await openingMember(t);
+  f.onCleanup(() => f.native.reject(new Error('TEST native process ended')));
+  await f.observeStop();
+  await f.closeEntries();
+  assert.deepEqual(f.state(), { phase: 'closed', custody: 'released' });
+});
+
+test('a second cleanup that no longer confirms keeps the custody held', async (t) => {
+  const f = await openingMember(t);
+  f.confirmOnly(true, false); // The first confirmation does not suffice; the one after the open must.
+  f.onCleanup(() => f.native.reject(new Error('TEST native process ended')));
+  await f.stop();
+  await f.opening;
+  await f.settle();
+  assert.deepEqual(f.state(), { phase: 'held', custody: 'unknown' });
+});
+
+test('a member whose open ended before its provider existed releases, a cold observation never does', async (t) => {
+  const f = await openingMember(t);
+  delete f.entry.provider;
+  f.native.reject(new Error('TEST open failed before any process'));
+  await f.opening;
+  const stopped = await f.observeStop();
+  assert.equal(stopped.phase, 'held');
+  const cold = await releaseStopped(f.runtime, { profile: {} } as never, stopped);
+  assert.equal(cold.phase, 'held', 'no provider can confirm anything for a cold observation');
+  const released = await releaseStopped(f.runtime, f.entry, stopped);
+  assert.deepEqual(
+    { phase: released.phase, custody: released.custody },
+    { phase: 'closed', custody: 'released' }
+  );
+});
+
+test('a write after the writer was lost is refused and leaves the custody held', async (t) => {
+  const f = await openingMember(t);
+  f.native.reject(new Error('TEST native process ended'));
+  await f.opening;
+  const stopped = await f.observeStop();
+  await assert.rejects(
+    releaseStopped(f.runtime, f.entry, stopped, () => {
+      throw new Error('TEST writer lost');
+    }),
+    /writer lost/
+  );
+  assert.deepEqual(f.state(), { phase: 'held', custody: 'unknown' });
 });

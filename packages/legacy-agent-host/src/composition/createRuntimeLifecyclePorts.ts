@@ -25,6 +25,7 @@ import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { MemberEntry, HostedTeam } from './MemberEntry.js';
 import type { TeamRuntimeDeliveryPort, TeamBinding } from '../team/contracts.js';
 import { closeLaunchResumeOnStop } from './prepareLaunchResume.js';
+import { releaseStopped } from './releaseStopped.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { ModelProbeOwner } from '../management/ModelProbeOwner.js';
 import { withCheckBracket, withVerificationPass } from '../adapters/fs/verificationPass.js';
@@ -169,12 +170,7 @@ export function createRuntimeLifecyclePorts(options: {
           const provider = entry.provider;
           if (provider && !(await provider.cleanup())) throw new RuntimeOwnerError('hold');
           await options.closeEndpoint(entry);
-          // A Stop that found the native open still pending leaves held custody; the provider's
-          // confirmed exit settles it once that open attempt has ended.
-          if (provider && result.phase === 'held' && result.custody === 'unknown')
-            result =
-              (await options.runtime.stoppedOpens.release(binding, () => provider.cleanup())) ??
-              result;
+          result = await releaseStopped(options.runtime, entry, result, options.assertWriter);
         }
         options.assertWriter();
         closed();
@@ -258,7 +254,8 @@ export async function closeRuntimeEntries(options: {
       options.runtime.assertMemberReleased(binding);
       return undefined;
     }
-    return options.runtime.stopCapturedSession(binding);
+    const state = await options.runtime.stopCapturedSession(binding);
+    return releaseStopped(options.runtime, options.entries.get(runtimeDigest(binding)), state);
   };
   const stop = (entry: MemberEntry) => stopBinding(entry.binding);
   const stopping = [...originals.values()].map(stopBinding);
@@ -271,6 +268,7 @@ export async function closeRuntimeEntries(options: {
     ...options.opening,
     ...(options.pumping ? [options.pumping] : []),
   ]);
+  await options.runtime.stoppedOpens.settle(); // A release left to follow its open must land first.
   let complete = true;
   for (const binding of originals.values()) {
     try {
