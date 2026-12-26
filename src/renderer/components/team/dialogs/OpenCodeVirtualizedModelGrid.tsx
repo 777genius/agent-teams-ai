@@ -131,7 +131,7 @@ export const OpenCodeVirtualizedModelGrid = <Group extends ModelGroup>({
       ref={scrollParentRef}
       data-testid="team-model-selector-model-grid"
       className={cn(
-        '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none overflow-y-auto rounded-none bg-[var(--color-surface)]',
+        '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none overflow-y-auto rounded-none bg-[var(--color-surface)] px-4',
         heightClassName
       )}
     >

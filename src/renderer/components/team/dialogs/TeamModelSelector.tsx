@@ -3393,7 +3393,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       <div
                         data-testid="team-model-selector-model-grid"
                         className={cn(
-                          '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-3 overflow-y-auto rounded-none bg-[var(--color-surface)]',
+                          '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-3 overflow-y-auto rounded-none bg-[var(--color-surface)] px-4',
                           MODEL_GRID_RESPONSIVE_HEIGHT_CLASS
                         )}
                       >
@@ -3416,7 +3416,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       <div
                         data-testid="team-model-selector-model-grid"
                         className={cn(
-                          '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-4 overflow-y-auto rounded-none bg-[var(--color-surface)]',
+                          '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-4 overflow-y-auto rounded-none bg-[var(--color-surface)] px-4',
                           MODEL_GRID_RESPONSIVE_HEIGHT_CLASS
                         )}
                       >
@@ -3442,7 +3442,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                     <ResponsiveModelGrid
                       data-testid="team-model-selector-model-grid"
                       className={cn(
-                        '-mx-4 -mb-4 grid min-h-[240px] w-[calc(100%+2rem)] flex-none gap-1.5 rounded-none bg-[var(--color-surface)]',
+                        '-mx-4 -mb-4 grid min-h-[240px] w-[calc(100%+2rem)] flex-none gap-1.5 rounded-none bg-[var(--color-surface)] px-4',
                         shouldConstrainModelListHeight &&
                           cn('overflow-y-auto', MODEL_GRID_RESPONSIVE_HEIGHT_CLASS)
                       )}
