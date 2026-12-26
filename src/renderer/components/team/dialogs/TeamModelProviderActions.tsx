@@ -99,6 +99,9 @@ export const TeamModelProviderActions = ({
       ) {
         setRefreshError(true);
       }
+      // The creation check keeps its last verdict until its provider is invalidated; without this
+      // a refreshed status never re-runs the check for the unchanged form.
+      onManageProviders?.(providerId);
       setRefreshing(false);
     }
   };

@@ -39,7 +39,7 @@ vi.mock('@renderer/store', () => ({
 }));
 
 const unmounts = new Set<() => void>();
-async function render() {
+async function render(onManageProviders?: (providerId: string) => void) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -52,7 +52,11 @@ async function render() {
   await act(async () => {
     root.render(
       <TooltipProvider>
-        <TeamModelProviderActions providerId="codex" projectPath="/TEST/project" />
+        <TeamModelProviderActions
+          providerId="codex"
+          projectPath="/TEST/project"
+          {...(onManageProviders ? { onManageProviders } : {})}
+        />
       </TooltipProvider>
     );
   });
@@ -99,5 +103,16 @@ describe('team model provider actions', () => {
       checkReason: 'manual_refresh',
     });
     expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('invalidates the creation check of its provider once the refresh finished', async () => {
+    const onManageProviders = vi.fn();
+    const host = await render(onManageProviders);
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>('[data-testid="team-model-selector-refresh-providers"]')!
+        .click();
+    });
+    expect(onManageProviders).toHaveBeenCalledExactlyOnceWith('codex');
   });
 });
