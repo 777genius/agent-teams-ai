@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Cross-team communication",
-      "description": "Nagme-message ang agents sa loob ng team at sa pagitan ng teams. Direct messages, task comments, at quick actions."
+      "description": "Nagme-message ang agents sa loob ng team at sa pagitan ng teams. Direct messages, task comments, at quick actions. Gumawa ng group chat kasama ang piling miyembro at i-link ito sa mga task."
     },
     {
       "id": "soloMode",
       "title": "Solo mode",
       "description": "Magsimula sa isang agent na self-managed ang tasks. I-expand sa full team kapag kailangan mo ng dagdag na power."
+    },
+    {
+      "id": "localModels",
+      "title": "Lokal at sariling-host na mga modelo",
+      "description": "Patakbuhin ang mga miyembro ng team sa Ollama, LM Studio, llama.cpp o iba pang OpenAI-compatible na endpoint, sa iyong computer, lokal na network o malayong HTTPS server. Subukan ang compatibility bago ilunsad."
+    },
+    {
+      "id": "scheduled",
+      "title": "Naka-iskedyul na automation",
+      "description": "Mag-iskedyul ng isang agent o buong team gamit ang cron at time zone. Silipin ang mga susunod na run, i-link sa mga task at magtakda ng limitasyon sa badyet."
+    },
+    {
+      "id": "attention",
+      "title": "Mga dapat mong tingnan",
+      "description": "Makita sa iisang lugar ang mga task na nangangailangan sa iyo at ang mga hindi pa nababasang mensahe ng lahat ng team, at dumiretso sa task o usapan."
+    },
+    {
+      "id": "templates",
+      "title": "Magagamit-muling template ng team",
+      "description": "Magsimula sa mga built-in na template o gumawa, mag-import at mag-export ng sarili mo para sa development, sales, support, operations at pag-aaral."
     }
   ],
   "faq": [

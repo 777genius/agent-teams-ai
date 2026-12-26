@@ -1,4 +1,5 @@
 {
+  "sponsorsTitle": "Sponsor e partner",
   "nav": {
     "features": "Funzionalità",
     "screenshots": "Screenshot",
@@ -19,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Esci dalla modalità a schermo intero",
     "badge": "Agent Teams",
     "downloadNow": "Scarica ora",
     "ctaPrimary": "Scarica per {platform}",

@@ -46,7 +46,7 @@ Agent Teams は、macOS、Windows、Linux 向けのデスクトップアプリ�
 
 | ツール   | バージョン  |
 | ------- | ------- |
-| Node.js | 26.12.1 Current または 24.22.1 LTS |
+| Node.js | 26.15.1 LTS または 24.22.1 LTS |
 | pnpm    | 11.22.0     |
 
 macOS では、公式の Node.js 24 プリビルドバイナリには macOS 13.5+ が必要です。

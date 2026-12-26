@@ -2,7 +2,7 @@
 defineI18nRoute(false);
 
 const config = useRuntimeConfig();
-const siteUrl = ((config.public.siteUrl as string) || 'https://agentteams.live').replace(
+const siteUrl = ((config.public.canonicalSiteUrl as string) || 'https://agentteams.live').replace(
   /\/+$/,
   '',
 );
@@ -107,6 +107,17 @@ useHead({
           <a href="mailto:quantjumppro@gmail.com">quantjumppro@gmail.com</a>. Product data is
           handled through each product's own process. For ReviewRouter, see its
           <a href="https://reviewrouter.org/privacy">privacy policy</a>.
+        </p>
+      </section>
+
+      <section aria-labelledby="privacy-website">
+        <h2 id="privacy-website">Website analytics</h2>
+        <p>
+          The agentteams.live website uses Google Analytics to count visits and to see which pages,
+          downloads and outbound links are used. Google Analytics sets cookies in your browser. You
+          can block them in your browser settings or with the
+          <a href="https://tools.google.com/dlpage/gaoptout">Google Analytics opt-out add-on</a>.
+          The desktop application is not covered by this website analytics.
         </p>
       </section>
 
