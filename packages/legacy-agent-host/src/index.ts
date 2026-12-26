@@ -254,7 +254,7 @@ export function createHostServer(options: HostServerOptions): HostServer {
         signal: abort.signal,
       });
       if (!closing)
-        output.sendPriority(
+        await output.sendResponse(
           { jsonrpc: '2.0', id: request.id, result },
           hostMethodFrameLimit(request.method, options.reviewTransport)
         );
