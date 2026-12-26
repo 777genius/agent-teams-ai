@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Teams मधला संवाद",
-      "description": "Agents team मध्ये आणि teams मधे messages करतात. Direct messages, task comments आणि quick actions."
+      "description": "Agents team मध्ये आणि teams मधे messages करतात. Direct messages, task comments आणि quick actions. निवडक सदस्यांसोबत ग्रुप चॅट तयार करा आणि ती टास्कशी जोडा."
     },
     {
       "id": "soloMode",
       "title": "Solo mode",
       "description": "स्वतः tasks manage करणाऱ्या एका agent पासून सुरुवात करा. जास्त power हवी तेव्हा full team करा."
+    },
+    {
+      "id": "localModels",
+      "title": "लोकल आणि स्वतः होस्ट केलेली मॉडेल्स",
+      "description": "टीम सदस्यांना Ollama, LM Studio, llama.cpp किंवा इतर OpenAI-सुसंगत सर्व्हरवर चालवा: स्वतःच्या संगणकावर, लोकल नेटवर्कवर किंवा दूरच्या HTTPS सर्व्हरवर. सुरू करण्यापूर्वी सुसंगतता तपासा."
+    },
+    {
+      "id": "scheduled",
+      "title": "वेळापत्रकानुसार ऑटोमेशन",
+      "description": "cron आणि टाइम झोनसह एक एजंट किंवा पूर्ण टीम शेड्यूल करा. पुढील रन पाहा, त्यांना टास्कशी जोडा आणि बजेट मर्यादा ठेवा."
+    },
+    {
+      "id": "attention",
+      "title": "जिथे तुमचे लक्ष हवे",
+      "description": "सर्व टीममधील तुमची गरज असलेली टास्क आणि न वाचलेले संदेश एकाच ठिकाणी पाहा आणि थेट टास्क किंवा संभाषणावर जा."
+    },
+    {
+      "id": "templates",
+      "title": "पुन्हा वापरता येणारे टीम टेम्पलेट",
+      "description": "तयार टेम्पलेटपासून सुरुवात करा किंवा डेव्हलपमेंट, विक्री, सपोर्ट, ऑपरेशन्स आणि शिकण्यासाठी स्वतःचे तयार, इंपोर्ट आणि एक्सपोर्ट करा."
     }
   ],
   "faq": [

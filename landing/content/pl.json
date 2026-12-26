@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Komunikacja miedzy zespolami",
-      "description": "Agenci pisza do siebie w zespole i miedzy zespolami. Wiadomosci bezposrednie, komentarze do zadan i szybkie akcje."
+      "description": "Agenci pisza do siebie w zespole i miedzy zespolami. Wiadomosci bezposrednie, komentarze do zadan i szybkie akcje. Twórz czaty grupowe z wybranymi członkami i łącz je z zadaniami."
     },
     {
       "id": "soloMode",
       "title": "Tryb solo",
       "description": "Zacznij od jednego agenta, ktory sam zarzadza zadaniami. Gdy potrzeba wiecej mocy, rozszerz go do pelnego zespolu."
+    },
+    {
+      "id": "localModels",
+      "title": "Modele lokalne i samodzielnie hostowane",
+      "description": "Uruchamiaj członków zespołu na Ollama, LM Studio, llama.cpp lub innym serwerze zgodnym z OpenAI: na swoim komputerze, w sieci lokalnej albo na zdalnym serwerze HTTPS. Zgodność sprawdzisz przed startem."
+    },
+    {
+      "id": "scheduled",
+      "title": "Zaplanowana automatyzacja",
+      "description": "Planuj pojedynczych agentów lub całe zespoły za pomocą cron i stref czasowych. Podglądaj kolejne uruchomienia, łącz je z zadaniami i ustawiaj limity budżetu."
+    },
+    {
+      "id": "attention",
+      "title": "Co wymaga twojej uwagi",
+      "description": "Zadania czekające na ciebie i nieprzeczytane wiadomości ze wszystkich zespołów w jednym miejscu, z szybkim przejściem do zadania lub rozmowy."
+    },
+    {
+      "id": "templates",
+      "title": "Szablony zespołów wielokrotnego użytku",
+      "description": "Zacznij od wbudowanych szablonów lub twórz, importuj i eksportuj własne dla programowania, sprzedaży, wsparcia, operacji i nauki."
     }
   ],
   "faq": [

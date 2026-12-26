@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Comunicare intre echipe",
-      "description": "Agentii isi trimit mesaje in aceeasi echipa si intre echipe. Mesaje directe, comentarii pe taskuri si actiuni rapide."
+      "description": "Agentii isi trimit mesaje in aceeasi echipa si intre echipe. Mesaje directe, comentarii pe taskuri si actiuni rapide. Creează chaturi de grup cu membrii aleși și leagă-le de sarcini."
     },
     {
       "id": "soloMode",
       "title": "Mod solo",
       "description": "Incepe cu un singur agent care isi gestioneaza taskurile. Extinde la o echipa completa cand ai nevoie de mai multa putere."
+    },
+    {
+      "id": "localModels",
+      "title": "Modele locale și găzduite de tine",
+      "description": "Rulează membrii echipei cu Ollama, LM Studio, llama.cpp sau alt endpoint compatibil OpenAI, pe calculatorul tău, în rețeaua locală sau pe un server HTTPS la distanță. Testează compatibilitatea înainte de lansare."
+    },
+    {
+      "id": "scheduled",
+      "title": "Automatizare programată",
+      "description": "Programează un agent sau o echipă întreagă cu cron și fusuri orare. Vezi rulările următoare, leagă-le de sarcini și stabilește limite de buget."
+    },
+    {
+      "id": "attention",
+      "title": "Ce are nevoie de atenția ta",
+      "description": "Vezi într-un singur loc sarcinile care te așteaptă și mesajele necitite din toate echipele, apoi intră direct în sarcină sau conversație."
+    },
+    {
+      "id": "templates",
+      "title": "Șabloane de echipă reutilizabile",
+      "description": "Pornește de la șabloanele incluse sau creează, importă și exportă propriile șabloane pentru dezvoltare, vânzări, suport, operațiuni și învățare."
     }
   ],
   "faq": [

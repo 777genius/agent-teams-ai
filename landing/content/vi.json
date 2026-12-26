@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Giao tiep giua doi",
-      "description": "Agent nhan tin trong cung doi va giua cac doi. Tin nhan truc tiep, binh luan task va hanh dong nhanh."
+      "description": "Agent nhan tin trong cung doi va giua cac doi. Tin nhan truc tiep, binh luan task va hanh dong nhanh. Tạo trò chuyện nhóm với các thành viên được chọn và liên kết với công việc."
     },
     {
       "id": "soloMode",
       "title": "Che do solo",
       "description": "Bat dau voi mot agent tu quan ly task. Khi can them suc manh, mo rong thanh ca doi."
+    },
+    {
+      "id": "localModels",
+      "title": "Mô hình cục bộ và tự lưu trữ",
+      "description": "Chạy thành viên nhóm bằng Ollama, LM Studio, llama.cpp hoặc endpoint tương thích OpenAI khác, trên máy của bạn, mạng nội bộ hoặc máy chủ HTTPS từ xa. Kiểm tra tương thích trước khi chạy."
+    },
+    {
+      "id": "scheduled",
+      "title": "Tự động hóa theo lịch",
+      "description": "Lên lịch cho một tác nhân hoặc cả nhóm bằng cron và múi giờ. Xem các lần chạy sắp tới, liên kết với công việc trên bảng và đặt giới hạn ngân sách."
+    },
+    {
+      "id": "attention",
+      "title": "Việc cần bạn chú ý",
+      "description": "Xem ở một nơi các công việc đang chờ bạn và tin nhắn chưa đọc của mọi nhóm, rồi mở thẳng công việc hoặc cuộc trò chuyện."
+    },
+    {
+      "id": "templates",
+      "title": "Mẫu nhóm dùng lại được",
+      "description": "Bắt đầu từ mẫu có sẵn hoặc tự tạo, nhập và xuất mẫu cho phát triển, bán hàng, hỗ trợ, vận hành và học tập."
     }
   ],
   "faq": [

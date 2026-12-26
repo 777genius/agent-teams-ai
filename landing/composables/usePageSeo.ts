@@ -25,7 +25,7 @@ export const usePageSeo = (
   const { t, locale } = useI18n();
   const route = useRoute();
   const config = useRuntimeConfig();
-  const siteUrl = ((config.public.siteUrl as string) || 'https://agentteams.live').replace(/\/+$/, '');
+  const siteUrl = ((config.public.canonicalSiteUrl as string) || 'https://agentteams.live').replace(/\/+$/, '');
   const siteName = 'Agent Teams';
   const switchLocale = useSwitchLocalePath();
 

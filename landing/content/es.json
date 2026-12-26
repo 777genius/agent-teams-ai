@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Comunicación entre equipos",
-      "description": "Los agentes se envían mensajes dentro y entre equipos. Mensajes directos, comentarios en tareas y acciones rápidas."
+      "description": "Los agentes se envían mensajes dentro y entre equipos. Mensajes directos, comentarios en tareas y acciones rápidas. Crea chats grupales con los miembros que elijas y vincúlalos a tareas."
     },
     {
       "id": "soloMode",
       "title": "Modo solo",
       "description": "Empieza con un solo agente que gestiona sus propias tareas. Amplía a un equipo completo cuando necesites más potencia."
+    },
+    {
+      "id": "localModels",
+      "title": "Modelos locales y autoalojados",
+      "description": "Ejecuta miembros del equipo con Ollama, LM Studio, llama.cpp u otro endpoint compatible con OpenAI, en tu equipo, tu red local o un servidor HTTPS remoto. Comprueba la compatibilidad antes de lanzar."
+    },
+    {
+      "id": "scheduled",
+      "title": "Automatización programada",
+      "description": "Programa un agente o un equipo entero con cron y zonas horarias. Revisa las próximas ejecuciones, vincúlalas a tareas del tablero y fija límites de presupuesto."
+    },
+    {
+      "id": "attention",
+      "title": "Atención en todos los equipos",
+      "description": "Reúne las tareas que te necesitan y los mensajes sin leer de todos los equipos, y salta directamente a la tarea o conversación."
+    },
+    {
+      "id": "templates",
+      "title": "Plantillas de equipo reutilizables",
+      "description": "Empieza con plantillas incluidas o crea, importa y exporta las tuyas para desarrollo, ventas, soporte, operaciones y aprendizaje."
     }
   ],
   "faq": [
