@@ -586,7 +586,7 @@ export async function runDesktopLaunchUiSmoke(cdp: UiCdpPort, options: {
   await ui.waitRead(`document.querySelector('[role="dialog"] #dialog-prompt')?.value===${JSON.stringify(firstPrompt)}`, 'typed original prompt');
   if (opencode && await cdp.evaluate(`document.querySelector('[role="dialog"] #dialog-skip-permissions')?.getAttribute('data-state')`) !== 'checked')
     await ui.click('[role="dialog"] #dialog-skip-permissions', 'select original automatic tool permission mode');
-  assert.equal(await cdp.evaluate(`document.querySelector('[role="dialog"] #dialog-skip-permissions')?.getAttribute('data-state')`), 'checked');
+  await ui.waitRead(`document.querySelector('[role="dialog"] #dialog-skip-permissions')?.getAttribute('data-state')==='checked'`, 'automatic tool permission mode is selected');
   // Do not click the optional preflight bypass: readiness must settle first.
   const launchUi = opencode ? await waitForDesktopOpenCodePreflight(cdp, {
     fixture: { ...fixture, openCodeV2: opencode }, prompt: firstPrompt, proof, ownerState,
