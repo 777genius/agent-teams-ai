@@ -60,13 +60,13 @@ describe('getMembersRequiringRuntimeRestart', () => {
     expect(
       getMembersRequiringRuntimeRestart({
         previousMembers: [{ ...base, ...before } as any],
-        nextMembers: [{ ...base, ...after }],
+        nextMembers: [{ ...base, ...after } as any],
       })
     ).toEqual(['alice']);
     expect(
       getMembersRequiringRuntimeRestart({
         previousMembers: [{ ...base, ...before } as any],
-        nextMembers: [{ ...base, ...before }],
+        nextMembers: [{ ...base, ...before } as any],
       })
     ).toEqual([]);
   });
