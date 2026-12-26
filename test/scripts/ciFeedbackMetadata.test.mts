@@ -201,7 +201,7 @@ test('metadata retains a completed original Stage1 producer with its exact nativ
   ((input.pull_request as JsonObject).base as JsonObject).ref = 'feat/provider-migration-stage-1';
   const data = fixture(input, 'completed', 4);
   assert.equal(jobs(data).filter((job) => String(job.name).startsWith('Stage 1 source Desktop (')).length,
-    17, 'retain the complete original Desktop matrix');
+    16, 'retain the complete original Desktop matrix');
   const decision = await plan(input, { CI_ROOT_TEST_SHARDS: '4' }, data, 'full');
   assert.equal(decision.metadata, true, decision.reason);
   assert.equal(decision.full, false);

@@ -32,7 +32,6 @@ const desktopNames = [
   'pending open Quit and cold readback',
   'OpenCode V2 active input Quit and cold readback',
   'OpenCode V2 pending open Quit and cold readback',
-  'cold selected Resume',
   'cold selected Codex Resume',
   'cold selected OpenCode V2 Resume',
   'native review and cold readback',
