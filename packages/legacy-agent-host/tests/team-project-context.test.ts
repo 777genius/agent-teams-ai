@@ -447,6 +447,25 @@ test('a running copy that refuses a member edit abandons the plan and leaves the
   assert.deepEqual(target.team.connection.readRoster(), source);
 });
 
+test('two running project copies refuse a member restart before any copy or the definition is written', async t => {
+  let dispatches = 0;
+  const f = projectTeamFixture(t, { liveMembershipAdmission: () => 'admit', async executeLive() { dispatches++; return { ok: false, code: 'hold', outcome: 'unknown' }; } });
+  const logical = f.create().record, second = join(f.root, 'TEST-second');
+  mkdirSync(second); f.prepare(logical, 'TEST-first'); f.prepare(logical, 'TEST-second', second);
+  f.live.add(f.child(logical).teamId); f.live.add(f.child(logical, second).teamId);
+  const target = f.target(logical), source = target.team.connection.readRoster();
+  const alice = source.members.find(row => row.name === 'alice')!;
+  const response = await f.definitions.execute(target, { teamId: logical.teamId, commandId: 'TEST-two-copies', method: 'team.roster.replace' as const,
+    payload: { expectedRevision: source.revision, members: [{ name: 'alice', role: 'Researcher' }],
+      memberSettingsRelaunch: { memberName: 'alice', targetKind: 'member' as const, expectedFingerprint: alice.settingsFingerprint!,
+        expectedTeamSettingsFingerprint: source.revision, model: null, effort: null,
+        baseline: source.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })) } },
+    binding: { ...logical.binding, owner: f.profile.owner }, conversation: { phase: 'capture' as const, remainingMs: 10000 } });
+  assert.deepEqual(response, { ok: false, code: 'stop-required', outcome: 'rejected' });
+  assert.equal(dispatches, 0);
+  assert.deepEqual(target.team.connection.readRoster(), source);
+});
+
 test('a stopped project copy takes an add and a removal without any refusal', async t => {
   const f = projectTeamFixture(t);
   const logical = f.create().record; f.prepare(logical, 'TEST-launch');
