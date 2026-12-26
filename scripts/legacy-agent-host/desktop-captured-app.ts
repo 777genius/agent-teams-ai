@@ -94,12 +94,13 @@ export async function connectCapturedDesktopApp(options: {
   const { app, group, packed, cdpLibrary, evidence, custody } = options;
   let desktopGroup = group;
   const startupStarted = performance.now();
-  const startupBudgetMs = 180_000;
+  // Dev only: cold Vite renderer on a loaded runner measured CDP 98.9s, Main ready 116s, modules still loading at >=192s.
+  const startupBudgetMs = packed ? 180_000 : 270_000;
   const startupTimeline: Record<string, unknown>[] = [];
   evidence.startup = {
     budgetMs: startupBudgetMs,
     rationale:
-      'Attempt3 measured main build41.75s and Electron launch about71s after invocation; former90s budget left about19s for app/CDP. Only dev startup/readiness budget extended.',
+      'Attempt3 measured main build41.75s and Electron launch about71s after invocation; former90s budget left about19s for app/CDP. Only dev startup/readiness budget extended (270s: cold Vite renderer needed >190s).',
     clock: 'monotonic performance.now elapsed milliseconds',
     timeline: startupTimeline,
   };
