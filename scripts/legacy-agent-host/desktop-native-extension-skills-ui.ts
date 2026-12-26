@@ -31,8 +31,24 @@ export async function prepareDesktopNativeExtensionSkillsUi(
     assertOwnedRenderer: options.assertOwnedRenderer, step: row => steps.push(row),
   });
   await ui.observeInput();
-  // Existing saved Team selection resolves its cwd through customProjectPaths/repositoryGroups.
+  // The saved Team row opens its Team tab; the project catalog gets the workspace through customProjectPaths.
   await ui.clickSidebar(options.seed.subject);
+  // The Team tab does not select a project; a user picks one in the original project search.
+  // Extensions later takes the project that is selected at the moment it opens.
+  const centeredHit = (candidates: string) => '(() => {const rows=' + candidates + ';' +
+    'if(rows.length!==1)return null;const e=rows[0],r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);' +
+    'return r.width>0&&r.height>0&&hit&&(e===hit||e.contains(hit))?{x,y}:null;})()';
+  await ui.click('button[aria-label="More actions"]', 'open existing More menu for project search');
+  await ui.clickExpression(centeredHit(
+    '[...document.querySelectorAll(\'button\')].filter(e=>e.querySelector(\':scope > span.flex-1\')?.textContent.trim()==="Search")'),
+    'open original project search');
+  await ui.clickExpression(centeredHit(
+    '[...document.querySelectorAll(\'[role="presentation"] button\')].filter(e=>e.querySelector(\'.truncate.text-sm\')?.textContent.trim()==="workspace")'),
+    'select the original workspace project');
+  await ui.waitRead('Boolean(window.__agentTeamsDevStore?.getState().selectedProjectId)', 'workspace project is selected');
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+  await ui.waitRead('!document.querySelector(\'[role="presentation"] input\')', 'project search is closed');
   await runDesktopNativeExtensionsUiSmoke(cdp, { ...options, pluginPhase: 'install' });
   // The install phase leaves the Extensions page scrolled to the plugin card.
   await ui.scrollTo('[role="tab"]', 'reveal original Skills tab for the selected project', 'Skills');
