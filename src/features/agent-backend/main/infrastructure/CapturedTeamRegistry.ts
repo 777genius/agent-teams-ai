@@ -13,7 +13,6 @@ import {
   createTeamLaunchSubmitResultSchema,
   modelProbeWaitingStatusSchema,
 } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
-
 import { createLogger } from '@shared/utils/logger';
 
 import { TeamCreationRefusal, TeamCreationWorkspaceRefused } from '../../contracts/creation';
