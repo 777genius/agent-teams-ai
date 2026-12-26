@@ -237,6 +237,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "عرض المشاريع المحذوفة",
     "selectFolderTitle": "اختيار ملف المشروع",
     "selectFolder": "Sect Folder",
     "failedToLoad": "عدم تحميل المشاريع",

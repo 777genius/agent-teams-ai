@@ -237,6 +237,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "削除済みのプロジェクトを表示",
     "selectFolderTitle": "プロジェクトフォルダを選択",
     "selectFolder": "フォルダを選択",
     "failedToLoad": "プロジェクトをロードできなかった",

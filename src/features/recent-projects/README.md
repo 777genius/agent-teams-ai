@@ -56,6 +56,9 @@ enter through the layer-specific public entrypoints:
   the renderer
 - `renderer/hooks/useRecentProjectsSection.ts` coordinates renderer interaction
   and data access
+- `renderer/adapters/browserRecentProjectsPreferencesRepository.ts` persists the
+  deleted-project filter behind the preferences repository contract; normalization
+  stays in `renderer/utils/recentProjectsPreferencesSchema.ts`
 - `renderer/view-models/recentProjectsSectionViewModel.ts` projects contracts
   and renderer state into card models
 - `renderer/ui/RecentProjectsSection.tsx` keeps the visual component focused on

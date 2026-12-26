@@ -237,6 +237,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Mostrar proyectos eliminados",
     "selectFolderTitle": "Seleccione una carpeta de proyecto",
     "selectFolder": "Seleccione carpeta",
     "failedToLoad": "Failed to load projects",

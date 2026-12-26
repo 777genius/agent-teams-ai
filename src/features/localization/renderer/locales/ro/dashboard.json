@@ -237,6 +237,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Arată proiectele șterse",
     "selectFolderTitle": "Selectează un folder de proiect",
     "selectFolder": "Selectează folder",
     "failedToLoad": "Încărcarea proiectelor a eșuat",

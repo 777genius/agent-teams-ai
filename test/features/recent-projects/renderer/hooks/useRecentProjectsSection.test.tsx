@@ -138,7 +138,13 @@ describe('useRecentProjectsSection', () => {
   let root: Root;
   let latest: ReturnType<typeof useRecentProjectsSection> | null;
 
-  function Harness({ searchQuery, maxProjects }: { searchQuery: string; maxProjects: number }): null {
+  function Harness({
+    searchQuery,
+    maxProjects,
+  }: {
+    searchQuery: string;
+    maxProjects: number;
+  }): null {
     latest = useRecentProjectsSection(searchQuery, maxProjects);
     return null;
   }
@@ -152,7 +158,10 @@ describe('useRecentProjectsSection', () => {
 
   it('filters deleted cards before pagination and search and restores the setting on remount', async () => {
     const deleted = { ...project('deleted-project'), filesystemState: 'deleted' as const };
-    const active = { ...project('active-project'), mostRecentActivity: deleted.mostRecentActivity - 1 };
+    const active = {
+      ...project('active-project'),
+      mostRecentActivity: deleted.mostRecentActivity - 1,
+    };
     apiMock.getDashboardRecentProjects.mockResolvedValue({
       projects: [deleted, active],
       degraded: false,
@@ -175,6 +184,30 @@ describe('useRecentProjectsSection', () => {
 
     act(() => latest?.setShowDeleted(false));
     expect(latest?.cards).toEqual([]);
+  });
+
+  it('keeps the deleted-project filter usable when storage access is denied', async () => {
+    const deleted = { ...project('deleted-project'), filesystemState: 'deleted' as const };
+    apiMock.getDashboardRecentProjects.mockResolvedValue({ projects: [deleted], degraded: false });
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('Storage unavailable');
+    });
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('Storage unavailable');
+    });
+
+    try {
+      await renderHarness();
+      expect(latest?.showDeleted).toBe(false);
+      expect(latest?.cards).toEqual([]);
+
+      act(() => latest?.setShowDeleted(true));
+      expect(latest?.showDeleted).toBe(true);
+      expect(latest?.cards.map(({ id }) => id)).toEqual(['deleted-project']);
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
   });
 
   beforeEach(() => {

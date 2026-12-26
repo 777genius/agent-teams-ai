@@ -237,6 +237,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "نمایش پروژه‌های حذف‌شده",
     "selectFolderTitle": "یک پوشه پروژه انتخاب کنید",
     "selectFolder": "انتخاب پوشه",
     "failedToLoad": "بارگذاری پروژه‌ها ناموفق بود",
