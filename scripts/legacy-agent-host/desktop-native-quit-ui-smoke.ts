@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { command, groupMembers, processTable } from './desktop-backend-observations.ts';
+import { assertColdPendingOpenSession } from './desktop-cold-pending-open.ts';
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
 import type { ProcessIdentity } from './desktop-backend-observations.ts';
@@ -222,9 +223,9 @@ export async function runDesktopNativeQuitMode(
     const source = record(await json(join(options.root, 'desktop-backend-receipt.json')));
     const prior = record(source.nativeQuitUiProof);
     const after = record(prior.afterQuit);
-    assert.deepEqual(
+    assertColdPendingOpenSession(
       await originalSession(options.root),
-      after.session,
+      record(after.session),
       'cold startup preserves original sealed input outcomes'
     );
     if (prior.scenario === 'pending-open') assert.deepEqual(inputs(await originalSession(options.root)), []);
@@ -403,7 +404,7 @@ export async function verifyDesktopNativeQuitAfterShutdown(
     );
     const source = record(await json(join(root, 'desktop-backend-receipt.json')));
     const after = record(record(source.nativeQuitUiProof).afterQuit);
-    assert.deepEqual(await originalSession(root), after.session);
+    assertColdPendingOpenSession(await originalSession(root), record(after.session), 'cold startup keeps the original Runtime record');
     assert.deepEqual(await productSnapshot(root), after.product);
     assert.equal(await absent(join(root, 'hoststore/.legacy-agent-host-writer.lock')), true);
     Object.assign(record(evidence.nativeQuitReadback), {
