@@ -2411,8 +2411,19 @@ describe('MCP team tools over the local REST control API', () => {
       await expect(getTool('team_launch').execute({ ...base, cwd: projectB })).rejects.toThrow(
         /another project/
       );
-      // A copy that is still launching blocks the other projects too.
+      // An alive copy remains running even while its provisioning run is tracked.
       launching.add(copy.teamName);
+      const aliveWhileTracked = await launchOverHttp({ cwd: projectB });
+      expect(aliveWhileTracked.statusCode).toBe(409);
+      expect(aliveWhileTracked.json()).toMatchObject({
+        code: 'TEAM_PROJECT_CONTEXT_RUNNING',
+        error: 'This team is already running in another project',
+      });
+      // A tracked copy without a live runtime still blocks the other projects.
+      await services.teamApis!.runtime.stopTeam(copy.teamName);
+      expect(await services.teamApis!.runtime.getRuntimeState(copy.teamName)).toMatchObject({
+        isAlive: false,
+      });
       const whileLaunching = await launchOverHttp({ cwd: projectB });
       launching.delete(copy.teamName);
       expect(whileLaunching.statusCode).toBe(409);
