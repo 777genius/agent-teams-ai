@@ -388,6 +388,21 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
           count <= (index === 0 ? 9 : 8 + (index === 2 ? models.settingsProbes.expectedCount : 0))),
       'all3 selected namespaces have actual bounded model preflights'
     );
+  } catch (error) {
+    // Diagnostics only (no secrets, no replay): what the Launch dialog shows when no new model preflight arrived.
+    proof.preflightTimeoutDialog = await cdp.evaluate(`(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      if (!dialog) return null;
+      return {
+        text: dialog.textContent.replace(/\\s+/g, ' ').slice(0, 4000),
+        buttons: [...dialog.querySelectorAll('button')].slice(0, 64).map(button => ({
+          text: button.textContent.trim().slice(0, 60), label: button.getAttribute('aria-label'), disabled: button.disabled })),
+        providerControls: [...dialog.querySelectorAll('[aria-label*=" provider,"]')].slice(0, 16)
+          .map(element => element.getAttribute('aria-label'))
+      };
+    })()`).catch((reason: unknown) => ({ unavailable: String(reason).slice(0, 200) }));
+    proof.preflightTimeoutCounts = { probesBeforeLaunch, now: modelRows.map((model) => model.probes.length) };
+    throw error;
   } finally {
     // Persist the original fixture's count-only timeline on PASS and INCOMPLETE.
     proof.preflightProbeTimeline = preflightProbeTimeline;
