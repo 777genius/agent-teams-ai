@@ -23,7 +23,7 @@ const member = (
 const progress = (
   state: TeamProvisioningProgress['state'],
   launchDiagnostics: TeamLaunchDiagnosticItem[],
-  runId = hostTeamRunId('TEST-handle', 'TEST-launch')
+  runId = hostTeamRunId('TEST-handle', 'TEST-launch', 'TEST-roster')
 ): TeamProvisioningProgress => ({
   runId,
   teamName: 'host-team:TEST-handle',

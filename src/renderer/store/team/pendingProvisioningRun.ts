@@ -246,8 +246,9 @@ export function stopHostResume(teamName: string): void {
 
 /** Same for a Stop addressed to a run; returns the owner's run behind a card shown from the click. */
 export function stopHostResumeRun(runId: string): string {
-  if (isHostTeamRunId(runId)) {
-    stopHostResume(hostTeamSelectionKey(parseHostTeamRunId(runId).handleId));
+  if (!isPendingProvisioningRunId(runId)) {
+    if (isHostTeamRunId(runId))
+      stopHostResume(hostTeamSelectionKey(parseHostTeamRunId(runId).handleId));
     return runId;
   }
   const hold = [...resumeHolds].find(

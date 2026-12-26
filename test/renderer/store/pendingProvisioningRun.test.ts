@@ -123,7 +123,7 @@ describe('pending provisioning run', () => {
 
   it('finds the resume behind a cancelled run or its card', () => {
     const team = hostTeamSelectionKey('TEST-handle');
-    const run = hostTeamRunId('TEST-handle', 'TEST-launch');
+    const run = hostTeamRunId('TEST-handle', 'TEST-launch', 'TEST-roster');
     const byRun = beginHostResumeHold(team, undefined, run);
     expect(stopHostResumeRun(run)).toBe(run);
     expect(byRun.stopped).toBe(true);

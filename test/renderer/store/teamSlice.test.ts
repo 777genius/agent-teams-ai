@@ -1066,7 +1066,7 @@ describe('teamSlice actions', () => {
       vi.useFakeTimers({ toFake: ['setTimeout'] });
       try {
         const store = start('failed');
-        const settle = store.getState().beginHostResume(team);
+        const { settle } = store.getState().beginHostResume(team);
         expect(holdFailedResumeProgress({ ...run('failed'), error: 'TEST old failure' })).toBe(
           true
         );
