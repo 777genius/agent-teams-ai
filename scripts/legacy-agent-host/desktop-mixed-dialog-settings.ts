@@ -210,15 +210,15 @@ export function assertMixedSavedSettings(
 /** Read original Launch controls and its original JSON editor; never inject renderer state. */
 export async function assertMixedLaunchHydration(
   cdp: UiCdpPort,
-  ui: Controls,
-  openCodeModel: string
+  ui: Controls
 ) {
   // The original Launch form unmounts these controls while its optional section is closed.
   // Open it before inspecting the roster/lead on every first/reopened/stopped readback.
   await expand(cdp, ui, 'Optional launch settings');
+  // A per-project Launch shows the shared roster read-only (no member rows); the saved roster is asserted from owner state.
   await ui.waitRead(
-    `(() => {const rows=[...document.querySelectorAll('[role="dialog"] [data-role="member-row"] input[aria-label^="Member "]')];return rows.length===2&&rows[0].value==='bob'&&rows[1].value==='carol';})()`,
-    'both original saved provider rows hydrate after expanding their section'
+    `(() => {const dialog=document.querySelector('[role="dialog"]');return Boolean(dialog)&&dialog.textContent.includes('The team roster is shared across projects')&&dialog.querySelectorAll('[data-role="member-row"]').length===0;})()`,
+    'original Launch shows the shared roster read-only'
   );
   const lead = '[role="dialog"] button[aria-label*=" provider,"][aria-label*="Opus 4.6"]';
   await ui.waitRead(
@@ -256,25 +256,7 @@ export async function assertMixedLaunchHydration(
     ),
     'Off'
   );
-  await ui.scrollTo('[role="dialog"] button[aria-label="Edit as JSON"]', 'original hydrated roster JSON');
-  await ui.click('[role="dialog"] button[aria-label="Edit as JSON"]', 'read original hydrated roster JSON');
-  const text = await ui.waitRead(
-    `document.querySelector('[role="dialog"] .cm-editor .cm-content')?.textContent`,
-    'original roster JSON value'
-  );
-  const rows = JSON.parse(String(text)) as unknown[];
-  assert.equal(rows.length, 2);
-  for (const expected of mixedConfiguredMembers) {
-    const actual = rows.map(record).find((row) => row.name === expected.name);
-    assert(actual);
-    if (expected.name === 'carol') assert.equal(actual.model, openCodeModel,
-      'hydrated Carol retains the original materialized Default A');
-    for (const [key, value] of Object.entries(expected))
-      assert.deepEqual(actual[key], value, expected.name + ' hydrated ' + key);
-  }
-  await ui.scrollTo('[role="dialog"] button', 'original roster JSON close control', 'Hide JSON');
-  await ui.click('[role="dialog"] button', 'close original roster JSON', 'Hide JSON');
-  return { prompt: 'NATIVE_TEAM_ONE', members: rows };
+  return { prompt: 'NATIVE_TEAM_ONE', rosterReadOnly: true };
 }
 
 /** Passive DOM evidence only; no app action or provider invocation. */

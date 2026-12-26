@@ -344,7 +344,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     `Boolean(document.querySelector('[role="dialog"]'))`,
     'original mixed Launch form'
   );
-  proof.firstLaunchHydration = await assertMixedLaunchHydration(cdp, ui, settings.defaultModel);
+  proof.firstLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
   await ui.scrollTo('[role="dialog"] > button', 'original hydrated Launch Close control', 'Close');
   await ui.click(
     '[role="dialog"] > button',
@@ -363,7 +363,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   );
   assert.equal(((await ownerState()).runtimeCaptures as unknown[] | undefined)?.length ?? 0, 0);
   await projectUi.click('button', 'reopen original mixed Launch before Submit', 'Launch');
-  proof.reopenedLaunchHydration = await assertMixedLaunchHydration(cdp, ui, settings.defaultModel);
+  proof.reopenedLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
   // Preserve a bounded, credential-free timing trace for each original provider
   // preflight. All three native model checks and the original 90s deadline remain mandatory.
   const preflightStartedAt = performance.now();
@@ -734,9 +734,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
       [...dialog.querySelectorAll('button')].some(button=>
         button.textContent.trim()==='Launch team'&&!button.disabled);
   })()`, 'original cold Launch preflights settled before reading saved settings');
-  proof.stoppedReloadLaunchHydration = await assertMixedLaunchHydration(
-    cdp, ui, settings.defaultModel
-  );
+  proof.stoppedReloadLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
   assert.deepEqual(
     assertMixedSavedSettings(
       await ownerState(), workspace, settings.defaultModel, mixedEditedDescription
