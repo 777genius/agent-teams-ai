@@ -3,9 +3,7 @@ import {
   REVIEW_FLOW_SET_DEFAULTS,
   REVIEW_FLOW_SET_TEAM_OVERRIDE,
 } from '@features/review-flow/contracts';
-import {
-  TEAM_PROJECT_CONTEXT_VIEW_CHANNEL,
-} from '@features/team-project-context/contracts';
+import { TEAM_PROJECT_CONTEXT_VIEW_CHANNEL } from '@features/team-project-context/contracts';
 import { TeamProjectContextLaunchConflictError } from '@features/team-project-context/main';
 import { TeamReadFailureError } from '@features/team-read-recovery/main';
 import { bindTeamProvisioningStartApi } from '@main/services/team/contracts/TeamProvisioningApis';
@@ -787,9 +785,8 @@ describe('ipc teams handlers', () => {
       relayLeadInboxMessages: teamHandlerMocks.relayLeadInboxMessages,
       getOpenCodeRuntimeDeliveryStatus: teamHandlerMocks.getOpenCodeRuntimeDeliveryStatus,
       resolveRuntimeRecipientProviderId: teamHandlerMocks.resolveRuntimeRecipientProviderId,
-      resolveRuntimeRecipientProviderIdForUserSend: vi.fn(
-        (teamName: string, memberName: string) =>
-          teamHandlerMocks.resolveRuntimeRecipientProviderId(teamName, memberName)
+      resolveRuntimeRecipientProviderIdForUserSend: vi.fn((teamName: string, memberName: string) =>
+        teamHandlerMocks.resolveRuntimeRecipientProviderId(teamName, memberName)
       ),
       getLiveLeadProcessMessages: teamHandlerMocks.getLiveLeadProcessMessages,
       getCurrentLeadSessionId: teamHandlerMocks.getCurrentLeadSessionId,
@@ -2899,7 +2896,12 @@ describe('ipc teams handlers', () => {
         // Electron transports a plain result, not the original Error instance.
         return JSON.parse(JSON.stringify(result)) as unknown;
       });
-      const request = { teamName: 'cleanup-fixture', projectContextMode: 'shared' as const, cwd: fixtureRoot, members: [] };
+      const request = {
+        teamName: 'cleanup-fixture',
+        projectContextMode: 'shared' as const,
+        cwd: fixtureRoot,
+        members: [],
+      };
       const message = new OpenCodeStartupCleanupBusyError().message;
       for (const operation of ['createTeam', 'launchTeam'] as const) {
         await expect(api.teams[operation](request)).rejects.toThrow(message);
@@ -3046,6 +3048,31 @@ describe('ipc teams handlers', () => {
     expect(second.success).toBe(true);
     expect(second.data).toEqual([{ id: 'task-1', teamName: 'my-team', subject: 'Task 1' }]);
     expect(service.getAllTasks).toHaveBeenCalledTimes(1);
+  });
+
+  it('validates history opt-in and keeps it separate from the bounded task cache', async () => {
+    await handlers.get(TEAM_GET_ALL_TASKS)!({} as never);
+    launchIoGovernor.noteLaunchIntent('my-team', 'test');
+    service.getAllTasks.mockResolvedValueOnce([
+      { id: 'older-task', teamName: 'my-team', subject: 'Older task' },
+    ]);
+    const result = await handlers.get(TEAM_GET_ALL_TASKS)!({} as never, { includeHistory: true });
+    expect(result).toEqual({
+      success: true,
+      data: [{ id: 'older-task', teamName: 'my-team', subject: 'Older task' }],
+    });
+    expect(service.getAllTasks).toHaveBeenLastCalledWith({ includeHistory: true });
+    for (const query of [
+      null,
+      [],
+      { includeHistory: 'true' },
+      { includeHistory: true, limit: 99999 },
+    ]) {
+      expect(await handlers.get(TEAM_GET_ALL_TASKS)!({} as never, query)).toMatchObject({
+        success: false,
+      });
+    }
+    expect(service.getAllTasks).toHaveBeenCalledTimes(2);
   });
 
   it('keeps current fresh behavior for TEAM_LIST when launch pressure has no cached data', async () => {
@@ -7277,21 +7304,27 @@ describe('ipc teams handlers', () => {
     // Some supported CLI options are absent from the installed --help output.
     teamHandlerMocks.getCliHelpOutput.mockResolvedValue('Usage: -p, --print');
 
-    const allowed = await validate({ sender: { send: vi.fn() } } as never,
-      '--max-turns 5 --teammate-mode tmux');
+    const allowed = await validate(
+      { sender: { send: vi.fn() } } as never,
+      '--max-turns 5 --teammate-mode tmux'
+    );
     expect(allowed).toMatchObject({ success: true, data: { valid: true } });
 
     for (const raw of ['--max-turns=', '--max-turns ""', '-p-max-turns=']) {
       const noValue = await validate({ sender: { send: vi.fn() } } as never, raw);
       expect(noValue).toMatchObject({
-        success: true, data: { valid: false, missingValueFlag: '--max-turns' },
+        success: true,
+        data: { valid: false, missingValueFlag: '--max-turns' },
       });
     }
 
-    const protectedMode = await validate({ sender: { send: vi.fn() } } as never,
-      '--teammate-mode unsupported');
+    const protectedMode = await validate(
+      { sender: { send: vi.fn() } } as never,
+      '--teammate-mode unsupported'
+    );
     expect(protectedMode).toMatchObject({
-      success: true, data: { valid: false, invalidFlags: ['--teammate-mode'] },
+      success: true,
+      data: { valid: false, invalidFlags: ['--teammate-mode'] },
     });
     expect(teamHandlerMocks.getCliHelpOutput).toHaveBeenCalledTimes(5);
   });

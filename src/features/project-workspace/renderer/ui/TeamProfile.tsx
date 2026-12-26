@@ -50,7 +50,12 @@ export const TeamProfile = ({
               className="flex flex-wrap items-center gap-2 text-sm text-text-secondary"
             >
               {t('projectWorkspace.tasksUnavailable')}
-              <Button size="sm" variant="outline" onClick={() => void data.refreshTasks()}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={data.loading}
+                onClick={() => void data.refreshTasks()}
+              >
                 {t('projectWorkspace.retry')}
               </Button>
             </div>

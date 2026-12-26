@@ -459,6 +459,7 @@ import type {
   SkillUpsertRequest,
   SkillWatcherEvent,
 } from '@shared/types/extensions';
+import type { GlobalTaskQuery } from '@shared/types/globalTaskQuery';
 import type { TeamDefinitionEditRefusal } from '@shared/types/teamDefinitionEdit';
 import type { PtySpawnOptions } from '@shared/types/terminal';
 import type { CliArgsValidationResult } from '@shared/utils/cliArgsParser';
@@ -1159,8 +1160,10 @@ const electronAPI: ElectronAPI = {
     getMemberStats: async (teamName: string, memberName: string) => {
       return invokeIpcWithResult<MemberFullStats>(TEAM_GET_MEMBER_STATS, teamName, memberName);
     },
-    getAllTasks: async () => {
-      return invokeIpcWithResult<GlobalTask[]>(TEAM_GET_ALL_TASKS);
+    getAllTasks: async (query?: GlobalTaskQuery) => {
+      return query === undefined
+        ? invokeIpcWithResult<GlobalTask[]>(TEAM_GET_ALL_TASKS)
+        : invokeIpcWithResult<GlobalTask[]>(TEAM_GET_ALL_TASKS, query);
     },
     ...createTeamDefinitionEditBridge<never>(invokeIpcWithResult),
     definitionEdits:

@@ -1,15 +1,21 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+
+import { ProjectOverview } from '@features/project-workspace/renderer/ui/ProjectOverview';
+import { ProjectTeamRows } from '@features/project-workspace/renderer/ui/ProjectTeamRows';
+import { TeamProfile } from '@features/project-workspace/renderer/ui/TeamProfile';
+import { WorkspaceTasks } from '@features/project-workspace/renderer/ui/WorkspaceTasks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { WorkspaceTasks } from '@features/project-workspace/renderer/ui/WorkspaceTasks';
-import { TeamProfile } from '@features/project-workspace/renderer/ui/TeamProfile';
-import { ProjectTeamRows } from '@features/project-workspace/renderer/ui/ProjectTeamRows';
+import type { IndexedProjectTask } from '@features/project-workspace/renderer/workspaceModel';
 import type { GlobalTask, TeamSummary } from '@shared/types';
 
 const data = vi.hoisted(() => ({
   teams: [] as TeamSummary[],
-  index: [],
+  index: [] as IndexedProjectTask[],
+  aliveNames: null,
+  progressForTeam: () => null,
+  leadActivityByTeam: {},
   loading: false,
   error: null as string | null,
   refreshTasks: vi.fn(),
@@ -21,6 +27,7 @@ vi.mock('@features/localization/renderer', () => ({
 }));
 vi.mock('@features/project-workspace/renderer/useWorkspaceData', () => ({
   useWorkspaceData: () => data,
+  useProjectFolderMissing: () => false,
 }));
 vi.mock('@features/project-workspace/renderer/workspaceNavigation', () => ({
   openProjectOverviewForPath: vi.fn(),
@@ -93,6 +100,52 @@ describe('project workspace views', () => {
       'projectWorkspace.approved',
       'projectWorkspace.done',
     ]);
+  });
+
+  it('exposes project folder and shared-history disclosures through accessible buttons', async () => {
+    data.teams = [{ ...team, projectPath: '/TEST/project' }];
+    data.index = [
+      {
+        task: {
+          id: 'shared',
+          subject: 'Shared task',
+          status: 'pending',
+          teamName: 'builders',
+        } as GlobalTask,
+        teamName: 'builders',
+      },
+    ];
+    await act(async () =>
+      root.render(
+        React.createElement(ProjectOverview, {
+          project: {
+            name: 'Project',
+            primaryPath: '/TEST/project',
+            associatedPaths: ['/TEST/related'],
+          },
+          isActive: true,
+        })
+      )
+    );
+    const folders = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'projectWorkspace.relatedFolders'
+    )!;
+    expect(folders.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => folders.click());
+    expect(folders.getAttribute('aria-expanded')).toBe('true');
+    expect(host.textContent).toContain('/TEST/related');
+    const tasksTab = [...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+      (tab) => tab.textContent === 'projectWorkspace.tasks'
+    )!;
+    await act(async () => tasksTab.focus());
+    const shared = [...host.querySelectorAll('button')].find((button) =>
+      button.textContent?.startsWith('projectWorkspace.sharedHistory')
+    )!;
+    expect(shared.getAttribute('aria-expanded')).toBe('false');
+    expect(host.textContent).not.toContain('Shared task');
+    await act(async () => shared.click());
+    expect(shared.getAttribute('aria-expanded')).toBe('true');
+    expect(host.textContent).toContain('Shared task');
   });
 
   it('shows task load failure and retry even when there is no shared history', async () => {

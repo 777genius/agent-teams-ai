@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   addIgnoredTeamRun,
+  isTeamDetailProvisioningActive,
   isTeamRunIgnored,
   removeIgnoredTeamRunOwner,
 } from '../../../src/renderer/store/team/teamProvisioningRunIdentity';
@@ -45,5 +46,29 @@ describe('provisioning run owner identity', () => {
       'run-1': 'builders',
       [rawRunId]: 'ptc-b',
     });
+  });
+});
+
+describe('detail provisioning runtime scope', () => {
+  it('keeps a shared launch visible with an older project snapshot, while filtering other physical copies', () => {
+    const state: Parameters<typeof isTeamDetailProvisioningActive>[0] = {
+      selectedTeamData: { config: { name: 'builders', projectPath: '/repo/A' } },
+      currentProvisioningRunIdByTeam: { builders: 'launch-B' },
+      provisioningRuns: {
+        'launch-B': {
+          runId: 'launch-B',
+          teamName: 'builders',
+          projectPath: '/repo/B',
+          state: 'spawning',
+          message: 'Launching',
+          startedAt: '',
+          updatedAt: '',
+        },
+      },
+    };
+    expect(isTeamDetailProvisioningActive(state, 'builders')).toBe(true);
+    expect(isTeamDetailProvisioningActive(state, 'ptc-a', 'builders')).toBe(false);
+    state.selectedTeamData = { config: { name: 'ptc-b', projectPath: '/repo/B' } };
+    expect(isTeamDetailProvisioningActive(state, 'ptc-b', 'builders')).toBe(true);
   });
 });

@@ -141,6 +141,7 @@ import {
 } from '@shared/types/teamMemberRestart';
 import { extractFlagsFromHelp, findInvalidUserFlags } from '@shared/utils/cliArgsParser';
 import { getErrorMessage } from '@shared/utils/errorHandling';
+import { parseGlobalTaskQuery } from '@shared/utils/globalTaskQuery';
 import { createLogger } from '@shared/utils/logger';
 import { migrateProviderBackendId } from '@shared/utils/providerBackend';
 import {
@@ -3888,13 +3889,18 @@ async function handleStartTaskByUser(
   );
 }
 
-async function handleGetAllTasks(_event: IpcMainInvokeEvent): Promise<IpcResult<GlobalTask[]>> {
+async function handleGetAllTasks(
+  _event: IpcMainInvokeEvent,
+  options?: unknown
+): Promise<IpcResult<GlobalTask[]>> {
+  const query = parseGlobalTaskQuery(options);
+  if (!query) return { success: false, error: 'Invalid global task query' };
   setCurrentMainOp('team:getAllTasks');
   const startedAt = Date.now();
   try {
     return await wrapTeamHandler('getAllTasks', () => {
-      const loadFresh = () => getTeamDataService().getAllTasks();
-      return launchIoGovernor
+      const loadFresh = () => getTeamDataService().getAllTasks(query);
+      return launchIoGovernor && !query.includeHistory
         ? launchIoGovernor.runSummaryOperation('teams:getAllTasks', loadFresh, {
             clone: cloneLaunchIoGovernorPayload,
           })

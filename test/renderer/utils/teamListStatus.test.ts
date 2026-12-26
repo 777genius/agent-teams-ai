@@ -200,3 +200,80 @@ describe('project runtime status regressions', () => {
     expect(status).toBe('active');
   });
 });
+
+describe('ready launch project ownership', () => {
+  const nowMs = Date.parse('2026-04-28T20:00:00.000Z');
+  const current = { ...progress('ready', '2026-04-28T19:59:45.000Z'), projectPath: '/repo/B' };
+  const previous = { executionTeamName: 'ptc-a', projectPath: '/repo/A' };
+  const accepted = { executionTeamName: 'ptc-b', projectPath: '/repo/B' };
+
+  it.each([
+    {
+      previousActivity: 'offline',
+      acceptedActivity: 'active',
+      registered: true,
+      expected: 'active',
+    },
+    {
+      previousActivity: 'offline',
+      acceptedActivity: undefined,
+      registered: true,
+      expected: 'idle',
+    },
+    {
+      previousActivity: undefined,
+      acceptedActivity: undefined,
+      registered: false,
+      expected: 'idle',
+    },
+  ] as const)(
+    'keeps the accepted project during a stale alive observation (%j)',
+    ({ previousActivity, acceptedActivity, registered, expected }) => {
+      const summary = team({
+        projectContextMode: 'per_project',
+        projectPath: '/repo/A',
+        projectHistoryContexts: registered ? [previous, accepted] : [previous],
+      });
+      const status = resolveTeamStatus(
+        summary,
+        summary.teamName,
+        ['ptc-a'],
+        current,
+        {
+          [summary.teamName]: 'offline',
+          'ptc-a': previousActivity,
+          'ptc-b': acceptedActivity,
+        },
+        nowMs
+      );
+      expect(status).toBe(expected);
+      expect(resolveTeamStatusProjectPath(summary, status, ['ptc-a'], current, nowMs)).toBe(
+        '/repo/B'
+      );
+    }
+  );
+
+  it('returns to the alive-list owner when the ready grace expires', () => {
+    const summary = team({
+      projectContextMode: 'per_project',
+      projectPath: '/repo/B',
+      projectHistoryContexts: [previous, accepted],
+    });
+    const afterGrace = nowMs + 45_001;
+    const status = resolveTeamStatus(
+      summary,
+      summary.teamName,
+      ['ptc-a'],
+      current,
+      {
+        'ptc-a': 'active',
+        'ptc-b': 'offline',
+      },
+      afterGrace
+    );
+    expect(status).toBe('active');
+    expect(resolveTeamStatusProjectPath(summary, status, ['ptc-a'], current, afterGrace)).toBe(
+      '/repo/A'
+    );
+  });
+});

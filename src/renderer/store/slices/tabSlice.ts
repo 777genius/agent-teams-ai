@@ -14,8 +14,8 @@ import {
   truncateLabel,
 } from '@renderer/types/tabs';
 import { deferTabMutationForActiveChangeReview } from '@renderer/utils/changeReviewLifecycleCoordinator';
-import { getProjectWorkspacePathKey } from '@renderer/utils/pathNormalize';
 
+import { teamNavigationIntentAfterTabActivation } from '../team/teamTabIntentNavigation';
 import { syncActiveTeamTab } from '../team/teamTabNavigation';
 import {
   findPane,
@@ -25,6 +25,7 @@ import {
   syncFocusedPaneState,
   updatePane,
 } from '../utils/paneHelpers';
+import { supersedeProjectNavigation } from '../utils/projectNavigationRevision';
 import { getFullResetState, getSessionResetState } from '../utils/stateResetHelpers';
 import {
   leaveTeamsCreation,
@@ -115,20 +116,6 @@ function syncFromLayout(layout: PaneLayout): Record<string, unknown> {
     activeTabId: synced.activeTabId,
     selectedTabIds: synced.selectedTabIds,
   };
-}
-
-function teamNavigationIntentAfterTabActivation(state: AppState, tab: TabInput): Partial<AppState> {
-  const intent = state.teamTabProjectNavigationIntent;
-  if (
-    intent &&
-    (tab.teamName !== intent.teamName ||
-      !tab.teamProjectPath ||
-      getProjectWorkspacePathKey(tab.teamProjectPath) !==
-        getProjectWorkspacePathKey(intent.projectPath))
-  ) {
-    return { teamTabProjectNavigationIntent: null };
-  }
-  return {};
 }
 
 // =============================================================================
@@ -315,6 +302,7 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
     set({ ...syncFromLayout(newLayout), ...teamNavigationIntentAfterTabActivation(state, tab) });
     // For session tabs, sync sidebar state to match
     if (tab.type === 'session' && tab.sessionId && tab.projectId) {
+      set(supersedeProjectNavigation(get));
       const sessionId = tab.sessionId;
       const projectId = tab.projectId;
       const sessionChanged = state.selectedSessionId !== sessionId;
@@ -417,6 +405,7 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
 
   // Open a dashboard tab — reuse existing one if found, otherwise create new
   openDashboard: () => {
+    set(supersedeProjectNavigation(get));
     const state = get();
     const { paneLayout } = state;
 
@@ -778,6 +767,7 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
 
   clearActiveProject: () => {
     set({
+      ...supersedeProjectNavigation(get),
       activeProjectId: null,
       selectedProjectId: null,
       selectedRepositoryId: null,

@@ -10,6 +10,10 @@ import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
 } from '../utils/contextScopedRequestEpoch';
+import {
+  captureProjectNavigationRevision,
+  supersedeProjectNavigation,
+} from '../utils/projectNavigationRevision';
 import { getSessionResetState, getWorktreeNavigationState } from '../utils/stateResetHelpers';
 
 import type { AppState } from '../types';
@@ -171,7 +175,7 @@ export const createRepositorySlice: StateCreator<AppState, [], [], RepositorySli
 
       if (worktreeToSelect) {
         set({
-          teamTabProjectNavigationIntent: null,
+          ...supersedeProjectNavigation(get),
           selectedRepositoryId: repositoryId,
           selectedWorktreeId: worktreeToSelect.id,
           selectedProjectId: worktreeToSelect.id,
@@ -183,7 +187,7 @@ export const createRepositorySlice: StateCreator<AppState, [], [], RepositorySli
       } else {
         // No worktrees available (shouldn't happen normally)
         set({
-          teamTabProjectNavigationIntent: null,
+          ...supersedeProjectNavigation(get),
           selectedRepositoryId: repositoryId,
           selectedWorktreeId: null,
           ...getSessionResetState(),
@@ -195,7 +199,7 @@ export const createRepositorySlice: StateCreator<AppState, [], [], RepositorySli
     selectWorktree: (worktreeId: string) => {
       viewModeRevision++;
       set({
-        teamTabProjectNavigationIntent: null,
+        ...supersedeProjectNavigation(get),
         selectedWorktreeId: worktreeId,
         selectedProjectId: worktreeId,
         activeProjectId: worktreeId,
@@ -212,6 +216,7 @@ export const createRepositorySlice: StateCreator<AppState, [], [], RepositorySli
       // the toggle can re-bind the same project in the new mode instead of
       // silently dropping the context (the IDs differ between flat and grouped).
       const revision = ++viewModeRevision;
+      const navigationRevision = captureProjectNavigationRevision(get);
       const requestContextEpoch = captureContextScopedRequestEpoch();
       const previousState = get();
       const previousProjectPath = resolveSelectedProjectPath(previousState);
@@ -231,6 +236,7 @@ export const createRepositorySlice: StateCreator<AppState, [], [], RepositorySli
         // Catalog resolution and explicit navigation take priority over restoration.
         if (
           revision !== viewModeRevision ||
+          captureProjectNavigationRevision(get) !== navigationRevision ||
           state.viewMode !== mode ||
           state.activeContextId !== previousState.activeContextId ||
           !isContextScopedRequestEpochCurrent(requestContextEpoch) ||

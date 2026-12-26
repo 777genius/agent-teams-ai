@@ -1667,6 +1667,7 @@ const LAUNCH_PARAMS_PREFIX = 'team:launchParams:';
 
 export {
   getCurrentProvisioningProgressForTeam,
+  isTeamDetailProvisioningActive,
   isTeamProvisioningActive,
 } from '../team/teamProvisioningRunIdentity';
 
@@ -2225,13 +2226,14 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
           set({
             globalTasksLoading: false,
             globalTasksInitialized: true,
-            globalTasksError: isInitialLoad
-              ? error instanceof IpcError
-                ? error.message
-                : error instanceof Error
+            globalTasksError:
+              isInitialLoad || Boolean(get().globalTasksError)
+                ? error instanceof IpcError
                   ? error.message
-                  : 'Failed to fetch tasks'
-              : null,
+                  : error instanceof Error
+                    ? error.message
+                    : 'Failed to fetch tasks'
+                : null,
           });
         }
       } while (pendingFreshGlobalTasksRefresh);

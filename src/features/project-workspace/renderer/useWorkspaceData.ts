@@ -5,6 +5,7 @@ import { useStore } from '@renderer/store';
 import { getCurrentProvisioningProgressForTeam } from '@renderer/store/slices/teamSlice';
 import { useShallow } from 'zustand/react/shallow';
 
+import { useWorkspaceTaskHistory } from './useWorkspaceTaskHistory';
 import { indexProjectTasks } from './workspaceModel';
 
 export function useWorkspaceData(isActive: boolean) {
@@ -13,9 +14,6 @@ export function useWorkspaceData(isActive: boolean) {
       activeContextId: store.activeContextId,
       globalTasks: store.globalTasks,
       teams: store.teams,
-      loading: !store.globalTasksInitialized || store.globalTasksLoading,
-      error: store.globalTasksError,
-      refreshTasks: store.fetchAllTasks,
       openDashboard: store.openDashboard,
       openTeam: store.openTeamTab,
       openTask: store.openGlobalTaskDetail,
@@ -44,10 +42,14 @@ export function useWorkspaceData(isActive: boolean) {
     };
   }, [activeContextId, isActive]);
 
+  const history = useWorkspaceTaskHistory(activeContextId, isActive, globalTasks);
   const usableTeams = useMemo(() => teams.filter((team) => !team.deletedAt), [teams]);
-  const index = useMemo(() => indexProjectTasks(globalTasks, teams), [globalTasks, teams]);
+  const index = useMemo(() => indexProjectTasks(history.tasks, teams), [history.tasks, teams]);
   return {
     ...state,
+    loading: history.loading,
+    error: history.error,
+    refreshTasks: history.refreshTasks,
     progressForTeam: (name: string) => getCurrentProvisioningProgressForTeam(state, name),
     teams: usableTeams,
     index,

@@ -166,7 +166,7 @@ export interface ProjectOverviewTarget {
   branch?: string;
 }
 
-export function isOrdinaryTeamTab(tab: Tab): boolean {
+export function isOrdinaryTeamTab(tab: Pick<Tab, 'type' | 'taskDetail'>): boolean {
   return tab.type === 'team' && !tab.taskDetail;
 }
 
