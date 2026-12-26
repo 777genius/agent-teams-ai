@@ -7,6 +7,11 @@ import { createLogger } from '@shared/utils/logger';
 
 import { supersedeProjectNavigation } from '../utils/projectNavigationRevision';
 import { createInitialSessionLoadAction } from '../utils/sessionInitialLoad';
+import {
+  captureSessionNavigationGuard,
+  captureSessionRequestGuard,
+  supersedeSessionRequests,
+} from '../utils/sessionRequestScope';
 
 import type { AppState } from '../types';
 import type { Session, SessionSortMode } from '@renderer/types/data';
@@ -133,13 +138,17 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
 
   // Fetch sessions for a specific project (legacy - not paginated)
   fetchSessions: async (projectId: string) => {
-    set({ sessionsLoading: true, sessionsError: null });
+    supersedeSessionRequests(get);
+    const isCurrent = captureSessionRequestGuard(get);
+    set({ sessionsLoading: true, sessionsLoadingMore: false, sessionsError: null });
     try {
       const sessions = await api.getSessions(projectId);
+      if (!isCurrent()) return;
       // Sort by createdAt (descending)
       const sorted = [...sessions].sort((a, b) => b.createdAt - a.createdAt);
       set({ sessions: sorted, sessionsLoading: false });
     } catch (error) {
+      if (!isCurrent()) return;
       set({
         sessionsError: error instanceof Error ? error.message : 'Failed to fetch sessions',
         sessionsLoading: false,
@@ -160,6 +169,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
       return;
     }
 
+    const isCurrent = captureSessionRequestGuard(get);
     set({ sessionsLoadingMore: true });
     try {
       const { connectionMode } = get();
@@ -168,6 +178,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
         prefilterAll: false,
         metadataLevel: connectionMode === 'ssh' ? 'light' : 'deep',
       });
+      if (!isCurrent()) return;
       const existingIds = new Set(get().sessions.map((s) => s.id));
       const newSessions = result.sessions.filter((s) => !existingIds.has(s.id));
       set((prevState) => {
@@ -188,6 +199,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
         };
       });
     } catch (error) {
+      if (!isCurrent()) return;
       set({
         sessionsError: error instanceof Error ? error.message : 'Failed to fetch more sessions',
         sessionsLoadingMore: false,
@@ -197,8 +209,10 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
 
   // Reset pagination state
   resetSessionsPagination: () => {
+    supersedeSessionRequests(get);
     set({
       sessions: [],
+      sessionsLoading: false,
       sessionsCursor: null,
       sessionsHasMore: false,
       sessionsTotalCount: 0,
@@ -250,6 +264,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
       return;
     }
 
+    const isCurrent = captureSessionRequestGuard(get);
     const generation = (projectRefreshGeneration.get(projectId) ?? 0) + 1;
     recordProjectRefreshGeneration(projectId, generation);
 
@@ -264,7 +279,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
 
     const applyResult = (result: Awaited<ReturnType<typeof api.getSessionsPaginated>>) => {
       // Drop stale responses from older in-flight refreshes
-      if (projectRefreshGeneration.get(projectId) !== generation) {
+      if (!isCurrent() || projectRefreshGeneration.get(projectId) !== generation) {
         return;
       }
 
@@ -281,11 +296,11 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
       const result = await fetchPage();
       applyResult(result);
     } catch (error) {
-      if (isTransientSessionsPaginatedIpcError(error) && get().selectedProjectId === projectId) {
+      if (isTransientSessionsPaginatedIpcError(error) && isCurrent()) {
         logger.warn('refreshSessionsInPlace transient IPC error - retrying once');
         try {
           await new Promise((resolve) => setTimeout(resolve, SESSION_IN_PLACE_RETRY_DELAY_MS));
-          if (get().selectedProjectId !== projectId) {
+          if (!isCurrent()) {
             return;
           }
           const retried = await fetchPage();
@@ -308,6 +323,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
     if (!projectId) return;
 
     const isPinned = state.pinnedSessionIds.includes(sessionId);
+    const isCurrent = captureSessionNavigationGuard(get);
     const previousPinnedIds = state.pinnedSessionIds;
 
     // Optimistic: update UI immediately
@@ -324,6 +340,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
         await api.config.pinSession(projectId, sessionId);
       }
     } catch (error) {
+      if (!isCurrent()) return;
       // Rollback on failure
       set({ pinnedSessionIds: previousPinnedIds });
       logger.error('togglePinSession error:', error);
@@ -340,9 +357,11 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
       return;
     }
 
+    const isCurrent = captureSessionNavigationGuard(get);
     try {
       const { connectionMode } = get();
       const config = await api.config.get();
+      if (!isCurrent()) return;
       const pins = config.sessions?.pinnedSessions?.[projectId] ?? [];
       const pinnedIds = pins.map((p) => p.sessionId);
       set({ pinnedSessionIds: pinnedIds });
@@ -356,6 +375,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
         const missingSessions = await api.getSessionsByIds(projectId, missingIds, {
           metadataLevel: connectionMode === 'ssh' ? 'light' : 'deep',
         });
+        if (!isCurrent()) return;
         if (missingSessions.length > 0) {
           // Re-read sessions in case they changed during the async call
           const latestSessions = get().sessions;
@@ -367,6 +387,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
         }
       }
     } catch (error) {
+      if (!isCurrent()) return;
       logger.error('loadPinnedSessions error:', error);
       set({ pinnedSessionIds: [] });
     }
@@ -384,6 +405,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
     if (!projectId) return;
 
     const isHidden = state.hiddenSessionIds.includes(sessionId);
+    const isCurrent = captureSessionNavigationGuard(get);
     const previousHiddenIds = state.hiddenSessionIds;
 
     // Optimistic: update UI immediately
@@ -400,6 +422,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
         await api.config.hideSession(projectId, sessionId);
       }
     } catch (error) {
+      if (!isCurrent()) return;
       // Rollback on failure
       set({ hiddenSessionIds: previousHiddenIds });
       logger.error('toggleHideSession error:', error);
@@ -412,6 +435,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
     const projectId = state.selectedProjectId;
     if (!projectId || sessionIds.length === 0) return;
 
+    const isCurrent = captureSessionNavigationGuard(get);
     const previousHiddenIds = state.hiddenSessionIds;
     const existingSet = new Set(previousHiddenIds);
     const newIds = sessionIds.filter((id) => !existingSet.has(id));
@@ -422,6 +446,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
     try {
       await api.config.hideSessions(projectId, sessionIds);
     } catch (error) {
+      if (!isCurrent()) return;
       set({ hiddenSessionIds: previousHiddenIds });
       logger.error('hideMultipleSessions error:', error);
     }
@@ -433,6 +458,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
     const projectId = state.selectedProjectId;
     if (!projectId || sessionIds.length === 0) return;
 
+    const isCurrent = captureSessionNavigationGuard(get);
     const previousHiddenIds = state.hiddenSessionIds;
     const toRemove = new Set(sessionIds);
 
@@ -442,6 +468,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
     try {
       await api.config.unhideSessions(projectId, sessionIds);
     } catch (error) {
+      if (!isCurrent()) return;
       set({ hiddenSessionIds: previousHiddenIds });
       logger.error('unhideMultipleSessions error:', error);
     }
@@ -456,12 +483,15 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
       return;
     }
 
+    const isCurrent = captureSessionNavigationGuard(get);
     try {
       const config = await api.config.get();
+      if (!isCurrent()) return;
       const hidden = config.sessions?.hiddenSessions?.[projectId] ?? [];
       const hiddenIds = hidden.map((h) => h.sessionId);
       set({ hiddenSessionIds: hiddenIds });
     } catch (error) {
+      if (!isCurrent()) return;
       logger.error('loadHiddenSessions error:', error);
       set({ hiddenSessionIds: [] });
     }
@@ -507,6 +537,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
     const projectId = state.selectedProjectId;
     if (!projectId || sessionIds.length === 0) return;
 
+    const isCurrent = captureSessionNavigationGuard(get);
     const previousPinnedIds = state.pinnedSessionIds;
     const existingSet = new Set(previousPinnedIds);
     const newIds = sessionIds.filter((id) => !existingSet.has(id));
@@ -518,6 +549,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
       // Pin each session individually (no bulk pin IPC)
       await Promise.all(newIds.map((sessionId) => api.config.pinSession(projectId, sessionId)));
     } catch (error) {
+      if (!isCurrent()) return;
       set({ pinnedSessionIds: previousPinnedIds });
       logger.error('pinMultipleSessions error:', error);
     }
