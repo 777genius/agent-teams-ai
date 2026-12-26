@@ -649,9 +649,12 @@ stream_max_retries = 0
   for (const item of management) {
     for (const projectPath of item.provider === 'opencode'
       ? [null, ...projects.map(name => join(base.root, name))] : [null]) {
-      const profileId = projectPath !== null && projectPath !== item.cwd
+      // Production writes one OpenCode management profile per account; a second one for the same
+      // account makes every OpenCode member capture ambiguous (held), so projects share it.
+      const shared = item.provider === 'opencode' && projectPath !== null;
+      const profileId = projectPath !== null && projectPath !== item.cwd && !shared
         ? `${item.profileId}:${basename(projectPath)}` : item.profileId;
-      if (projectPath !== item.cwd)
+      if (projectPath !== item.cwd && !shared)
         profile.management!.push({ ...item, profileId, cwd: projectPath ?? item.cwd });
       descriptor.management.push({
         ...selected,
