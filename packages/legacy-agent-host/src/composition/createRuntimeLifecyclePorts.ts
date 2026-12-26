@@ -254,8 +254,7 @@ export async function closeRuntimeEntries(options: {
       options.runtime.assertMemberReleased(binding);
       return undefined;
     }
-    const state = await options.runtime.stopCapturedSession(binding);
-    return releaseStopped(options.runtime, options.entries.get(runtimeDigest(binding)), state);
+    return options.runtime.stopCapturedSession(binding);
   };
   const stop = (entry: MemberEntry) => stopBinding(entry.binding);
   const stopping = [...originals.values()].map(stopBinding);
@@ -268,7 +267,6 @@ export async function closeRuntimeEntries(options: {
     ...options.opening,
     ...(options.pumping ? [options.pumping] : []),
   ]);
-  await options.runtime.stoppedOpens.settle(); // A release left to follow its open must land first.
   let complete = true;
   for (const binding of originals.values()) {
     try {

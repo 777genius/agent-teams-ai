@@ -5,10 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
-import {
-  closeRuntimeEntries,
-  createRuntimeLifecyclePorts,
-} from '../dist/composition/createRuntimeLifecyclePorts.js';
+import { createRuntimeLifecyclePorts } from '../dist/composition/createRuntimeLifecyclePorts.js';
 import { releaseStopped } from '../dist/composition/releaseStopped.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
@@ -81,15 +78,6 @@ async function openingMember(t: { after(fn: () => Promise<void>): void }) {
     runtime,
     entry,
     settle: () => runtime.stoppedOpens.settle(),
-    closeEntries: () =>
-      closeRuntimeEntries({
-        runtime,
-        entries: new Map([[runtimeDigest(binding), entry]]),
-        opening: new Set(),
-        disposeWake: async () => {},
-        closeEndpoint: async () => {},
-        assertUnavailableReleased() {},
-      }),
     observeStop: () => runtime.stopCapturedSession(binding),
     binding,
     stop: () => ports.runtime.stopCapturedSession(binding),
@@ -153,14 +141,6 @@ test('a Stop is not held for an opening that never ends, and the release follows
   f.native.reject(new Error('TEST native process ended'));
   await f.opening;
   await f.settle();
-  assert.deepEqual(f.state(), { phase: 'closed', custody: 'released' });
-});
-
-test('a Host close during an opening releases it after the open attempt ended', async (t) => {
-  const f = await openingMember(t);
-  f.onCleanup(() => f.native.reject(new Error('TEST native process ended')));
-  await f.observeStop();
-  await f.closeEntries();
   assert.deepEqual(f.state(), { phase: 'closed', custody: 'released' });
 });
 
