@@ -300,10 +300,10 @@ export async function createMixedProviderSettingsProof(options: {
       'original project context retained');
     await waitOpenCodeProjectScopeReady(ui, name);
   };
-  const defaultId = (ui: Controls, type: 'base' | 'project', model: string) => ui.waitRead(
+  const defaultId = (ui: Controls, type: 'base' | 'project', model: string, budgetMs = 30_000) => ui.waitRead(
     `(document.querySelector('[role="dialog"] [data-testid="opencode-default-${type}-model-id"]') ??
       document.querySelector('[role="dialog"] [data-testid="opencode-default-inheritance"] > .divide-y > :nth-child(${type === 'base' ? 1 : 2}) .min-w-0 > .break-all'))?.textContent.trim()===${desktopJsLiteral(model)}`,
-    'original ' + type + ' default model');
+    'original ' + type + ' default model', budgetMs);
   const choose = async (cdp: UiCdpPort, ui: Controls, scope: 'global' | 'project') => {
     const label = scope === 'global' ? 'Change: Default model' : 'Use another model: This project: workspace';
     const target = '[role="dialog"] button[aria-label=' + JSON.stringify(label) + ']';
@@ -366,7 +366,8 @@ export async function createMixedProviderSettingsProof(options: {
     const clear = '[role="dialog"] button[aria-label="Use default: This project: workspace"]';
     await ui.scrollTo(clear, 'original project clear override');
     await ui.click(clear, 'clear original project override once');
-    await defaultId(ui, 'project', modelA);
+    // The clear queues behind the serialized management RPCs and one cold directory catalog read (~17-20 s measured on Linux).
+    await defaultId(ui, 'project', modelA, 60_000);
     stored = await assertPreferences(null);
     proof.clearedProject = { globalSha256: globalSha, projectSha256: stored[1]!.sha256,
       otherProjectAbsent: true, visibleInheritedModel: modelA };
