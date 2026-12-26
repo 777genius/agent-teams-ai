@@ -3,8 +3,8 @@ import type { HostedTeam } from './MemberEntry.js';
 
 interface TeamView {
   definition: HostedTeam['definition'];
-  capture: unknown;
-  configurationRevision: unknown;
+  capture?: unknown;
+  configurationRevision?: unknown;
   launchId?: unknown;
   operatorPrincipalId?: unknown;
 }
