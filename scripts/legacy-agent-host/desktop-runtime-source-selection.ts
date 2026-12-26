@@ -204,7 +204,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
       const embeddedEntry = v2 ? await realpath(join(dirname(fixture.hostEntry), 'adapters/providers/OpenCodeV2EmbeddedChild.js')) : '';
       if (v2) immutablePins.push({ path: embeddedEntry, sha256: await fileDigest(embeddedEntry) });
       let retainedIndex: Awaited<ReturnType<typeof sourceIndex>> | undefined;
-      let sourceMetadata: DesktopSourceMetadataLineage | undefined;
+      let sourceMetadata: DesktopSourceMetadataLineage | undefined, coldHost = false;
       const start = async () => {
         await pins(); assert.equal(await reservePort(selectedCdpPort), selectedCdpPort);
         const value = await startRetainedOpenCodeApp({ repo: input.repo, root, node: input.node,
@@ -374,7 +374,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const lineage = captureDesktopSourceMetadataLineage({ root, host: captured.host,
           profileHashes: before.records.map(row => desktopMetadataProfileHash({
             profileId: 'runtime-source:' + row.revision, configRevision: 'runtime-source:' + row.revision })),
-          observed, executable: text(bun.path), allowEmpty: !sourceMetadata?.events.length, ...(sourceMetadata ? { original: sourceMetadata } : {}) });
+          observed, executable: text(bun.path), allowEmpty: coldHost && !sourceMetadata, ...(sourceMetadata ? { original: sourceMetadata } : {}) });
         for (const birth of lineage.live) {
           const native = direct.find(row => row.pid === birth.pid); assert.ok(native);
           const ready = lineage.events.find(row => row.pid === birth.pid && row.stage === 'ready'); assert.ok(ready);
@@ -384,7 +384,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(await sourceIndex(root), before); current();
         if (runtimeDigest(await managementRows(root)) !== runtimeDigest(commands))
           throw new SnapshotChanged('Original management snapshot changed');
-        sourceMetadata = lineage;
+        sourceMetadata = lineage.events.length ? lineage : undefined;
         metadata.set(`${root}:${captured.host.pid}:${captured.host.birth}`, { root, lineage });
         assert.ok([...metadata.values()].reduce((sum, value) => sum + value.lineage.events.length, 0) <= 128);
         return direct.filter(row => !lineage.live.some(value => value.pid === row.pid));
@@ -740,7 +740,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         if (v2) await poll(census, values => values.length === 0, 'warm metadata accounted before Quit');
         await observe(); await pins(); await app.close(); app = undefined;
         phase.warmCleanup = await released(root); await verifyInputs();
-        sourceMetadata = undefined; app = await start();
+        sourceMetadata = undefined; coldHost = true; app = await start();
         ui = createDesktopUiControls(app.cdp, { assertOwnedRenderer: current,
           step: value => { assert.ok(steps.length < 512); steps.push({ initial, epoch, ...value }); } });
         await ui.observeInput();
