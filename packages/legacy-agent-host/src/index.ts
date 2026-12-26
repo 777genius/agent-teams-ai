@@ -254,7 +254,7 @@ export function createHostServer(options: HostServerOptions): HostServer {
         signal: abort.signal,
       });
       if (!closing)
-        output.sendPriority(
+        await output.sendResponse(
           { jsonrpc: '2.0', id: request.id, result },
           hostMethodFrameLimit(request.method, options.reviewTransport)
         );
@@ -267,11 +267,14 @@ export function createHostServer(options: HostServerOptions): HostServer {
         error.code >= -32099 &&
         error.code <= -32010;
       if (!closing)
-        sendError(
-          request.id,
-          safeError ? error.code : -32603,
-          safeError ? 'Operation failed' : 'Handler failed'
-        );
+        await output.sendResponse({
+          jsonrpc: '2.0',
+          id: request.id,
+          error: {
+            code: safeError ? error.code : -32603,
+            message: safeError ? 'Operation failed' : 'Handler failed',
+          },
+        });
     } finally {
       pending.delete(request.id);
       if (method.lane === 'work') workCount--;
