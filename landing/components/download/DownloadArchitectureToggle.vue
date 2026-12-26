@@ -71,7 +71,7 @@ const downloadStore = useDownloadStore();
   border-radius: 7px;
   color: #8892b0;
   background: transparent;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--at-font-mono);
   font-size: 0.62rem;
   font-weight: 700;
   line-height: 1.15;
