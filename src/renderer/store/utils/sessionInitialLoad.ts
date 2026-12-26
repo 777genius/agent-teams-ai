@@ -1,9 +1,6 @@
 import { api } from '@renderer/api';
 
-import {
-  captureContextScopedRequestEpoch,
-  isContextScopedRequestEpochCurrent,
-} from './contextScopedRequestEpoch';
+import { captureSessionRequestGuard, supersedeSessionRequests } from './sessionRequestScope';
 
 import type { AppState } from '../types';
 
@@ -11,18 +8,13 @@ type SetState = (state: Partial<AppState>) => void;
 type GetState = () => AppState;
 
 export function createInitialSessionLoadAction(set: SetState, get: GetState) {
-  let latestRequest = 0;
   return async (projectId: string): Promise<void> => {
-    const request = ++latestRequest;
-    const { activeContextId, selectedProjectId, connectionMode } = get();
-    const contextEpoch = captureContextScopedRequestEpoch();
-    const isCurrent = () =>
-      request === latestRequest &&
-      get().activeContextId === activeContextId &&
-      get().selectedProjectId === selectedProjectId &&
-      isContextScopedRequestEpochCurrent(contextEpoch);
+    supersedeSessionRequests(get);
+    const isCurrent = captureSessionRequestGuard(get);
+    const { connectionMode } = get();
     set({
       sessionsLoading: true,
+      sessionsLoadingMore: false,
       sessionsError: null,
       sessions: [],
       sessionsCursor: null,
