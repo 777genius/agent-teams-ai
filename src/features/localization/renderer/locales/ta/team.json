@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "working directory ஐத் தேர்ந்தெடு (cwd)",
       "workingDirectoryRequired": "குழுவைத் தொடங்க திட்ட கோப்புறையைத் தேர்ந்தெடுக்கவும்.",
       "fixMemberNames": "தொடங்குவதற்கு முன் உறுப்பினர் பெயர்களைச் சரிசெய்யவும்",
-      "memberNamesUnique": "தொடங்குவதற்கு முன் உறுப்பினர் பெயர்கள் தனித்துவமாக இருக்க வேண்டும்"
+      "memberNamesUnique": "தொடங்குவதற்கு முன் உறுப்பினர் பெயர்கள் தனித்துவமாக இருக்க வேண்டும்",
+      "projectFolderMissing": "தேர்ந்தெடுத்த திட்ட கோப்புறை இனி இல்லை.",
+      "projectFolderUnavailable": "திட்ட கோப்புறை கிடைக்கவில்லை."
     },
     "optionalSettings": {
       "relaunchTitle": "மீண்டும் தொடங்கும் அமைப்புகள்",

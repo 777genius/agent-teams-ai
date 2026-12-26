@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Arbeitsverzeichnis auswählen (cwd)",
       "workingDirectoryRequired": "Wähle einen Projektordner, in dem das Team gestartet wird.",
       "fixMemberNames": "Mitgliedernamen vor dem Start beheben",
-      "memberNamesUnique": "Die Mitgliedstaaten müssen vor dem Start eindeutig sein"
+      "memberNamesUnique": "Die Mitgliedstaaten müssen vor dem Start eindeutig sein",
+      "projectFolderMissing": "Der gewählte Projektordner existiert nicht mehr.",
+      "projectFolderUnavailable": "Der Projektordner ist nicht verfügbar."
     },
     "optionalSettings": {
       "relaunchTitle": "Relaunch-Einstellungen",

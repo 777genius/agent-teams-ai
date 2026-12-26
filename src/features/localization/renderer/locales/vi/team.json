@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Chọn thư mục làm việc (cwd)",
       "workingDirectoryRequired": "Chọn thư mục dự án để khởi chạy nhóm.",
       "fixMemberNames": "Sửa tên thành viên trước khi khởi chạy",
-      "memberNamesUnique": "Tên thành viên phải là duy nhất trước khi khởi chạy"
+      "memberNamesUnique": "Tên thành viên phải là duy nhất trước khi khởi chạy",
+      "projectFolderMissing": "Thư mục dự án đã chọn không còn tồn tại.",
+      "projectFolderUnavailable": "Thư mục dự án không khả dụng."
     },
     "optionalSettings": {
       "relaunchTitle": "Cài đặt khởi chạy lại",

@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "作業ディレクトリ(cwd)を選択します。",
       "workingDirectoryRequired": "チームを起動するプロジェクトフォルダを選択してください。",
       "fixMemberNames": "起動前のメンバー名を修正",
-      "memberNamesUnique": "会員名は、起動前にユニークでなければなりません"
+      "memberNamesUnique": "会員名は、起動前にユニークでなければなりません",
+      "projectFolderMissing": "選択したプロジェクトフォルダは存在しません。",
+      "projectFolderUnavailable": "プロジェクトフォルダを利用できません。"
     },
     "optionalSettings": {
       "relaunchTitle": "再起動の設定",

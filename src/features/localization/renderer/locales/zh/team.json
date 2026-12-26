@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "选择工作目录（cwd）",
       "workingDirectoryRequired": "请选择用于启动团队的项目文件夹。",
       "fixMemberNames": "启动前修复成员名称",
-      "memberNamesUnique": "启动前成员名称必须是唯一的"
+      "memberNamesUnique": "启动前成员名称必须是唯一的",
+      "projectFolderMissing": "所选项目文件夹已不存在。",
+      "projectFolderUnavailable": "项目文件夹不可用。"
     },
     "optionalSettings": {
       "relaunchTitle": "重新启动设置",

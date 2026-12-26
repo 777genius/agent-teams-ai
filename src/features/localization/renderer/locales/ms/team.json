@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Pilih direktori kerja (cwd)",
       "workingDirectoryRequired": "Pilih folder projek untuk melancarkan pasukan.",
       "fixMemberNames": "Betulkan nama ahli sebelum pelancaran",
-      "memberNamesUnique": "Nama ahli mesti unik sebelum pelancaran"
+      "memberNamesUnique": "Nama ahli mesti unik sebelum pelancaran",
+      "projectFolderMissing": "Folder projek yang dipilih sudah tidak wujud.",
+      "projectFolderUnavailable": "Folder projek tidak tersedia."
     },
     "optionalSettings": {
       "relaunchTitle": "Tetapan pelancaran semula",

@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "Seleccione directorio de trabajo (cwd)",
       "workingDirectoryRequired": "Elige una carpeta de proyecto para iniciar el equipo.",
       "fixMemberNames": "Fijar nombres de miembros antes del lanzamiento",
-      "memberNamesUnique": "Los nombres de los miembros deben ser únicos antes del lanzamiento"
+      "memberNamesUnique": "Los nombres de los miembros deben ser únicos antes del lanzamiento",
+      "projectFolderMissing": "La carpeta de proyecto seleccionada ya no existe.",
+      "projectFolderUnavailable": "La carpeta del proyecto no está disponible."
     },
     "optionalSettings": {
       "relaunchTitle": "Ajustes de relanzamiento",

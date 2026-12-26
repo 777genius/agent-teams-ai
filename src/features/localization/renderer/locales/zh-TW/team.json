@@ -1830,7 +1830,9 @@
       "selectWorkingDirectory": "選擇工作目錄（cwd）",
       "workingDirectoryRequired": "請選擇用於啟動團隊的專案資料夾。",
       "fixMemberNames": "啟動前修復成員名稱",
-      "memberNamesUnique": "啟動前成員名稱必須是唯一的"
+      "memberNamesUnique": "啟動前成員名稱必須是唯一的",
+      "projectFolderMissing": "所選專案資料夾已不存在。",
+      "projectFolderUnavailable": "專案資料夾無法使用。"
     },
     "optionalSettings": {
       "relaunchTitle": "重新啟動設定",

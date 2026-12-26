@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "వర్కింగ్ డైరెక్టరీని ఎంచుకోండి (cwd)",
       "workingDirectoryRequired": "టీమ్‌ను ప్రారంభించడానికి ప్రాజెక్ట్ ఫోల్డర్‌ను ఎంచుకోండి.",
       "fixMemberNames": "లాంచ్‌కు ముందు సభ్యుల పేర్లను సరిచేయండి",
-      "memberNamesUnique": "లాంచ్‌కు ముందు సభ్యుల పేర్లు ప్రత్యేకంగా ఉండాలి"
+      "memberNamesUnique": "లాంచ్‌కు ముందు సభ్యుల పేర్లు ప్రత్యేకంగా ఉండాలి",
+      "projectFolderMissing": "ఎంచుకున్న ప్రాజెక్ట్ ఫోల్డర్ ఇక లేదు.",
+      "projectFolderUnavailable": "ప్రాజెక్ట్ ఫోల్డర్ అందుబాటులో లేదు."
     },
     "optionalSettings": {
       "relaunchTitle": "మళ్లీ లాంచ్ సెట్టింగ్‌లు",

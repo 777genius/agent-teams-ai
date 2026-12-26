@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "वर्किंग डिरेक्टरी निवडा (cwd)",
       "workingDirectoryRequired": "टीम सुरू करण्यासाठी प्रोजेक्ट फोल्डर निवडा.",
       "fixMemberNames": "सुरू करण्यापूर्वी सदस्य नावे दुरुस्त करा",
-      "memberNamesUnique": "सुरू करण्यापूर्वी सदस्य नावे अद्वितीय असणे आवश्यक आहे"
+      "memberNamesUnique": "सुरू करण्यापूर्वी सदस्य नावे अद्वितीय असणे आवश्यक आहे",
+      "projectFolderMissing": "निवडलेला प्रोजेक्ट फोल्डर आता अस्तित्वात नाही.",
+      "projectFolderUnavailable": "प्रोजेक्ट फोल्डर उपलब्ध नाही."
     },
     "optionalSettings": {
       "relaunchTitle": "पुन्हा सुरू करण्याच्या सेटिंग्ज",

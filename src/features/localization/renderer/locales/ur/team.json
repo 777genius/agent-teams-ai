@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "ورک منیجر منتخب کریں",
       "workingDirectoryRequired": "ٹیم چلانے کے لیے پروجیکٹ فولڈر منتخب کریں۔",
       "fixMemberNames": "لانچ سے پہلےx ممبر نام",
-      "memberNamesUnique": "ممبر نام لانچ سے پہلے منفرد ہونا ضروری ہے"
+      "memberNamesUnique": "ممبر نام لانچ سے پہلے منفرد ہونا ضروری ہے",
+      "projectFolderMissing": "منتخب کردہ پروجیکٹ فولڈر اب موجود نہیں۔",
+      "projectFolderUnavailable": "پروجیکٹ فولڈر دستیاب نہیں۔"
     },
     "optionalSettings": {
       "relaunchTitle": "دوبارہ شروع کی ترتیبات",

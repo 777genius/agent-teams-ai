@@ -1621,7 +1621,9 @@
       "selectWorkingDirectory": "चयन कार्य निर्देशिका (cwd)",
       "workingDirectoryRequired": "टीम शुरू करने के लिए प्रोजेक्ट फ़ोल्डर चुनें।",
       "fixMemberNames": "लॉन्च से पहले सदस्य नामों को ठीक करें",
-      "memberNamesUnique": "सदस्य नाम लॉन्च से पहले अद्वितीय होना चाहिए"
+      "memberNamesUnique": "सदस्य नाम लॉन्च से पहले अद्वितीय होना चाहिए",
+      "projectFolderMissing": "चुना गया प्रोजेक्ट फ़ोल्डर अब मौजूद नहीं है।",
+      "projectFolderUnavailable": "प्रोजेक्ट फ़ोल्डर उपलब्ध नहीं है।"
     },
     "optionalSettings": {
       "relaunchTitle": "Relaunch सेटिंग्स",
