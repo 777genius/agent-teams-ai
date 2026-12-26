@@ -40,6 +40,17 @@ export class StoppedOpenRelease {
   }
 
   /**
+   * A Stop that finds no driver holds the record. Called inside the Runtime fence: an open attempt
+   * still running at this moment is the one this Stop reached, even if its end comes first.
+   */
+  holdWithoutDriver(record: RuntimeSessionRecord, binding: RuntimeBinding): void {
+    record.phase = 'held';
+    record.custody = 'unknown';
+    const key = JSON.stringify(normalizeBinding(binding));
+    if (this.attempts.has(key)) this.stopped.add(key);
+  }
+
+  /**
    * Trusted composition only. `cleanup` must physically confirm that the provider process ended;
    * `assertWriter` runs right before the record is written, after every await.
    */
@@ -54,7 +65,7 @@ export class StoppedOpenRelease {
     if (attempt) {
       this.stopped.add(key);
       // The Stop is not held for a provider that never ends its open; the release follows it and
-      // shutdown waits for it through settle().
+      // closeRuntimeEntries waits for it through settle().
       const job = attempt
         .then(() => this.release(binding, cleanup, assertWriter))
         .catch(() => undefined);

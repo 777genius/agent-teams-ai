@@ -267,6 +267,7 @@ export async function closeRuntimeEntries(options: {
     ...options.opening,
     ...(options.pumping ? [options.pumping] : []),
   ]);
+  await options.runtime.stoppedOpens.settle(); // A Stop's release that followed its open.
   let complete = true;
   for (const binding of originals.values()) {
     try {

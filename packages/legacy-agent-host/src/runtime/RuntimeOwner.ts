@@ -647,10 +647,7 @@ export class RuntimeOwner {
         record.hostIncarnation === this.options.hostIncarnation
           ? this.drivers.get(this.key(binding))
           : undefined;
-      if (!driver) {
-        record.phase = 'held';
-        record.custody = 'unknown';
-      }
+      if (!driver) this.stoppedOpens.holdWithoutDriver(record, binding);
       const controls = this.controls.get(this.key(binding));
       if (!record.closeClaimed && controls?.size) {
         persistStop();

@@ -68,7 +68,10 @@ async function openingMember(t: { after(fn: () => Promise<void>): void }) {
     entries: new Map([[runtimeDigest(binding), entry]]),
     delivery: {} as Parameters<typeof createRuntimeLifecyclePorts>[0]['delivery'],
     assertWriter() {},
-    async closeEndpoint() {},
+    // Actual endpoint teardown yields, so the failed open is gone before the Stop continues.
+    async closeEndpoint() {
+      await new Promise((resolve) => setImmediate(resolve));
+    },
   });
   const opening = runtime.openSession({ binding, config });
   await started.promise;
@@ -188,4 +191,15 @@ test('an open that failed on its own keeps its unknown custody even when a later
   await f.settle();
   await f.stop();
   assert.deepEqual(f.state(), { phase: 'held', custody: 'unknown' });
+});
+
+test('a cleanup that did not confirm the first time, then confirms on a repeated Stop, releases', async (t) => {
+  const f = await openingMember(t);
+  f.confirm(false);
+  f.onCleanup(() => f.native.reject(new Error('TEST native process ended')));
+  await assert.rejects(f.stop(), { code: 'hold' });
+  await f.opening.catch(() => {});
+  f.confirm(true);
+  await f.stop();
+  assert.deepEqual(f.state(), { phase: 'closed', custody: 'released' });
 });
