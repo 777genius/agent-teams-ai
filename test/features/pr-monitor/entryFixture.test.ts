@@ -108,7 +108,7 @@ describe('native and packaged project entry', () => {
     const selection = selectRegisteredFixtureProject(client, project);
 
     // The selection now joins the production request before checking the registry.
-    await Promise.resolve();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(client.waitFor).not.toHaveBeenCalled();
     expect(store.getState().repositoryGroupsLoading).toBe(true);
     expect(store.getState().selectedProjectId).toBeNull();

@@ -5,6 +5,9 @@
 import { api } from '@renderer/api';
 import { createLogger } from '@shared/utils/logger';
 
+import { supersedeProjectNavigation } from '../utils/projectNavigationRevision';
+import { createInitialSessionLoadAction } from '../utils/sessionInitialLoad';
+
 import type { AppState } from '../types';
 import type { Session, SessionSortMode } from '@renderer/types/data';
 import type { StateCreator } from 'zustand';
@@ -145,40 +148,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
   },
 
   // Fetch initial page of sessions (paginated)
-  fetchSessionsInitial: async (projectId: string) => {
-    set({
-      sessionsLoading: true,
-      sessionsError: null,
-      sessions: [],
-      sessionsCursor: null,
-      sessionsHasMore: false,
-      sessionsTotalCount: 0,
-    });
-    try {
-      const { connectionMode } = get();
-      const result = await api.getSessionsPaginated(projectId, null, 20, {
-        includeTotalCount: false,
-        prefilterAll: false,
-        metadataLevel: connectionMode === 'ssh' ? 'light' : 'deep',
-      });
-      set({
-        sessions: result.sessions,
-        sessionsCursor: result.nextCursor,
-        sessionsHasMore: result.hasMore,
-        sessionsTotalCount: result.totalCount,
-        sessionsLoading: false,
-      });
-
-      // Load pinned and hidden sessions after fetching session list
-      void get().loadPinnedSessions();
-      void get().loadHiddenSessions();
-    } catch (error) {
-      set({
-        sessionsError: error instanceof Error ? error.message : 'Failed to fetch sessions',
-        sessionsLoading: false,
-      });
-    }
-  },
+  fetchSessionsInitial: createInitialSessionLoadAction(set, get),
 
   // Fetch more sessions (next page)
   fetchSessionsMore: async () => {
@@ -260,6 +230,8 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
   // Clear all selections
   clearSelection: () => {
     set({
+      ...supersedeProjectNavigation(get),
+      sessionsLoading: false,
       selectedProjectId: null,
       selectedSessionId: null,
       sessions: [],

@@ -25,6 +25,7 @@ import {
   syncFocusedPaneState,
   updatePane,
 } from '../utils/paneHelpers';
+import { supersedeProjectNavigation } from '../utils/projectNavigationRevision';
 import {
   getFullResetState,
   getSessionResetState,
@@ -38,7 +39,13 @@ import {
 
 import type { AppState, SearchNavigationContext } from '../types';
 import type { PaneLayout } from '@renderer/types/panes';
-import type { OpenTabOptions, Tab, TabInput, TabNavigationRequest, TeamsCreationSeed } from '@renderer/types/tabs';
+import type {
+  OpenTabOptions,
+  Tab,
+  TabInput,
+  TabNavigationRequest,
+  TeamsCreationSeed,
+} from '@renderer/types/tabs';
 import type { StateCreator } from 'zustand';
 
 // =============================================================================
@@ -283,6 +290,7 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
     set(syncFromLayout(newLayout));
     // For session tabs, sync sidebar state to match
     if (tab.type === 'session' && tab.sessionId && tab.projectId) {
+      set(supersedeProjectNavigation(get));
       const sessionId = tab.sessionId;
       const projectId = tab.projectId;
       const sessionChanged = state.selectedSessionId !== sessionId;
@@ -380,10 +388,6 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
       }
     }
 
-    // For team and graph tabs, re-select the team so global selectedTeamData matches this tab.
-    // Without this, switching between team A and team B tabs leaves stale data
-    // because each TeamDetailView is kept mounted (CSS display-toggle) and its
-    // useEffect(teamName) only fires once on mount.
     if ((isOrdinaryTeamTab(tab) || tab.type === 'graph') && tab.teamName) {
       if (state.selectedTeamName !== tab.teamName) {
         // Different team -- full reload (also auto-selects project via selectTeam)
@@ -485,7 +489,6 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
     });
   },
 
-  // Get the currently active tab (from the focused pane)
   getActiveTab: () => {
     const state = get();
     const focusedPane = findPane(state.paneLayout, state.paneLayout.focusedPaneId);
@@ -781,6 +784,7 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
 
   clearActiveProject: () => {
     set({
+      ...supersedeProjectNavigation(get),
       activeProjectId: null,
       selectedProjectId: null,
       selectedRepositoryId: null,

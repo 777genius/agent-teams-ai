@@ -17,6 +17,7 @@ export function getSessionResetState(): Partial<AppState> {
     sessionContextStats: null,
     sessions: [],
     sessionsError: null,
+    sessionsLoading: false,
     sessionsCursor: null,
     sessionsHasMore: false,
     sessionsTotalCount: 0,
