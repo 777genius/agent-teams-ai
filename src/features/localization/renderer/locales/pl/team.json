@@ -1645,7 +1645,9 @@
       "waitingEdited": "Członek zespołu jeszcze się zatrzymuje. Zmieniono ustawienia, więc po zatrzymaniu zespół ruszy od nowa, bez poprzedniej rozmowy.",
       "waitingFresh": "Członek zespołu jeszcze się zatrzymuje. Uruchom teraz, a zespół zacznie od nowa, gdy tylko się zatrzyma.",
       "queuedFresh": "Czekamy na zatrzymanie i zaczynamy od nowa",
-      "queueDropped": "Nic nie zostało uruchomione: uruchomienie zmieniło się z kontynuacji rozmowy na start od zera. Przeczytaj uwagę powyżej i uruchom ponownie."
+      "queueDropped": "Nic nie zostało uruchomione: uruchomienie zmieniło się z kontynuacji rozmowy na start od zera. Przeczytaj uwagę powyżej i uruchom ponownie.",
+      "changed": "Nic nie zostało uruchomione, bo zmienił się stan uruchamiania. Sprawdź uwagę powyżej i uruchom ponownie.",
+      "inProgress": "Uruchamianie już trwa. Poczekaj na jego zakończenie lub je anuluj."
     }
   },
   "teamImport": {

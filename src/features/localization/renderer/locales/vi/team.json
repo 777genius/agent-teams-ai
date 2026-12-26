@@ -1645,7 +1645,9 @@
       "waitingEdited": "Một thành viên vẫn đang dừng. Bạn đã đổi cài đặt, nên sau khi dừng nhóm sẽ bắt đầu lại, không có cuộc trò chuyện trước.",
       "waitingFresh": "Một thành viên vẫn đang dừng. Hãy chạy ngay, nhóm sẽ bắt đầu lại ngay khi thành viên đó dừng xong.",
       "queuedFresh": "Chờ dừng xong rồi bắt đầu lại",
-      "queueDropped": "Chưa có gì được chạy: việc chạy đã đổi từ tiếp tục cuộc trò chuyện sang bắt đầu lại. Xem ghi chú ở trên và chạy lại."
+      "queueDropped": "Chưa có gì được chạy: việc chạy đã đổi từ tiếp tục cuộc trò chuyện sang bắt đầu lại. Xem ghi chú ở trên và chạy lại.",
+      "changed": "Chưa có gì được khởi chạy vì trạng thái khởi chạy đã thay đổi. Xem ghi chú ở trên rồi khởi chạy lại.",
+      "inProgress": "Việc khởi chạy đang diễn ra. Hãy chờ hoàn tất hoặc hủy."
     }
   },
   "teamImport": {

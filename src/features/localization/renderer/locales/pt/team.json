@@ -1645,7 +1645,9 @@
       "waitingEdited": "Um membro ainda está parando. Você alterou as configurações, então depois da parada a equipe começará do zero, sem a conversa anterior.",
       "waitingFresh": "Um membro ainda está parando. Inicie agora e a equipe começará do zero assim que ele parar.",
       "queuedFresh": "Aguardando a parada e depois começamos do zero",
-      "queueDropped": "Nada foi iniciado: o lançamento mudou de continuar a conversa para começar do zero. Veja a nota acima e inicie de novo."
+      "queueDropped": "Nada foi iniciado: o lançamento mudou de continuar a conversa para começar do zero. Veja a nota acima e inicie de novo.",
+      "changed": "Nada foi iniciado porque o estado do lançamento mudou. Veja a nota acima e lance de novo.",
+      "inProgress": "O lançamento já está em andamento. Aguarde terminar ou cancele."
     }
   },
   "teamImport": {

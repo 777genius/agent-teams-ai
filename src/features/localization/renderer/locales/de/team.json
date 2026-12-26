@@ -1645,7 +1645,9 @@
       "waitingEdited": "Ein Teammitglied wird noch gestoppt. Sie haben die Einstellungen geändert, daher startet das Team danach neu, ohne das bisherige Gespräch.",
       "waitingFresh": "Ein Teammitglied wird noch gestoppt. Starten Sie jetzt, das Team beginnt neu, sobald es angehalten ist.",
       "queuedFresh": "Warte auf das Stoppen, dann Neustart",
-      "queueDropped": "Es wurde nichts gestartet: Aus dem Fortsetzen des Gesprächs wurde ein Neustart. Lesen Sie den Hinweis oben und starten Sie erneut."
+      "queueDropped": "Es wurde nichts gestartet: Aus dem Fortsetzen des Gesprächs wurde ein Neustart. Lesen Sie den Hinweis oben und starten Sie erneut.",
+      "changed": "Es wurde nichts gestartet, weil sich der Startzustand geändert hat. Lies den Hinweis oben und starte erneut.",
+      "inProgress": "Der Start läuft bereits. Warte, bis er fertig ist, oder brich ihn ab."
     }
   },
   "teamImport": {

@@ -70,6 +70,16 @@ export type HostLaunchNotice = (typeof HOST_LAUNCH_NOTICES)[keyof typeof HOST_LA
 /** Translation key (`team` namespace) of a submitted launch the owner has not confirmed yet. */
 export const HOST_LAUNCH_UNCONFIRMED = 'launch.hostResume.stillStarting';
 
+/** Translation keys (`team` namespace) of a click that started nothing. */
+const HOST_LAUNCH_NOT_STARTED = {
+  changed: 'launch.hostResume.changed',
+  inProgress: 'launch.hostResume.inProgress',
+} as const;
+
+type HostLaunchClickNotice =
+  | typeof HOST_LAUNCH_UNCONFIRMED
+  | (typeof HOST_LAUNCH_NOT_STARTED)[keyof typeof HOST_LAUNCH_NOT_STARTED];
+
 /** Translation key (`team` namespace) of a resume whose restored members did not come back. */
 const HOST_LAUNCH_MEMBERS_FAILED = 'launch.hostResume.membersFailed';
 
@@ -377,15 +387,12 @@ export function useHostTeamResume(input: {
         changed,
       });
       /** Resolves to the notice to keep in the dialog, or null when the team page took over. */
-      async function submit(): Promise<typeof HOST_LAUNCH_UNCONFIRMED | null> {
-        if (
-          plan !== 'resume' ||
-          !active ||
-          !active.current() ||
-          loading ||
-          busy.current === active.controller
-        )
-          return null;
+      async function submit(): Promise<HostLaunchClickNotice | null> {
+        // A click that cannot start says why; it never ends without a word.
+        if (plan !== 'resume' || !active || !active.current())
+          return HOST_LAUNCH_NOT_STARTED.changed;
+        if (loading || busy.current === active.controller)
+          return HOST_LAUNCH_NOT_STARTED.inProgress;
         const { controller, source } = active;
         busy.current = controller;
         setLoading(true);
@@ -402,7 +409,7 @@ export function useHostTeamResume(input: {
               next = await controller.read();
             }
             if (active.current()) setObservation({ ...active, source: next });
-            return null;
+            return HOST_LAUNCH_NOT_STARTED.changed;
           } finally {
             if (busy.current === controller) busy.current = null;
             if (active.current()) {
@@ -441,12 +448,14 @@ export function useHostTeamResume(input: {
           if (result.ready || result.accepted || result.failed) handOver();
           if (result.ready) await useStore.getState().refreshTeamData(input.teamName);
           unconfirmed = !result.ready && !result.accepted && !result.failed;
-          if (handedOver || !active.current()) return null;
+          if (handedOver) return null;
+          if (!active.current()) return HOST_LAUNCH_NOT_STARTED.changed;
           setObservation({ ...active, source: { ...source, restorations: result.restorations } });
           return HOST_LAUNCH_UNCONFIRMED;
         } catch (error) {
           unconfirmed = true;
-          if (handedOver || !active.current()) return null;
+          if (handedOver) return null;
+          if (!active.current()) return HOST_LAUNCH_NOT_STARTED.changed;
           if (error instanceof HostTeamResumeRefused && !controller.hasSubmitted())
             setRefusedScope(scope);
           throw error;

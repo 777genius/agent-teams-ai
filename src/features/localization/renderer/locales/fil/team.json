@@ -1645,7 +1645,9 @@
       "waitingEdited": "May miyembrong humihinto pa. Binago mo ang settings, kaya pagkahinto nito ay magsisimula ang team nang bago, nang wala ang dating usapan.",
       "waitingFresh": "May miyembrong humihinto pa. I-launch na, magsisimula nang bago ang team kapag huminto na ito.",
       "queuedFresh": "Hinihintay ang paghinto, saka magsisimula nang bago",
-      "queueDropped": "Walang nasimulan: nagbago ang launch mula sa pagpapatuloy ng usapan tungo sa bagong simula. Basahin ang tala sa itaas at i-launch ulit."
+      "queueDropped": "Walang nasimulan: nagbago ang launch mula sa pagpapatuloy ng usapan tungo sa bagong simula. Basahin ang tala sa itaas at i-launch ulit.",
+      "changed": "Walang nasimulan dahil nagbago ang estado ng paglulunsad. Basahin ang tala sa itaas at ilunsad ulit.",
+      "inProgress": "Kasalukuyan nang inilulunsad. Hintayin itong matapos o kanselahin."
     }
   },
   "teamImport": {

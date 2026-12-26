@@ -222,12 +222,12 @@ export async function runDesktopRuntimeSourceSelection(input: {
       await ui.observeInput();
       let statusAttempts = 0, statusAttemptOverflow = false, statusFailureCaptured = false, lastStatus: Row | null = null;
       let lastStatusOwner: App | undefined;
-      const poll = <T>(read: () => Promise<T>, accepts: (value: T) => boolean, label: string) =>
+      const poll = <T>(read: () => Promise<T>, accepts: (value: T) => boolean, label: string, budgetMs = 90_000) =>
         waitFor(async () => {
           current();
           try { const value = await read(); return accepts(value) ? { value } : null; }
           catch (error) { if (error instanceof SnapshotChanged) return null; throw error; }
-        }, label, 90_000).then(result => result.value, (error: unknown) => {
+        }, label, budgetMs).then(result => result.value, (error: unknown) => {
           // A timed-out gate keeps the last closed renderer status and install stage names (no data).
           phase.pollTimeoutObservation ??= { label, statusAttempts, statusAttemptOverflow, lastStatus };
           return app!.cdp.evaluate<unknown>('window.__agentTeamsOpenCodeInstallTrace ?? null').then(trace => { phase.installStageTrace = Array.isArray(trace) ? trace.slice(0, 64) : null; }, () => undefined).then(() => { throw error; });
@@ -700,9 +700,8 @@ export async function runDesktopRuntimeSourceSelection(input: {
           assert.ok(Number.isSafeInteger(beforeStatus.scopeRevision));
           await ui.click('[data-testid="opencode-v2-reinstall-confirm"]', 'one original healthy support Repair confirmation');
           await ui.waitRead("!document.querySelector('[data-testid=\"opencode-v2-reinstall-dialog\"]')", 'original Repair dialog closes');
-          await poll(() => app!.cdp.evaluate<boolean>('window.__agentTeamsDevStore.getState().openCodeRuntimeInstallInFlight===true'), inFlight => !inFlight, 'original Repair install settles');
           const completed = await poll(() => status('repair-completion'), value => value?.loading === false &&
-            value.scopeRevision === Number(beforeStatus.scopeRevision) + 1, 'original Repair status refresh completes');
+            value.scopeRevision === Number(beforeStatus.scopeRevision) + 1, 'original Repair operation completes', 180_000);
           assert.equal(completed?.state, 'ready'); assert.equal(completed?.sourceRevision, selectedB.selected.revision);
           assert.deepEqual(await sourceIndex(root), selectedB.index); assert.deepEqual(await support(selectedB.selected), beforeRepair);
           assert.equal(await fileDigest(selectedB.selected.candidate.nativeCli!.executable.path), digestB);

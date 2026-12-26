@@ -1645,7 +1645,9 @@
       "waitingEdited": "Bir üye hâlâ duruyor. Ayarları değiştirdiniz, bu yüzden durduktan sonra ekip önceki konuşma olmadan baştan başlayacak.",
       "waitingFresh": "Bir üye hâlâ duruyor. Şimdi başlatın, durur durmaz ekip baştan başlayacak.",
       "queuedFresh": "Durmasını bekleyip baştan başlayacağız",
-      "queueDropped": "Hiçbir şey başlatılmadı: başlatma, konuşmaya devam etmekten temiz bir başlangıca dönüştü. Yukarıdaki nota bakıp yeniden başlatın."
+      "queueDropped": "Hiçbir şey başlatılmadı: başlatma, konuşmaya devam etmekten temiz bir başlangıca dönüştü. Yukarıdaki nota bakıp yeniden başlatın.",
+      "changed": "Başlatma durumu değiştiği için hiçbir şey başlatılmadı. Yukarıdaki nota bakın ve yeniden başlatın.",
+      "inProgress": "Başlatma zaten sürüyor. Bitmesini bekleyin veya iptal edin."
     }
   },
   "teamImport": {
