@@ -2410,11 +2410,11 @@ describe('LaunchTeamDialog', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
-    const render = () =>
+    const render = (open = true) =>
       root.render(
         React.createElement(LaunchTeamDialog, {
           mode: 'launch',
-          open: true,
+          open,
           teamName: key,
           members: [],
           defaultProjectPath: '/tmp/project',
@@ -2425,6 +2425,7 @@ describe('LaunchTeamDialog', () => {
           onLaunch,
         })
       );
+    onClose.mockImplementation(() => render(false));
     try {
       await act(async () => {
         render();

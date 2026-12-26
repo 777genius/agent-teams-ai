@@ -991,7 +991,6 @@ describe('teamSlice actions', () => {
       store.getState().onProvisioningProgress(run('assembling'));
       expect(store.getState().currentProvisioningRunIdByTeam[team]).toBe('TEST-run');
       expect(store.getState().ignoredProvisioningRunIds).toEqual({ 'TEST-other': team });
-      hoisted.getProvisioningStatus.mockResolvedValueOnce(run('ready'));
       settle();
       await settled(store);
     });
