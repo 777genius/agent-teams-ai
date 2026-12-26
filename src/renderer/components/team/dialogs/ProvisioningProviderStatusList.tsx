@@ -98,7 +98,6 @@ export function getProvisioningProviderBackendSummary(
     : (provider.backend?.label ?? null);
 
   if (!baseSummary) {
-    // An unknown route is not an API-key route: show the bare provider name.
     return null;
   }
 
