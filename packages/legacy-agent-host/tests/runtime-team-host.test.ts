@@ -3422,14 +3422,15 @@ for (const mode of ['settings edit', 'Restart'] as const)
     assert.equal(outbox('TEST-discarded').phase, 'not_admitted');
   });
 
-test('an edited member restores from its checkpoint after Stop and a Host restart', async t => {
+for (const edit of [false, true])
+  test(`a member ${edit ? 'with a live model edit' : 'without one'} restores from its checkpoint after Stop and a Host restart`, async t => {
   const f = await liveMemberEditFixture(t, {}, true), { live } = f;
-  await f.restartBob('TEST-pre-restart');
+  await live.rpc('runtime.read', { memberId: 'alice-id' });
   const apply = async (id: string, payload: unknown) => {
     const captured = await f.capture(id, payload), result = await f.resume(id, payload, captured.captureDigest);
     assert.ok(result.ok && 'value' in result, JSON.stringify(result));
   };
-  await apply('TEST-bob-edit', f.edit(await f.roster(), { model: 'TEST-bob-next' }));
+  if (edit) await apply('TEST-bob-edit', f.edit(await f.roster(), { model: 'TEST-bob-next' }));
   const edited = (await f.launch()).members.find(row => row.memberId === 'bob-id')!;
   assert.equal(edited.attempt.status, 'ready');
   const generation = edited.binding!.generation;

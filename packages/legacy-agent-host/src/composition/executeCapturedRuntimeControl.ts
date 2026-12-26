@@ -669,6 +669,33 @@ export async function executeCapturedRuntimeControl(
 }
 
 /** Only this selected preparation may advance from absent pairs to its own published proof. */
+/**
+ * A live-roster member's Team view is rebuilt on every inventory read, so object identity cannot
+ * prove it is the same Team. Same owner, scope and published definition do.
+ */
+function sameRuntimeTeam(
+  entry: MemberEntry['team'],
+  team: MemberEntry['team'],
+  captured: { definition: unknown; capture: unknown; configurationRevision: unknown }
+): boolean {
+  return (
+    entry === team ||
+    (entry.owner === team.owner &&
+      managementValuesEqual(
+        {
+          definition: entry.definition,
+          capture: entry.capture,
+          configurationRevision: entry.configurationRevision,
+        },
+        {
+          definition: captured.definition,
+          capture: captured.capture,
+          configurationRevision: captured.configurationRevision,
+        }
+      ))
+  );
+}
+
 function captureRuntimePreparationContinuation(
   original: MemberEntry | RuntimeMemberObservation,
   assertAuthority: () => void
@@ -717,7 +744,7 @@ function captureRuntimePreparationContinuation(
       }
       const entry = prepared;
       if (
-        entry.team !== team ||
+        !sameRuntimeTeam(entry.team, team, captured) ||
         !managementValuesEqual(entry.binding, captured.binding) ||
         !managementValuesEqual(entry.delivery, captured.delivery) ||
         !managementValuesEqual(entry.config, captured.config) ||
