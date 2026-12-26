@@ -5,6 +5,7 @@ import {
 } from './prepareSessionOpen.js';
 import { normalizeRuntimeDelivery, findRuntimeInput, runtimeAdmission } from './runtimeDelivery.js';
 import { commitRuntimeInput } from './commitRuntimeInput.js';
+import { ConfirmedDispose } from './ConfirmedDispose.js';
 import { hasRuntimeMemberHandle, RuntimeOpenPreparation } from './RuntimeOpenPreparation.js';
 import { preparedInputProof, prepareRuntimeInput } from './inputPreparation.js';
 import { randomUUID } from 'node:crypto';
@@ -59,6 +60,7 @@ export class RuntimeOwner {
   private readonly controls = new Map<string, Set<Promise<unknown>>>();
   private readonly checkpoints: CheckpointCoordinator;
   private readonly opening: RuntimeOpenPreparation;
+  readonly confirmedDispose: ConfirmedDispose;
 
   sealPreparations(): void {
     this.opening.sealPreparations();
@@ -109,6 +111,7 @@ export class RuntimeOwner {
       this.authorize.bind(this),
       (binding) => this.drivers.has(this.key(binding))
     );
+    this.confirmedDispose = new ConfirmedDispose(this.activity, this.drivers, options);
     this.opening = new RuntimeOpenPreparation(
       { ...options, store: this.activity },
       this.checkpoints,
@@ -303,14 +306,12 @@ export class RuntimeOwner {
       ) {
         throw new RuntimeOwnerError('busy');
       }
-      // Without a Runtime receipt, the Team outbox retries same-ID admission on its next progress pass.
       if (this.opening.isPreparing(intent.binding))
         return { inputId: intent.inputId, outcome: 'not_admitted' };
       const input: RuntimeInput = {
         intent,
         fingerprint: deliveryFingerprint(intent),
         operationRef: randomUUID(),
-        // A gone native process never submits it.
         phase: observationEnded(record, this.options.hostIncarnation) ? 'not-sent' : 'admitted',
       };
       record.inputs.push(input);

@@ -85,6 +85,8 @@ export interface RuntimeSessionRecord {
   sessionRef?: string;
   control?: { inputId: string; operationRef: string; phase: 'pending' | 'unknown' };
   closeClaimed?: boolean;
+  /** Written only by a graceful dispose after the provider confirmed its end; never a release. */
+  cleanupConfirmed?: { hostIncarnation: string; bindingDigest: string };
   /** Explicit control intent observed while this exact member was healthy; never cleanup provenance. */
   explicitStop?: { commandId: string; bindingDigest: string };
   checkpoints?: CheckpointAttempt[];
@@ -94,7 +96,11 @@ export interface RuntimeSessionRecord {
   /** Persisted technical context boundaries, independent of derived event retention. */
   contextEpochs?: RuntimeContextEpoch[];
   /** The revision is recorded only when this Restore selected another one than its source. */
-  restoredFrom?: { reference: string; sourceBinding: RuntimeBinding; sourceConfigRevision?: string };
+  restoredFrom?: {
+    reference: string;
+    sourceBinding: RuntimeBinding;
+    sourceConfigRevision?: string;
+  };
   inputs: RuntimeInput[];
   interactions: RuntimeInteraction[];
   diagnostic?:

@@ -10,6 +10,7 @@ import {
   selectThenComparePairs,
 } from './runtimeControlAuthority.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { markConfirmedDispose, recoverConfirmedDispose } from './confirmedDisposeSteps.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
@@ -185,10 +186,18 @@ export function sealRuntimeEntries(
 ): void {
   let failure: { error: unknown } | undefined;
   for (const { launch } of launches) {
-    try { launch.seal(); } catch (error) { failure ??= { error }; }
+    try {
+      launch.seal();
+    } catch (error) {
+      failure ??= { error };
+    }
   }
   for (const entry of entries) {
-    try { entry.provider?.seal(); } catch (error) { failure ??= { error }; }
+    try {
+      entry.provider?.seal();
+    } catch (error) {
+      failure ??= { error };
+    }
   }
   if (failure) throw failure.error;
 }
@@ -199,8 +208,16 @@ export async function closeRuntimeAfterSeal(
   close: () => Promise<void>
 ): Promise<void> {
   let failure: { error: unknown } | undefined;
-  try { seal(); } catch (error) { failure = { error }; }
-  try { await close(); } catch (error) { failure ??= { error }; }
+  try {
+    seal();
+  } catch (error) {
+    failure = { error };
+  }
+  try {
+    await close();
+  } catch (error) {
+    failure ??= { error };
+  }
   if (failure) throw failure.error;
 }
 
@@ -266,7 +283,9 @@ export async function closeRuntimeEntries(options: {
       complete = false;
     }
     try {
-      if (!(await (openingCleanup.get(entry) ?? cleanup(entry)))) complete = false;
+      const confirmed = await (openingCleanup.get(entry) ?? cleanup(entry));
+      if (!confirmed) complete = false;
+      else if (openingCleanup.has(entry)) markConfirmedDispose(options.runtime, entry.binding);
     } catch {
       complete = false;
     }
@@ -474,6 +493,7 @@ export function createRuntimeLaunchOpeningPorts(
               }
             : assertAuthority;
       evidence.assertCurrent();
+      recoverConfirmedDispose(runtime, entry.binding, authority);
       return runtime.prepareSession(input, authority, evidence);
     },
     async open(memberId, assertAuthority, prepared) {
