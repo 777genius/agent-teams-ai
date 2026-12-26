@@ -62,6 +62,7 @@ export const claudeCodeCodexOpencodeTeam: GuideContent = {
       paragraphs: [
         'Agents do not need the same runtime to cooperate. A Claude Code lead can assign a task to an OpenCode builder, and a Codex reviewer can comment on the result. They use the same board and can send each other messages.',
         'You see one team rather than three tools. Open a task to find its owner, comments, logs and code changes, then approve it or ask for a fix.',
+        'A brief for a mixed team can look like this:',
       ],
       example:
         'Lead: split the settings page rewrite into small tasks. Builder: implement them one at a time and post the test result on each task. Reviewer: check every diff against its task and send back anything outside the scope.',

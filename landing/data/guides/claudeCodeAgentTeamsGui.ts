@@ -1,13 +1,13 @@
 import type { GuideContent } from '../guidePages';
 
 export const claudeCodeAgentTeamsGui: GuideContent = {
-  title: 'GUI for Claude Code Agent Teams | Agent Teams',
+  title: 'Desktop GUI for Teams of Claude Code Agents',
   description:
     'Run a team of Claude Code agents from a free desktop app. See tasks, messages, logs and diffs in one window on macOS, Windows and Linux.',
-  heading: 'A GUI for Claude Code agent teams',
+  heading: 'A desktop GUI for teams of Claude Code agents',
   intro: [
     'One Claude Code session in a terminal is easy to follow. Several agents working on the same project are not: you need to know who owns which task, who is waiting for an answer and what changed in the code.',
-    'Agent Teams is a free, open-source desktop app that puts that in a window. Claude Code still does the model work on your machine. The app adds the team around it: a lead, teammates with roles, a task board, messages, logs and code review.',
+    'Agent Teams is a free, open-source desktop app that puts that in a window. It is a separate project, not part of Claude Code: Claude Code still runs on your machine and talks to the model provider, and the app adds the team around it: a lead, teammates with roles, a task board, messages, logs and code review.',
   ],
   screenshot: 'screenshots/8.png',
   sections: [
@@ -33,7 +33,7 @@ export const claudeCodeAgentTeamsGui: GuideContent = {
           'Install the app and open the project folder you want agents to work in. A Git project is best, because diff review relies on Git.',
           'Let the app detect Claude Code. If you are not signed in yet, connect from the app or run "claude auth login" in a terminal.',
           'Create a team with a lead, a builder and a reviewer. Pick a Claude model for each member, or keep the default from your Claude Code settings.',
-          'Decide how much agents may do alone. Auto-approve for tools is on by default, so open the launch settings and turn it off if you want to approve tool requests yourself.',
+          'Decide how much agents may do alone. Auto-approve for tools is on by default, so open the launch settings and turn it off if you want to approve tool requests yourself, where the selected runtime supports that.',
           'Launch the team and tell the lead what you want done.',
         ],
       },

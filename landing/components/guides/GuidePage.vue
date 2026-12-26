@@ -21,17 +21,19 @@ const screenshot = screenshots.find((item) => item.path === guide.screenshot);
 const currentPath = route.path.replace(/\/+$/, '');
 const otherGuides = guidePages.filter((page) => page.path !== currentPath);
 
+const localePath = useLocalePath();
+
 usePageSeo(guide.title, guide.description, { englishOnly: true, faq: guide.faq });
 </script>
 
 <template>
   <v-container class="guide-page">
-    <article aria-labelledby="guide-title">
+    <article aria-labelledby="guide-title" lang="en" dir="ltr">
       <header>
         <h1 id="guide-title">{{ guide.heading }}</h1>
         <p v-for="text in guide.intro" :key="text" class="guide-page__intro">{{ text }}</p>
         <div class="guide-page__actions">
-          <NuxtLink class="guide-page__button" to="/download">Download for free</NuxtLink>
+          <NuxtLink class="guide-page__button" :to="localePath('/download')">Download for free</NuxtLink>
           <a :href="repoUrl" target="_blank" rel="noopener">View the source on GitHub</a>
         </div>
       </header>
@@ -90,7 +92,7 @@ usePageSeo(guide.title, guide.description, { englishOnly: true, faq: guide.faq }
           Agent Teams runs on macOS, Windows and Linux. You do not need an Agent Teams account, and
           you can start with a free model that needs no signup, API key or credit card.
         </p>
-        <NuxtLink class="guide-page__button" to="/download">Download Agent Teams</NuxtLink>
+        <NuxtLink class="guide-page__button" :to="localePath('/download')">Download Agent Teams</NuxtLink>
       </section>
 
       <div class="guide-page__more">

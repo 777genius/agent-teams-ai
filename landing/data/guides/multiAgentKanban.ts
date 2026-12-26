@@ -44,7 +44,7 @@ export const multiAgentKanban: GuideContent = {
       heading: 'What is inside a card',
       paragraphs: [
         'A task carries everything needed to understand it later: a description, an owner, comments, attachments, dependencies and a history of status changes. Task logs show the tool calls and messages for that one assignment, so you do not have to search a full session to learn why a file changed.',
-        'If a task touched code, its diff is attached too. You can accept the good hunks, reject the rest and ask for a fix.',
+        'When code changes are detected for a task, you can open their diff there. You can accept the good hunks, reject the rest and ask for a fix.',
       ],
       link: { label: 'Task-scoped code review', doc: 'guide/code-review' },
     },

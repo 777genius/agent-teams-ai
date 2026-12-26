@@ -149,7 +149,7 @@ for (const { path } of guidePages) {
   const types = structuredData(html).map((item) => item?.["@type"]).sort();
   assert.deepEqual(
     types,
-    ["FAQPage", "Organization", "SoftwareApplication", "WebPage", "WebSite"],
+    ["FAQPage", "Organization", "WebPage", "WebSite"],
     `${path}: wrong structured data`
   );
   assert(sitemap.includes(`<loc>${canonicalLandingUrl}${path}</loc>`), `${path}: missing from sitemap`);

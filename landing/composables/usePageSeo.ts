@@ -169,8 +169,8 @@ export const usePageSeo = (
       },
     ];
 
-    // Для главной, страницы скачивания и англоязычных гайдов добавим более "вкусную" разметку.
-    if (isHome || isDownload || options.englishOnly) {
+    // Для главной и страницы скачивания добавим более "вкусную" разметку.
+    if (isHome || isDownload) {
       jsonLd.push({
         '@context': 'https://schema.org',
         '@type': 'SoftwareApplication',
@@ -179,7 +179,7 @@ export const usePageSeo = (
         applicationCategory: 'BusinessApplication',
         operatingSystem: 'Windows, macOS, Linux',
         description: description.value,
-        url: options.englishOnly ? toSiteUrl('/') : canonicalUrl.value,
+        url: canonicalUrl.value,
         mainEntityOfPage: { '@id': webpageId },
         author: { '@id': organizationId },
         publisher: { '@id': organizationId },

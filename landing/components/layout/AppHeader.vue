@@ -29,15 +29,17 @@ const openMenuLabel = computed(() => (isRu.value ? 'Открыть меню' : '
 const closeMenuLabel = computed(() => (isRu.value ? 'Закрыть меню' : 'Close menu'));
 
 // Home sections do not exist on other pages, so their links have to lead back home.
+// The download page is the exception: it has its own download section.
 const sectionBase = computed(() => {
   const home = localePath('/');
   return route.path.replace(/\/+$/, '') === home.replace(/\/+$/, '') ? '' : router.resolve(home).href;
 });
+const downloadBase = computed(() => (/\/download\/?$/.test(route.path) ? '' : sectionBase.value));
 
 const navItems = computed(() => [
   { href: `${sectionBase.value}#screenshots`, label: t('nav.screenshots'), shortLabel: isRu.value ? 'Скрины' : 'Shots' },
   { href: docsHref.value, label: t('nav.docs'), shortLabel: isRu.value ? 'Док' : 'Docs' },
-  { href: `${sectionBase.value}#download`, label: t('nav.download'), shortLabel: isRu.value ? 'Скачать' : 'Get' },
+  { href: `${downloadBase.value}#download`, label: t('nav.download'), shortLabel: isRu.value ? 'Скачать' : 'Get' },
   { href: `${sectionBase.value}#comparison`, label: t('nav.comparison'), shortLabel: isRu.value ? 'Сравн.' : 'Compare' },
   { href: `${sectionBase.value}#pricing`, label: t('nav.pricing'), shortLabel: isRu.value ? 'Беспл.' : 'Free' },
   { href: `${sectionBase.value}#faq`, label: t('nav.faq'), shortLabel: 'FAQ' },
