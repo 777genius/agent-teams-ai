@@ -1647,7 +1647,9 @@
       "waitingEdited": "Mwanachama bado anasimama. Ulibadilisha mipangilio, kwa hivyo akisimama timu itaanza upya bila mazungumzo ya awali.",
       "waitingFresh": "Mwanachama bado anasimama. Zindua sasa, timu itaanza upya mara tu atakaposimama.",
       "queuedFresh": "Tunasubiri kusimama, kisha tunaanza upya",
-      "queueDropped": "Hakuna kilichoanza: uzinduzi umebadilika kutoka kuendeleza mazungumzo hadi kuanza upya. Soma maelezo hapo juu kisha zindua tena."
+      "queueDropped": "Hakuna kilichoanza: uzinduzi umebadilika kutoka kuendeleza mazungumzo hadi kuanza upya. Soma maelezo hapo juu kisha zindua tena.",
+      "changed": "Hakuna kilichoanzishwa kwa sababu hali ya uzinduzi imebadilika. Angalia dokezo hapo juu na uzindue tena.",
+      "inProgress": "Uzinduzi tayari unaendelea. Subiri ukamilike au ughairi."
     }
   },
   "teamImport": {

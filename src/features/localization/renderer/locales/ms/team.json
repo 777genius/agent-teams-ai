@@ -1645,7 +1645,9 @@
       "waitingEdited": "Seorang ahli masih sedang berhenti. Anda menukar tetapan, jadi selepas berhenti pasukan akan bermula semula tanpa perbualan sebelumnya.",
       "waitingFresh": "Seorang ahli masih sedang berhenti. Lancarkan sekarang, pasukan akan bermula semula sebaik ia berhenti.",
       "queuedFresh": "Menunggu berhenti, kemudian mula semula",
-      "queueDropped": "Tiada apa dimulakan: pelancaran bertukar daripada menyambung perbualan kepada permulaan baharu. Baca nota di atas dan lancarkan semula."
+      "queueDropped": "Tiada apa dimulakan: pelancaran bertukar daripada menyambung perbualan kepada permulaan baharu. Baca nota di atas dan lancarkan semula.",
+      "changed": "Tiada apa-apa dimulakan kerana keadaan pelancaran berubah. Semak nota di atas dan lancarkan semula.",
+      "inProgress": "Pelancaran sudah berjalan. Tunggu sehingga selesai atau batalkannya."
     }
   },
   "teamImport": {
