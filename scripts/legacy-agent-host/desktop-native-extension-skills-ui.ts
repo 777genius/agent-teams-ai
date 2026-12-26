@@ -38,13 +38,17 @@ export async function prepareDesktopNativeExtensionSkillsUi(
   const centeredHit = (candidates: string) => '(() => {const rows=' + candidates + ';' +
     'if(rows.length!==1)return null;const e=rows[0],r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);' +
     'return r.width>0&&r.height>0&&hit&&(e===hit||e.contains(hit))?{x,y}:null;})()';
-  await ui.click('button[aria-label="More actions"]', 'open existing More menu for project search');
-  await ui.clickExpression(centeredHit(
-    '[...document.querySelectorAll(\'button\')].filter(e=>e.querySelector(\':scope > span.flex-1\')?.textContent.trim()==="Search")'),
-    'open original project search');
-  await ui.clickExpression(centeredHit(
-    '[...document.querySelectorAll(\'[role="presentation"] button\')].filter(e=>e.querySelector(\'.truncate.text-sm\')?.textContent.trim()==="workspace")'),
-    'select the original workspace project');
+  // The team tab may already carry the workspace project (the palette then scopes to it and lists no
+  // projects); only an unselected project needs the original project search.
+  if (!await cdp.evaluate('Boolean(window.__agentTeamsDevStore?.getState().selectedProjectId)')) {
+    await ui.click('button[aria-label="More actions"]', 'open existing More menu for project search');
+    await ui.clickExpression(centeredHit(
+      '[...document.querySelectorAll(\'button\')].filter(e=>e.querySelector(\':scope > span.flex-1\')?.textContent.trim()==="Search")'),
+      'open original project search');
+    await ui.clickExpression(centeredHit(
+      '[...document.querySelectorAll(\'[role="presentation"] button\')].filter(e=>e.querySelector(\'.truncate.text-sm\')?.textContent.trim()==="workspace")'),
+      'select the original workspace project');
+  }
   await ui.waitRead('Boolean(window.__agentTeamsDevStore?.getState().selectedProjectId)', 'workspace project is selected');
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
