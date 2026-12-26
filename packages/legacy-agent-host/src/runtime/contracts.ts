@@ -85,6 +85,8 @@ export interface RuntimeSessionRecord {
   sessionRef?: string;
   control?: { inputId: string; operationRef: string; phase: 'pending' | 'unknown' };
   closeClaimed?: boolean;
+  /** Written only by a graceful dispose after the provider confirmed its end; never a release. */
+  cleanupConfirmed?: { hostIncarnation: string; bindingDigest: string };
   /** Explicit control intent observed while this exact member was healthy; never cleanup provenance. */
   explicitStop?: { commandId: string; bindingDigest: string };
   checkpoints?: CheckpointAttempt[];

@@ -6565,6 +6565,61 @@ for (const outcome of ['late-driver', 'unknown-driver', 'factory-rejection'] as 
   });
 }
 
+test('a Host closed during a pending open leaves it for the next Host start to release', { timeout: 180000 }, async (t) => {
+  const entered = deferred<void>();
+  const opening = deferred<Awaited<ReturnType<DriverFactory['open']>>>();
+  const f = await fixture(t, {
+    open: opening.promise.then(() => {
+      throw new Error('TEST native transport closed during open');
+    }),
+    disposeTimeoutMs: 180000,
+    onProvider: () => entered.resolve(),
+    onCleanup: () => opening.resolve({ driver: f.session(), capabilities: ['session.conversation'] }),
+  });
+  f.send('runtime.open', { commandId: 'quit-open', binding: f.binding, payload: { memberId: 'alice-id' } });
+  await entered.promise;
+  await tick();
+  const store = new FileRuntimeStore(f.root);
+  await f.restart('failed', () => {
+    const held = store.fenced(f.runtimeBinding, (tx) => tx.get());
+    assert.equal(held?.phase, 'held', 'the closing Host cannot release its own open');
+    assert.ok(held?.cleanupConfirmed);
+  });
+  assert.equal((await f.rpc('team.snapshot', {}) as { ok: boolean }).ok, true);
+  const released = store.fenced(f.runtimeBinding, (tx) => tx.get());
+  assert.equal(released?.phase, 'closed');
+  assert.equal(released?.custody, 'released');
+  assert.ok(released?.cleanupConfirmed);
+});
+
+test('after Host quit during a launch open the next Host reports a stopped member, not unknown custody', { timeout: 180000 }, async (t) => {
+  const settleLaunch = observeLaunchPreparations(t);
+  const entered = deferred<void>();
+  const opening = deferred<Awaited<ReturnType<DriverFactory['open']>>>();
+  const f = await fixture(t, {
+    open: opening.promise.then(() => {
+      throw new Error('TEST native transport closed during open');
+    }),
+    disposeTimeoutMs: 180000,
+    onProvider: () => entered.resolve(),
+    onCleanup: () => opening.resolve({ driver: f.session(), capabilities: ['session.conversation'] }),
+  });
+  const launch = await prepareInitialLaunch(f);
+  const started = await f.rpc('team.launch.start', {
+    launchId: launch.launch.launchId, rosterRevision: launch.launch.rosterRevision,
+  }, { commandId: 'TEST-quit-launch' }) as { ok: boolean };
+  assert.equal(started.ok, true);
+  await entered.promise;
+  await f.restart('failed');
+  await settleLaunch();
+  const read = await f.rpc('team.launch.read', { launchId: launch.launch.launchId }) as {
+    ok: boolean; value: { members: { memberId: string; attempt: { status: string; reason?: string } }[] };
+  };
+  assert.equal(read.ok, true);
+  const alice = read.value.members.find((member) => member.memberId === 'alice-id')!.attempt;
+  assert.deepEqual([alice.status, alice.reason], ['failed', 'stopped'], 'no unknown custody remains');
+});
+
 for (const transition of ['stop', 'reconcile'] as const) {
   test(`pending provider cleanup survives ${transition} before dispose`, { timeout: 180000 }, async (t) => {
     const entered = deferred<void>();

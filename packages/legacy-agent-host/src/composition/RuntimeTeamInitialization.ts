@@ -75,6 +75,7 @@ export class RuntimeTeamInitialization {
       entries: Map<string, MemberEntry>;
       install(team: HostedTeam, entries: MemberEntry[]): void;
       assertCurrent(): void;
+      recoverStopped?(): void;
       prepareSources?(): Promise<void>;
     }
   ) {
@@ -135,6 +136,7 @@ export class RuntimeTeamInitialization {
     this.assertOriginal();
     if (this.complete) return;
     if (!this.prepared) throw new RuntimeOwnerError('hold');
+    this.options.recoverStopped?.();
     this.options.captures.restore();
     this.assertOriginal();
     this.complete = true;

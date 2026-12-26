@@ -303,8 +303,9 @@ export class RuntimeOwner {
           queued.reduce((bytes, input) => bytes + Buffer.byteLength(input.intent.content), 0) +
             Buffer.byteLength(intent.content) >
             this.maxQueuedBytes)
-      )
+      ) {
         throw new RuntimeOwnerError('busy');
+      }
       // Without a Runtime receipt, the Team outbox retries same-ID admission on its next progress pass.
       if (this.opening.isPreparing(intent.binding))
         return { inputId: intent.inputId, outcome: 'not_admitted' };
@@ -391,8 +392,9 @@ export class RuntimeOwner {
         record.control ||
         record.checkpoints?.some((attempt) => attempt.status === 'capturing') ||
         record.inputs.some(active)
-      )
+      ) {
         throw new RuntimeOwnerError('hold');
+      }
       const input = record.inputs.find((item) => item.phase === 'admitted');
       if (!input) return { record, driver, input: undefined };
       if (!this.options.canDispatch?.(binding, input.intent)) throw new RuntimeOwnerError('hold');

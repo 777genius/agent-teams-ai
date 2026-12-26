@@ -133,6 +133,14 @@ function validate(record: RuntimeSessionRecord): void {
     invalid();
   validateConversationMarker(record);
   if (record.closeClaimed !== undefined && typeof record.closeClaimed !== 'boolean') invalid();
+  if (record.cleanupConfirmed !== undefined && (
+    !record.cleanupConfirmed || typeof record.cleanupConfirmed !== 'object' ||
+    Object.keys(record.cleanupConfirmed).some(key => !['hostIncarnation', 'bindingDigest'].includes(key)) ||
+    typeof record.cleanupConfirmed.hostIncarnation !== 'string' || !record.cleanupConfirmed.hostIncarnation ||
+    record.cleanupConfirmed.hostIncarnation !== record.hostIncarnation ||
+    record.cleanupConfirmed.bindingDigest !== runtimeDigest(record.binding) ||
+    !['held', 'closed'].includes(record.phase)
+  )) invalid();
   if (record.explicitStop !== undefined && (
     !record.explicitStop || typeof record.explicitStop !== 'object' ||
     Object.keys(record.explicitStop).some(key => !['commandId', 'bindingDigest'].includes(key)) ||
