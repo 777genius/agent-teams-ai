@@ -58,7 +58,8 @@ export function projectResumePreparation(value: unknown): BackendResumePreparati
       if (
         typeof item.requested !== 'boolean' ||
         (item.refused !== undefined &&
-          (!item.requested || !['invalid', 'conflict', 'hold', 'stopped'].includes(String(item.refused))))
+          (!item.requested ||
+            !['invalid', 'conflict', 'hold', 'stopped'].includes(String(item.refused))))
       )
         throw new Error('Invalid Resume state');
       return {
