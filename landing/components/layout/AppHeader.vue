@@ -5,6 +5,8 @@ import { buildDocsHref } from '~/utils/docsUrl';
 const { t, locale } = useI18n();
 const route = useRoute();
 const { repoUrl } = useGithubRepo();
+const localePath = useLocalePath();
+const router = useRouter();
 const runtimeConfig = useRuntimeConfig();
 const { baseURL } = runtimeConfig.app;
 const menuOpen = ref(false);
@@ -26,13 +28,19 @@ const isRu = computed(() => locale.value === 'ru');
 const openMenuLabel = computed(() => (isRu.value ? 'Открыть меню' : 'Open menu'));
 const closeMenuLabel = computed(() => (isRu.value ? 'Закрыть меню' : 'Close menu'));
 
+// Home sections do not exist on other pages, so their links have to lead back home.
+const sectionBase = computed(() => {
+  const home = localePath('/');
+  return route.path.replace(/\/+$/, '') === home.replace(/\/+$/, '') ? '' : router.resolve(home).href;
+});
+
 const navItems = computed(() => [
-  { href: '#screenshots', label: t('nav.screenshots'), shortLabel: isRu.value ? 'Скрины' : 'Shots' },
+  { href: `${sectionBase.value}#screenshots`, label: t('nav.screenshots'), shortLabel: isRu.value ? 'Скрины' : 'Shots' },
   { href: docsHref.value, label: t('nav.docs'), shortLabel: isRu.value ? 'Док' : 'Docs' },
-  { href: '#download', label: t('nav.download'), shortLabel: isRu.value ? 'Скачать' : 'Get' },
-  { href: '#comparison', label: t('nav.comparison'), shortLabel: isRu.value ? 'Сравн.' : 'Compare' },
-  { href: '#pricing', label: t('nav.pricing'), shortLabel: isRu.value ? 'Беспл.' : 'Free' },
-  { href: '#faq', label: t('nav.faq'), shortLabel: 'FAQ' },
+  { href: `${sectionBase.value}#download`, label: t('nav.download'), shortLabel: isRu.value ? 'Скачать' : 'Get' },
+  { href: `${sectionBase.value}#comparison`, label: t('nav.comparison'), shortLabel: isRu.value ? 'Сравн.' : 'Compare' },
+  { href: `${sectionBase.value}#pricing`, label: t('nav.pricing'), shortLabel: isRu.value ? 'Беспл.' : 'Free' },
+  { href: `${sectionBase.value}#faq`, label: t('nav.faq'), shortLabel: 'FAQ' },
 ]);
 
 const activeNavIndex = ref(-1);
