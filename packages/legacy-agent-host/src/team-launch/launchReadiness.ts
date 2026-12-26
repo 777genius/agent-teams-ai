@@ -419,8 +419,11 @@ export function consumeLaunchReadiness(record: TeamLaunchRecord, consumerId: str
     row.consumerId === consumerId ? { ...row, disposition: 'consumed' as const } : row) } };
 }
 
-export function retireLaunchReadiness(record: TeamLaunchRecord, memberId?: string): TeamLaunchRecord {
+/** A named generation retires only while it is still the member's: a late Stop cannot reach a newer one. */
+export function retireLaunchReadiness(record: TeamLaunchRecord, memberId?: string, generation?: string): TeamLaunchRecord {
   if (!record.readiness) return record;
+  if (generation !== undefined &&
+      record.definition.members.find(row => row.memberId === memberId)?.binding?.generation !== generation) return record;
   return { ...record, readiness: { ...record.readiness,
     ...(record.readiness.capture ? { capture: { ...record.readiness.capture,
       ...(memberId === undefined ? { phase: 'retired' as const } : {

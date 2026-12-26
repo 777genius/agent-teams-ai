@@ -116,6 +116,11 @@ function isSettledRestoration(
   );
 }
 
+/** The owner closed this row because the member was stopped, not because it refused to restore. */
+function isStopClosed(member: ResumePreparationMember): boolean {
+  return member.refused === 'stopped';
+}
+
 function isSettledMember(
   member: ResumePreparationMember,
   rows: BackendLaunchRestorations,
@@ -547,6 +552,15 @@ export function createHostTeamResume(input: {
     const observed = await query(source);
     const { launch } = source.configuration;
     const pending = pendingHostResume(observed, launch);
+    // A map a Stop closed (any row) is never continued: the click prepares anew.
+    if (
+      intent &&
+      observed.preparations.some(
+        (row) =>
+          row.resumeId === intent!.resumeId && row.members.some((member) => isStopClosed(member))
+      )
+    )
+      intent = undefined;
     // A requested command alone is not an acknowledged restore. Keep its whole
     // prepared map query-only until the original owner positively observes it.
     if (
@@ -604,11 +618,14 @@ export function createHostTeamResume(input: {
           reference,
         };
       });
+      const attempt = observed.preparations.filter((row) => row.members.some(isStopClosed)).length;
       const resumeId = `resume-${await digest([
         source.handle.handleId,
         source.configuration.launch.launchId,
         source.configuration.launch.rosterRevision,
         savedSignature(source.savedRequest),
+        // A Stop closes a map, so the next click prepares a fresh one; any other refusal keeps its id.
+        ...(attempt ? [attempt] : []),
         choices,
       ])}`;
       // The owner already refused exactly this map; preparing it again could only repeat that.

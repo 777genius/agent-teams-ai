@@ -51,7 +51,12 @@ import type {
   LaunchReadinessCaptureAdmission,
   LiveReadinessCapture,
 } from './launchReadiness.js';
-import { prepareResume, requestResumeMember, refuseResumeMember } from './launchResume.js';
+import {
+  prepareResume,
+  requestResumeMember,
+  refuseResumeMember,
+  closeResumeOnStop,
+} from './launchResume.js';
 import type {
   ResumeJournal,
   ResumePreparation,
@@ -374,8 +379,10 @@ export class TeamLaunchOwner {
     if (this.sealed) throw new TeamLaunchError('hold', 'sealed');
     this.options.store.fenced(() => this.write(consumeLaunchReadiness(this.load(), consumerId)));
   }
-  retireModelReadiness(memberId?: string): void {
-    this.options.store.fenced(() => this.write(retireLaunchReadiness(this.load(), memberId)));
+  retireModelReadiness(memberId?: string, generation?: string): void {
+    this.options.store.fenced(() =>
+      this.write(retireLaunchReadiness(this.load(), memberId, generation))
+    );
   }
   start(
     commandId: string,
@@ -507,6 +514,9 @@ export class TeamLaunchOwner {
   }
   refuseResumeMember(input: ResumeRefusal, prove: () => boolean): void {
     refuseResumeMember(this.resumeJournal(), input.resumeId, input.commandId, input.code, prove);
+  }
+  closeResumeOnStop(memberId: string, sourceGeneration: string, stopCommandId?: string): void {
+    closeResumeOnStop(this.resumeJournal(), memberId, sourceGeneration, stopCommandId);
   }
   private resumeJournal(): ResumeJournal {
     return {

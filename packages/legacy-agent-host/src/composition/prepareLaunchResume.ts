@@ -81,3 +81,34 @@ export function settleLaunchResumeRefusal(
     /* Failure to prove/persist refusal retains the original requested HOLD. */
   }
 }
+
+/**
+ * Stop abandons the member's preparation, retires its model readiness when asked and closes the
+ * prepared Resume it belongs to before its first await. Each of these writes the launch journal
+ * and none may cancel the physical Stop: the process is stopped first and the caller then
+ * rethrows the first returned error, so the Stop is never acknowledged.
+ */
+export function closeLaunchResumeOnStop(
+  launch:
+    | Pick<TeamLaunchOwner, 'abandonPreparation' | 'closeResumeOnStop' | 'retireModelReadiness'>
+    | undefined,
+  binding: { memberId: string; generation: string },
+  stopCommandId: string | undefined,
+  retireReadiness: boolean
+): () => void {
+  let failure: { error: unknown } | undefined;
+  const run = (step: () => void) => {
+    try {
+      step();
+    } catch (error) {
+      failure ??= { error };
+    }
+  };
+  run(() => launch?.abandonPreparation(binding.memberId));
+  run(() => launch?.closeResumeOnStop(binding.memberId, binding.generation, stopCommandId));
+  if (retireReadiness)
+    run(() => launch?.retireModelReadiness(binding.memberId, binding.generation));
+  return () => {
+    if (failure) throw failure.error;
+  };
+}

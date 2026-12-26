@@ -18,7 +18,10 @@ export function projectLaunchRestorations(record: TeamLaunchRecord) {
     launchId: record.definition.launchId,
     rosterRevision: record.definition.rosterRevision,
     preparations: (record.resumePreparations ?? []).map(
-      ({ fingerprint: _fingerprint, ...group }) => group
+      ({ fingerprint: _fingerprint, members, ...group }) => ({
+        ...group,
+        members: members.map(({ stopCommandId: _stop, ...member }) => member),
+      })
     ),
     restorations: (record.restorations ?? []).map(({ commandId, member }) => ({
       commandId,

@@ -3217,10 +3217,11 @@ test('NDJSON roster replacement refuses live allocation, then saves only after c
 
 /** A live Anthropic lead (alice) with one edited member (bob); `failing` models never become ready. */
 async function liveMemberEditFixture(t: TestContext, failing: Record<string, CloseReceipt['cleanup']> = {},
-  history = false) {
+  history = false, onCleanup?: () => void | Promise<void>) {
   const live: Awaited<ReturnType<typeof fixture>> = await fixture(t, {
     independentProviders: true,
     ...(history ? { checkpointHistory: true } : {}),
+    ...(onCleanup ? { onCleanup } : {}),
     onOpen(context) {
       const cleanup = failing[context.profile.model];
       if (!cleanup) return;
@@ -5638,7 +5639,7 @@ async function fixture(
     onCheckpointSource?(context: MemberProviderContext): void;
     onProvider?(context: MemberProviderContext): void;
     onOpen?(context: MemberProviderContext): void | Promise<void>;
-    onCleanup?(): void;
+    onCleanup?(): void | Promise<void>;
     disposeTimeoutMs?: number;
   } = {}
 ) {
@@ -5764,7 +5765,7 @@ async function fixture(
         },
         cleanup: async () => {
           cleanupCalls++;
-          options.onCleanup?.();
+          await options.onCleanup?.();
           return !options.unknownCleanup;
         },
       };
@@ -10382,3 +10383,65 @@ for (const history of [false, true] as const)
     const native = (generation: number) => `TEST-native-${generation}`;
     assert.deepEqual(proofs, history ? [undefined, undefined] : [[native(1)], [native(2), native(1)]]);
   });
+
+test('a Stop between a requested restore and its selection leaves the member stopped and the next Launch prepares anew', async (t) => {
+  let gate: (() => void) | undefined, hold: Promise<void> | undefined, entered: (() => void) | undefined;
+  const reached = new Promise<void>((resolve) => { entered = resolve; });
+  const f = await liveMemberEditFixture(t, {}, true, () => { // Only the restore's own cleanup waits.
+    if (!hold) return undefined;
+    const waiting = hold; hold = undefined; entered?.();
+    return waiting;
+  });
+  const { live } = f, members = ['alice-id', 'bob-id'];
+  const scope = await f.launch();
+  const generations: Record<string, string> = {}, references: Record<string, string> = {};
+  for (const memberId of members) {
+    generations[memberId] = scope.members.find((row) => row.memberId === memberId)!.binding!.generation;
+    const cp = await live.rpc('runtime.checkpoint', { memberId, expectedGeneration: generations[memberId],
+      checkpointId: `TEST-race-cp-${memberId}` }) as { ok: boolean; value: { reference: string } };
+    assert.equal(cp.ok, true, JSON.stringify(cp));
+    references[memberId] = cp.value.reference;
+    const stopped = await live.rpc('runtime.stop', { memberId, expectedGeneration: generations[memberId] }) as { ok: boolean };
+    assert.equal(stopped.ok, true, JSON.stringify(stopped));
+  }
+  const prepare = async (resumeId: string) => live.rpc('team.launch.resume.prepare', { launchId: scope.launchId,
+    rosterRevision: scope.rosterRevision, resumeId,
+    members: members.map((memberId) => ({ memberId, sourceGeneration: generations[memberId], reference: references[memberId],
+      commandId: `TEST-restore-${resumeId}-${memberId}` })) },
+    { commandId: `TEST-prepare-${resumeId}` }) as Promise<{ ok: boolean }>;
+  const restore = (resumeId: string, memberId: string) => live.rpc('runtime.restore', { memberId, reference: references[memberId],
+    expectedGeneration: generations[memberId], resumeId }, { commandId: `TEST-restore-${resumeId}-${memberId}` }) as
+    Promise<{ ok: boolean; value: { generation: string } }>;
+  const refusals = async () => ((await live.rpc('team.launch.restorations.read', { launchId: scope.launchId }) as { value: {
+    preparations: { members: { refused?: string }[] }[]; restorations: unknown[] } }).value);
+  const first = await prepare('TEST-resume-0');
+  assert.equal(first.ok, true, JSON.stringify(first));
+  hold = new Promise<void>((resolve) => { gate = resolve; });
+  const opensBefore = live.opens();
+  const racing = restore('TEST-resume-0', 'alice-id');
+  await reached; // Requested is durable; selection has not happened.
+  const stop = await live.rpc('runtime.stop', { memberId: 'alice-id', expectedGeneration: generations['alice-id'] },
+    { commandId: 'TEST-race-stop' }) as { ok: boolean };
+  assert.equal(stop.ok, true, JSON.stringify(stop));
+  gate!();
+  const refused = await racing;
+  assert.equal(refused.ok, false, JSON.stringify(refused));
+  const bobLate = await restore('TEST-resume-0', 'bob-id');
+  assert.equal(bobLate.ok, false, 'the unrequested sibling of a stopped map is closed too');
+  assert.equal(live.opens(), opensBefore, 'a stopped restore never starts a member');
+  const ledger = await refusals();
+  assert.deepEqual(ledger.preparations.map((row) => row.members.map((member) => member.refused)), [['stopped', 'stopped']]);
+  assert.equal(ledger.restorations.length, 0);
+  // The next click prepares a fresh map and restores from the same checkpoints.
+  const second = await prepare('TEST-resume-1');
+  assert.equal(second.ok, true, JSON.stringify(second));
+  for (const memberId of members) {
+    const again = await restore('TEST-resume-1', memberId);
+    assert.equal(again.ok, true, JSON.stringify(again));
+    assert.notEqual(again.value.generation, generations[memberId]);
+  }
+  // A late replay of the old Stop closes nothing of the new attempt.
+  await live.rpc('runtime.stop', { memberId: 'alice-id', expectedGeneration: generations['alice-id'] }, { commandId: 'TEST-race-stop' });
+  assert.deepEqual((await refusals()).preparations.map((row) => row.members.map((member) => member.refused)),
+    [['stopped', 'stopped'], [undefined, undefined]]);
+});

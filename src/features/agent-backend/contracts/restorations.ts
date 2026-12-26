@@ -15,7 +15,7 @@ export interface BackendResumePreparation {
   rosterRevision: string;
   members: (BackendResumeChoice & {
     requested: boolean;
-    refused?: 'invalid' | 'conflict' | 'hold';
+    refused?: 'invalid' | 'conflict' | 'hold' | 'stopped';
   })[];
 }
 

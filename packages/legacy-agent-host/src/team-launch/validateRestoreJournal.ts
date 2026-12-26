@@ -202,6 +202,9 @@ export function publishRestoreSelection(options: {
     }
     if (memberActionBlocksSelection(record, next.memberId))
       throw new TeamLaunchError('hold', 'member-action-unresolved');
+    // A Stop that closed this request after it was written: nothing may be selected or started.
+    if (record.resumePreparations?.some(group => group.members.some(row => row.commandId === input.commandId && row.refused)))
+      throw new TeamLaunchError('hold', 'restore-stopped');
     const source = record.definition.members.find(item => item.memberId === next.memberId);
     const member = record.members.find(item => item.memberId === next.memberId);
     if (
