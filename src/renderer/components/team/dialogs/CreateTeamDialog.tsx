@@ -1955,7 +1955,7 @@ export const CreateTeamDialog = ({
       !hostVerifiedSelection) ||
     (launchTeam && runtimeSelectionUnresolved) ||
     (launchAuthorityBlocked && !launchPreflightCanResolveBlockers && !canSkipPreflight()) ||
-    (launchTeam && teammateRuntimeCompatibility.blocksSubmission) ||
+    teammateRuntimeCompatibility.blocksSubmission ||
     (launchTeam && worktreeGitBlocksSubmission) ||
     (launchTeam && customProjectFolder.blocksSubmit);
   const internalArgs = useMemo(() => {
@@ -2206,7 +2206,7 @@ export const CreateTeamDialog = ({
       setLocalError(effectivePrepare.message ?? t('launch.prepare.failed'));
       return;
     }
-    if (launchTeam && teammateRuntimeCompatibility.blocksSubmission) {
+    if (teammateRuntimeCompatibility.blocksSubmission) {
       setLocalError(teammateRuntimeCompatibility.message);
       return;
     }
@@ -2482,7 +2482,7 @@ export const CreateTeamDialog = ({
       !runtimeSelectionUnresolved &&
       !!modelValidationError &&
       !hostVerifiedSelection) ||
-    (launchTeam && teammateRuntimeCompatibility.blocksSubmission) ||
+    teammateRuntimeCompatibility.blocksSubmission ||
     (launchTeam && worktreeGitBlocksSubmission) ||
     (launchTeam && customProjectFolder.blocksSubmit) ||
     prepareBlocksCreate;
