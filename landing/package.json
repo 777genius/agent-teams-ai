@@ -25,8 +25,8 @@
   },
   "dependencies": {
     "@firecms/neat": "^0.8.0",
-    "@fontsource-variable/inter": "^6.0.0",
-    "@fontsource-variable/jetbrains-mono": "^6.0.0",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@mdi/js": "^7.4.47",
     "@mux/mux-video": "^0.31.0",
     "@nuxtjs/i18n": "^9.5.6",
