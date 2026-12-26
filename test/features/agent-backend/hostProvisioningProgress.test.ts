@@ -493,7 +493,7 @@ describe('existing Host provisioning status API', () => {
     f.configuration.launch.expected = 2;
     expect((await f.teams.getProvisioningStatus(selectedRun)).state).toBe('disconnected');
   });
-  it('keeps a partial Stop run active so a later member failure is not discarded', async () => {
+  it('ends a partial Stop run, and still reports a later member failure', async () => {
     const f = fixture();
     const first = f.configuration.launch.members[0]!;
     const second = {
@@ -525,7 +525,7 @@ describe('existing Host provisioning status API', () => {
     f.configuration.launch.expected = 2;
     f.configuration.launch.status = 'partial';
     f.configuration.launch.ready = 1;
-    expect((await f.teams.getProvisioningStatus(selectedRun)).state).toBe('assembling');
+    expect((await f.teams.getProvisioningStatus(selectedRun)).state).toBe('disconnected');
 
     f.configuration.launch.members[1] = {
       ...second,

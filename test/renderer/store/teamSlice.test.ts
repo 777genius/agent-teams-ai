@@ -1010,7 +1010,6 @@ describe('teamSlice actions', () => {
       const store = createSliceStore(true);
       const settle = store.getState().beginHostResume(team, 'TEST-run');
       store.getState().onProvisioningProgress(run('disconnected'));
-      hoisted.getProvisioningStatus.mockResolvedValueOnce(run('disconnected'));
       settle(0, { error: 'TEST members failed', failed: true });
       await settled(store);
       expect(store.getState().provisioningRuns['TEST-run']).toMatchObject({

@@ -83,6 +83,10 @@ describe('a retried Host run that keeps its id', () => {
       false
     );
     expect(shouldIgnoreProgressRegression(progress('failed', 5), progress('ready', 6))).toBe(false);
+    // A member may fail after others were stopped.
+    expect(shouldIgnoreProgressRegression(progress('disconnected', 5), progress('failed', 6))).toBe(
+      false
+    );
   });
 
   it('never lets older or equal progress replace a failure, nor a failure replace ready', () => {
