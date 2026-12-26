@@ -256,7 +256,11 @@ export function createHostTeamResume(input: {
       throw new Error('Saved team state status unavailable. No new launch was submitted.');
     return result.value;
   }
-  async function progress(source: HostTeamResumeSource, restorations: BackendLaunchRestorations) {
+  async function progress(
+    source: HostTeamResumeSource,
+    restorations: BackendLaunchRestorations,
+    halted = false
+  ) {
     const launch = await readLaunch(source.handle, source.configuration.launch.launchId);
     const preparation = originalPreparation(source, restorations);
     const ready = Boolean(
@@ -289,31 +293,34 @@ export function createHostTeamResume(input: {
         )
       )
     );
-    const failed = Boolean(
-      preparation &&
-      source.members.some((member) =>
-        restorations.restorations.some(
-          (row) =>
-            row.memberId === member.memberId &&
-            row.current &&
-            preparation.members.some(
-              (choice) =>
-                choice.requested &&
-                !choice.refused &&
-                choice.memberId === row.memberId &&
-                choice.commandId === row.commandId &&
-                choice.reference === row.reference &&
-                choice.sourceGeneration === row.sourceGeneration
-            ) &&
-            launch.members.some(
-              (selected) =>
-                selected.memberId === row.memberId &&
-                selected.generation === row.selectedGeneration &&
-                selected.status === 'failed'
-            )
+    // A teammate whose restore was never dispatched keeps the whole resume from finishing.
+    const failed =
+      halted ||
+      Boolean(
+        preparation &&
+        source.members.some((member) =>
+          restorations.restorations.some(
+            (row) =>
+              row.memberId === member.memberId &&
+              row.current &&
+              preparation.members.some(
+                (choice) =>
+                  choice.requested &&
+                  !choice.refused &&
+                  choice.memberId === row.memberId &&
+                  choice.commandId === row.commandId &&
+                  choice.reference === row.reference &&
+                  choice.sourceGeneration === row.sourceGeneration
+              ) &&
+              launch.members.some(
+                (selected) =>
+                  selected.memberId === row.memberId &&
+                  selected.generation === row.selectedGeneration &&
+                  selected.status === 'failed'
+              )
+          )
         )
-      )
-    );
+      );
     // The owner confirmed at least one requested restoration as live: the launch was accepted.
     const accepted = Boolean(
       preparation &&
@@ -590,6 +597,7 @@ export function createHostTeamResume(input: {
       return progress(source, await query(source));
     }
     await assertSource(source, observed);
+    let halted = false;
     for (const member of captured.members) {
       const preparedMember = preparation.members.find((row) => row.memberId === member.memberId);
       if (!preparedMember)
@@ -617,15 +625,18 @@ export function createHostTeamResume(input: {
           !('generation' in result.value) ||
           result.value.memberId !== member.memberId ||
           result.value.generation === member.sourceGeneration
-        )
+        ) {
+          // An UNKNOWN outcome may still be starting; only a definite refusal halts the resume.
+          halted = result.ok || result.outcome !== 'unknown';
           break;
+        }
       } catch {
         // Partial or UNKNOWN dispatch freezes the whole prepared map. Missing
         // members remain visible through owner reads and are never dispatched here again.
         break;
       }
     }
-    return progress(source, await query(source));
+    return progress(source, await query(source), halted);
   }
   return {
     read,

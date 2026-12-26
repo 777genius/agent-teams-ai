@@ -3422,27 +3422,34 @@ for (const mode of ['settings edit', 'Restart'] as const)
     assert.equal(outbox('TEST-discarded').phase, 'not_admitted');
   });
 
-for (const edit of [false, true])
-  test(`a member ${edit ? 'with a live model edit' : 'without one'} restores from its checkpoint after Stop and a Host restart`, async t => {
-  const f = await liveMemberEditFixture(t, {}, true), { live } = f;
-  await live.rpc('runtime.read', { memberId: 'alice-id' });
-  const apply = async (id: string, payload: unknown) => {
-    const captured = await f.capture(id, payload), result = await f.resume(id, payload, captured.captureDigest);
-    assert.ok(result.ok && 'value' in result, JSON.stringify(result));
-  };
-  if (edit) await apply('TEST-bob-edit', f.edit(await f.roster(), { model: 'TEST-bob-next' }));
-  const edited = (await f.launch()).members.find(row => row.memberId === 'bob-id')!;
-  assert.equal(edited.attempt.status, 'ready');
-  const generation = edited.binding!.generation;
-  const checkpoint = await live.rpc('runtime.checkpoint', { memberId: 'bob-id', expectedGeneration: generation,
-    checkpointId: 'TEST-edited-checkpoint' }) as { ok: boolean; value: { reference: string } };
-  assert.equal(checkpoint.ok, true, JSON.stringify(checkpoint));
-  assert.equal((await live.rpc('runtime.stop', { memberId: 'bob-id', expectedGeneration: generation }) as { ok: boolean }).ok, true);
-  await live.restart();
-  const restored = await live.rpc('runtime.restore', { memberId: 'bob-id', expectedGeneration: generation,
-    reference: checkpoint.value.reference }, { commandId: 'TEST-edited-restore' }) as { ok: boolean };
-  assert.equal(restored.ok, true, JSON.stringify(restored));
-});
+for (const change of ['no change', 'a live model edit', 'a live add'] as const)
+  test(`a member with ${change} restores from its checkpoint after Stop and a Host restart`, async t => {
+    const f = await liveMemberEditFixture(t, {}, true), { live } = f;
+    await live.rpc('runtime.read', { memberId: 'alice-id' });
+    const apply = async (id: string, payload: unknown) => {
+      const captured = await f.capture(id, payload), result = await f.resume(id, payload, captured.captureDigest);
+      assert.ok(result.ok && 'value' in result, JSON.stringify(result));
+    };
+    let targetId = 'bob-id';
+    if (change === 'a live model edit') await apply('TEST-bob-edit', f.edit(await f.roster(), { model: 'TEST-bob-next' }));
+    if (change === 'a live add') {
+      const roster = await f.roster(), known = new Set((await f.launch()).members.map(row => row.memberId));
+      await apply('TEST-add', { expectedRevision: roster.revision, members: [...roster.members.filter(row => row.role !== 'lead')
+        .map(row => ({ name: row.name, ...row.settings })), { name: 'carol', role: 'Reviewer' }] });
+      targetId = (await f.launch()).members.find(row => !known.has(row.memberId))!.memberId;
+    }
+    const target = (await f.launch()).members.find(row => row.memberId === targetId)!;
+    assert.equal(target.attempt.status, 'ready');
+    const generation = target.binding!.generation;
+    const checkpoint = await live.rpc('runtime.checkpoint', { memberId: targetId, expectedGeneration: generation,
+      checkpointId: 'TEST-changed-checkpoint' }) as { ok: boolean; value: { reference: string } };
+    assert.equal(checkpoint.ok, true, JSON.stringify(checkpoint));
+    assert.equal((await live.rpc('runtime.stop', { memberId: targetId, expectedGeneration: generation }) as { ok: boolean }).ok, true);
+    await live.restart();
+    const restored = await live.rpc('runtime.restore', { memberId: targetId, expectedGeneration: generation,
+      reference: checkpoint.value.reference }, { commandId: 'TEST-changed-restore' }) as { ok: boolean };
+    assert.equal(restored.ok, true, JSON.stringify(restored));
+  });
 
 test('a refused live edit leaves the paused queue with the running session', async t => {
   const f = await liveMemberEditFixture(t), { live } = f, bob = live.sessions[1]!;
