@@ -1,4 +1,5 @@
 {
+  "sponsorsTitle": "Mga Sponsor at Partner",
   "nav": {
     "features": "Mga Feature",
     "screenshots": "Mga Screenshot",
@@ -19,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Lumabas sa buong screen",
     "badge": "Agent Teams",
     "downloadNow": "I-download Ngayon",
     "ctaPrimary": "I-download para sa {platform}",

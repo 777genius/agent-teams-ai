@@ -12,10 +12,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { readFixtureAudit } from './pr-monitor/audit-log.ts';
 import { connectFixtureCdp, type FixtureCdp } from './pr-monitor/cdp.ts';
 import { contextFixturePlugin } from './pr-monitor/context-fixture.ts';
 import { applicationFailureDiagnostics, redactDiagnosticLog } from './pr-monitor/diagnostic-log.ts';
 import { observeInitialBoardRead } from './pr-monitor/initial-read.ts';
+import { requestNormalShutdown } from './pr-monitor/normal-shutdown.ts';
 import { qualifyObservedAccuracy } from './pr-monitor/accuracy-scenario.ts';
 import {
   qualifyDeviceLogin,
@@ -259,11 +261,7 @@ async function assertBoardLayout(stage: 'detail' | 'inspector') {
   );
 }
 async function audit() {
-  return (await readFile(auditPath, 'utf8'))
-    .trim()
-    .split('\n')
-    .filter(Boolean)
-    .map((line): unknown => JSON.parse(line));
+  return readFixtureAudit(auditPath);
 }
 async function setPhase(phase: FixturePhase, change: Partial<FixtureState> = {}) {
   const previous = await readFile(statePath, 'utf8')
@@ -627,6 +625,8 @@ async function launchApp() {
 
 async function restartApp() {
   const previousPid = app?.pid;
+  assert(app, 'Owned app is required for a normal restart');
+  await requestNormalShutdown(app, client());
   await client().close();
   cdp = undefined;
   await appOwnership.stop();

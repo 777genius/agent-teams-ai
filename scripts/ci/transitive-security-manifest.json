@@ -47,25 +47,5 @@
         "patched": "b5a7596aa67730412b3c029ef09e84e6b67b8e445cffd35d1d295549c89066c7"
       }
     ]
-  },
-  {
-    "name": "http-cache-semantics",
-    "version": "4.2.0",
-    "main": "index.js",
-    "advisory": "GHSA-ch52-4w7c-c8xp",
-    "patch": "patches/http-cache-semantics@4.2.0.patch",
-    "provenance": [
-      "https://github.com/kornelski/http-cache-semantics/pull/60",
-      "11fb104275349bbd84bf21eafd40b18220c29c46",
-      "9fb520be70eff3ff502fe965d9c3265ca2c64e26"
-    ],
-    "license": "BSD-2-Clause",
-    "files": [
-      {
-        "path": "index.js",
-        "original": "01b7d66c854b2fe53ac05c98feb6e0d64722ab8898a778e2d2426a8b468d178f",
-        "patched": "7e9f2231d0a955704a70a434c6e8bdfbc6e5a9b5cc68238aba0c1546b51e191f"
-      }
-    ]
   }
 ]

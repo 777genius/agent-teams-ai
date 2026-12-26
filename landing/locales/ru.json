@@ -1,4 +1,5 @@
 {
+  "sponsorsTitle": "Спонсоры и партнёры",
   "nav": {
     "features": "Возможности",
     "screenshots": "Скриншоты",
@@ -19,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "Выйти из полного экрана",
     "badge": "Agent Teams",
     "downloadNow": "Скачать",
     "ctaPrimary": "Скачать для {platform}",

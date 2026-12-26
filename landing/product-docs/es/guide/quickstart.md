@@ -12,7 +12,7 @@ Esta guía te lleva de la instalación a una primera tarea delegada y al informe
 
 ```bash
 # 1. Install prerequisites
-node --version    # use 26.12.1 or 24.22.1
+node --version    # use 26.15.1 or 24.22.1
 pnpm --version    # use 11.22.0
 
 # 2. Clone and install
@@ -52,7 +52,7 @@ Para conocer las convenciones del proyecto y las pautas de arquitectura, consult
 
 **O ejecuta desde el código fuente** para el desarrollo:
 
-Requiere Node.js 26.12.1 Current o 24.22.1 LTS y pnpm 11.22.0. En macOS, los binarios precompilados oficiales de Node.js 24 requieren macOS 13.5+.
+Requiere Node.js 26.15.1 LTS o 24.22.1 LTS y pnpm 11.22.0. En macOS, los binarios precompilados oficiales de Node.js 24 requieren macOS 13.5+.
 
 ```bash
 git clone https://github.com/777genius/agent-teams-ai.git
