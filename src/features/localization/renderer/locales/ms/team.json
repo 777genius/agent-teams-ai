@@ -1636,7 +1636,6 @@
       "stuck": "Penghentian tidak selesai. Cuba hentikan semula, atau mula dari awal.",
       "unavailable": "Tiada perbualan pasukan sebelumnya. Pasukan akan bermula semula.",
       "edited": "Anda telah menukar tetapan, jadi pasukan akan bermula semula, tanpa perbualan sebelumnya.",
-      "membersFailed": "Sesetengah ahli pasukan gagal bermula. Semak diagnostik pelancaran pasukan.",
       "stillStarting": "Pasukan masih bermula. Lancarkan semula untuk menyemak statusnya.",
       "continuing": "Perbualan sebelumnya akan diteruskan.",
       "startFresh": "Mula dari awal",

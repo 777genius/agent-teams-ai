@@ -980,6 +980,22 @@ describe('teamSlice actions', () => {
       );
     };
 
+    it('accepts the resumed run again after a later launch attempt had retired it', async () => {
+      const store = createSliceStore(true);
+      store.setState({
+        ignoredProvisioningRunIds: { 'TEST-run': team, 'TEST-other': team },
+        ignoredRuntimeRunIds: { 'TEST-run': team },
+        provisioningStartedAtFloorByTeam: { [team]: '2026-12-25T11:00:00.000Z' },
+      });
+      const settle = store.getState().beginHostResume(team, 'TEST-run');
+      store.getState().onProvisioningProgress(run('assembling'));
+      expect(store.getState().currentProvisioningRunIdByTeam[team]).toBe('TEST-run');
+      expect(store.getState().ignoredProvisioningRunIds).toEqual({ 'TEST-other': team });
+      hoisted.getProvisioningStatus.mockResolvedValueOnce(run('ready'));
+      settle();
+      await settled(store);
+    });
+
     it('reads the final state back after a failed run of the same id', async () => {
       const store = start('failed');
       const settle = store.getState().beginHostResume(team);

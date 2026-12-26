@@ -1636,7 +1636,6 @@
       "stuck": "Het stoppen is niet afgerond. Probeer het opnieuw of begin met een schone lei.",
       "unavailable": "Er is geen eerder gesprek van het team. Het team begint opnieuw.",
       "edited": "Je hebt de instellingen gewijzigd, dus het team begint opnieuw, zonder het eerdere gesprek.",
-      "membersFailed": "Sommige teamleden zijn niet gestart. Bekijk de startdiagnose van het team.",
       "stillStarting": "Het team wordt nog gestart. Start opnieuw om de status te controleren.",
       "continuing": "Het vorige gesprek wordt voortgezet.",
       "startFresh": "Met een schone lei beginnen",

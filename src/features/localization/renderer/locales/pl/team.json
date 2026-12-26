@@ -1636,7 +1636,6 @@
       "stuck": "Zatrzymanie się nie zakończyło. Ponów zatrzymanie albo zacznij od czystej karty.",
       "unavailable": "Brak poprzedniej rozmowy zespołu. Zespół zacznie od nowa.",
       "edited": "Zmieniono ustawienia, więc zespół zacznie od nowa, bez poprzedniej rozmowy.",
-      "membersFailed": "Niektórzy członkowie zespołu nie uruchomili się. Sprawdź diagnostykę uruchamiania zespołu.",
       "stillStarting": "Zespół wciąż się uruchamia. Uruchom ponownie, aby sprawdzić jego stan.",
       "continuing": "Kontynuujemy poprzednią rozmowę.",
       "startFresh": "Zacznij od czystej karty",

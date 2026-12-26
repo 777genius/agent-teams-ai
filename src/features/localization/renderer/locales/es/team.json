@@ -1636,7 +1636,6 @@
       "stuck": "La detención no terminó. Reintenta detener o empieza de cero.",
       "unavailable": "No hay una conversación anterior del equipo. El equipo empezará de nuevo.",
       "edited": "Cambiaste la configuración, así que el equipo empezará de nuevo, sin su conversación anterior.",
-      "membersFailed": "Algunos miembros del equipo no se iniciaron. Revisa el diagnóstico de inicio del equipo.",
       "stillStarting": "El equipo aún se está iniciando. Vuelve a iniciarlo para comprobar su estado.",
       "continuing": "Continuaremos la conversación anterior.",
       "startFresh": "Empezar de cero",

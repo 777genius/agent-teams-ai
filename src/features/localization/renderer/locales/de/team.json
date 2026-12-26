@@ -1636,7 +1636,6 @@
       "stuck": "Das Stoppen wurde nicht abgeschlossen. Wiederholen Sie es oder beginnen Sie mit einem leeren Blatt.",
       "unavailable": "Es gibt keine bisherige Unterhaltung des Teams. Das Team startet neu.",
       "edited": "Sie haben die Einstellungen geändert, daher startet das Team neu, ohne seine bisherige Unterhaltung.",
-      "membersFailed": "Einige Teammitglieder konnten nicht gestartet werden. Prüfe die Startdiagnose des Teams.",
       "stillStarting": "Das Team startet noch. Starte erneut, um seinen Status zu prüfen.",
       "continuing": "Das bisherige Gespräch wird fortgesetzt.",
       "startFresh": "Mit leerem Blatt beginnen",

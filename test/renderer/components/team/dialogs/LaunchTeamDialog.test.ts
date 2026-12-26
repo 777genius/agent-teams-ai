@@ -129,6 +129,8 @@ const createTeamDraftMock = vi.hoisted(() => ({
 
 const storeSubscriptions = new Set<() => void>();
 
+const settleResumeCard = vi.fn();
+
 const storeState = {
   activeContextId: 'TEST-local',
   isContextSwitching: false,
@@ -150,7 +152,7 @@ const storeState = {
   openDashboard,
   openTeamTab,
   refreshTeamData: vi.fn(async () => {}),
-  beginHostResume: vi.fn(() => vi.fn()),
+  beginHostResume: vi.fn(() => settleResumeCard),
 };
 
 vi.mock('@renderer/api', () => ({
@@ -1601,6 +1603,7 @@ describe('LaunchTeamDialog', () => {
       vi.stubGlobal('crypto', webcrypto);
       const delayedBindings = outcome === 'delayed-bindings';
       const key = 'host-team:TEST-resume-dialog';
+      settleResumeCard.mockClear();
       const older = `cp1-${'b'.repeat(64)}`;
       const reference = `cp1-${'c'.repeat(64)}`;
       let eligible = outcome !== 'no-checkpoint';
@@ -1658,8 +1661,6 @@ describe('LaunchTeamDialog', () => {
         listBindings.mockImplementation(() => lookup);
       }
       let rejectRestore: ((error: Error) => void) | undefined;
-      let releaseStatus: (() => void) | undefined;
-      let deferNextStatus = false;
       const ledger: any = {
         launchId: launch.launchId,
         rosterRevision: launch.rosterRevision,
@@ -1727,12 +1728,6 @@ describe('LaunchTeamDialog', () => {
             },
           };
         if (request.operation === 'team.launch.restorations.read') {
-          if (deferNextStatus) {
-            deferNextStatus = false;
-            await new Promise<void>((resolve) => {
-              releaseStatus = resolve;
-            });
-          }
           return { ok: true, value: structuredClone(ledger) };
         }
         if (request.operation === 'team.launch.resume.prepare') {
@@ -2070,83 +2065,57 @@ describe('LaunchTeamDialog', () => {
             expect(operations('runtime.restore')).toHaveLength(1);
             expect(operations('team.launch.resume.prepare')).toHaveLength(1);
           } else if (outcome === 'failed') {
-            expect(onClose).not.toHaveBeenCalled();
-            expect(openTeamTab).not.toHaveBeenCalled();
-            expect(host.textContent).toContain('Some teammates failed to start');
-            expect(host.textContent).not.toContain('The team is still starting');
-            expect(launchButton().disabled).toBe(false);
-            await act(async () => {
-              launchButton().click();
-              await flush();
-            });
-            await settle();
-            expect(host.textContent).toContain('Some teammates failed to start');
-            expect(plan()).toBe('resume');
-            expect(operations('runtime.restore')).toHaveLength(1);
-            expect(operations('team.launch.resume.prepare')).toHaveLength(1);
-          } else if (outcome === 'late-rejection') {
-            expect(rejectRestore).toBeTypeOf('function');
-            await act(async () => {
-              render(false);
-              await flush();
-            });
+            // The team page shows which members failed and why, so the dialog does not stay in its way.
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             await act(async () => {
               render();
               await flush();
             });
             await settle();
-            expect(plan()).toBe('resume');
-            const statusReads = () => operations('team.launch.restorations.read').length;
-            const readsBeforeCheck = statusReads();
-            const statusButton = launchButton();
-            expect(statusButton.disabled).toBe(false);
-            deferNextStatus = true;
-            await act(async () => {
-              statusButton.click();
-              statusButton.click();
-              await flush();
-            });
-            expect(statusReads()).toBe(readsBeforeCheck + 1);
-            expect(releaseStatus).toBeTypeOf('function');
-            expect(statusButton.disabled).toBe(true);
-            await act(async () => {
-              rejectRestore!(new Error('TEST obsolete Restore transport rejection'));
-              await flush();
-            });
-            await settle();
-            expect(statusReads()).toBe(readsBeforeCheck + 1);
-            expect(statusButton.disabled).toBe(true);
-            await act(async () => {
-              releaseStatus!();
-              await flush();
-            });
-            await settle();
-            expect(statusReads()).toBe(readsBeforeCheck + 1);
-            expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
-            expect(host.textContent).not.toContain('TEST obsolete Restore transport rejection');
-            expect(onClose).not.toHaveBeenCalled();
-            expect(openTeamTab).not.toHaveBeenCalled();
-            expect(launchButton().disabled).toBe(false);
             await act(async () => {
               launchButton().click();
               await flush();
             });
             await settle();
-            expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
-            expect(statusReads()).toBe(readsBeforeCheck + 2);
+            // Launching again only reads the admitted restore and returns to the team page.
+            expect(onClose).toHaveBeenCalledTimes(2);
             expect(operations('runtime.restore')).toHaveLength(1);
             expect(operations('team.launch.resume.prepare')).toHaveLength(1);
+          } else if (outcome === 'late-rejection') {
+            // Closed as soon as the first restore is on its way, while the owner has not answered.
+            expect(rejectRestore).toBeTypeOf('function');
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
+            expect(settleResumeCard).not.toHaveBeenCalled();
+            await act(async () => {
+              render();
+              await flush();
+            });
+            await settle();
+            const statusReads = () => operations('team.launch.restorations.read').length;
+            const readsBefore = statusReads();
+            await act(async () => {
+              rejectRestore!(new Error('TEST obsolete Restore transport rejection'));
+              await flush();
+            });
+            await settle();
+            // The closed dialog's launch still finishes its own status read, outside the new dialog.
+            expect(statusReads()).toBe(readsBefore + 1);
+            expect(settleResumeCard).toHaveBeenCalledWith(0, expect.stringContaining('still starting'));
+            expect(host.textContent).not.toContain('TEST obsolete Restore transport rejection');
+            expect(plan()).toBe('resume');
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(operations('runtime.restore')).toHaveLength(1);
           } else if (outcome === 'ready') {
             expect(onClose).toHaveBeenCalledTimes(1);
             expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             expect(ledger.preparations[0].rosterRevision).toBe('TEST-original-roster');
           } else {
-            expect(launchButton().disabled).toBe(false);
+            // The restore was sent, so the team page keeps the unconfirmed notice, not the dialog.
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(settleResumeCard).toHaveBeenCalledWith(0, expect.stringContaining('still starting'));
             const freshChecks = vi.mocked(runProviderPrepareDiagnostics).mock.calls.length;
-            await act(async () => {
-              render(false);
-              await flush();
-            });
             await act(async () => {
               render();
               await flush();
@@ -2164,7 +2133,7 @@ describe('LaunchTeamDialog', () => {
         }
         expect(api.teams.replaceMembers).not.toHaveBeenCalled();
         expect(onLaunch).not.toHaveBeenCalled();
-        if (outcome !== 'ready' && outcome !== 'pending') expect(onClose).not.toHaveBeenCalled();
+        if (outcome === 'edited') expect(onClose).not.toHaveBeenCalled();
         expect(
           vi
             .mocked(api.agentBackend.invoke)
@@ -2410,7 +2379,7 @@ describe('LaunchTeamDialog', () => {
     }
   );
 
-  it('keeps its own failed Host launch open with the error while the store reported it in flight', async () => {
+  it('gives way to the team page while its own Host launch is in flight, and a late failure does not reopen it', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const key = 'host-team:TEST-submit';
     vi.mocked(api.teams.getSavedRequest).mockResolvedValueOnce({
@@ -2471,17 +2440,18 @@ describe('LaunchTeamDialog', () => {
         render();
         await flush();
       });
-      expect(onClose).not.toHaveBeenCalled();
-      // The Host start fails; the store drops the pending run and keeps only its error.
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
+      // The Host start fails; the store keeps the error and the team page shows it.
       provisioningActivity.active = false;
       await act(async () => {
         failStart(new Error('TEST launch result unknown'));
         await flush();
         await flush();
       });
-      expect(onClose).not.toHaveBeenCalled();
-      expect(openTeamTab).not.toHaveBeenCalled();
-      expect(host.textContent).toContain('TEST launch result unknown');
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(openTeamTab).toHaveBeenCalledTimes(1);
+      expect(host.textContent).not.toContain('TEST launch result unknown');
     } finally {
       await act(async () => root.unmount());
     }

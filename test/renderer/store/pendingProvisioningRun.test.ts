@@ -5,10 +5,11 @@ import {
   beginHostResumeHold,
   endHostResumeHold,
   holdFailedResumeProgress,
+  presentResumingMembers,
   removePendingProvisioningRun,
 } from '../../../src/renderer/store/team/pendingProvisioningRun';
 
-import type { TeamProvisioningProgress } from '@shared/types';
+import type { MemberSpawnStatusesSnapshot, TeamProvisioningProgress } from '@shared/types';
 
 const progress = (state: TeamProvisioningProgress['state']): TeamProvisioningProgress => ({
   runId: 'TEST-run',
@@ -71,5 +72,26 @@ describe('pending provisioning run', () => {
     expect(holdFailedResumeProgress(progress('failed'))).toBe(true);
     expect(endHostResumeHold('TEST-team').held?.state).toBe('failed');
     expect(holdFailedResumeProgress(progress('failed'))).toBe(false);
+  });
+
+  it('shows members a resume has not brought back yet as starting until it ends', () => {
+    const updatedAt = '2026-12-25T10:00:01.000Z';
+    const snapshot: MemberSpawnStatusesSnapshot = {
+      runId: 'TEST-run',
+      statuses: {
+        alice: { status: 'online', launchState: 'confirmed_alive', updatedAt },
+        bob: { status: 'offline', launchState: 'stopped', updatedAt },
+        carol: { status: 'error', launchState: 'failed_to_start', error: 'runtime-lost', updatedAt },
+      },
+    };
+    beginHostResumeHold('TEST-team', undefined, 'TEST-run');
+    const shown = presentResumingMembers('TEST-team', snapshot).statuses;
+    expect(shown.alice).toBe(snapshot.statuses.alice);
+    expect([shown.bob, shown.carol]).toEqual([
+      { status: 'spawning', launchState: 'starting', updatedAt },
+      { status: 'spawning', launchState: 'starting', updatedAt },
+    ]);
+    endHostResumeHold('TEST-team');
+    expect(presentResumingMembers('TEST-team', snapshot)).toBe(snapshot);
   });
 });

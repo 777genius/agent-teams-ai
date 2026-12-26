@@ -49,21 +49,31 @@ export function projectHostProvisioningProgress(
         member.status === 'skipped' ||
         (member.status === 'ready' && member.usable && member.nativeReady)
     );
+  const leadId = view.members.find((member) => member.role === 'lead')?.memberId;
+  // A usable lead makes the launch finished with teammate errors, not a failed team.
+  const readyWithFailures =
+    failed.length > 0 &&
+    !pending &&
+    !unknown &&
+    members.some((member) => member.memberId === leadId && member.usable && member.nativeReady);
   const ready = launch.status === 'ready' && allReady;
   if (launch.status === 'ready' && !allReady) throw new Error('Invalid Host aggregate readiness');
-  const state: TeamProvisioningProgress['state'] = unknown
+  // One unobservable member never hides the progress of the members that are still starting.
+  const state: TeamProvisioningProgress['state'] = unknown && !pending
     ? 'disconnected'
     : stopped
       ? 'disconnected'
       : partialStop
         ? 'assembling'
-        : failed.length && !pending
-          ? 'failed'
-          : ready
-            ? 'ready'
-            : human
-              ? 'verifying'
-              : 'assembling';
+        : readyWithFailures
+          ? 'ready'
+          : failed.length && !pending
+            ? 'failed'
+            : ready
+              ? 'ready'
+              : human
+                ? 'verifying'
+                : 'assembling';
   const message = unknown
     ? 'Some team members have unavailable runtime observations.'
     : stopped
@@ -122,9 +132,9 @@ export function projectHostProvisioningProgress(
     configReady: true,
     launchDiagnostics: diagnostics,
     ...(state === 'failed' ? { error: message, messageSeverity: 'error' as const } : {}),
-    ...(unknown || human || partialFailure || partialStop
+    ...(unknown || human || partialFailure || partialStop || readyWithFailures
       ? { messageSeverity: 'warning' as const }
       : {}),
-    ...(partialFailure ? { warnings: ['Some team members failed to start.'] } : {}),
+    ...(partialFailure || readyWithFailures ? { warnings: ['Some team members failed to start.'] } : {}),
   };
 }

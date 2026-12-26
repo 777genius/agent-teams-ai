@@ -1636,7 +1636,6 @@
       "stuck": "L’arresto non è terminato. Riprova ad arrestare o inizia da zero.",
       "unavailable": "Non c'è una conversazione precedente del team. Il team ripartirà da zero.",
       "edited": "Hai modificato le impostazioni, quindi il team ripartirà da zero, senza la conversazione precedente.",
-      "membersFailed": "Alcuni membri del team non sono stati avviati. Controlla la diagnostica di avvio del team.",
       "stillStarting": "Il team si sta ancora avviando. Avvia di nuovo per controllarne lo stato.",
       "continuing": "Continueremo la conversazione precedente.",
       "startFresh": "Inizia da zero",

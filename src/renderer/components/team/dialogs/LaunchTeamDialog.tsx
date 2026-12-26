@@ -179,7 +179,7 @@ import { TeamRelaunchNotice } from './TeamRelaunchNotice';
 import { useCapturedTeamLaunchReadiness } from './useCapturedTeamLaunchReadiness';
 import { useCustomProjectFolder } from './useCustomProjectFolder';
 import { useDialogMemberModelScope } from './useDialogMemberModelScope';
-import { HOST_LAUNCH_PENDING, useHostTeamResume } from './useHostTeamResume';
+import { useHostTeamResume } from './useHostTeamResume';
 import {
   useLaunchDialogAdvancedSettings,
   useLaunchDialogPrompt,
@@ -861,7 +861,10 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     setMaxTurns(50);
     setMaxBudgetUsd('');
   };
+  // A submit that outlives its dialog must not touch a later one.
+  const dialogSession = useRef(0);
   const closeDialog = (): void => {
+    dialogSession.current += 1;
     if (isLaunchMode) {
       resetFormState();
     }
@@ -2062,9 +2065,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
   );
 
   useEffect(() => {
-    // A launch started elsewhere moves to its tab. This dialog's own submit closes the dialog itself on
-    // success and keeps it open with the error on failure, so a failed Host start is never hidden.
-    if (!open || !effectiveTeamName || !launchInFlight || isSubmitting) return;
+    // The team page shows the progress, member statuses and any failure of a launch in flight.
+    if (!open || !effectiveTeamName || !launchInFlight) return;
     if (!resumeSource.canFreshPreflight) return;
 
     openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
@@ -2074,7 +2076,6 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     defaultProjectPath,
     effectiveCwd,
     effectiveTeamName,
-    isSubmitting,
     launchInFlight,
     open,
     openTeamTab,
@@ -2135,14 +2136,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       setLocalError(null);
       void resume
         .submit()
-        .then(({ ready, message, accepted }) => {
-          // Only an owner-confirmed restoration that is still starting is progress: the team page
-          // shows its launch status, so the dialog gives way to it. Otherwise nothing was started
-          // and the dialog keeps its notice.
-          if (!ready && message === HOST_LAUNCH_PENDING.starting && accepted) {
-            openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
-            closeDialog();
-          } else if (message) setLocalError(t(message));
+        .then((notice) => {
+          if (notice) setLocalError(t(notice));
         })
         .catch((error: unknown) =>
           setLocalError(error instanceof Error ? error.message : 'Team launch status unavailable.')
@@ -2198,6 +2193,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     if (!submissionFence.acquire(prepareRequestSeqRef)) return;
     setLocalError(null);
     setIsSubmitting(true);
+    const session = dialogSession.current;
 
     void (async () => {
       try {
@@ -2219,6 +2215,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
             [],
             { acknowledgeSaved: props.mode === 'relaunch' || props.rosterReadOnly === true }
           );
+          if (session !== dialogSession.current) return;
           openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
           closeDialog();
         } else {
@@ -2376,7 +2373,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
               : isRelaunch
                 ? t('launch.errors.relaunchFailed')
                 : t('launch.errors.launchFailed');
-        setLocalError(message);
+        if (session === dialogSession.current) setLocalError(message);
         if (isLaunchMode) {
           console.error(
             isRelaunch
@@ -2387,7 +2384,9 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
         }
       } finally {
         submissionFence.release();
-        setIsSubmitting(false);
+        if (session === dialogSession.current) setIsSubmitting(false);
+        // Closing kept the submitted preparation; a reopened dialog needs its own command ids.
+        else submissionFence.refreshPreparation(prepareRequestSeqRef);
       }
     })();
   };

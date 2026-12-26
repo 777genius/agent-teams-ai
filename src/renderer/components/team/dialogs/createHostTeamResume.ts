@@ -458,8 +458,11 @@ export function createHostTeamResume(input: {
     await assertSource(source, source.restorations);
     return source;
   }
-  /** Continues the prepared map if one exists, otherwise each member's latest checkpoint. */
-  async function submit(source: HostTeamResumeSource) {
+  /**
+   * Continues the prepared map if one exists, otherwise each member's latest checkpoint.
+   * `onDispatch` runs before the first restore: from there the owner reports the launch itself.
+   */
+  async function submit(source: HostTeamResumeSource, onDispatch?: () => void) {
     const observed = await query(source);
     const pending = pendingHostResume(observed);
     // A requested command alone is not an acknowledged restore. Keep its whole
@@ -597,6 +600,7 @@ export function createHostTeamResume(input: {
       if (preparedMember.requested || preparedMember.refused) continue;
       await source.assertExecution?.();
       assertCurrent();
+      if (!requested.size) onDispatch?.();
       requested.add(member.memberId);
       try {
         const result = await input.backend.invoke({

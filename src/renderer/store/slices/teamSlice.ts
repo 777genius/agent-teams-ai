@@ -58,11 +58,11 @@ import { createHostTeamFromDialog } from '../team/createHostTeamFromDialog';
 import { createOpenTeamTabAction } from '../team/openTeamTabNavigation';
 import {
   addPendingProvisioningRun,
-  beginHostResumeHold,
+  createHostResumeCardAction,
   holdFailedResumeProgress,
   isPendingProvisioningRunId,
+  isUnknownLaunchOutcome,
   removePendingProvisioningRun,
-  settleHostResumeCard,
 } from '../team/pendingProvisioningRun';
 import { removeTeamMember } from '../team/removeTeamMember';
 import { retryHostReadCrossing } from '../team/retryHostReadCrossing';
@@ -1649,7 +1649,7 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
   clearMissingProvisioningRun: (runId: string) => void;
   onProvisioningProgress: (progress: TeamProvisioningProgress) => void;
   /** Shows the launch card at once for a Host resume; the returned settle ends it, keeping the card a while if wanted. */
-  beginHostResume: (teamName: string) => (settleAfterMs?: number) => void;
+  beginHostResume: ReturnType<typeof createHostResumeCardAction>;
   subscribeProvisioningProgress: () => void;
   unsubscribeProvisioningProgress: () => void;
   pendingApprovals: ToolApprovalRequest[];
@@ -4462,13 +4462,15 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       const isCurrentAttempt = teamProvisioningAttemptTracker.finish(request.teamName, attemptId);
       set((state) => {
         if (!isContextRequestScopeCurrent(get, requestScope)) return {};
-        const failedAttemptCleanup = collectFailedProvisioningAttemptCleanup(
-          state,
-          request.teamName,
-          pendingRunId,
-          floor,
-          isCurrentAttempt
-        );
+        const failedAttemptCleanup = isUnknownLaunchOutcome(error)
+          ? removePendingProvisioningRun(state, request.teamName, pendingRunId)
+          : collectFailedProvisioningAttemptCleanup(
+              state,
+              request.teamName,
+              pendingRunId,
+              floor,
+              isCurrentAttempt
+            );
         const nextLaunchParamsByTeam = { ...state.launchParamsByTeam };
         if (
           isCurrentAttempt &&
@@ -4522,36 +4524,12 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     await unwrapIpc('team:cancelProvisioning', () => api.teams.cancelProvisioning(runId));
   },
 
-  beginHostResume: (teamName: string) => {
-    const pendingRunId = `pending:${teamName}:resume-${Date.now()}`;
-    const current = get().currentProvisioningRunIdByTeam[teamName];
-    beginHostResumeHold(
-      teamName,
-      current && !isPendingProvisioningRunId(current) ? get().provisioningRuns[current] : undefined
-    );
-    set((state) => addPendingProvisioningRun(state, teamName, pendingRunId, nowIso()));
-    return (keepCardMs = 0) => {
-      void settleHostResumeCard({
-        teamName,
-        keepCardMs,
-        ownsCard: () => get().currentProvisioningRunIdByTeam[teamName] === pendingRunId,
-        reread: async (runId) => {
-          const read = await get().getProvisioningStatus(runId);
-          const stored = get().provisioningRuns[runId];
-          return stored?.state === read.state && stored.updatedAt === read.updatedAt;
-        },
-        remove: (held, previous) =>
-          set((state) =>
-            removePendingProvisioningRun(state, teamName, pendingRunId, held, previous)
-          ),
-      });
-    };
-  },
+  beginHostResume: createHostResumeCardAction(get, set),
 
   onProvisioningProgress: (progress: TeamProvisioningProgress) => {
     const verifiedOwners = hostProjectProgressOwners(progress);
     if (verifiedOwners === null) return;
-    if (verifiedOwners !== undefined && holdFailedResumeProgress(progress)) return;
+    const held = verifiedOwners !== undefined && holdFailedResumeProgress(progress);
     if (isTeamRunIgnored(get().ignoredProvisioningRunIds, progress.runId, progress.teamName)) {
       return;
     }
@@ -4578,6 +4556,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       );
       if (hostProvisioningMemberSnapshot(progress) !== members) return;
     }
+    if (held) return;
 
     const currentRunId = get().currentProvisioningRunIdByTeam[progress.teamName];
     const existingProgress = get().provisioningRuns[progress.runId];

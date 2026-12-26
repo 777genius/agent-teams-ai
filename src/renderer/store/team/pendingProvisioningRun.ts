@@ -1,9 +1,24 @@
 import {
+  HostTeamOperationError,
+  hostTeamSelectionKey,
+  isHostTeamRunId,
+  parseHostTeamRunId,
+} from '@features/agent-backend/contracts';
+import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '@renderer/utils/memberLaunchFailureReasonText';
+import { IpcError } from '@renderer/utils/unwrapIpc';
+
+import { restoreIgnoredTeamRun } from './teamProvisioningRunIdentity';
+import {
   getProvisioningProgressError,
   isTerminalProvisioningState,
 } from './teamProvisioningStateRules';
 
-import type { TeamProvisioningProgress } from '@shared/types';
+import type { IgnoredTeamRunOwners } from './teamProvisioningRunIdentity';
+import type {
+  MemberSpawnStatusEntry,
+  MemberSpawnStatusesSnapshot,
+  TeamProvisioningProgress,
+} from '@shared/types';
 
 interface PendingRunState {
   provisioningRuns: Record<string, TeamProvisioningProgress>;
@@ -43,6 +58,51 @@ export function addPendingProvisioningRun(
       [teamName]: pendingRunId,
     },
   };
+}
+
+interface ResumeCardState extends PendingRunState {
+  provisioningStartedAtFloorByTeam: Record<string, string>;
+  ignoredProvisioningRunIds: IgnoredTeamRunOwners;
+  ignoredRuntimeRunIds: IgnoredTeamRunOwners;
+  memberSpawnStatusesByTeam: Record<string, Record<string, MemberSpawnStatusEntry>>;
+  memberSpawnSnapshotsByTeam: Record<string, MemberSpawnStatusesSnapshot>;
+  provisioningErrorByTeam: Record<string, string | null>;
+}
+
+const withoutTeam = <T>(byTeam: Record<string, T>, teamName: string): Record<string, T> =>
+  Object.fromEntries(Object.entries(byTeam).filter(([name]) => name !== teamName));
+
+/**
+ * The card of a Host resume. The resumed run is an earlier one, so what an ordinary launch attempt
+ * set up to reject earlier runs is lifted for it, and members start over from "starting".
+ */
+function addResumeProvisioningRun(
+  state: ResumeCardState,
+  teamName: string,
+  pendingRunId: string,
+  startedAt: string,
+  runId?: string
+): ResumeCardState {
+  const accept = (ignored: IgnoredTeamRunOwners) =>
+    runId ? restoreIgnoredTeamRun(ignored, runId, teamName) : ignored;
+  return {
+    ...addPendingProvisioningRun(state, teamName, pendingRunId, startedAt),
+    provisioningStartedAtFloorByTeam: withoutTeam(state.provisioningStartedAtFloorByTeam, teamName),
+    ignoredProvisioningRunIds: accept(state.ignoredProvisioningRunIds),
+    ignoredRuntimeRunIds: accept(state.ignoredRuntimeRunIds),
+    memberSpawnStatusesByTeam: withoutTeam(state.memberSpawnStatusesByTeam, teamName),
+    memberSpawnSnapshotsByTeam: withoutTeam(state.memberSpawnSnapshotsByTeam, teamName),
+    provisioningErrorByTeam: withoutTeam(state.provisioningErrorByTeam, teamName),
+  };
+}
+
+/** The owner may still be running a launch whose result was lost; its own progress must stay accepted. */
+export function isUnknownLaunchOutcome(error: unknown): boolean {
+  const cause = error instanceof IpcError ? error.causeError : error;
+  return (
+    (cause instanceof HostTeamOperationError && cause.outcome === 'unknown') ||
+    (cause instanceof Error && cause.message === TEAM_LAUNCH_UNCONFIRMED_MESSAGE)
+  );
 }
 
 /**
@@ -104,27 +164,72 @@ const resumeHolds = new Map<string, ResumeHold>();
 /** A settled hold whose card is still up: a click in that window inherits it. */
 const settlingHolds = new Map<string, ResumeHold>();
 
-export function beginHostResumeHold(teamName: string, previous?: TeamProvisioningProgress): void {
+/** States that only say which members are not back yet; they count once the resume has ended. */
+function isUnsettledResumeProgress(progress: TeamProvisioningProgress): boolean {
+  return (
+    progress.state === 'failed' ||
+    progress.state === 'disconnected' ||
+    (progress.state === 'ready' &&
+      progress.launchDiagnostics?.some((item) => item.severity === 'error') === true)
+  );
+}
+
+function isResumingTeam(teamName: string): boolean {
+  if (resumeHolds.has(teamName)) return true;
+  // A per-project launch is resumed under the logical team, its members live under the execution one.
+  return [...resumeHolds.values()].some(
+    ({ runId }) =>
+      runId !== undefined &&
+      isHostTeamRunId(runId) &&
+      hostTeamSelectionKey(parseHostTeamRunId(runId).handleId) === teamName
+  );
+}
+
+/** Members a resume has not brought back yet are starting, not stopped or failed. */
+export function presentResumingMembers(
+  teamName: string,
+  snapshot: MemberSpawnStatusesSnapshot
+): MemberSpawnStatusesSnapshot {
+  if (!isResumingTeam(teamName)) return snapshot;
+  return {
+    ...snapshot,
+    statuses: Object.fromEntries(
+      Object.entries(snapshot.statuses).map(([name, entry]) => [
+        name,
+        entry.status === 'error' || entry.status === 'offline'
+          ? { status: 'spawning', launchState: 'starting', updatedAt: entry.updatedAt }
+          : entry,
+      ])
+    ),
+  };
+}
+
+export function beginHostResumeHold(
+  teamName: string,
+  previous?: TeamProvisioningProgress,
+  runId?: string
+): void {
   const base = resumeHolds.get(teamName) ?? settlingHolds.get(teamName);
   // What this click saw wins; an earlier click's run, record and held failure carry over otherwise.
   resumeHolds.set(teamName, {
-    runId: previous?.runId ?? base?.runId,
+    runId: runId ?? previous?.runId ?? base?.runId,
     previous: previous ?? base?.previous,
     held: base?.held,
   });
 }
 
-/** True when the progress is a failure held back for a resume in flight; any other progress supersedes it. */
+/** True when the progress is an unfinished or failed state held back for a resume in flight; any other progress supersedes it. */
 export function holdFailedResumeProgress(progress: TeamProvisioningProgress): boolean {
   // A newer state of a settling resume supersedes the failure it was still going to write back.
-  if (progress.state !== 'failed') {
+  const unsettled = isUnsettledResumeProgress(progress);
+  if (!unsettled) {
     const settling = settlingHolds.get(progress.teamName);
     if (settling) settling.held = undefined;
   }
   const hold = resumeHolds.get(progress.teamName);
   if (!hold) return false;
   hold.runId = progress.runId;
-  if (progress.state !== 'failed') {
+  if (!unsettled) {
     hold.held = undefined;
     return false;
   }
@@ -175,4 +280,47 @@ export async function settleHostResumeCard(input: {
   // A real run that replaced the card needs no waiting: the held failure is written right away.
   if (input.keepCardMs > 0 && input.ownsCard()) setTimeout(finish, input.keepCardMs);
   else finish();
+}
+
+/**
+ * Shows the launch card at once for a Host resume. The returned settle ends it, keeping the card a
+ * while if wanted; `error` stays on the team page when the owner has no launch state to show.
+ */
+export function createHostResumeCardAction(
+  get: () => ResumeCardState & {
+    getProvisioningStatus: (runId: string) => Promise<TeamProvisioningProgress>;
+  },
+  set: (update: (state: ResumeCardState) => Partial<ResumeCardState>) => void
+) {
+  return (teamName: string, runId?: string) => {
+    const pendingRunId = `pending:${teamName}:resume-${Date.now()}`;
+    const current = get().currentProvisioningRunIdByTeam[teamName];
+    beginHostResumeHold(
+      teamName,
+      current && !isPendingProvisioningRunId(current) ? get().provisioningRuns[current] : undefined,
+      runId
+    );
+    const startedAt = new Date().toISOString();
+    set((state) => addResumeProvisioningRun(state, teamName, pendingRunId, startedAt, runId));
+    return (keepCardMs = 0, error?: string): void => {
+      if (error)
+        set((state) => ({
+          provisioningErrorByTeam: { ...state.provisioningErrorByTeam, [teamName]: error },
+        }));
+      void settleHostResumeCard({
+        teamName,
+        keepCardMs,
+        ownsCard: () => get().currentProvisioningRunIdByTeam[teamName] === pendingRunId,
+        reread: async (id) => {
+          const read = await get().getProvisioningStatus(id);
+          const stored = get().provisioningRuns[id];
+          return stored?.state === read.state && stored.updatedAt === read.updatedAt;
+        },
+        remove: (held, previous) =>
+          set((state) =>
+            removePendingProvisioningRun(state, teamName, pendingRunId, held, previous)
+          ),
+      });
+    };
+  };
 }

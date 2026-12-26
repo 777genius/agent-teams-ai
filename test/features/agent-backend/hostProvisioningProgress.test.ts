@@ -540,6 +540,36 @@ describe('existing Host provisioning status API', () => {
     expect((await f.teams.getProvisioningStatus(selectedRun)).state).toBe('failed');
   });
 
+  it('finishes with teammate errors when only teammates failed, and hides no pending launch behind an unknown member', async () => {
+    const f = fixture();
+    const lead = f.configuration.launch.members[0]!;
+    const worker = {
+      ...lead,
+      memberId: 'worker',
+      status: 'failed' as (typeof lead)['status'],
+      reason: 'bootstrap-timeout',
+      nativeReady: false,
+      usable: false,
+      controlAvailable: false,
+    };
+    f.configuration.launch.members.push(worker);
+    f.configuration.members.push({
+      ...f.configuration.members[0]!,
+      memberId: 'worker',
+      label: 'worker',
+      role: 'member',
+    });
+    Object.assign(f.configuration.launch, { status: 'partial', ready: 1, expected: 2 });
+    const finished = await f.teams.getProvisioningStatus(selectedRun);
+    expect(finished).toMatchObject({ state: 'ready', messageSeverity: 'warning' });
+    expect(finished.error).toBeUndefined();
+
+    Object.assign(lead, { status: 'unknown', nativeReady: false, usable: false });
+    Object.assign(worker, { status: 'pending-bootstrap', reason: 'opening' });
+    Object.assign(f.configuration.launch, { status: 'pending', ready: 0 });
+    expect((await f.teams.getProvisioningStatus(selectedRun)).state).toBe('assembling');
+  });
+
   it('refuses a timestamp-free old capture instead of using renderer clock time', async () => {
     const f = fixture();
     delete f.configuration.launch.startedAtMs;
