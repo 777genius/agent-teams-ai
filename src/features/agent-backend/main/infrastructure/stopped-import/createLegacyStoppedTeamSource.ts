@@ -151,6 +151,18 @@ function withLegacyProvider(member: Record<string, unknown>): Record<string, unk
     providerId: normalizeOptionalTeamProviderId(member.providerId ?? member.provider),
   };
 }
+/** Names of secrets only: `token`, `OPENAI_API_KEY`, `clientSecret`, never any name with "key" in it. */
+const secretNames = [
+  /(?:^|[_-])(?:token|secret|password|passwd|authorization|credentials?)$/i,
+  /(?:^|[_-])(?:api|access|secret|private)[_-]?key$/i,
+  /(?:Api|Access|Secret|Private)Key$/,
+  /(?:Access|Refresh|Auth|Bearer)Token$/,
+  /(?:Secret|Password|Passwd|Authorization|Credentials?)$/,
+];
+/** The app's own launch proof (`bootstrapProofToken`), recorded for every bootstrapped member. */
+const productProofName = /proof[_-]?token$/i;
+const isSecretName = (key: string): boolean =>
+  secretNames.some((name) => name.test(key)) && !productProofName.test(key);
 /** Counters and flags (`inputTokens: 5`, `hasApiKey: true`) are not secrets; any text may be one. */
 function holdsText(value: unknown): boolean {
   if (typeof value === 'string') return value.length > 0;
@@ -168,7 +180,7 @@ function privateConfiguration(value: unknown, depth = 0): boolean {
       ) &&
         item !== null &&
         item !== undefined) ||
-      (/key|token|secret|password|passwd|authorization|credential/i.test(key) && holdsText(item)) ||
+      (isSecretName(key) && holdsText(item)) ||
       privateConfiguration(item, depth + 1)
   );
 }

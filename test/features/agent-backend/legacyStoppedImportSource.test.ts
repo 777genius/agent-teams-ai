@@ -1120,6 +1120,10 @@ describe('actual legacy source owners and existing fences', () => {
       const members = [{ name: 'team-lead', agentType: 'lead' }];
       for (const secret of [
         { OPENAI_API_KEY: 'TEST-DUMMY' },
+        { apiKey: 'TEST-DUMMY' },
+        { providerApiKey: 'TEST-DUMMY' },
+        { api_key: 'TEST-DUMMY' },
+        { refresh_token: 'TEST-DUMMY' },
         { token: 'TEST-DUMMY' },
         { github_token: { value: 'TEST-DUMMY' } },
         { runtime: { clientSecret: 'TEST-DUMMY' } },
@@ -1132,7 +1136,20 @@ describe('actual legacy source owners and existing fences', () => {
         write(f, { members: [{ ...members[0], ...secret }] });
         await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-unreadable' });
       }
-      write(f, { members, usage: { inputTokens: 5 }, hasApiKey: false, token: '' });
+      // Main records its launch proof on every bootstrapped member; it is no user secret.
+      write(f, {
+        members: [
+          {
+            ...members[0],
+            bootstrapProofToken: 'TEST-proof',
+            bootstrapProofTokenHash: 'TEST-hash',
+            sortKey: 'TEST-sort',
+          },
+        ],
+        usage: { inputTokens: 5 },
+        hasApiKey: false,
+        token: '',
+      });
       const child = spawn(
         process.execPath,
         ['-e', 'setInterval(() => {}, 1000)', '--', '--team-name', f.teamName, '--agent-id', 'TEST'],
