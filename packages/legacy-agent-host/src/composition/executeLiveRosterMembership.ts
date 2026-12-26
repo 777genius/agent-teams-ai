@@ -16,6 +16,7 @@ import { capturedMcpSourceCurrent } from '../mcp-catalog/capturedSource.js';
 import { captureLiveRosterMember, liveRosterTargetTeam } from './captureLiveRosterMember.js';
 import type { captureTeamAccountRead } from './captureTeamAccountRead.js';
 import { createLiveRosterFlight, held, runId, liveRosterLaunchAdmits } from './createLiveRosterFlight.js';
+import { admitLeadSettingsRestart, executeLeadSettingsRestart } from './executeLeadSettingsRestart.js';
 import { assertCapturedRosterCurrent } from './teamRoster.js';
 import {
   createMemberObservation,
@@ -588,7 +589,7 @@ async function captureFirst(
 export function liveRosterAdmission(
   options: LiveRosterExecutionOptions,
   input: { teamId: string; commandId: string; payload: unknown; remainingMs: number }
-): 'admit' | 'stop-required' | 'hold' {
+): 'admit' | 'stop-required' | 'hold' | 'lead-busy' {
   try {
     options.assertCurrent(input.teamId);
     const team = options.teams.get(input.teamId) ?? options.capturedTeams.get(input.teamId);
@@ -598,6 +599,13 @@ export function liveRosterAdmission(
       commandId: input.commandId,
     });
     const membership = team.owner.nativeRoster.liveMembership();
+    if (original.memberSettingsRelaunch?.targetKind === 'lead') {
+      // The lead's own preview checks rights and unsettled membership; undelivered messages do not stop it.
+      if (team.owner.nativeRoster.pendingLeadRuntime()) return 'hold';
+      const live = selectedLiveLead(options, team, () => undefined);
+      const admitted = live ? admitLeadSettingsRestart(options, team, live, original, Date.now() + input.remainingMs) : 'stop-required';
+      return typeof admitted === 'string' ? admitted : 'admit';
+    }
     const preview = membership.preview(options.profile.principalId, original);
     if (!preview) return 'stop-required'; // Only exactly one add or remove runs live.
     membership.assertAdmissible(options.profile.principalId); // Pending work passes with time.
@@ -715,6 +723,10 @@ export async function executeLiveRosterMembership(
     const authored = team.owner.nativeRoster.replaceAuthored(options.profile.principalId, original);
     if (authored) return parseLiveRosterResponse({ ok: true, value: authored });
   }
+  const leadEdit = original.memberSettingsRelaunch?.targetKind === 'lead' && selectedLiveLead(options, team, () => undefined);
+  if (leadEdit)
+    return options.trackOpening(executeLeadSettingsRestart(
+      options, team, leadEdit, original, admittedAt + input.conversation.remainingMs));
   const preview = update ?? owner.preview(options.profile.principalId, original);
   // Same as the original app: a running OpenCode-led team is edited only after a stop. Say so as a plain refusal
   // before anything is written, not as an uncertain hold.

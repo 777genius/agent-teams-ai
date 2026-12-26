@@ -285,6 +285,7 @@
       "description": "تفصیل",
       "name": "نام"
     },
+    "leadRestartWarning": "محفوظ کرنے پر نیا ماڈل یا effort لاگو کرنے کے لیے لیڈ دوبارہ شروع ہوگا۔ اراکین کے پراسیس چلتے رہیں گے۔ اگر لیڈ کے تیار ہونے سے پہلے ایپ بند ہو جائے تو پچھلی ترتیبات برقرار رہیں گی۔",
     "leadTeamRelaunchWarning": "محفوظ کرنے پر لیڈ کا نیا ماڈل یا effort لاگو کرنے کے لیے پوری ٹیم رک کر دوبارہ شروع ہوگی۔ ہر ایجنٹ نئی گفتگو شروع کرے گا۔ بورڈ پر موجود کام اور پیغامات برقرار رہیں گے۔",
     "memberTeamRelaunchWarning": "محفوظ کرنے پر اس رکن کی نئی ترتیبات لاگو کرنے کے لیے پوری ٹیم رک کر دوبارہ شروع ہوگی۔ ہر ایجنٹ نئی گفتگو شروع کرے گا۔ بورڈ پر موجود کام اور پیغامات برقرار رہیں گے۔",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "لیڈ ابھی کام کر رہا ہے۔ اس کے فارغ ہونے پر دوبارہ کوشش کریں۔",
+      "leadRestartRolledBack": "لیڈ نئی ترتیبات کے ساتھ شروع نہیں ہوا، اس لیے پچھلی ترتیبات برقرار رکھی گئیں۔ اگر لیڈ رکا ہوا ہے تو اسے دوبارہ شروع کریں۔",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

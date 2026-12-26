@@ -1,4 +1,4 @@
-import { authoredProduct, validateAuthoredRosterChanges } from './authoredRosterChanges.js';
+import { authoredProduct, inPlaceChanges, validateAuthoredRosterChanges } from './authoredRosterChanges.js';
 import { digest } from './identity.js';
 import { teamRosterRevision } from './rosterSchema.js';
 import { validateNativeMemberCreationRecords } from './validateNativeMemberCreation.js';
@@ -36,10 +36,10 @@ export function nativeRosterSuccessor(
     const current = teamRosterRevision(members, version, saved);
     if (current === expectedRevision) return digest(product(members.find(row => row.memberId === expected.memberId))) ===
       digest(product(expected as TeamMember)) && digest(saved ?? null) === digest(savedSettings ?? null);
-    const authored = state.rosterCommands?.filter(row => row.authored?.afterRevision === current) ?? [];
+    const authored = inPlaceChanges(state).filter(edge => edge.afterRevision === current);
     if (authored.length) {
       if (authored.length !== 1) return false;
-      const edge = authored[0]!.authored!;
+      const edge = authored[0]!;
       if (version !== edge.afterVersion || digest(authoredProduct(members)) !== digest(authoredProduct(edge.after)) ||
           digest(saved ?? null) !== digest(edge.afterSettings ?? null)) return false;
       members = structuredClone(edge.before); version = edge.beforeVersion; saved = edge.beforeSettings; continue;

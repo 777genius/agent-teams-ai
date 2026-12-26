@@ -285,6 +285,7 @@
       "description": "Açıklama",
       "name": "Ad"
     },
+    "leadRestartWarning": "Kaydetmek, yeni modeli veya effort ayarını uygulamak için lideri yeniden başlatır. Üyelerin işlemleri çalışmaya devam eder. Lider hazır olmadan uygulama kapanırsa önceki ayarlar kalır.",
     "leadTeamRelaunchWarning": "Kaydetmek, liderin yeni modelini veya effort ayarını uygulamak için tüm ekibi durdurup yeniden başlatır. Her ajan yeni bir konuşma başlatır. Panodaki görevler ve mesajlar korunur.",
     "memberTeamRelaunchWarning": "Kaydetmek, bu üyenin yeni ayarlarını uygulamak için tüm ekibi durdurup yeniden başlatır. Her ajan yeni bir konuşma başlatır. Panodaki görevler ve mesajlar korunur.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Lider şu anda çalışıyor. Boşta olduğunda tekrar deneyin.",
+      "leadRestartRolledBack": "Lider yeni ayarlarla başlamadı, bu yüzden önceki ayarlar korundu. Lider durmuşsa yeniden başlatın.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

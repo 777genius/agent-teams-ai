@@ -313,6 +313,7 @@
       "leadPrompt": "Інструкції для лідера (необов'язково)",
       "name": "Назва"
     },
+    "leadRestartWarning": "Під час збереження лід перезапуститься, щоб застосувати нову модель або effort. Процеси учасників працюватимуть далі. Якщо застосунок закриється до готовності ліда, залишаться попередні налаштування.",
     "leadTeamRelaunchWarning": "Щоб застосувати нову модель або effort ліда, всю команду буде зупинено й запущено заново. Усі агенти почнуть нову розмову. Завдання та повідомлення на дошці збережуться.",
     "memberTeamRelaunchWarning": "Щоб застосувати нові налаштування цього учасника, всю команду буде зупинено й запущено заново. Усі агенти почнуть нову розмову. Завдання та повідомлення на дошці збережуться.",
     "hostErrors": {
@@ -325,6 +326,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Лід зараз працює. Спробуйте ще раз, коли він звільниться.",
+      "leadRestartRolledBack": "Лід не запустився з новими налаштуваннями, тому збережено попередні. Якщо ліда зупинено, запустіть його знову.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

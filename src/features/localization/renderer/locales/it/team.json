@@ -285,6 +285,7 @@
       "description": "Descrizione",
       "name": "Nome"
     },
+    "leadRestartWarning": "Il salvataggio riavvierà il lead per applicare il nuovo modello o effort. I processi dei membri continueranno a funzionare. Se l'app si chiude prima che il lead sia pronto, restano le impostazioni precedenti.",
     "leadTeamRelaunchWarning": "Il salvataggio arresterà e riavvierà l'intero team per applicare il nuovo modello o effort del lead. Ogni agente inizierà una nuova conversazione. Le attività e i messaggi sulla bacheca vengono mantenuti.",
     "memberTeamRelaunchWarning": "Il salvataggio arresterà e riavvierà l'intero team per applicare le nuove impostazioni di questo membro. Ogni agente inizierà una nuova conversazione. Le attività e i messaggi sulla bacheca vengono mantenuti.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Il lead sta lavorando. Riprova quando è libero.",
+      "leadRestartRolledBack": "Il lead non si è avviato con le nuove impostazioni, quindi sono state mantenute quelle precedenti. Se il lead è fermo, avvialo di nuovo.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

@@ -285,6 +285,7 @@
       "description": "คำอธิบาย",
       "name": "ชื่อ"
     },
+    "leadRestartWarning": "การบันทึกจะเริ่มหัวหน้าทีมใหม่เพื่อใช้โมเดลหรือ effort ใหม่ โปรเซสของสมาชิกจะทำงานต่อไป หากแอปปิดก่อนที่หัวหน้าทีมจะพร้อม การตั้งค่าเดิมจะยังคงอยู่",
     "leadTeamRelaunchWarning": "การบันทึกจะหยุดและเปิดทั้งทีมใหม่เพื่อใช้โมเดลหรือ effort ใหม่ของหัวหน้าทีม เอเจนต์ทุกตัวจะเริ่มบทสนทนาใหม่ งานและข้อความบนบอร์ดจะยังคงอยู่",
     "memberTeamRelaunchWarning": "การบันทึกจะหยุดและเปิดทั้งทีมใหม่เพื่อใช้การตั้งค่าใหม่ของสมาชิกคนนี้ เอเจนต์ทุกตัวจะเริ่มบทสนทนาใหม่ งานและข้อความบนบอร์ดจะยังคงอยู่",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "หัวหน้าทีมกำลังทำงานอยู่ ลองอีกครั้งเมื่อว่าง",
+      "leadRestartRolledBack": "หัวหน้าทีมไม่สามารถเริ่มด้วยการตั้งค่าใหม่ จึงคงการตั้งค่าเดิมไว้ หากหัวหน้าทีมหยุดอยู่ ให้เริ่มใหม่อีกครั้ง",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

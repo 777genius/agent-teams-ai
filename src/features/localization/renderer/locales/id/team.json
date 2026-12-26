@@ -285,6 +285,7 @@
       "description": "Deskripsi",
       "name": "Nama"
     },
+    "leadRestartWarning": "Menyimpan akan memulai ulang lead untuk menerapkan model atau effort baru. Proses anggota tim tetap berjalan. Jika aplikasi tertutup sebelum lead siap, pengaturan sebelumnya tetap berlaku.",
     "leadTeamRelaunchWarning": "Menyimpan akan menghentikan dan meluncurkan ulang seluruh tim untuk menerapkan model atau effort baru lead. Setiap agen memulai percakapan baru. Tugas dan pesan di papan tetap tersimpan.",
     "memberTeamRelaunchWarning": "Menyimpan akan menghentikan dan meluncurkan ulang seluruh tim untuk menerapkan pengaturan baru anggota ini. Setiap agen memulai percakapan baru. Tugas dan pesan di papan tetap tersimpan.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Lead sedang bekerja. Coba lagi saat lead sudah luang.",
+      "leadRestartRolledBack": "Lead tidak dapat dimulai dengan pengaturan baru, jadi pengaturan sebelumnya dipertahankan. Jika lead berhenti, jalankan lagi.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

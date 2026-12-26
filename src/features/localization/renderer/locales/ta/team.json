@@ -285,6 +285,7 @@
       "description": "விளக்கம்",
       "name": "பெயர்"
     },
+    "leadRestartWarning": "சேமிக்கும்போது புதிய மாடல் அல்லது effort-ஐப் பயன்படுத்த தலைவர் மீண்டும் தொடங்கப்படுவார். உறுப்பினர்களின் செயல்முறைகள் தொடர்ந்து இயங்கும். தலைவர் தயாராகும் முன் ஆப் மூடப்பட்டால் முந்தைய அமைப்புகளே இருக்கும்.",
     "leadTeamRelaunchWarning": "தலைவரின் புதிய மாடல் அல்லது effort-ஐப் பயன்படுத்த, சேமிக்கும்போது முழு குழுவும் நிறுத்தப்பட்டு மீண்டும் தொடங்கப்படும். ஒவ்வொரு ஏஜென்ட்டும் புதிய உரையாடலைத் தொடங்கும். போர்டில் உள்ள பணிகளும் செய்திகளும் அப்படியே இருக்கும்.",
     "memberTeamRelaunchWarning": "இந்த உறுப்பினரின் புதிய அமைப்புகளைப் பயன்படுத்த, சேமிக்கும்போது முழு குழுவும் நிறுத்தப்பட்டு மீண்டும் தொடங்கப்படும். ஒவ்வொரு ஏஜென்ட்டும் புதிய உரையாடலைத் தொடங்கும். போர்டில் உள்ள பணிகளும் செய்திகளும் அப்படியே இருக்கும்.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "தலைவர் இப்போது வேலை செய்கிறார். அவர் ஓய்வாக இருக்கும்போது மீண்டும் முயலவும்.",
+      "leadRestartRolledBack": "தலைவர் புதிய அமைப்புகளுடன் தொடங்கவில்லை, எனவே முந்தைய அமைப்புகள் வைக்கப்பட்டன. தலைவர் நிறுத்தப்பட்டிருந்தால் மீண்டும் தொடங்குங்கள்.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

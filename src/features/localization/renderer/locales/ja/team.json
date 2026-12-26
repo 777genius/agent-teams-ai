@@ -285,6 +285,7 @@
       "description": "コンテンツ",
       "name": "お名前 (必須)"
     },
+    "leadRestartWarning": "保存すると、新しいモデルまたは effort を適用するためにリードが再起動します。メンバーのプロセスは引き続き実行されます。リードの準備が整う前にアプリが終了した場合は、以前の設定が維持されます。",
     "leadTeamRelaunchWarning": "保存すると、リードの新しいモデルまたは effort を適用するため、チーム全体が停止して再起動します。すべてのエージェントが新しい会話を開始します。ボード上のタスクとメッセージは保持されます。",
     "memberTeamRelaunchWarning": "保存すると、このメンバーの新しい設定 を適用するため、チーム全体が停止して再起動します。すべてのエージェントが新しい会話を開始します。ボード上のタスクとメッセージは保持されます。",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "リードは現在作業中です。手が空いてからもう一度お試しください。",
+      "leadRestartRolledBack": "リードが新しい設定で起動しなかったため、以前の設定を維持しました。リードが停止している場合は、もう一度起動してください。",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

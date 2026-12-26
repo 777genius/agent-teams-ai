@@ -401,6 +401,9 @@ export class TeamLiveRosterMembership {
       this.options.validate(state);
       const row = this.find(state, principalId, input);
       if (!row) return undefined;
+      const restart = row.leadRuntime?.phase;
+      if (restart === 'pending') return { ok: false, code: 'hold', outcome: 'unknown' };
+      if (restart === 'rejected') return { ok: false, code: 'lead-restart-rolled-back', outcome: 'rejected' };
       if (!row.liveMembership)
         return { ok: true, value: { commandId: row.commandId, revision: row.revision } };
       if (row.liveMembership.requestDigest !== requestDigest) throw new TeamOwnerError('conflict');

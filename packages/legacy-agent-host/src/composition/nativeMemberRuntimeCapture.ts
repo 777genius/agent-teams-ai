@@ -30,6 +30,7 @@ import type { HostedTeam } from './MemberEntry.js';
 import type { TeamHostProfile } from './TeamHost.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { ExpectedLaunchMember } from '../team-launch/contracts.js';
+import type { TeamSavedSettings } from '../team/rosterContracts.js';
 import type { NativeMemberCreationInput, NativeMemberCreationView } from '../team/nativeMemberCreationContracts.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -65,6 +66,21 @@ export interface NativeMemberProfileProofs {
   compiled: PreparedRuntimeProfileIdentity;
 }
 
+/** The exact settings of one roster revision; a launch keeps those it was captured with. */
+function publishedSettings(team: HostedTeam, revision: string): Pick<HostedTeam['definition'], 'savedSettings'> {
+  const savedSettings = team.owner.nativeRoster.savedSettingsAt(revision, team.definition.savedSettings);
+  return savedSettings === undefined ? {} : { savedSettings };
+}
+
+/** A lead-only restart changes the model and effort that new members inherit after a launch's capture. */
+export function inheritedLeadSettings(captured: TeamSavedSettings, current: TeamSavedSettings): TeamSavedSettings {
+  const settings = structuredClone(captured);
+  delete settings.model;
+  delete settings.effort;
+  return { ...settings, ...(current.model === undefined ? {} : { model: current.model }),
+    ...(current.effort === undefined ? {} : { effort: current.effort }) };
+}
+
 /** Canonical team root is immutable capture data. Lead worktree cwd is never a fallback. */
 export function nativeMemberCaptureSource(
   team: HostedTeam,
@@ -78,9 +94,10 @@ export function nativeMemberCaptureSource(
   if (original && !original.success) throw new TeamLaunchError('hold', 'native-member-capture');
   if (!original && team.configurationRevision !== undefined)
     throw new TeamLaunchError('hold', 'native-member-capture');
-  const savedSettings = original?.success
-    ? original.data.savedSettings
-    : team.definition.savedSettings;
+  const captured = original?.success ? original.data.savedSettings : team.definition.savedSettings;
+  // This member's own row may not be written yet; its admitted revision has the same settings.
+  const current = team.owner.nativeRoster.savedSettingsAt(input.expectedRosterRevision, captured);
+  const savedSettings = captured && current && inheritedLeadSettings(captured, current);
   if (!savedSettings || !isAbsolute(savedSettings.cwd))
     throw new TeamLaunchError('hold', 'native-member-workspace');
   const { name, ...settings } = input.member;
@@ -247,6 +264,7 @@ export function nativeMemberHostedTeam(
     configurationRevision: revision,
     definition: {
       ...team.definition,
+      ...publishedSettings(team, revision),
       members: [...team.definition.members, { ...member, delivery: selection.delivery }],
       grants: [
         ...team.definition.grants,
@@ -523,6 +541,7 @@ export function liveRosterHostedTeam(
     configurationRevision: revision,
     definition: {
       ...structuredClone(team.definition),
+      ...publishedSettings(team, revision),
       members: [member],
       grants: [
         {

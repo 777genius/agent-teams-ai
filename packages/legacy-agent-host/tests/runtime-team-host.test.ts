@@ -65,6 +65,7 @@ import { managementDigest } from '../dist/management/identity.js';
 import { RetainedWindowsCustody, createWindowsOwnedLaunchPort, sameOwner, HostCustodyClient,
   HostWindowsLaunch, hostCustodyRequestSchema } from '../dist/owned-process/index.js';
 import { DEFAULT_HOST_LIMITS } from '../dist/contracts.js';
+import { leadOwners, recordLeadRuntime } from './fixtures/lead-owners.ts';
 import type { HostCustodyCall, HostCustodyOwner, HostCustodyResult, HostCustodyRequestContext,
   PendingOwnedProcess, TreeReceipt } from '../dist/owned-process/index.js';
 
@@ -3327,6 +3328,39 @@ test('live settings edit restarts only the edited member and refuses stale inten
   assert.equal(!settled.ok && settled.outcome, 'rejected', JSON.stringify(settled));
   assert.equal((await f.bob()).settings.model, 'TEST-new-model', 'an uncontinued edit keeps the old settings');
   assert.equal(live.opens(), opens + 1);
+});
+
+test('members stay editable and restartable after the lead changed model, and new ones inherit it', async t => {
+  const owners = leadOwners(t, 'alice-id'), f = await liveMemberEditFixture(t), { live } = f;
+  await live.rpc('runtime.read', { memberId: 'alice-id' });
+  const record = (id: string, model: string) => recordLeadRuntime(owners.lead().team, owners.lead().binding, id, { model });
+  const apply = async (id: string, payload: unknown) => {
+    const captured = await f.capture(id, payload), result = await f.resume(id, payload, captured.captureDigest);
+    assert.ok(result.ok && 'value' in result, JSON.stringify(result));
+  };
+  const bobReady = async () => assert.equal(
+    (await f.launch()).members.find(row => row.memberId === 'bob-id')!.attempt.status, 'ready');
+  record('TEST-lead-record', 'TEST-lead-next');
+  const named = await f.roster();
+  const text = await f.command('TEST-prompt', { ...f.edit(named, {}, false),
+    savedSettings: { ...named.savedSettings!, prompt: 'TEST later prompt' } }, { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(text.ok && 'value' in text, JSON.stringify(text));
+  await apply('TEST-bob-edit', f.edit(await f.roster(), { model: 'TEST-bob-next' }));
+  await bobReady();
+  assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-bob-next');
+  // The edited member keeps its own publication's settings across a later lead change.
+  record('TEST-lead-record-2', 'TEST-lead-last');
+  await f.restartBob('TEST-bob-restart');
+  await bobReady();
+  const roster = await f.roster();
+  await apply('TEST-add', { expectedRevision: roster.revision, members: [...roster.members.filter(row => row.role !== 'lead')
+    .map(row => ({ name: row.name, ...row.settings })), { name: 'carol', role: 'Reviewer' }] });
+  assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-lead-last');
+  assert.equal(live.sessions[0]!.closeCalls, 0);
+  await live.restart();
+  await f.restartBob('TEST-bob-cold-restart');
+  await bobReady();
+  assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-bob-next');
 });
 
 interface InboxNotice { from: string; text: string }

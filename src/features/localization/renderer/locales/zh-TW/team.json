@@ -342,6 +342,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "負責人正在工作。請在其空閒時重試。",
+      "leadRestartRolledBack": "負責人未能以新設定啟動，因此保留了先前的設定。如果負責人已停止，請重新啟動。",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",
@@ -352,7 +354,7 @@
       "unavailable": "The team service is not available right now. Try again in a moment.",
       "unsupported": "This change is not supported for this team yet."
     },
-    "leadRestartWarning": "儲存後會重新啟動負責人，以套用模型或推理強度的變更。隊友處理程序會繼續執行。",
+    "leadRestartWarning": "儲存後會重新啟動負責人，以套用模型或推理強度的變更。隊友處理程序會繼續執行。若應用程式在負責人就緒前關閉，將保留先前的設定。",
     "leadTeamRelaunchWarning": "儲存後，整個團隊將停止並重新啟動，以套用負責人的新模型或推理強度。每個代理都會開始新的對話。看板上的任務和訊息會保留。",
     "memberTeamRelaunchWarning": "儲存後，整個團隊將停止並重新啟動，以套用該成員的新設定。每個代理都會開始新的對話。看板上的任務和訊息會保留。",
     "memberRestartWarning": "儲存將重新啟動該隊友以套用角色、工作流程、worktree 隔離、供應商、模型、推理強度或 MCP 存取變更。",

@@ -285,6 +285,7 @@
       "description": "Beschrijving",
       "name": "Naam"
     },
+    "leadRestartWarning": "Opslaan herstart de lead om het nieuwe model of de nieuwe effort toe te passen. De processen van teamleden blijven draaien. Als de app sluit voordat de lead klaar is, blijven de vorige instellingen gelden.",
     "leadTeamRelaunchWarning": "Opslaan stopt en herstart het hele team om het nieuwe model of de nieuwe effort van de lead toe te passen. Elke agent begint een nieuw gesprek. Taken en berichten op het bord blijven behouden.",
     "memberTeamRelaunchWarning": "Opslaan stopt en herstart het hele team om de nieuwe instellingen van dit teamlid toe te passen. Elke agent begint een nieuw gesprek. Taken en berichten op het bord blijven behouden.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "De lead is nu aan het werk. Probeer het opnieuw als de lead vrij is.",
+      "leadRestartRolledBack": "De lead is niet gestart met de nieuwe instellingen, dus de vorige zijn behouden. Start de lead opnieuw als die gestopt is.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

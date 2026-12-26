@@ -140,7 +140,10 @@ function originalEvidenceMember(team: HostedTeam, entries: readonly MemberEntry[
   const { checkpointRef, ...config } = record.config;
   if (!retained.retained(current.delivery, binding) || record.config.generation >= current.config.generation ||
       checkpointRef !== record.restoredFrom?.reference ||
-      digest({ ...config, generation: current.config.generation }) !== digest(current.config))
+      digest({ ...config, generation: current.config.generation,
+        // Only the recorded model or effort may differ; the base, workspace and session stay the same.
+        ...(retained.replacedRevision(current.delivery, config.configRevision)
+          ? { configRevision: current.config.configRevision } : {}) }) !== digest(current.config))
     throw new GoalProposalHold('inputs-changed');
   // The validated original selection chain preserves this workspace/config across generations.
   // Return only evidence metadata; no provider, endpoint, grant or registry publication exists here.

@@ -1,10 +1,13 @@
 import { memberInitialInstructions } from './TeamLaunchComposition.js';
 import { initialContextDigest } from '../team-launch/context.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
-import { runtimeDigest } from '../runtime/identity.js';
+import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { adoptMemberProfiles, prepareMemberProfile, readMemberProfileOriginal, readMemberProfilePairs } from './createMemberEntry.js';
+import { applyLaunchConfiguration } from './launchConfiguration.js';
+import type { JsonValue } from '../contracts.js';
 import type { MemberEntry } from './MemberEntry.js';
+import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
@@ -18,6 +21,10 @@ interface RestoreOptions {
   commandId: string;
   reference: string;
   expectedGeneration: string;
+  /** Full launch options of a new model or effort selection; absent keeps the current one. */
+  configuration?: JsonValue;
+  /** Return from the entry's current failed change to that change's own checkpoint source. */
+  returnFromFailed?: boolean;
   assertAuthority?: ReturnType<typeof captureRuntimeControlAuthority> | undefined;
   rekey(previous: RuntimeBinding, entry: MemberEntry): void;
 }
@@ -39,6 +46,8 @@ export function restoreMemberSession(options: RestoreOptions): Promise<RestoreRe
     commandId: options.commandId,
     reference: options.reference,
     expectedGeneration: options.expectedGeneration,
+    ...(options.configuration === undefined ? {} : { configuration: options.configuration }),
+    ...(options.returnFromFailed ? { returnFromFailed: true } : {}),
   });
   const current = flights.get(options.entry);
   if (current)
@@ -55,13 +64,69 @@ export function restoreMemberSession(options: RestoreOptions): Promise<RestoreRe
   return pending;
 }
 
+/** The lead's settings change never became ready: its conversation continues only through the return. */
+export function rejectedChange(entry: Pick<MemberEntry, 'selection' | 'team'>): boolean {
+  const { restore, restoreSource } = entry.selection ?? {};
+  return !!restore && !!restoreSource &&
+    entry.team.owner.nativeRoster.leadRuntime(restore.commandId)?.phase === 'rejected';
+}
+
+/** The target generation names its whole command, so a replay with other options is a conflict. */
+function targetGeneration(input: {
+  commandId: string;
+  reference: string;
+  sourceBinding: RuntimeBinding;
+  configuration?: JsonValue | undefined;
+  replaces?: RuntimeBinding | undefined;
+}): string {
+  const { commandId, reference, sourceBinding, configuration, replaces } = input;
+  return `restore-${runtimeDigest({
+    commandId,
+    reference,
+    sourceBinding,
+    ...(configuration === undefined ? {} : { configuration }),
+    ...(replaces === undefined ? {} : { replaces }),
+  })}`;
+}
+
+/** The profile this command selects; only a return reads the failed change's recorded source. */
+function selectedProfile(options: RestoreOptions, generation: number): RuntimeMemberProfile {
+  const { entry, configuration } = options;
+  const earlier = entry.selection?.restoreSource;
+  if (options.returnFromFailed) {
+    if (configuration !== undefined || !earlier) throw new RuntimeOwnerError('invalid');
+    const profile =
+      earlier.configuration === undefined
+        ? structuredClone(entry.baseProfile)
+        : applyLaunchConfiguration(entry.baseProfile, earlier.configuration);
+    if (profile.configRevision !== earlier.configRevision) throw new RuntimeOwnerError('hold');
+    return { ...profile, generation };
+  }
+  if (configuration === undefined) return { ...structuredClone(entry.profile), generation };
+  if (entry.profile.provider === 'opencode') throw new RuntimeOwnerError('invalid');
+  return { ...applyLaunchConfiguration(entry.baseProfile, configuration), generation };
+}
+
 async function restoreSelectedMember(options: RestoreOptions): Promise<RestoreResult> {
   const { entry, runtime, launch, commandId, reference } = options;
   options.assertAuthority?.();
   const known = launch.restoreSelection(commandId, entry.profile.memberId, reference);
   if (known) {
     if (!known.binding) throw new RuntimeOwnerError('hold');
-    if (known.restore?.sourceBinding.generation !== options.expectedGeneration)
+    const source = known.restore!.sourceBinding;
+    const failed = source.generation === options.expectedGeneration
+      ? undefined
+      : normalizeBinding({ ...source, generation: options.expectedGeneration });
+    if (
+      known.binding.generation !==
+        targetGeneration({
+          commandId,
+          reference,
+          sourceBinding: source,
+          configuration: options.configuration,
+          replaces: failed,
+        })
+    )
       throw new RuntimeOwnerError('conflict');
     if (runtimeDigest(known.binding) === runtimeDigest(entry.binding)) {
       attachCheckpointModelReadiness(launch, entry, commandId, () => options.assertAuthority?.());
@@ -70,15 +135,29 @@ async function restoreSelectedMember(options: RestoreOptions): Promise<RestoreRe
     }
     return { binding: known.binding, record: runtime.readSession(known.binding).record };
   }
-  const sourceBinding = structuredClone(entry.binding), sourceProfile = structuredClone(entry.profile);
-  if (sourceBinding.generation !== options.expectedGeneration)
+  const previousBinding = structuredClone(entry.binding), sourceProfile = structuredClone(entry.profile);
+  if (previousBinding.generation !== options.expectedGeneration)
     throw new RuntimeOwnerError('conflict');
-  const source = runtime.readSession(sourceBinding);
-  if (source.record?.phase !== 'closed' || source.record.custody !== 'released' || source.attached)
-    throw new RuntimeOwnerError('hold');
+  const replaces = options.returnFromFailed ? normalizeBinding(previousBinding) : undefined;
+  const failedRestore = entry.selection?.restore;
+  if (replaces && failedRestore?.reference !== reference) throw new RuntimeOwnerError('conflict');
+  const sourceBinding = replaces ? structuredClone(failedRestore!.sourceBinding) : previousBinding;
+  // A failed change which never opened has no Runtime record; publication then requires that this
+  // launch journal never claimed it either.
+  const assertReleased = () => {
+    const observed = runtime.readSession(previousBinding);
+    if (observed.attached || (observed.record
+      ? observed.record.phase !== 'closed' || observed.record.custody !== 'released'
+      : !replaces))
+      throw new RuntimeOwnerError('hold');
+    // Once its settings are published the change succeeded, whatever happened to it later.
+    if (replaces && entry.team.owner.nativeRoster.leadRuntime(failedRestore!.commandId)?.phase === 'published')
+      throw new RuntimeOwnerError('conflict');
+  };
+  assertReleased();
   const { configurationDigest, configurationIdentity } = readMemberProfilePairs(entry);
   const policy = entry.profile.provider === 'opencode' ? launch.readModelReadinessSource({
-    binding: sourceBinding, configRevision: entry.profile.configRevision,
+    binding: previousBinding, configRevision: entry.profile.configRevision,
     configurationDigest, ...(configurationIdentity ? { configurationIdentity } : {}),
   })?.reference : undefined;
   launch.retireModelReadiness(entry.profile.memberId);
@@ -89,17 +168,20 @@ async function restoreSelectedMember(options: RestoreOptions): Promise<RestoreRe
   options.assertAuthority?.();
   const generation = entry.profile.generation + 1;
   if (!Number.isSafeInteger(generation)) throw new RuntimeOwnerError('hold');
-  const profile = { ...structuredClone(entry.profile), generation };
+  const profile = selectedProfile(options, generation);
+  const recipe = {
+    ...(options.configuration === undefined ? {} : { configuration: options.configuration }),
+    ...(replaces ? { replaces } : {}),
+  };
   const binding = {
-    ...sourceBinding,
-    generation: `restore-${runtimeDigest({ commandId, reference, sourceBinding })}`,
+    ...previousBinding,
+    generation: targetGeneration({ commandId, reference, sourceBinding, ...recipe }),
   };
   const current = () => {
     options.assertAuthority?.();
-    const observed = runtime.readSession(sourceBinding);
+    assertReleased();
     if (!managementValuesEqual(entry.profile, sourceProfile) ||
-        !managementValuesEqual(entry.binding, sourceBinding) ||
-        observed.record?.phase !== 'closed' || observed.record.custody !== 'released' || observed.attached ||
+        !managementValuesEqual(entry.binding, previousBinding) ||
         launch.restoreSelection(commandId, entry.profile.memberId, reference) !== undefined)
       throw new RuntimeOwnerError('hold');
   };
@@ -132,8 +214,10 @@ async function restoreSelectedMember(options: RestoreOptions): Promise<RestoreRe
         skipped: false,
         restore,
       },
+      ...recipe,
     },
-    () => runtime.validateRestoreSource({ sourceBinding, reference, binding, config }),
+    () => runtime.validateRestoreSource({ sourceBinding, reference, binding, config,
+      ...(options.configuration === undefined ? {} : { sourceConfigRevision: sourceProfile.configRevision }) }),
     adopt
   );
   let publishing = false;
@@ -161,7 +245,7 @@ async function restoreSelectedMember(options: RestoreOptions): Promise<RestoreRe
       delete entry.provider;
       delete entry.endpoint;
       delete entry.endpointExpiresAtMs;
-      options.rekey(sourceBinding, entry);
+      options.rekey(previousBinding, entry);
     },
   });
   attachCheckpointModelReadiness(launch, entry, commandId, () => options.assertAuthority?.(), policy?.commandId);

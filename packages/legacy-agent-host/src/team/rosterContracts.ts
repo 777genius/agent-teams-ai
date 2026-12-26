@@ -97,6 +97,7 @@ export interface StoredRosterReceipt extends TeamRosterReceipt {
   /** Original settings member identity, retained atomically with the roster decision. */
   settingsMemberId?: string;
   authored?: import('./authoredRosterChanges.js').AuthoredRosterChange;
+  leadRuntime?: import('./authoredRosterChanges.js').LeadRuntimeRecord;
   nativeCreation?: import('./nativeMemberCreationContracts.js').NativeMemberCreationRecord;
   /** Private admin membership decision on this original receipt, never a public success flag. */
   liveMembership?: LiveRosterMembershipRecord;
@@ -273,8 +274,9 @@ export const liveRosterResponseSchema = z.union([
   z
     .object({
       ok: z.literal(false),
-      /** `stop-required`: refused before any write because this change only applies to a stopped team. */
-      code: z.enum(['invalid', 'conflict', 'forbidden', 'hold', 'stop-required']),
+      /** `stop-required`: refused before any write because this change only applies to a stopped team.
+       * `lead-busy`: the lead has work, nothing changed. `lead-restart-rolled-back`: the earlier settings stay. */
+      code: z.enum(['invalid', 'conflict', 'forbidden', 'hold', 'stop-required', 'lead-busy', 'lead-restart-rolled-back']),
       outcome: z.enum(['rejected', 'unknown']),
       uncontinuedCapture: liveRosterCaptureViewSchema.optional(),
       projectDefinition: projectDefinitionCaptureSchema.optional(),

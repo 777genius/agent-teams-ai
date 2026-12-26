@@ -41,6 +41,17 @@ export interface ExpectedLaunchMember {
   baseConfigurationIdentity?: ProfileDigestIdentity;
   restore?: { commandId: string; reference: string; sourceBinding: RuntimeBinding };
 }
+/** One checkpoint Restore of a member, in the order its target generations were selected. */
+export interface LaunchRestoration {
+  commandId: string;
+  fingerprint: string;
+  member: ExpectedLaunchMember;
+  source?: ExpectedLaunchMember;
+  /** Full launch options of a selection that changes model or effort against its source. */
+  configuration?: JsonValue;
+  /** Fully closed generation of that failed change, which this Restore returns from. */
+  replaces?: RuntimeBinding;
+}
 export interface TeamLaunchDefinition {
   launchId: string;
   rosterRevision: string;
@@ -126,8 +137,7 @@ export interface TeamLaunchRecord {
   worktreePreparation?: { intent: JsonValue; admission: string; completedSourceDigest?: string };
   members: LaunchMemberRecord[];
   memberActions?: import('./memberActions.js').MemberActionRecord[];
-  restorations?: { commandId: string; fingerprint: string; member: ExpectedLaunchMember;
-    source?: ExpectedLaunchMember }[];
+  restorations?: LaunchRestoration[];
   resumePreparations?: (import('./launchResume.js').ResumePreparation & { fingerprint: string })[];
   retries: {
     commandId: string;

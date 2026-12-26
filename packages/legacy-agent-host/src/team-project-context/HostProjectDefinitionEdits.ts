@@ -19,7 +19,7 @@ import type { TeamRegistry } from '../team-registry/TeamRegistry.js';
 import type { TeamStore } from '../team/ports.js';
 import type { OwnerState } from '../team/ownerState.js';
 
-export type LiveMembershipAdmission = 'admit' | 'stop-required' | 'hold';
+export type LiveMembershipAdmission = 'admit' | 'stop-required' | 'hold' | 'lead-busy';
 const held = (): LiveRosterResponse => ({ ok: false, code: 'hold', outcome: 'unknown' });
 /** Definition fanout is a continuation of one original Team CAS; no cold replay can issue another child effect. */
 export class HostProjectDefinitionEdits {
@@ -30,7 +30,7 @@ export class HostProjectDefinitionEdits {
     teams: ReadonlyMap<string, HostedTeam>; stores: ReadonlyMap<string, TeamStore>;
     assertCurrent(): void; assertNotLaunching(target: HostProjectTarget): void; assertStopped(team: HostedTeam): void;
     executeLive(input: LiveRosterOperation): Promise<unknown>;
-    /** What a running copy does with this add/remove; reads only. */
+    /** What a running copy does with this add, remove or new lead model; reads only. */
     liveMembershipAdmission(teamId: string, commandId: string, payload: unknown, remainingMs: number): LiveMembershipAdmission;
   }) {}
 
@@ -71,7 +71,7 @@ export class HostProjectDefinitionEdits {
   /** A running copy publishes authored text in place; changed member settings would need its restart. */
   private requiresLiveRestart(child: HostedTeam, roster: ReturnType<HostedTeam['connection']['readRoster']>,
     input: ProjectDefinitionPlan['payload'], savedSettings: TeamSavedSettings,
-    live: { commandId: string; payload: unknown; remainingMs: number }): 'none' | 'stop-required' | 'hold' {
+    live: { commandId: string; payload: unknown; remainingMs: number }): 'none' | Exclude<LiveMembershipAdmission, 'admit'> {
     const kept = roster.members.filter(row => row.role === 'lead' || input.members.some(next => next.name === row.name))
       .map(row => ({ memberId: row.memberId, name: row.name, role: row.role, settings: row.settings }));
     const next = kept.map(row => {
@@ -84,13 +84,25 @@ export class HostProjectDefinitionEdits {
     const membershipChanged = input.members.length !== present.size || input.members.some(next => !present.has(next.name));
     if (!input.memberSettingsRelaunch && !membershipChanged && isAuthoredRosterChange(kept, next, roster.savedSettings, savedSettings)) return 'none';
     try { this.options.assertStopped(child); return 'none'; } catch {
-      // A running copy keeps the change only when it takes the add/remove in place; that is read before any write.
+      // A running copy keeps the change only when it takes it in place; that is read before any write.
       try { this.options.assertCurrent(); } catch { return 'hold'; } // A closing Host is a wait, not a reason to stop.
-      if (!membershipChanged) return 'stop-required'; // A settings change needs the copy's restart.
+      const leadRestart = input.memberSettingsRelaunch?.targetKind === 'lead';
+      if (membershipChanged ? leadRestart : !leadRestart) return 'stop-required'; // A settings change needs the copy's restart.
       const admission = this.options.liveMembershipAdmission(
         child.definition.binding.teamId, live.commandId, live.payload, live.remainingMs);
       return admission === 'admit' ? 'none' : admission;
     }
+  }
+
+  /** The same lead edit against the running copy's own revision; a stopped copy only saves its settings. */
+  private leadRestart(child: HostedTeam, roster: ReturnType<HostedTeam['connection']['readRoster']>,
+    intent: ProjectDefinitionPlan['payload']['memberSettingsRelaunch']): Pick<ProjectDefinitionPlan['payload'], 'memberSettingsRelaunch'> {
+    if (intent?.targetKind !== 'lead') return {};
+    try { this.options.assertStopped(child); return {}; } catch { /* The copy is running. */ }
+    const lead = roster.members.find(row => row.role === 'lead')!;
+    return { memberSettingsRelaunch: { ...intent, memberName: lead.name, expectedFingerprint: lead.settingsFingerprint!,
+      expectedTeamSettingsFingerprint: roster.revision,
+      baseline: roster.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })) } };
   }
 
   private child(target: HostProjectTarget, plan: ProjectDefinitionPlan, captured: ProjectDefinitionPlan['children'][number]) {
@@ -130,7 +142,7 @@ export class HostProjectDefinitionEdits {
       this.options.assertNotLaunching(target);
       if (activeProjectDefinitionPlan(source.store) || source.roster.revision !== original.expectedRevision) throw new TeamOwnerError('conflict');
       if (original.savedSettings && original.savedSettings.projectContextMode !== 'per_project') throw new TeamOwnerError('invalid');
-      let restart: 'none' | 'stop-required' | 'hold' = 'none';
+      let restart: ReturnType<HostProjectDefinitionEdits['requiresLiveRestart']> = 'none';
       const children = source.children.map(row => {
         const child = this.options.teams.get(row.record.teamId);
         if (!child || digest(child.definition.scope) !== digest(row.record.binding.scope)) throw new TeamOwnerError('hold');
@@ -138,12 +150,15 @@ export class HostProjectDefinitionEdits {
         const savedSettings = projectDefinitionSettings(original.savedSettings ?? source.roster.savedSettings,
           current.roster.savedSettings, row.record.projectContext!.projectPath);
         const commandId = effectId('project-definition-child', target.team.definition.binding.teamId, input.commandId, row.record.teamId);
-        const payload = { expectedRevision: current.roster.revision, members: original.members, savedSettings };
+        const payload = { expectedRevision: current.roster.revision, members: original.members, savedSettings,
+          ...this.leadRestart(child, current.roster, original.memberSettingsRelaunch) };
         const refused = this.requiresLiveRestart(child, current.roster, original, savedSettings,
           { commandId, payload, remainingMs });
         if (restart !== 'stop-required') restart = refused === 'none' ? restart : refused;
         return { record: structuredClone(row.record), authorityRevision: current.authorityRevision, commandId, payload };
       });
+      // One running copy changes its lead and then the definition follows; two could end on different settings.
+      if (children.filter(row => row.payload.memberSettingsRelaunch).length > 1) restart = 'stop-required';
       // Nothing is written yet: the definition must not outrun a running copy that needs a restart.
       if (restart !== 'none') return parseLiveRosterResponse({ ok: false, code: restart, outcome: 'rejected' });
       const intent = { schemaVersion: 1 as const, commandId: input.commandId, principalId: this.options.principalId,
@@ -155,6 +170,14 @@ export class HostProjectDefinitionEdits {
       this.warm.set(input.commandId, Date.now() + input.conversation.remainingMs);
     }
     this.validateOriginal(target, plan, input);
+    const refusedLead = (captured: ProjectDefinitionPlan['children'][number], response: LiveRosterResponse) => {
+      if (!captured.payload.memberSettingsRelaunch || response.ok || response.outcome !== 'rejected') return undefined;
+      // The running copy kept its settings and nothing else was written: the definition stays as it was.
+      if (plan!.phase === 'prepared') {
+        plan!.phase = 'abandoned'; writeProjectDefinitionPlan(source.store, plan!); this.warm.delete(plan!.commandId);
+      }
+      return response;
+    };
     if (plan.phase === 'abandoned') return held();
     const logicalReceipt = target.team.connection.lookupRoster(plan.commandId, plan.payload);
     if (plan.phase === 'completed') {
@@ -202,7 +225,7 @@ export class HostProjectDefinitionEdits {
           payload: { expected: captured.payload }, conversation: input.conversation,
         }));
         this.child(target, plan, captured);
-        const rejected = rejectedResponse(captured, response);
+        const rejected = refusedLead(captured, response) ?? rejectedResponse(captured, response);
         if (rejected) return rejected;
         if (response.ok && 'liveRosterCapture' in response)
           return { ...response, projectDefinition: envelope(captured, response.liveRosterCapture) };
@@ -212,9 +235,16 @@ export class HostProjectDefinitionEdits {
     if (this.running.has(plan.commandId)) return held();
     this.running.add(plan.commandId);
     try {
-      const rootReceipt = logicalReceipt ?? target.team.connection.replaceRoster({ commandId: plan.commandId, ...plan.payload });
-      if (this.current(target.team).roster.revision !== rootReceipt.revision) throw new TeamOwnerError('conflict');
-      for (const captured of plan.children) {
+      let rootReceipt = logicalReceipt;
+      const publishRoot = () => {
+        rootReceipt ??= target.team.connection.replaceRoster({ commandId: plan!.commandId, ...plan!.payload });
+        if (this.current(target.team).roster.revision !== rootReceipt.revision) throw new TeamOwnerError('conflict');
+        return rootReceipt;
+      };
+      // A running lead may refuse its new settings, so its copy goes before the definition and every other copy.
+      const running = plan.children.filter(row => row.payload.memberSettingsRelaunch);
+      for (const captured of [...running, ...plan.children.filter(row => !running.includes(row))]) {
+        if (!running.includes(captured)) publishRoot();
         const child = this.child(target, plan, captured);
         if (plan.completed.includes(captured.commandId)) {
           if (!child.connection.lookupRoster(captured.commandId, captured.payload)) throw new TeamOwnerError('hold');
@@ -239,15 +269,16 @@ export class HostProjectDefinitionEdits {
         this.child(target, plan, captured);
         if (response.ok && 'liveRosterCapture' in response)
           return { ...response, projectDefinition: envelope(captured, response.liveRosterCapture) };
-        const rejected = rejectedResponse(captured, response);
+        const rejected = refusedLead(captured, response) ?? rejectedResponse(captured, response);
         if (rejected) return rejected;
         if (!response.ok || !('value' in response)) return held();
         if (response.value.commandId !== captured.commandId ||
             child.connection.lookupRoster(captured.commandId, captured.payload)?.revision !== response.value.revision) throw new TeamOwnerError('hold');
         plan.completed.push(captured.commandId); writeProjectDefinitionPlan(source.store, plan);
       }
+      const value = publishRoot();
       plan.phase = 'completed'; writeProjectDefinitionPlan(source.store, plan); this.warm.delete(plan.commandId);
-      return { ok: true, value: rootReceipt };
+      return { ok: true, value };
     } finally { this.running.delete(plan.commandId); }
   }
 

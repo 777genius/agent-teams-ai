@@ -285,6 +285,7 @@
       "description": "Descripción",
       "name": "Nombre"
     },
+    "leadRestartWarning": "Al guardar, el líder se reiniciará para aplicar el nuevo modelo o esfuerzo. Los procesos de los miembros seguirán en ejecución. Si la aplicación se cierra antes de que el líder esté listo, se mantiene la configuración anterior.",
     "leadTeamRelaunchWarning": "Al guardar, todo el equipo se detendrá y se volverá a iniciar para aplicar el nuevo modelo o esfuerzo del líder. Cada agente empezará una conversación nueva. Las tareas y los mensajes del tablero se conservan.",
     "memberTeamRelaunchWarning": "Al guardar, todo el equipo se detendrá y se volverá a iniciar para aplicar la nueva configuración de este miembro. Cada agente empezará una conversación nueva. Las tareas y los mensajes del tablero se conservan.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "El líder está trabajando ahora. Inténtalo de nuevo cuando esté libre.",
+      "leadRestartRolledBack": "El líder no se inició con la nueva configuración, así que se mantuvo la anterior. Si el líder está detenido, inícialo de nuevo.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

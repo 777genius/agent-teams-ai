@@ -1,0 +1,68 @@
+{
+  "sourceCommit": "dbc16e966b3b7ad944df62359f39ea067e47a347",
+  "sourceBase": "0ab3f0afaef9b1030cacba8a2ee2a552f428dab8",
+  "sourceRepository": "https://github.com/agent-teams-ai/old-provider-implementations",
+  "sourceBranch": "feat/lead-selection-resume-and-failure-reason",
+  "pullRequest": "https://github.com/agent-teams-ai/old-provider-implementations/pull/14",
+  "artifactSha256": "0b7ee74e327fe41618c4e800c6554fed4842b7362beda94b053326b3349231bd",
+  "qualification": "pnpm check passed on linux-x64 Node 24.21.0/pnpm 11.18.0 from a clean fetch of sourceCommit: both builds/typechecks, 667 source tests, contracts and provider packed-consumers 1/1. The provider packed-consumer retained this exact normal-packed archive.",
+  "normalPack": true,
+  "packedJsPatched": false,
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "11.18.0"
+  },
+  "sourceManifestSha256": "a6eae98eed9f056aeee7d2008743e68c69c7598b71938797742eca07c0671b6f",
+  "packages": {
+    "provider-implementations": {
+      "file": "agent-teams-provider-implementations-0.0.0.tgz",
+      "sha256": "0b7ee74e327fe41618c4e800c6554fed4842b7362beda94b053326b3349231bd",
+      "bytes": 205871
+    }
+  },
+  "payloadDelta": [
+    "package/README.md",
+    "package/dist/claude.d.ts",
+    "package/dist/codex.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/claude-sdk/config.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/claude-sdk/config.js",
+    "package/dist/features/provider-session-implementation/adapters/claude-sdk/model-probe.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/claude-sdk/model-probe.js",
+    "package/dist/features/provider-session-implementation/adapters/claude-sdk/open-session.js",
+    "package/dist/features/provider-session-implementation/adapters/claude-sdk/session.js",
+    "package/dist/features/provider-session-implementation/adapters/codex-protocol/driver-config.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/codex-protocol/driver-config.js",
+    "package/dist/features/provider-session-implementation/adapters/codex-protocol/driver-session.js",
+    "package/dist/features/provider-session-implementation/adapters/codex-protocol/model-probe-config.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/codex-protocol/model-probe-config.js",
+    "package/dist/features/provider-session-implementation/adapters/codex-protocol/model-probe.js",
+    "package/dist/features/provider-session-implementation/adapters/codex-protocol/notification-mapper.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/codex-protocol/notification-mapper.js",
+    "package/dist/features/provider-session-implementation/adapters/codex-protocol/session-types.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/codex-protocol/thread-session.js",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/failure-reason.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/failure-reason.js",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v2-driver-backend.js",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v2-driver-config.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v2-driver-config.js",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v2-projection-types.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/v2-turn-projection.js",
+    "package/dist/features/provider-session-implementation/adapters/provider-session-io/failure-reason.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/provider-session-io/failure-reason.js",
+    "package/dist/features/provider-session-implementation/adapters/provider-session-io/restore-selection.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/provider-session-io/restore-selection.js",
+    "package/dist/features/provider-session-implementation/contracts/codex-events.d.ts",
+    "package/dist/features/provider-session-implementation/contracts/failure-reason.d.ts",
+    "package/dist/features/provider-session-implementation/contracts/failure-reason.js",
+    "package/dist/features/provider-session-implementation/index.d.ts",
+    "package/dist/features/provider-session-implementation/internal.d.ts",
+    "package/dist/features/provider-session-implementation/internal.js",
+    "package/dist/index.d.ts",
+    "package/dist/opencode.d.ts",
+    "package/dist/opencode.js"
+  ],
+  "supersedes": {
+    "directory": "v1-catalog-budget-6fc6cf32",
+    "artifactSha256": "6fc6cf3246cee3b2eb71592e22b507f48915d27cd648864fe78249b969ecccd2"
+  }
+}

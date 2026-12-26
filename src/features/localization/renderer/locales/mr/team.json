@@ -285,6 +285,7 @@
       "description": "वर्णन",
       "name": "नाव"
     },
+    "leadRestartWarning": "जतन केल्यावर नवीन मॉडेल किंवा effort लागू करण्यासाठी लीड पुन्हा सुरू होईल. सदस्यांच्या प्रक्रिया चालू राहतील. लीड तयार होण्यापूर्वी अॅप बंद झाल्यास आधीच्या सेटिंग्ज कायम राहतील.",
     "leadTeamRelaunchWarning": "लीडचे नवीन मॉडेल किंवा effort लागू करण्यासाठी जतन केल्यावर संपूर्ण टीम थांबेल आणि पुन्हा सुरू होईल. प्रत्येक एजंट नवीन संभाषण सुरू करेल. बोर्डवरील कार्ये आणि संदेश तसेच राहतील.",
     "memberTeamRelaunchWarning": "या सदस्याची नवीन सेटिंग्ज लागू करण्यासाठी जतन केल्यावर संपूर्ण टीम थांबेल आणि पुन्हा सुरू होईल. प्रत्येक एजंट नवीन संभाषण सुरू करेल. बोर्डवरील कार्ये आणि संदेश तसेच राहतील.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "लीड सध्या काम करत आहे. तो मोकळा झाल्यावर पुन्हा प्रयत्न करा.",
+      "leadRestartRolledBack": "लीड नवीन सेटिंग्जसह सुरू झाला नाही, म्हणून आधीच्या सेटिंग्ज ठेवल्या आहेत. लीड थांबलेला असल्यास तो पुन्हा सुरू करा.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

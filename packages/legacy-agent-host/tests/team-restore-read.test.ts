@@ -59,9 +59,7 @@ function fixture(initialGeneration = 1) {
     runtime: {
       read() {
         runtimeReadDepths.push(controlDepth);
-        const record = emptySession(binding, 'TEST-profile', 'TEST-host');
-        record.phase = 'closed';
-        return { record, attached: false, nativeReady: false };
+        return observed();
       },
       async open() {
         assert.fail('read must never allocate');
@@ -69,9 +67,14 @@ function fixture(initialGeneration = 1) {
     },
   };
   const owner = new TeamLaunchOwner(options);
+  let observed: () => ReturnType<TeamLaunchOptions['runtime']['read']> = () => {
+    const record = emptySession(binding, 'TEST-profile', 'TEST-host');
+    record.phase = 'closed';
+    return { record, attached: false, nativeReady: false };
+  };
   const select = (commandId: string, prior = source, generation = 2,
-    onPublished?: (created: boolean) => void) => {
-    const reference = `cp1-${String(generation).repeat(64)}`;
+    onPublished?: (created: boolean) => void, change: Partial<Parameters<TeamLaunchOwner['selectRestore']>[0]> = {}) => {
+    const reference = change.member?.restore?.reference ?? `cp1-${String(generation).repeat(64)}`;
     return owner.selectRestore(
       {
         commandId,
@@ -83,7 +86,10 @@ function fixture(initialGeneration = 1) {
           baseConfigurationDigest: source.configurationDigest!,
           skipped: false,
           restore: { commandId, reference, sourceBinding: prior.binding! },
+          ...change.member,
         },
+        ...(change.configuration === undefined ? {} : { configuration: change.configuration }),
+        ...(change.replaces === undefined ? {} : { replaces: change.replaces }),
       },
       () => {}, onPublished
     );
@@ -91,6 +97,7 @@ function fixture(initialGeneration = 1) {
   return {
     owner,
     select,
+    observe: (read: typeof observed) => { observed = read; },
     writes: () => writes,
     controlDepth: () => controlDepth,
     runtimeReadDepths,
@@ -344,4 +351,120 @@ test('first Restore retains the exact published live Add descriptor with no prio
     row.fingerprint = restoreSelectionFingerprint(row.member.memberId, row.member.restore!.reference, row.source);
   });
   assert.throws(() => f.cold().readRestorations(), { code: 'hold' });
+});
+
+const configuration = { model: 'TEST-next', effort: 'high' };
+/** S (original) -> F (new selection), with F closed; the return target is generation 3. */
+function changed() {
+  const f = fixture(), original = structuredClone(f.state().definition.members[0]!);
+  const failed = f.select('TEST-change', undefined, 2, undefined, {
+    configuration, member: { configRevision: 'TEST-next-config' } as ExpectedLaunchMember });
+  const closed = (binding = failed.binding!, phase: 'closed' | 'held' = 'closed', attached = false) =>
+    f.observe(() => {
+      const record = emptySession(binding, 'TEST-profile', 'TEST-host');
+      record.phase = phase;
+      if (phase === 'held') record.custody = 'unknown';
+      return { record, attached, nativeReady: false };
+    });
+  closed();
+  const back = (commandId = 'TEST-return', replaces: RuntimeBinding = failed.binding!,
+    member: Partial<ExpectedLaunchMember> = {}, sourceBinding = original.binding!) =>
+    f.select(commandId, failed, 3, undefined, { replaces, member: { configRevision: original.configRevision,
+      restore: { commandId, reference: failed.restore!.reference, sourceBinding }, ...member } as ExpectedLaunchMember });
+  return { f, original, failed, closed, back };
+}
+
+test('one return replaces a closed failed selection and survives a cold read and a later Restart', () => {
+  const { f, original, failed, closed, back } = changed();
+  const returned = back();
+  const rows = f.state().restorations!;
+  assert.deepEqual(rows[1]!.replaces, failed.binding);
+  assert.deepEqual(rows[1]!.source, rows[0]!.member);
+  assert.equal(returned.configRevision, original.configRevision);
+  assert.deepEqual(returned.restore!.sourceBinding, original.binding);
+  const writes = f.writes();
+  back();
+  assert.equal(f.writes(), writes, 'the same command is the same return');
+  assert.throws(() => back('TEST-return', original.binding!), { code: 'conflict' });
+  assert.equal(f.cold().readRestorations().restorations.length, 2);
+  assert.throws(() => back('TEST-second-return'), { code: 'conflict' });
+  closed(returned.binding!);
+  assert.throws(() => back('TEST-second-return', returned.binding!), { code: 'conflict' });
+  f.action('restart');
+  assert.equal(f.cold().readRestorations().restorations.length, 2);
+});
+
+test('a return needs the exact closed failed generation, or no record and no claim of it', () => {
+  for (const [phase, attached] of [['held', false], ['closed', true]] as const) {
+    const { f, failed, closed, back } = changed(), bytes = JSON.stringify(f.state());
+    closed(failed.binding!, phase, attached);
+    assert.throws(() => back(), { code: 'hold' });
+    assert.equal(JSON.stringify(f.state()), bytes);
+    closed();
+    back(); // The refusal is not remembered.
+  }
+  const foreign = changed();
+  foreign.closed(foreign.original.binding!);
+  assert.throws(() => foreign.back(), { code: 'hold' });
+  for (const claimed of [true, false]) {
+    const { f, back } = changed();
+    f.mutate(record => { record.members[0]!.attempts.at(-1)!.claimed = claimed; });
+    f.observe(() => ({ attached: false, nativeReady: false }));
+    if (claimed) assert.throws(() => back(), { code: 'hold' });
+    else back();
+  }
+});
+
+test('a return cannot select another run, checkpoint, source or revision', () => {
+  const { f, original, failed, back } = changed(), bytes = JSON.stringify(f.state());
+  const attempts = [
+    () => back('TEST-return', { ...failed.binding!, runId: 'TEST-other-run' }),
+    () => back('TEST-return', original.binding!),
+    () => back('TEST-return', failed.binding!, {}, { ...original.binding!, runId: 'TEST-other-run' }),
+    () => back('TEST-return', failed.binding!, {}, { ...original.binding!, generation: 'TEST-older' }),
+    () => back('TEST-return', failed.binding!, { configRevision: failed.configRevision }),
+    () => back('TEST-return', failed.binding!, { restore: { commandId: 'TEST-return',
+      reference: `cp1-${'9'.repeat(64)}`, sourceBinding: original.binding! } }),
+  ];
+  for (const attempt of attempts)
+    assert.throws(attempt, (error) => error instanceof TeamLaunchError && ['conflict', 'hold'].includes(error.code));
+  assert.equal(JSON.stringify(f.state()), bytes);
+  const plain = fixture();
+  const first = plain.select('TEST-plain');
+  plain.observe(() => {
+    const record = emptySession(first.binding!, 'TEST-profile', 'TEST-host');
+    record.phase = 'closed';
+    return { record, attached: false, nativeReady: false };
+  });
+  assert.throws(() => plain.select('TEST-return', first, 3, undefined, { replaces: first.binding!,
+    member: { restore: { commandId: 'TEST-return', reference: first.restore!.reference,
+      sourceBinding: first.restore!.sourceBinding } } as ExpectedLaunchMember }), { code: 'conflict' });
+});
+
+for (const [name, change] of [
+  ['a revision change without its options', row => { delete row.configuration; }],
+  ['a foreign replaced generation', row => { row.replaces!.generation = 'TEST-foreign'; }],
+  ['a removed replacement', row => { delete row.replaces; }],
+  ['options on a return', row => { row.configuration = configuration; }],
+] as [string, (row: NonNullable<TeamLaunchRecord['restorations']>[number]) => void][])
+  test(`a stored selection refuses ${name} even with a recomputed fingerprint`, () => {
+    const { f, back } = changed();
+    back();
+    f.mutate(record => {
+      const row = record.restorations![name.startsWith('a revision') ? 0 : 1]!;
+      change(row);
+      row.fingerprint = restoreSelectionFingerprint(row.member.memberId, row.member.restore!.reference, row.source, row);
+    });
+    assert.throws(() => f.cold().readRestorations(), { code: 'hold' });
+  });
+
+test('a selection refuses an unexplained revision, equal revisions and replay with other options', () => {
+  const f = fixture();
+  assert.throws(() => f.select('TEST-change', undefined, 2, undefined,
+    { member: { configRevision: 'TEST-next-config' } as ExpectedLaunchMember }), { code: 'conflict' });
+  assert.throws(() => f.select('TEST-change', undefined, 2, undefined, { configuration }), { code: 'conflict' });
+  const member = { configRevision: 'TEST-next-config' } as ExpectedLaunchMember;
+  f.select('TEST-change', undefined, 2, undefined, { configuration, member });
+  assert.throws(() => f.select('TEST-change', undefined, 2, undefined,
+    { configuration: { model: 'TEST-other' }, member }), { code: 'conflict' });
 });

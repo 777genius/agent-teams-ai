@@ -285,6 +285,7 @@
       "description": "الوصف",
       "name": "الاسم"
     },
+    "leadRestartWarning": "سيؤدي الحفظ إلى إعادة تشغيل القائد لتطبيق النموذج أو مستوى الجهد الجديد. ستستمر عمليات أعضاء الفريق في العمل. إذا أُغلق التطبيق قبل أن يصبح القائد جاهزًا، فستبقى الإعدادات السابقة.",
     "leadTeamRelaunchWarning": "سيؤدي الحفظ إلى إيقاف الفريق بالكامل وإعادة تشغيله لتطبيق النموذج أو مستوى الجهد الجديد للقائد. سيبدأ كل وكيل محادثة جديدة. ستبقى المهام والرسائل على اللوحة محفوظة.",
     "memberTeamRelaunchWarning": "سيؤدي الحفظ إلى إيقاف الفريق بالكامل وإعادة تشغيله لتطبيق الإعدادات الجديدة لهذا العضو. سيبدأ كل وكيل محادثة جديدة. ستبقى المهام والرسائل على اللوحة محفوظة.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "القائد يعمل الآن. حاول مرة أخرى عندما يصبح متفرغًا.",
+      "leadRestartRolledBack": "لم يبدأ القائد بالإعدادات الجديدة، لذلك تم الاحتفاظ بالإعدادات السابقة. إذا كان القائد متوقفًا، فشغّله مرة أخرى.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

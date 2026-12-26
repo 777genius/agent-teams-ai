@@ -93,7 +93,8 @@ export interface RuntimeSessionRecord {
   conversation?: RuntimeConversationMarker;
   /** Persisted technical context boundaries, independent of derived event retention. */
   contextEpochs?: RuntimeContextEpoch[];
-  restoredFrom?: { reference: string; sourceBinding: RuntimeBinding };
+  /** The revision is recorded only when this Restore selected another one than its source. */
+  restoredFrom?: { reference: string; sourceBinding: RuntimeBinding; sourceConfigRevision?: string };
   inputs: RuntimeInput[];
   interactions: RuntimeInteraction[];
   diagnostic?:

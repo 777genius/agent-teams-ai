@@ -102,12 +102,12 @@ export class TeamOwner {
   /** Trusted composition only; never exposed on connect/MCP. */
   readonly contextReminders: TeamContextReminders;
   readonly goals: TeamGoals;
-  readonly nativeRoster: Pick<
-    TeamRosterTransitions,
+  readonly nativeRoster: Pick<TeamRosterTransitions,
     | 'nativeCreation'
     | 'capturedMemberCurrent'
     | 'liveMembership'
-    | 'replaceAuthored'
+    | 'replaceAuthored' | 'savedSettingsAt'
+    | 'previewLeadRuntime' | 'beginLeadRuntime' | 'publishLeadRuntime' | 'rejectLeadRuntime' | 'leadRuntime' | 'pendingLeadRuntime'
     | 'replaceWhileOpening'
     | 'readExpectation'
   >;

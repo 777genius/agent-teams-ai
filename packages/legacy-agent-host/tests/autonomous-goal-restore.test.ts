@@ -2,17 +2,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { GoalStatus } from '../dist/team/goalContracts.js';
+import { configuration, leadOwners } from './fixtures/lead-owners.ts';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
 
 for (const scenario of [
   { successorWrites: false, priorContinuation: false },
   { successorWrites: true, priorContinuation: false },
   { successorWrites: false, priorContinuation: true },
+  { successorWrites: false, priorContinuation: false, changesModel: true },
 ]) {
-  const suffix = scenario.successorWrites ? ' and its newly captured artifact' :
+  const suffix = 'changesModel' in scenario ? ' under another model and effort' : scenario.successorWrites ? ' and its newly captured artifact' :
     scenario.priorContinuation ? ' after already charged original work' : ' and its retained artifact';
   test(`a real checkpoint successor verifies the original goal${suffix}`, async t => {
-    const f = await goalHost(t, { capture: true });
+    const owners = leadOwners(t);
+    const f = await goalHost(t, { capture: true, ...('changesModel' in scenario ? { timeoutMs: 30000 } : {}) });
     await f.open('lead'); await f.open('worker');
     success(await f.rpc('team.execute', { operation: 'message.send', payload: {
       to: 'lead', text: 'TEST preserve the original objective and verified artifact across checkpoint restore',
@@ -54,7 +57,11 @@ for (const scenario of [
     assert.equal(checkpoint.status, 'published');
     success(await f.rpc('runtime.stop', { memberId: 'lead-id' }));
     assert.equal(f.runtime('lead')!.custody, 'released');
-    const restored = success<{ generation: string; nativeReady: boolean }>(await f.rpc('runtime.restore', {
+    if ('changesModel' in scenario)
+      await owners.restore('TEST-goal-original-restore', checkpoint.reference, { configuration });
+    const restored = 'changesModel' in scenario ? success<{ generation: string; nativeReady: boolean }>(
+      await f.rpc('runtime.read', { memberId: 'lead-id' }))
+      : success<{ generation: string; nativeReady: boolean }>(await f.rpc('runtime.restore', {
       memberId: 'lead-id', expectedGeneration: originalBinding.generation, reference: checkpoint.reference,
     }, 'TEST-goal-original-restore'));
     assert.notEqual(restored.generation, originalBinding.generation);

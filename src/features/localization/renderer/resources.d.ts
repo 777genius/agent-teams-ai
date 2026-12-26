@@ -4746,6 +4746,8 @@ export default interface Resources {
         "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
         "invalid": "These changes are not valid for this team. Check the teammates and try again.",
         "invalidResult": "The team service sent an unexpected response.",
+        "leadBusy": "The lead is working right now. Try again when it is idle.",
+        "leadRestartRolledBack": "The lead did not start with the new settings, so the earlier ones were kept. If the lead is stopped, start it again.",
         "notApplied": "Nothing was changed.",
         "outcomeUnknown": "The result is unknown, so check the team before trying again.",
         "refused": "The team refused this change.",
@@ -4757,7 +4759,7 @@ export default interface Resources {
         "unsupported": "This change is not supported for this team yet."
       },
       "leadPromptHint": "Used the next time the team starts in any project. A prompt typed in the launch dialog applies to that start only; afterwards the team goes back to these saved instructions (or to none, if this field is empty).",
-      "leadRestartWarning": "Saving will restart the lead to apply model or effort changes. Teammate processes will keep running.",
+      "leadRestartWarning": "Saving will restart the lead to apply model or effort changes. Teammate processes will keep running. If the app closes before the lead is ready, the earlier settings stay.",
       "leadTeamRelaunchWarning": "Saving will stop and relaunch the whole team to apply the lead's new model or effort. Every agent starts a new conversation. Tasks and messages on the board are kept.",
       "memberTeamRelaunchWarning": "Saving will stop and relaunch the whole team to apply this teammate's new settings. Every agent starts a new conversation. Tasks and messages on the board are kept.",
       "memberRestartWarning": "Saving will restart this teammate to apply role, workflow, worktree isolation, provider, model, effort, or MCP access changes.",

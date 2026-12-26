@@ -138,7 +138,9 @@ async function setup(
   t: { after(fn: () => Promise<void>): void },
   transcript: Transcript,
   /** This restore generation simulates a native --resume that reported a new session id. */
-  nativeResumeAt?: { generation: number; nativeSession: string }
+  nativeResumeAt?: { generation: number; nativeSession: string },
+  /** Every generation is the real provider; later ones select this profile. */
+  selection?: { next(base: RuntimeMemberProfile): RuntimeMemberProfile; proven: boolean }
 ) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-claude-turnless-')));
   const executable = join(root, 'claude');
@@ -215,7 +217,7 @@ async function setup(
   let source = binding();
   const driverFactory: DriverFactory = {
     async open(request) {
-      if (request.checkpointRef === undefined)
+      if (request.checkpointRef === undefined && !selection)
         return {
           driver: new SourceSession(request.sessionId, nativeSession),
           capabilities: ['session.conversation'],
@@ -226,9 +228,16 @@ async function setup(
           capabilities: ['session.conversation'],
         };
       const provider = createClaudeMemberProvider({
-        profile: { ...base, generation: request.generation },
+        profile: selection && request.checkpointRef !== undefined
+          ? { ...selection.next(structuredClone(base)), generation: request.generation }
+          : { ...base, generation: request.generation },
+        ...(selection?.proven && request.checkpointRef !== undefined
+          ? { restored: { profile: base,
+              attachments: { model: base.model, revision: 'TEST-policy', mimeTypes: [] } } }
+          : {}),
         request,
-        endpoint,
+        // Every launch has its own Team URL.
+        endpoint: selection ? { ...endpoint, url: `${endpoint.url}?TEST=${request.generation}` } : endpoint,
         connection,
         instructions: 'TEST lead instructions',
         isCurrent: () => true,
@@ -236,6 +245,7 @@ async function setup(
         readCheckpoint: (reference, selected) => runtime.readCheckpoint(reference, selected),
         // The real lineage proof and trusted per-link checkpoint reads over released Runtime records.
         proveTurnlessCheckpoint: (reference) => {
+          if (selection) return undefined;
           const observed = runtime.readCapturedSession(source);
           if (!observed.record || observed.attached) return undefined;
           return turnlessRuntimeLineage(observed.record, reference, (value) =>
@@ -300,8 +310,13 @@ async function setup(
         sourceBinding: from,
         reference,
         binding: binding(`generation-${generation}`),
-        config: config(generation),
+        config: { ...config(generation), ...(selection ? { configRevision: 'TEST-next' } : {}) },
+        ...(selection ? { sourceConfigRevision: 'TEST-revision' } : {}),
       });
+    },
+    async transcript(session: string) {
+      await writeFile(join(project, `${session}.jsonl`), JSON.stringify({ type: 'user', sessionId: session,
+        isSidechain: false, cwd: root, message: { role: 'user', content: 'TEST' } }) + '\n');
     },
   };
 }
@@ -469,3 +484,46 @@ test(
     }
   }
 );
+
+const nextClaude = (base: RuntimeMemberProfile): RuntimeMemberProfile => {
+  if (base.provider !== 'claude') throw new Error('TEST Claude only');
+  return { ...base, model: 'TEST-next-model', configRevision: 'TEST-next', nativeOptions: { effort: 'high' } };
+};
+for (const [name, proven, change] of [
+  ['resumes', true, {}],
+  ['refuses without a proven earlier selection', false, {}],
+  ['refuses another account', true, { accountBinding: 'TEST-other' }],
+  ['refuses another API address', true,
+    { environment: { ANTHROPIC_BASE_URL: 'https://TEST.invalid' } }],
+  ['refuses another MCP server', true,
+    { capturedMcpServers: { other: { type: 'http', url: 'https://TEST.invalid/mcp' } } }],
+] as [string, boolean, Record<string, unknown>][])
+  test(`a real Claude session under another model and effort: ${name}`, POSIX_ONLY, async (t) => {
+    const f = await setup(t, 'absent', undefined, {
+      proven,
+      next: (base) => ({ ...nextClaude(base), ...change,
+        environment: { ...base.environment, ...(change.environment as object | undefined) } }) as RuntimeMemberProfile,
+    });
+    f.mockSpawn(t);
+    try {
+      await f.runtime.openSession({ binding: binding(), config: config() });
+      const session = freshSessionArg(f.spawned[0]!).slice('--session-id='.length);
+      await f.transcript(session);
+      const reference = await f.stop(binding());
+      const restored = await f.restore(binding(), reference, 2);
+      if (name === 'resumes') {
+        assert.equal(restored.phase, 'allocated');
+        const args = f.spawned[1]!;
+        assert.ok(args.some((arg) => arg === `--resume=${session}`) ||
+          args[args.indexOf('--resume') + 1] === session, 'the same native conversation continues');
+        assert.ok(args.join(' ').includes('TEST-next-model'));
+        await f.runtime.stopSession(binding('generation-2'));
+      } else {
+        assert.equal(restored.diagnostic, 'open-refused');
+        assert.equal(f.spawned.length, 1, 'refused before a launch');
+      }
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  });

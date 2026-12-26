@@ -14,6 +14,7 @@ import {
   liveMemberSeedRecipe as seedRecipe,
   compileLiveRosterMember,
   compileLiveProfile,
+  inheritedLeadSettings,
   liveRosterHostedTeam,
 } from './nativeMemberRuntimeCapture.js';
 export { compileLiveRosterMember, liveRosterTargetTeam } from './nativeMemberRuntimeCapture.js';
@@ -32,6 +33,7 @@ import { TeamLaunchError } from '../team-launch/contracts.js';
 
 import { materializeWorktree } from '../team-launch/materializeWorktree.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { digest as teamDigest } from '../team/identity.js';
 
 import { captureRuntimeMcp } from './captureRuntimeMcp.js';
 import { inheritNativeMemberMcp } from './inheritNativeMemberMcp.js';
@@ -74,6 +76,7 @@ import type {
 } from '../team-launch/liveRosterMembership.js';
 import type { OwnedWorktreeBinding } from '../team-launch/worktreeContracts.js';
 import type { LiveRosterReceipt, LiveRosterCaptureView } from '../team/liveRosterMembership.js';
+import type { TeamSavedSettings } from '../team/rosterContracts.js';
 import type { TeamHostProfile } from './TeamHost.js';
 import type { HostedTeam, MemberEntry, RuntimeMemberPreparation } from './MemberEntry.js';
 import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
@@ -83,6 +86,13 @@ const held = (reason = 'live-roster-capture'): never => {
   throw new TeamLaunchError('hold', reason);
 };
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as JsonValue;
+
+function currentLeadRuntime(captured: TeamSavedSettings, team: HostedTeam, original: LiveRosterReceipt): TeamSavedSettings {
+  const current = team.connection.readRoster().savedSettings;
+  // The settings this edit was admitted with; its Team fence keeps them unchanged until it ends.
+  if (!current || teamDigest(current) !== original.liveMembership.savedSettingsDigest) return held('live-roster-saved-settings');
+  return inheritedLeadSettings(captured, current);
+}
 
 /** Retain the original actual-cwd source before Main policy and before any target Runtime allocation. */
 export async function captureLiveRosterMember(options: {
@@ -120,7 +130,8 @@ export async function captureLiveRosterMember(options: {
     return held();
   const source =
     team.capture === undefined ? undefined : runtimeCaptureSourceSchema.parse(team.capture);
-  const savedSettings = source?.savedSettings ?? team.definition.savedSettings;
+  const captured = source?.savedSettings ?? team.definition.savedSettings;
+  const savedSettings = captured && currentLeadRuntime(captured, team, original);
   if (!savedSettings) return held('live-roster-saved-settings');
   const member = {
     memberId: delta.targetId,

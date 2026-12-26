@@ -11,15 +11,16 @@ import { turnlessRuntimeLineage } from './turnlessRuntimeLineage.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamRuntimeSelection } from '../team/ports.js';
 import type { MemberEntry } from './MemberEntry.js';
+import type { RuntimeMemberProfile } from './runtimeProfile.js';
 
 type SourceReader = NonNullable<ClaudeDriverHost['readCheckpointSource']>;
 type SourceSelection = TeamRuntimeSelection & {
   checkpointSource: NonNullable<TeamRuntimeSelection['checkpointSource']>;
 };
 const hold = (): never => { throw new RuntimeOwnerError('hold'); };
-const effective = (config: OpenConfig) => ({
+const effective = (config: OpenConfig, configRevision = config.configRevision) => ({
   tenantId: config.tenantId, projectId: config.projectId, sessionId: config.sessionId,
-  configRevision: config.configRevision, requiredCapabilities: config.requiredCapabilities,
+  configRevision, requiredCapabilities: config.requiredCapabilities,
 });
 
 /** Request/ref-local evidence for D's one omitted-path legacy hash candidate, plus the
@@ -27,6 +28,8 @@ const effective = (config: OpenConfig) => ({
 export function createClaudeCheckpointSource(options: {
   entry: MemberEntry;
   request: OpenConfig;
+  /** Proven earlier profile when this Restore selects another model or effort. */
+  restored?: RuntimeMemberProfile | undefined;
   profileId: string;
   hostIncarnation: string;
   readRuntime: RuntimeOwner['readCapturedSession'];
@@ -46,6 +49,9 @@ export function createClaudeCheckpointSource(options: {
   const profile = structuredClone(entry.profile), baseProfile = structuredClone(entry.baseProfile);
   const pairs = readMemberProfilePairs(entry);
   const bindingDigest = runtimeDigest(binding);
+  const restoreSource = structuredClone(entry.selection?.restoreSource);
+  if ((restoreSource === undefined) !== (options.restored === undefined) ||
+      restoreSource?.configRevision !== options.restored?.configRevision) hold();
   const current = () => {
     options.assertCurrent();
     options.assertAllocation();
@@ -68,6 +74,7 @@ export function createClaudeCheckpointSource(options: {
         !sameProfileDigestPair(value.configurationDigest, value.configurationIdentity,
           pairs.configurationDigest, pairs.configurationIdentity) || value.generation !== request.generation ||
         profile.generation !== request.generation ||
+        !isDeepStrictEqual(value.restoreSource, restoreSource) ||
         runtimeDigest(value.restore.sourceBinding) !== runtimeDigest(value.checkpointSource.sourceBinding))
       return hold();
     return { ...value, checkpointSource: value.checkpointSource };
@@ -98,7 +105,9 @@ export function createClaudeCheckpointSource(options: {
         runtimeDigest(sourceRecord.binding) !== runtimeDigest(claim.sourceBinding) ||
         typeof sourceRecord.sessionRef !== 'string' || !sourceRecord.sessionRef ||
         profile.sessionId !== request.sessionId ||
-        !isDeepStrictEqual(effective(sourceRecord.config), effective(request)) ||
+        !isDeepStrictEqual(effective(sourceRecord.config),
+          effective(request, restoreSource?.configRevision)) ||
+        targetRecord.restoredFrom.sourceConfigRevision !== restoreSource?.configRevision ||
         sourceRecord.config.generation >= request.generation ||
         (claim.generation !== undefined && claim.generation !== sourceRecord.config.generation))
       return hold();
@@ -108,8 +117,10 @@ export function createClaudeCheckpointSource(options: {
         !/^[a-f0-9]{64}$/.test(published[0]!.payloadDigest ?? '') ||
         (claim.configurationDigest !== undefined && (claim.configurationIdentity === undefined || !sameProfileDigestPair(
           claim.configurationDigest, claim.configurationIdentity,
-          entry.profileIdentity.digest({ ...profile, generation: sourceRecord.config.generation }),
-          entry.profileIdentity.identity))))
+          // The restored profile's own digest was proven against this same recorded source.
+          restoreSource ? restoreSource.configurationDigest
+            : entry.profileIdentity.digest({ ...profile, generation: sourceRecord.config.generation }),
+          restoreSource ? restoreSource.configurationIdentity : entry.profileIdentity.identity))))
       return hold();
     return { selection, sourceRecord };
   };

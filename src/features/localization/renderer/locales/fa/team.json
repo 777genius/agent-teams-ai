@@ -285,6 +285,7 @@
       "description": "توضیح",
       "name": "نام"
     },
+    "leadRestartWarning": "با ذخیره کردن، سرپرست برای اعمال مدل یا effort جدید دوباره راه‌اندازی می‌شود. فرایندهای اعضای تیم به کار ادامه می‌دهند. اگر برنامه پیش از آماده شدن سرپرست بسته شود، تنظیمات قبلی باقی می‌ماند.",
     "leadTeamRelaunchWarning": "با ذخیره کردن، کل تیم متوقف و دوباره راه‌اندازی می‌شود تا مدل یا effort جدید سرپرست اعمال شود. همه عامل‌ها گفت‌وگوی جدیدی را شروع می‌کنند. وظایف و پیام‌های روی برد حفظ می‌شوند.",
     "memberTeamRelaunchWarning": "با ذخیره کردن، کل تیم متوقف و دوباره راه‌اندازی می‌شود تا تنظیمات جدید این عضو اعمال شود. همه عامل‌ها گفت‌وگوی جدیدی را شروع می‌کنند. وظایف و پیام‌های روی برد حفظ می‌شوند.",
     "hostErrors": {
@@ -297,6 +298,8 @@
       "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
       "invalid": "These changes are not valid for this team. Check the teammates and try again.",
       "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "سرپرست اکنون مشغول کار است. وقتی آزاد شد دوباره تلاش کنید.",
+      "leadRestartRolledBack": "سرپرست با تنظیمات جدید راه‌اندازی نشد، بنابراین تنظیمات قبلی حفظ شد. اگر سرپرست متوقف است، دوباره آن را اجرا کنید.",
       "notApplied": "Nothing was changed.",
       "outcomeUnknown": "The result is unknown, so check the team before trying again.",
       "refused": "The team refused this change.",

@@ -222,7 +222,7 @@ export class CheckpointCoordinator {
       if (runtimeDigest(payload.sourceBinding) !== runtimeDigest(sourceBinding))
         throw new RuntimeOwnerError('conflict');
       this.source(tx, payload);
-      this.compatible(payload, config);
+      this.compatible(payload, config, request.sourceConfigRevision);
       assertGenerationAvailable(tx, binding, config);
     });
   }
@@ -252,7 +252,8 @@ export class CheckpointCoordinator {
         if (
           prior.openFingerprint !== fingerprint ||
           prior.restoredFrom?.reference !== request.reference ||
-          runtimeDigest(prior.restoredFrom.sourceBinding) !== runtimeDigest(sourceBinding)
+          runtimeDigest(prior.restoredFrom.sourceBinding) !== runtimeDigest(sourceBinding) ||
+          prior.restoredFrom.sourceConfigRevision !== request.sourceConfigRevision
         )
           throw new RuntimeOwnerError('conflict');
         return { record: prior, config, allocate: false };
@@ -262,14 +263,20 @@ export class CheckpointCoordinator {
       if (runtimeDigest(payload.sourceBinding) !== runtimeDigest(sourceBinding))
         throw new RuntimeOwnerError('conflict');
       this.source(tx, payload);
-      this.compatible(payload, config);
+      this.compatible(payload, config, request.sourceConfigRevision);
       assertGenerationAvailable(tx, binding, config);
       const record = emptySession(binding, this.options.profileId, this.options.hostIncarnation);
       record.config = config;
       record.openFingerprint = fingerprint;
       record.phase = 'opening';
       record.custody = 'unknown';
-      record.restoredFrom = { reference: request.reference, sourceBinding };
+      record.restoredFrom = {
+        reference: request.reference,
+        sourceBinding,
+        ...(request.sourceConfigRevision === undefined
+          ? {}
+          : { sourceConfigRevision: request.sourceConfigRevision }),
+      };
       if (preparation?.readOnly) {
         const { digest, ...body } = payload;
         if (payload.reference !== request.reference || checkpointPayloadDigest(body) !== digest)
@@ -290,7 +297,8 @@ export class CheckpointCoordinator {
     return this.options.store.fenced(payload.sourceBinding, (tx) => {
       this.authorize(payload.sourceBinding, 'read');
       this.source(tx, payload);
-      this.compatible(payload, config);
+      // Everything but the revision, which only the target's own record may name.
+      this.compatible(payload, config, payload.sourceConfig.configRevision);
       const targets = tx
         .siblings()
         .filter(
@@ -304,6 +312,7 @@ export class CheckpointCoordinator {
             record.hostIncarnation === this.options.hostIncarnation
         );
       if (targets.length !== 1) throw new RuntimeOwnerError('hold');
+      this.compatible(payload, config, targets[0]!.restoredFrom!.sourceConfigRevision);
       this.authorize(targets[0]!.binding, 'admit');
       return checkpointJson(payload.opaque);
     });
@@ -446,7 +455,11 @@ export class CheckpointCoordinator {
     return undefined;
   }
 
-  private compatible(payload: CheckpointPayload, config: OpenConfig): void {
+  private compatible(
+    payload: CheckpointPayload,
+    config: OpenConfig,
+    sourceConfigRevision = config.configRevision
+  ): void {
     const effective = (value: OpenConfig): unknown => ({
       tenantId: value.tenantId,
       projectId: value.projectId,
@@ -457,7 +470,8 @@ export class CheckpointCoordinator {
     if (
       payload.profileId !== this.options.profileId ||
       config.generation <= payload.sourceConfig.generation ||
-      runtimeDigest(effective(config)) !== runtimeDigest(effective(payload.sourceConfig))
+      runtimeDigest(effective({ ...config, configRevision: sourceConfigRevision })) !==
+        runtimeDigest(effective(payload.sourceConfig))
     )
       throw new RuntimeOwnerError('conflict');
     // Native engine/account/workspace/history compatibility is additionally validated by the driver factory.

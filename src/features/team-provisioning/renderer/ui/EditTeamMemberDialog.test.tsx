@@ -281,37 +281,35 @@ describe('EditTeamMemberDialog', () => {
     });
   });
 
-  it('announces a full team relaunch for a live Host lead instead of a lead-only restart', async () => {
+  it('restarts only a live Host lead for a chosen model and explains a rolled back change', async () => {
+    updateMemberSettings.mockResolvedValue({
+      outcome: 'completed',
+      effect: 'lead_restart_rolled_back',
+      memberName: 'team-lead',
+      previousFingerprint: 'old',
+      currentFingerprint: 'old',
+    });
     await act(async () =>
       render({
         teamName: hostTeamSelectionKey('handle-1'),
         isLead: true,
         isTeamAlive: true,
         leadProviderId: 'anthropic',
-        member: {
-          ...member,
-          name: 'team-lead',
-          agentType: 'team-lead',
-          role: 'Team Lead',
-          currentTaskId: 'task-1',
-        },
+        member: { ...member, name: 'team-lead', agentType: 'team-lead', role: 'Team Lead' },
       })
     );
+    // The provider's default model still needs a full launch.
     expect(host.textContent).toContain('editTeam.leadTeamRelaunchWarning');
-    expect(host.textContent).not.toContain('editTeam.leadRestartWarning');
     act(() => host.querySelector<HTMLButtonElement>('[data-testid="model-editor"]')?.click());
-    const relaunch = Array.from(host.querySelectorAll('button')).find(
-      (button) => button.textContent === 'activity.actions.restartTeam'
-    )!;
-    await act(async () => relaunch.click());
+    expect(host.textContent).toContain('editTeam.leadRestartWarning');
+    expect(host.textContent).not.toContain('editTeam.leadTeamRelaunchWarning');
+    await act(async () => saveButton().click());
 
-    expect(updateMemberSettings).not.toHaveBeenCalled();
-    expect(onRelaunchRequired).toHaveBeenCalledWith(
-      expect.objectContaining({
-        targetKind: 'lead',
-        settings: expect.objectContaining({ model: 'claude-opus-4-1' }),
-      })
-    );
+    expect(updateMemberSettings).toHaveBeenCalledOnce();
+    expect(onRelaunchRequired).not.toHaveBeenCalled();
+    expect(onRefresh).toHaveBeenCalledWith(undefined);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('editTeam.hostErrors.leadRestartRolledBack');
   });
 
   it('does not promote an effective default model during an effort-only lead edit', async () => {
