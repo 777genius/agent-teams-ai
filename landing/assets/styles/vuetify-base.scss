@@ -1,0 +1,9 @@
+// The landing uses almost no Vuetify helper classes or Material colors. Shipping them
+// added about 300 KB of CSS; the few helpers in use are defined in main.scss.
+// Keep this a plain global stylesheet: the Vuetify plugin's `configFile` option serves
+// component styles as virtual modules that Nuxt cannot inline, so lazy sections
+// rendered unstyled until they hydrated.
+@use "vuetify/styles" with (
+  $utilities: false,
+  $color-pack: false
+);

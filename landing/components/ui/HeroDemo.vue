@@ -315,7 +315,7 @@ function statusDotColor(status: string) {
   font-size: 15px;
   font-weight: 700;
   color: #e0e6ff;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
   letter-spacing: 0.05em;
 }
 
@@ -379,7 +379,7 @@ function statusDotColor(status: string) {
   font-size: 11px;
   color: #a0a8c0;
   font-weight: 600;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
 }
 
 .hero-demo__agent-dot {
@@ -411,7 +411,7 @@ function statusDotColor(status: string) {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   padding: 4px 0;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
   opacity: 0.7;
 }
 
@@ -430,7 +430,7 @@ function statusDotColor(status: string) {
   border-left: 2px solid;
   color: #c8d6e5;
   transition: all 0.4s ease;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
 }
 
 /* Card transition */
@@ -466,7 +466,7 @@ function statusDotColor(status: string) {
 .hero-demo__log-text {
   font-size: 12px;
   color: #a0a8c0;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
   transition: opacity 0.5s ease;
 }
 

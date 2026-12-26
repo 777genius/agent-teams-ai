@@ -151,7 +151,7 @@ function onGetStarted() {
   text-transform: uppercase;
   background: linear-gradient(135deg, #00f0ff, #39ff14);
   color: #0a0a0f;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
 }
 
 .pricing-card__header {
@@ -163,7 +163,7 @@ function onGetStarted() {
   font-weight: 700;
   margin-bottom: 12px;
   color: #e0e6ff;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
 }
 
 .pricing-card__price-wrap {
@@ -246,7 +246,7 @@ function onGetStarted() {
   color: #0a0a0f;
   border: none;
   box-shadow: 0 4px 20px rgba(0, 240, 255, 0.3);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
   letter-spacing: 0.02em;
 }
 
