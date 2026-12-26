@@ -2,7 +2,10 @@ import { TextDecoder } from 'node:util';
 
 import { HOST_CUSTODY_METHOD } from '@agent-teams/legacy-agent-host/owned-process';
 
-import { observeCapturedHostRpcFrame, observeCapturedHostRpcRefused } from './createCapturedHostDiagnostics';
+import {
+  observeCapturedHostRpcFrame,
+  observeCapturedHostRpcRefused,
+} from './createCapturedHostDiagnostics';
 import { HostClientError } from './selectedHostProfile';
 
 import type { PendingRequest } from './CapturedHostClientState';
