@@ -4,6 +4,7 @@ import { isHostUnavailableError } from '@features/agent-backend/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import { confirm } from '@renderer/components/common/ConfirmDialog';
+import { stopHostResume } from '@renderer/store/team/pendingProvisioningRun';
 
 import { runTeamStopAction } from './teamStopAction';
 
@@ -58,6 +59,7 @@ export function useTeamStopControl(): TeamStopControl {
   const stopTeam = useCallback(
     async (teamName: string, options: StopTeamOptions): Promise<TeamStopActionOutcome | null> => {
       if (!acquireTeamStop(teamName)) return null;
+      stopHostResume(teamName);
       let actionError: unknown;
       try {
         const outcome = await runTeamStopAction({

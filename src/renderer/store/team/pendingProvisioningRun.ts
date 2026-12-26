@@ -159,6 +159,8 @@ interface ResumeHold {
   runId?: string;
   /** The run record the click replaced, written back if nothing real arrives. */
   previous?: TeamProvisioningProgress;
+  /** The user stopped the team meanwhile: no further member may be restored. */
+  stopped?: boolean;
 }
 const resumeHolds = new Map<string, ResumeHold>();
 /** A settled hold whose card is still up: a click in that window inherits it. */
@@ -174,15 +176,26 @@ function isUnsettledResumeProgress(progress: TeamProvisioningProgress): boolean 
   );
 }
 
-function isResumingTeam(teamName: string): boolean {
-  if (resumeHolds.has(teamName)) return true;
+function resumeHoldsOf(teamName: string): ResumeHold[] {
   // A per-project launch is resumed under the logical team, its members live under the execution one.
-  return [...resumeHolds.values()].some(
-    ({ runId }) =>
-      runId !== undefined &&
-      isHostTeamRunId(runId) &&
-      hostTeamSelectionKey(parseHostTeamRunId(runId).handleId) === teamName
-  );
+  return [...resumeHolds]
+    .filter(
+      ([name, { runId }]) =>
+        name === teamName ||
+        (runId !== undefined &&
+          isHostTeamRunId(runId) &&
+          hostTeamSelectionKey(parseHostTeamRunId(runId).handleId) === teamName)
+    )
+    .map(([, hold]) => hold);
+}
+
+/** Stop wins over a resume in flight, which restores its members one after another. */
+export function stopHostResume(teamName: string): void {
+  for (const hold of resumeHoldsOf(teamName)) hold.stopped = true;
+}
+
+export function isHostResumeStopped(teamName: string): boolean {
+  return resumeHolds.get(teamName)?.stopped === true;
 }
 
 /** Members a resume has not brought back yet are starting, not stopped or failed. */
@@ -190,7 +203,7 @@ export function presentResumingMembers(
   teamName: string,
   snapshot: MemberSpawnStatusesSnapshot
 ): MemberSpawnStatusesSnapshot {
-  if (!isResumingTeam(teamName)) return snapshot;
+  if (!resumeHoldsOf(teamName).some((hold) => !hold.stopped)) return snapshot;
   return {
     ...snapshot,
     statuses: Object.fromEntries(

@@ -2007,8 +2007,7 @@ describe('LaunchTeamDialog', () => {
             await flush();
           });
           await settle();
-          expect(plan()).toBe('resume');
-          expect(host.textContent).not.toContain(HOST_LAUNCH_NOTICE_TEXT.waiting);
+          expect(onClose).toHaveBeenCalledTimes(1);
           // The queued click resumed once, without a second click and never as an ordinary launch.
           expect(operations('team.launch.resume.prepare')).toHaveLength(1);
           expect(onLaunch).not.toHaveBeenCalled();

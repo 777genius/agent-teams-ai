@@ -5,7 +5,9 @@ import {
   beginHostResumeHold,
   endHostResumeHold,
   holdFailedResumeProgress,
+  isHostResumeStopped,
   presentResumingMembers,
+  stopHostResume,
   removePendingProvisioningRun,
 } from '../../../src/renderer/store/team/pendingProvisioningRun';
 
@@ -98,5 +100,15 @@ describe('pending provisioning run', () => {
     ]);
     endHostResumeHold('TEST-team');
     expect(presentResumingMembers('TEST-team', snapshot)).toBe(snapshot);
+  });
+
+  it('lets Stop end a resume in flight, until the next resume click', () => {
+    beginHostResumeHold('TEST-team', undefined, 'TEST-run');
+    expect(isHostResumeStopped('TEST-team')).toBe(false);
+    stopHostResume('TEST-team');
+    expect(isHostResumeStopped('TEST-team')).toBe(true);
+    beginHostResumeHold('TEST-team', undefined, 'TEST-run');
+    expect(isHostResumeStopped('TEST-team')).toBe(false);
+    endHostResumeHold('TEST-team');
   });
 });

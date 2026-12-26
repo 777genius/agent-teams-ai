@@ -4,6 +4,7 @@ import { hostLaunchRunId, isHostTeamSelectionKey } from '@features/agent-backend
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import { useStore } from '@renderer/store';
+import { isHostResumeStopped } from '@renderer/store/team/pendingProvisioningRun';
 
 import {
   createHostTeamResume,
@@ -214,7 +215,11 @@ export function useHostTeamResume(input: {
       backend: api.agentBackend,
       teamName: input.teamName,
       projectPath: input.projectPath,
-      current: () => (detached ? launchContextKey(useStore.getState()) === context : current()),
+      current: () =>
+        detached
+          ? launchContextKey(useStore.getState()) === context &&
+            !isHostResumeStopped(input.teamName)
+          : current(),
       getSavedRequest: (teamName) => api.teams.getSavedRequest(teamName),
     });
     setLoading(true);
@@ -406,7 +411,9 @@ export function useHostTeamResume(input: {
           // The dialog is gone after the handover, so the team page keeps the notice instead.
           settleCard(
             keepCardMs,
-            handedOver && unconfirmed ? t(HOST_LAUNCH_UNCONFIRMED) : undefined
+            handedOver && unconfirmed && !isHostResumeStopped(input.teamName)
+              ? t(HOST_LAUNCH_UNCONFIRMED)
+              : undefined
           );
           if (busy.current === controller) busy.current = null;
           if (active.current()) {
