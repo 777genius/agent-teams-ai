@@ -13,6 +13,7 @@ import {
 import { FileTeamModelProbeIntents } from '../../../src/features/agent-backend/main/infrastructure/FileTeamModelProbeIntents';
 import { createPrepareProvisioningHandler } from '../../../src/main/ipc/teams/createPrepareProvisioningHandler';
 import { runProviderPrepareDiagnostics } from '../../../src/renderer/components/team/dialogs/providerPrepareDiagnostics';
+import { getProvisioningModelIssue } from '../../../src/renderer/components/team/dialogs/provisioningModelIssues';
 import { capturedTeamSelectionSignature } from '../../../src/shared/utils/capturedTeamReadiness';
 import { bindTeamProvisioningContext } from '../../../src/shared/utils/teamProvisioningContext';
 
@@ -162,6 +163,66 @@ describe('captured Team preparation from existing dialog requests', () => {
     expect(prepared.message).toBe(
       'The captured Team model check is unavailable (unexpected). Its original intent is retained.'
     );
+  });
+
+  it.each([
+    ['refused', 'The model check for bob did not pass.'],
+    ['unknown', 'The model check for bob did not finish (hold)'],
+  ])('names the member and model of a %s check in the dialog', async (outcome, reason) => {
+    const f = fixture();
+    const lead = f.view.members[0];
+    f.view.members.push(
+      { ...lead, memberId: 'TEST-bob', label: 'bob', role: 'member' },
+      { ...lead, memberId: 'TEST-carol', label: 'carol', role: 'member' }
+    );
+    const original = f.backend.invoke;
+    f.backend.invoke = async (request) => {
+      const result = await original(request);
+      if (
+        !request.operation.startsWith('team.launch.probe.') ||
+        !('model' in request.payload) ||
+        request.payload.model !== 'claude-bogus-9' ||
+        !result.ok ||
+        !result.value
+      )
+        return result;
+      return outcome === 'refused'
+        ? ({ ok: true, value: { ...result.value, ok: false } } as BackendOperationResult)
+        : { ok: false, code: 'hold', outcome: 'unknown' };
+    };
+    const check = (model: string, target: { kind: 'lead' } | { kind: 'member'; name: string }) => ({
+      providerId: 'anthropic' as const,
+      model,
+      effort: 'medium' as const,
+      targets: [target],
+    });
+    const selectedModelChecks: TeamProvisioningModelCheckRequest[] = [
+      check('claude-sonnet-4-6', { kind: 'lead' }),
+      check('claude-bogus-9', { kind: 'member', name: 'bob' }),
+      check('claude-opus-4-6', { kind: 'member', name: 'carol' }),
+    ];
+    const diagnostics = await runProviderPrepareDiagnostics({
+      cwd: '/TEST/workspace',
+      providerId: 'anthropic',
+      selectedModelIds: selectedModelChecks.map((row) => row.model),
+      selectedModelChecks,
+      limitContext: true,
+      prepareProvisioning: () =>
+        prepareCapturedTeamModels({
+          ...f.options,
+          request: { ...f.options.request, modelChecks: undefined, selectedModelChecks },
+        }),
+    });
+    const checks = [{ providerId: 'anthropic' as const, ...diagnostics }];
+    const issue = (model: string) => getProvisioningModelIssue(checks, 'anthropic', model);
+    expect(diagnostics.status).toBe('failed');
+    expect(issue('claude-bogus-9')).toMatchObject({
+      kind: 'unavailable',
+      reason: expect.stringContaining(reason),
+    });
+    // Neither the passed model nor the one still waiting is blamed.
+    expect(issue('claude-sonnet-4-6')).toBeNull();
+    expect(issue('claude-opus-4-6')).toBeNull();
   });
 
   it('accepts advancing Host observation time while retaining the same launch selection', async () => {
@@ -534,7 +595,7 @@ describe('waiting on a running captured check', () => {
     };
     expect(await prepareCapturedTeamModels(f.options)).toMatchObject({
       ready: false,
-      message: 'The captured Team model check did not succeed.',
+      message: expect.stringContaining('check for Lead did not finish (cancelled)'),
     });
     expect(log).toEqual(['read', 'status', 'read', 'status', 'read', 'status', 'finish', 'read']);
   });
@@ -585,7 +646,7 @@ describe('waiting on a running captured check', () => {
       });
       expect(prepared).toMatchObject({
         ready: false,
-        message: 'The captured Team model check is unavailable (timed-out). Its original intent is retained.',
+        message: expect.stringContaining('check for Lead did not finish (timed-out)'),
       });
       expect(late).toBe(0);
       // The timeout is still decided by a full read that found the original running.
