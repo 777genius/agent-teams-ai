@@ -81,6 +81,25 @@ export async function produceDesktopCurrentStoppedTeam(options: {
   const nativeClaude = process.env.LEGACY_DESKTOP_CLAUDE_PATH;
   assert.ok(nativeClaude && isAbsolute(nativeClaude), 'reviewed native Claude path required');
   await symlink(nativeClaude, join(bin, 'claude'));
+  // Passive diagnostic: label each refusing `claude` sentinel so a refused call names the directory it was
+  // resolved from and its parent command. The journal rows themselves stay unchanged.
+  const claudeCallers = join(fixture.root, 'claude-callers.ndjson');
+  for (const [label, file] of [
+    ['root-bin', join(fixture.root, 'bin/claude')],
+    ['vendor-bin', join(fixture.root, 'claude/local/node_modules/.bin/claude')],
+  ] as const) {
+    const source = await readFile(file, 'utf8').catch(() => null);
+    const marker = "import {appendFileSync} from 'node:fs';";
+    if (source === null || !source.includes(marker)) continue;
+    await writeFile(
+      file,
+      source.replace(
+        marker,
+        `${marker}\nimport {execFileSync as __x} from 'node:child_process';appendFileSync(${JSON.stringify(claudeCallers)},JSON.stringify({via:${JSON.stringify(label)},argv1:process.argv[1],ppid:process.ppid,parent:(()=>{try{return String(__x('ps',['-o','command=','-p',String(process.ppid)])).trim().slice(0,300)}catch{return null}})()})+'\\n');`
+      )
+    );
+    await chmod(file, 0o700);
+  }
   const runtimeCache = process.env.LEGACY_DESKTOP_CURRENT_RUNTIME_CACHE;
   const env: Record<string, string> = {
     HOME: join(fixture.root, 'home'),
@@ -303,8 +322,12 @@ export async function produceDesktopCurrentStoppedTeam(options: {
           () => 'absent'
         ),
         hostProfileClaude: await readFile(join(fixture.root, 'host-profile.json'), 'utf8')
-          .then((text) => JSON.stringify((JSON.parse(text) as Row).claude ?? null))
+          .then((text) => {
+            const runtime = (JSON.parse(text) as { runtime?: { members?: { executable?: { path?: string } }[] } }).runtime;
+            return JSON.stringify(runtime?.members?.map((member) => member.executable?.path ?? null) ?? null);
+          })
           .catch(() => 'no-profile'),
+        claudeCallers: await tail(claudeCallers, 12),
         sentinelJournal: await tail(join(fixture.root, 'sentinel-invocations.ndjson'), 30),
         appLogClaudeLines: (await tail(join(fixture.root, 'desktop-current-stopped-app.log'), 4000))
           .split('\n')

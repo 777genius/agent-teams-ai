@@ -38,13 +38,17 @@ function normalizeRestartSensitiveMemberContract(member: {
   workflow?: string;
   isolation?: string;
   providerId?: string;
+  providerBackendId?: string;
   model?: string;
   effort?: string;
+  fastMode?: string;
   mcpPolicy?: unknown;
 }): {
   role?: string;
   workflow?: string;
   providerId?: TeamProviderId;
+  providerBackendId?: TeamProviderBackendId;
+  fastMode?: TeamFastMode;
   model?: string;
   effort?: EffortLevel;
   isolation?: 'worktree';
@@ -57,15 +61,32 @@ function normalizeRestartSensitiveMemberContract(member: {
   const effort = isTeamEffortLevel(member.effort) ? member.effort : undefined;
   const isolation = member.isolation === 'worktree' ? 'worktree' : undefined;
   const mcpPolicy = normalizeTeamMemberMcpPolicy(member.mcpPolicy);
-  return { role, workflow, providerId, model, effort, isolation, mcpPolicy };
+  const providerBackendId = migrateProviderBackendId(providerId, member.providerBackendId);
+  const fastMode =
+    member.fastMode === 'inherit' || member.fastMode === 'on' || member.fastMode === 'off'
+      ? member.fastMode
+      : undefined;
+  return {
+    role,
+    workflow,
+    providerId,
+    providerBackendId,
+    model,
+    effort,
+    fastMode,
+    isolation,
+    mcpPolicy,
+  };
 }
 
 export function getMemberRuntimeContractKey(member: {
   role?: string;
   workflow?: string;
   providerId?: string;
+  providerBackendId?: string;
   model?: string;
   effort?: string;
+  fastMode?: string;
   isolation?: string;
   mcpPolicy?: unknown;
 }): string {
@@ -103,6 +124,8 @@ export function getMembersRequiringRuntimeRestart(params: {
       previousRuntime.providerId !== nextRuntime.providerId ||
       previousRuntime.model !== nextRuntime.model ||
       previousRuntime.effort !== nextRuntime.effort ||
+      previousRuntime.fastMode !== nextRuntime.fastMode ||
+      previousRuntime.providerBackendId !== nextRuntime.providerBackendId ||
       previousRuntime.isolation !== nextRuntime.isolation ||
       JSON.stringify(previousRuntime.mcpPolicy) !== JSON.stringify(nextRuntime.mcpPolicy)
     ) {
@@ -189,11 +212,6 @@ function normalizeEditableMemberSnapshot(member: {
     name,
     role: member.role?.trim() || undefined,
     workflow: member.workflow?.trim() || undefined,
-    providerBackendId: migrateProviderBackendId(runtime.providerId, member.providerBackendId),
-    fastMode:
-      member.fastMode === 'inherit' || member.fastMode === 'on' || member.fastMode === 'off'
-        ? member.fastMode
-        : undefined,
     ...runtime,
   };
 }
