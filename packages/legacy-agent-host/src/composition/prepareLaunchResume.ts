@@ -106,7 +106,8 @@ export function closeLaunchResumeOnStop(
   };
   run(() => launch?.abandonPreparation(binding.memberId));
   run(() => launch?.closeResumeOnStop(binding.memberId, binding.generation, stopCommandId));
-  if (retireReadiness) run(() => launch?.retireModelReadiness(binding.memberId));
+  if (retireReadiness)
+    run(() => launch?.retireModelReadiness(binding.memberId, binding.generation));
   return () => {
     if (failure) throw failure.error;
   };

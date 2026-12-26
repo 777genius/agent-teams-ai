@@ -58,7 +58,7 @@ export function projectResumePreparation(value: unknown): BackendResumePreparati
       if (
         typeof item.requested !== 'boolean' ||
         (item.refused !== undefined &&
-          (!item.requested || !['invalid', 'conflict', 'hold'].includes(String(item.refused))))
+          (!item.requested || !['invalid', 'conflict', 'hold', 'stopped'].includes(String(item.refused))))
       )
         throw new Error('Invalid Resume state');
       return {
@@ -66,7 +66,7 @@ export function projectResumePreparation(value: unknown): BackendResumePreparati
         requested: item.requested,
         ...(item.refused === undefined
           ? {}
-          : { refused: item.refused as 'invalid' | 'conflict' | 'hold' }),
+          : { refused: item.refused as 'invalid' | 'conflict' | 'hold' | 'stopped' }),
       };
     }),
   };
