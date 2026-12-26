@@ -3365,7 +3365,12 @@ export const TeamDetailView = memo(function TeamDetailView({
                 <EditTeamDialog
                   open
                   teamName={teamName}
-                  currentName={data.config.name}
+                  currentName={resolveTeamDisplayName(
+                    teamName,
+                    teamDisplayName,
+                    teamSummaryDisplayName,
+                    data.config.name
+                  )}
                   currentDescription={data.config.description ?? ''}
                   currentColor={data.config.color ?? ''}
                   currentMembers={membersWithLiveBranches.filter((m) => !isLeadMember(m))}
