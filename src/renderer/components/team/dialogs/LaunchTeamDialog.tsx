@@ -1945,9 +1945,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     recipientUnavailable: t('messages.manualQueue.recipientUnavailable'),
     workingDirectoryRequired: t('launch.validation.workingDirectoryRequired'),
   });
-  // On the Host path the captured Host checks every selected model itself (pending or proven), and the
-  // launch guard stays blocked until that proof exists. The status-based availability check cannot know
-  // model availability there, so it must not be shown or enforced.
+  // On the Host path the captured Host checks every selected model itself and the launch guard stays blocked
+  // until that proof exists; the status-based availability check cannot know it there, so it is not shown.
   const hostVerifiedSelection = isLaunchMode && isHostTeamSelectionKey(effectiveTeamName);
   const modelValidationError = useMemo(
     () =>
