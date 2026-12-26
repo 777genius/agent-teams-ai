@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "跨团队通信",
-      "description": "智能体在团队内部和团队之间互相发送消息。支持直接消息、任务评论和快捷操作。"
+      "description": "智能体在团队内部和团队之间互相发送消息。支持直接消息、任务评论和快捷操作。可与选定成员创建群聊，并关联到任务。"
     },
     {
       "id": "soloMode",
       "title": "单人模式",
       "description": "从一个自我管理任务的智能体开始。需要更多能力时，随时扩展为完整团队。"
+    },
+    {
+      "id": "localModels",
+      "title": "本地与自托管模型",
+      "description": "让团队成员运行在 Ollama、LM Studio、llama.cpp 或其他 OpenAI 兼容接口上，支持本机、局域网或远程 HTTPS 服务器。启动前可测试兼容性。"
+    },
+    {
+      "id": "scheduled",
+      "title": "定时自动化",
+      "description": "用 cron 和时区为单个智能体或整个团队安排任务。预览后续运行、关联看板任务并设置预算上限。"
+    },
+    {
+      "id": "attention",
+      "title": "集中处理待办提醒",
+      "description": "在一处查看所有团队中需要你处理的任务和未读消息，并直接跳转到任务或对话。"
+    },
+    {
+      "id": "templates",
+      "title": "可复用的团队模板",
+      "description": "从内置模板开始，或为开发、销售、支持、运营和学习创建、导入和导出自己的模板。"
     }
   ],
   "faq": [

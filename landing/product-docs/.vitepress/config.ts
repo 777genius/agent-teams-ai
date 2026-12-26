@@ -40,6 +40,8 @@ const publicBaseUrl =
     ? withTrailingSlash(landingSiteUrl)
     : `${withTrailingSlash(landingSiteUrl)}${appBase.replace(/^\/+/, "")}`;
 const docsUrl = configuredDocsSiteUrl ? withTrailingSlash(configuredDocsSiteUrl) : `${publicBaseUrl}docs/`;
+// Mirror builds (GitHub Pages) point search engines at the production docs host.
+const canonicalDocsUrl = withTrailingSlash(process.env.CANONICAL_DOCS_SITE_URL || docsUrl);
 const downloadUrl = `${publicBaseUrl}download`;
 const ruDownloadUrl = `${publicBaseUrl}ru/download`;
 const ogImageUrl = `${publicBaseUrl}og-image-agent-teams-v6.png`;
@@ -555,7 +557,7 @@ export default defineConfig({
     const siteData = resolveSiteDataByRoute(siteConfig.site, page.relativePath);
     page.frontmatter.head = [
       ...(page.frontmatter.head || []),
-      ...buildPageSeoHead(page.relativePath, docsUrl, resolvePageSeoMetadata(page, siteData, publicBaseUrl))
+      ...buildPageSeoHead(page.relativePath, canonicalDocsUrl, resolvePageSeoMetadata(page, siteData, publicBaseUrl))
     ];
   },
   ignoreDeadLinks: [/\/download/],

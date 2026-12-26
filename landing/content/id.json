@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Cross- Tim Komunikasi",
-      "description": "Agen saling mengirim pesan dalam dan dalam tim. Pesan langsung, komentar tugas, dan tindakan cepat."
+      "description": "Agen saling mengirim pesan dalam dan dalam tim. Pesan langsung, komentar tugas, dan tindakan cepat. Buat obrolan grup dengan anggota pilihan dan tautkan ke tugas."
     },
     {
       "id": "soloMode",
       "title": "Moda Solo",
       "description": "Mulailah dengan satu agen yang mengelola sendiri. Perluas ke tim penuh setiap kali Anda membutuhkan lebih banyak kekuatan."
+    },
+    {
+      "id": "localModels",
+      "title": "Model lokal dan hosting sendiri",
+      "description": "Jalankan anggota tim dengan Ollama, LM Studio, llama.cpp, atau endpoint lain yang kompatibel dengan OpenAI, di komputer, jaringan lokal, atau server HTTPS jarak jauh. Uji kompatibilitas sebelum dijalankan."
+    },
+    {
+      "id": "scheduled",
+      "title": "Otomatisasi terjadwal",
+      "description": "Jadwalkan satu agen atau seluruh tim dengan cron dan zona waktu. Lihat jadwal berikutnya, tautkan ke tugas di papan, dan tetapkan batas anggaran."
+    },
+    {
+      "id": "attention",
+      "title": "Yang perlu perhatian Anda",
+      "description": "Lihat tugas yang membutuhkan Anda dan pesan belum dibaca dari semua tim di satu tempat, lalu langsung buka tugas atau percakapannya."
+    },
+    {
+      "id": "templates",
+      "title": "Templat tim siap pakai ulang",
+      "description": "Mulai dari templat bawaan atau buat, impor, dan ekspor milik Anda untuk pengembangan, penjualan, dukungan, operasional, dan pembelajaran."
     }
   ],
   "faq": [

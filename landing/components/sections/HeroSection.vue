@@ -269,8 +269,8 @@ onUnmounted(() => {
       <div class="cyber-hero__layout">
         <div class="cyber-hero__copy">
           <h1 class="cyber-hero__title" aria-label="Agent Teams AI">
-            <GlitchText children="Agent" :intensity="0.28" />
-            <GlitchText class="cyber-hero__title-accent" children="Teams" :intensity="0.28" />
+            <GlitchText children="Agent" :intensity="0.28" />{{ ' ' }}
+            <GlitchText class="cyber-hero__title-accent" children="Teams" :intensity="0.28" />{{ ' ' }}
             <GlitchText class="cyber-hero__title-accent" children="AI" :intensity="0.28" />
           </h1>
 

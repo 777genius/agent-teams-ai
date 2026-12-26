@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Cross-Team Communication",
-      "description": "Agents message each other within and across teams. Direct messaging, task comments, and quick actions."
+      "description": "Agents message each other within and across teams. Direct messaging, task comments, and quick actions. Create group chats with selected teammates and link them to tasks."
     },
     {
       "id": "soloMode",
       "title": "Solo Mode",
       "description": "Start with a single agent that self-manages tasks. Expand to a full team whenever you need more power."
+    },
+    {
+      "id": "localModels",
+      "title": "Local and Self-Hosted Models",
+      "description": "Run teammates on Ollama, LM Studio, llama.cpp or another OpenAI-compatible endpoint, on your computer, local network or a remote HTTPS server. Test compatibility before launch."
+    },
+    {
+      "id": "scheduled",
+      "title": "Scheduled Automation",
+      "description": "Schedule single agents or whole teams with cron expressions and time zones. Preview upcoming runs, link them to board tasks and set budget caps."
+    },
+    {
+      "id": "attention",
+      "title": "Attention Across Teams",
+      "description": "See tasks that need you and unread messages from all teams in one place, then jump straight to the task or conversation."
+    },
+    {
+      "id": "templates",
+      "title": "Reusable Team Templates",
+      "description": "Start from built-in templates or create, import and export your own for development, sales, support, operations and learning."
     }
   ],
   "faq": [

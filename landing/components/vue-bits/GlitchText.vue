@@ -15,8 +15,8 @@
       <template v-else>{{ children }}</template>
     </span>
     <span v-if="chars" class="glitch__sr">{{ children }}</span>
-    <span class="glitch__slice glitch__slice--b" aria-hidden="true">{{ children }}</span>
-    <span class="glitch__slice glitch__slice--a" aria-hidden="true">{{ children }}</span>
+    <span class="glitch__slice glitch__slice--b" :data-text="children" aria-hidden="true" />
+    <span class="glitch__slice glitch__slice--a" :data-text="children" aria-hidden="true" />
   </span>
 </template>
 
@@ -479,6 +479,10 @@ onBeforeUnmount(teardown);
   pointer-events: none;
   opacity: var(--glitch-alpha, 1);
   transform-origin: 0 50%;
+}
+
+.glitch__slice::before {
+  content: attr(data-text);
 }
 
 .glitch__slice--a {
