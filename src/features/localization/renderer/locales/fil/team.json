@@ -3315,6 +3315,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "Tumatakbo na ang team na ito sa “{{project}}”. Buksan ang proyektong iyon para tingnan ang tumatakbong team.",
+    "launchBlockedTransition": "Nagsisimula o humihinto pa ang team sa “{{project}}”. Hintaying matapos ito, pagkatapos ay subukang muli.",
+    "launchBlockedUnresolved": "Kailangan ng pansin ang nakaraang pagtakbo ng team sa “{{project}}”. Buksan ang proyektong iyon, tingnan ang status, at subukang muli.",
+    "openBlockingProject": "Buksan ang team sa proyektong iyon",
     "incomplete": "Hindi natapos ang paglulunsad ng team sa project na “{{project}}”. Subukang ilunsad muli.",
     "unknown": "Hindi pa nakumpirmang huminto ang nakaraang proseso sa project na “{{project}}”. Suriin ang status bago ilunsad muli.",
     "retryLaunch": "Subukang ilunsad muli",

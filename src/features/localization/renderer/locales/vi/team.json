@@ -3315,6 +3315,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "Nhóm này đã chạy trong “{{project}}”. Mở dự án đó để kiểm tra nhóm đang chạy.",
+    "launchBlockedTransition": "Nhóm vẫn đang khởi động hoặc dừng trong “{{project}}”. Hãy đợi hoàn tất rồi thử lại.",
+    "launchBlockedUnresolved": "Lần chạy trước của nhóm trong “{{project}}” cần được xử lý. Mở dự án đó, kiểm tra trạng thái rồi thử lại.",
+    "openBlockingProject": "Mở nhóm trong dự án đó",
     "incomplete": "Nhóm chưa khởi chạy xong trong dự án “{{project}}”. Hãy thử khởi chạy lại.",
     "unknown": "Chưa xác nhận lần chạy trước trong dự án “{{project}}” đã dừng. Kiểm tra trạng thái trước khi khởi chạy lại.",
     "retryLaunch": "Thử khởi chạy lại",

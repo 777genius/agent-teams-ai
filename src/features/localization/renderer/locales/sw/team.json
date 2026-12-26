@@ -3317,6 +3317,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "Timu hii tayari inaendesha katika “{{project}}”. Fungua mradi huo ili kukagua timu inayoendesha.",
+    "launchBlockedTransition": "Timu bado inaanza au inasimama katika “{{project}}”. Subiri ikamilike, kisha ujaribu tena.",
+    "launchBlockedUnresolved": "Uendeshaji wa awali wa timu katika “{{project}}” unahitaji kushughulikiwa. Fungua mradi huo, kagua hali yake, kisha ujaribu tena.",
+    "openBlockingProject": "Fungua timu katika mradi huo",
     "incomplete": "Uanzishaji wa timu katika mradi “{{project}}” haukukamilika. Jaribu kuanzisha tena.",
     "unknown": "Haijathibitishwa kuwa utekelezaji wa awali katika mradi “{{project}}” umesimama. Angalia hali yake kabla ya kuanzisha tena.",
     "retryLaunch": "Jaribu kuanzisha tena",

@@ -126,6 +126,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "此團隊已在「{{project}}」中執行。請開啟該專案以檢查執行中的團隊。",
+    "launchBlockedTransition": "團隊仍在「{{project}}」中啟動或停止。請等待操作完成後重試。",
+    "launchBlockedUnresolved": "團隊在「{{project}}」中的上次執行需要處理。請開啟該專案檢查狀態，然後重試。",
+    "openBlockingProject": "在該專案中開啟團隊",
     "loading": "正在載入團隊專案歷史紀錄…",
     "selectProject": "請開啟一個專案，以查看此團隊的任務與對話。",
     "empty": "{{team}} 在此專案中尚無任務或對話。點擊「啟動」即可在此開始。",

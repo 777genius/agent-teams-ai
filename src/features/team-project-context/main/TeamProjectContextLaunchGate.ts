@@ -2,9 +2,7 @@ import type { PersistedTeamWorkContext } from './TeamProjectContextRegistry';
 import type { TeamRuntimeState } from '@shared/types';
 
 interface ContextRegistry {
-  list(
-    logicalTeamName: string
-  ): Promise<
+  list(logicalTeamName: string): Promise<
     readonly (Pick<PersistedTeamWorkContext, 'executionTeamName' | 'state'> & {
       projectPath?: string;
     })[]
@@ -167,7 +165,9 @@ export class TeamProjectContextLaunchGate {
     targetExecutionTeamName: string
   ): Promise<void> {
     const all = await this.contexts.list(logicalTeamName);
-    const otherCopies = all.filter((context) => context.executionTeamName !== targetExecutionTeamName);
+    const otherCopies = all.filter(
+      (context) => context.executionTeamName !== targetExecutionTeamName
+    );
     const incomplete = otherCopies.find((context) => context.state !== 'ready');
     if (incomplete) {
       throw new TeamProjectContextLaunchConflictError(
@@ -176,10 +176,7 @@ export class TeamProjectContextLaunchGate {
         incomplete.projectPath
       );
     }
-    const others = [
-      { executionTeamName: logicalTeamName, projectPath: undefined },
-      ...otherCopies,
-    ];
+    const others = [{ executionTeamName: logicalTeamName, projectPath: undefined }, ...otherCopies];
     for (const { executionTeamName: name, projectPath } of others) {
       if (name === targetExecutionTeamName) continue;
       const state = await this.runtime.getRuntimeState(name);

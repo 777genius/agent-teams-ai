@@ -11,7 +11,9 @@ type GetState = () => AppState;
 function selectProjectForPath(set: SetState, get: GetState, path: string): boolean {
   const state = get();
   const normalizedPath = normalizePath(path);
-  const project = (state.projects ?? []).find((item) => normalizePath(item.path) === normalizedPath);
+  const project = (state.projects ?? []).find(
+    (item) => normalizePath(item.path) === normalizedPath
+  );
   if (project) {
     if (state.selectedProjectId !== project.id) state.selectProject(project.id);
     return true;
@@ -53,9 +55,9 @@ export function createTeamTabNavigationActions(
       const selectedName =
         state.selectedTeamName === teamName ? state.selectedTeamData?.config.name : undefined;
       const label = summary?.displayName || selectedName || teamName;
-      const existing = state.getAllPaneTabs().find(
-        (tab) => isOrdinaryTeamTab(tab) && tab.teamName === teamName
-      );
+      const existing = state
+        .getAllPaneTabs()
+        .find((tab) => isOrdinaryTeamTab(tab) && tab.teamName === teamName);
       if (existing) {
         state.setActiveTab(existing.id);
         if (existing.label !== label) state.updateTabLabel(existing.id, label);

@@ -48,8 +48,9 @@ describe('team list status', () => {
     const alive = ['ptc-a', summary.teamName];
     const status = resolveTeamStatus(summary, summary.teamName, alive, null, {
       [summary.teamName]: 'offline',
+      'ptc-a': 'active',
     });
-    expect(status).toBe('idle');
+    expect(status).toBe('active');
     expect(resolveTeamStatusProjectPath(summary, status, alive, null)).toBe('C:/TEST-A');
     expect(
       resolveTeamStatusProjectPath(summary, 'provisioning', [], {
@@ -158,5 +159,44 @@ describe('team list status', () => {
     expect(isTeamListStatusRunning('offline')).toBe(false);
     expect(isTeamListStatusRunning('partial_failure')).toBe(false);
     expect(isTeamListStatusRunning('partial_pending')).toBe(false);
+  });
+});
+
+describe('project runtime status regressions', () => {
+  const summary = team({
+    projectContextMode: 'per_project',
+    projectPath: '/repo/B',
+    projectHistoryContexts: [{ executionTeamName: 'ptc-a', projectPath: '/repo/A' }],
+    teamLaunchState: 'partial_skipped',
+  });
+
+  it('keeps relaunch available for a restored partial launch without runtime observations', () => {
+    const status = resolveTeamStatus(summary, summary.teamName, [], null, {});
+    expect(status).toBe('partial_skipped');
+    expect(resolveTeamStatusProjectPath(summary, status, [], null)).toBe('/repo/B');
+  });
+
+  it('attributes an accepted launch to its new project before the alive cache refreshes', () => {
+    const current = { ...progress('spawning', ''), projectPath: '/repo/B' };
+    const status = resolveTeamStatus(summary, summary.teamName, ['ptc-a'], current, {
+      'ptc-a': 'active',
+    });
+    expect(status).toBe('provisioning');
+    expect(resolveTeamStatusProjectPath(summary, status, ['ptc-a'], current)).toBe('/repo/B');
+  });
+
+  it('keeps terminal progress in a distinct POSIX project from stopping the live copy', () => {
+    const caseSensitive = {
+      ...summary,
+      projectHistoryContexts: [{ executionTeamName: 'ptc-a', projectPath: '/repo/App' }],
+    };
+    const status = resolveTeamStatus(
+      caseSensitive,
+      summary.teamName,
+      ['ptc-a'],
+      { ...progress('cancelled', ''), projectPath: '/repo/app' },
+      { 'ptc-a': 'active' }
+    );
+    expect(status).toBe('active');
   });
 });

@@ -9,6 +9,7 @@ import {
   getActiveTeamPendingReplyWaits,
   getCurrentProvisioningProgressForTeam,
   hasActiveTeamPendingReplyWait,
+  isTeamProvisioningActive,
   loadPersistedMessagesPanelMode,
   savePersistedMessagesPanelMode,
   selectMemberMessagesForTeamMember,
@@ -8471,44 +8472,54 @@ describe('teamSlice actions', () => {
       );
     });
 
-    it('promotes a pending run to a real run without throwing', () => {
-      const store = createSliceStore();
-      store.setState({
-        provisioningRuns: {
-          'pending:my-team:1': {
-            runId: 'pending:my-team:1',
-            teamName: 'my-team',
-            state: 'spawning',
-            message: 'Launching',
-            startedAt: '2026-03-12T10:00:00.000Z',
-            updatedAt: '2026-03-12T10:00:00.000Z',
+    it.each([undefined, '/repo/explicit'])(
+      'preserves the project during pending-to-real promotion (incoming %s)',
+      (incomingPath) => {
+        const store = createSliceStore();
+        store.setState({
+          provisioningRuns: {
+            'pending:my-team:1': {
+              runId: 'pending:my-team:1',
+              teamName: 'my-team',
+              state: 'spawning',
+              message: 'Launching',
+              projectPath: '/repo/App',
+              startedAt: '2026-03-12T10:00:00.000Z',
+              updatedAt: '2026-03-12T10:00:00.000Z',
+            },
           },
-        },
-        currentProvisioningRunIdByTeam: {
-          'my-team': 'pending:my-team:1',
-        },
-      });
+          currentProvisioningRunIdByTeam: {
+            'my-team': 'pending:my-team:1',
+          },
+        });
 
-      expect(() =>
-        store.getState().onProvisioningProgress({
-          runId: 'run-real',
-          teamName: 'my-team',
-          state: 'assembling',
-          message: 'Real run',
-          startedAt: '2026-03-12T10:00:01.000Z',
-          updatedAt: '2026-03-12T10:00:01.000Z',
-        })
-      ).not.toThrow();
+        expect(() =>
+          store.getState().onProvisioningProgress({
+            runId: 'run-real',
+            teamName: 'my-team',
+            state: 'assembling',
+            projectPath: incomingPath,
+            message: 'Real run',
+            startedAt: '2026-03-12T10:00:01.000Z',
+            updatedAt: '2026-03-12T10:00:01.000Z',
+          })
+        ).not.toThrow();
 
-      expect(store.getState().currentProvisioningRunIdByTeam['my-team']).toBe('run-real');
-      expect(store.getState().provisioningRuns['pending:my-team:1']).toBeUndefined();
-      expect(store.getState().provisioningRuns['run-real']).toEqual(
-        expect.objectContaining({
-          runId: 'run-real',
-          state: 'assembling',
-        })
-      );
-    });
+        expect(store.getState().currentProvisioningRunIdByTeam['my-team']).toBe('run-real');
+        expect(store.getState().provisioningRuns['pending:my-team:1']).toBeUndefined();
+        expect(store.getState().provisioningRuns['run-real']).toEqual(
+          expect.objectContaining({
+            runId: 'run-real',
+            state: 'assembling',
+            projectPath: incomingPath ?? '/repo/App',
+          })
+        );
+        expect(
+          isTeamProvisioningActive(store.getState(), 'my-team', incomingPath ?? '/repo/App')
+        ).toBe(true);
+        expect(isTeamProvisioningActive(store.getState(), 'my-team', '/repo/app')).toBe(false);
+      }
+    );
 
     it('clears orphaned runs when polling reports Unknown runId', () => {
       const store = createSliceStore();
@@ -9523,7 +9534,7 @@ describe('teamSlice actions', () => {
         response.reject(new Error('Launch failed'));
         await rejection;
 
-        expect(getCurrentProvisioningProgressForTeam(store.getState(), 'ptc-a')).toBe(promoted);
+        expect(getCurrentProvisioningProgressForTeam(store.getState(), 'ptc-a')).toEqual({ ...promoted, projectPath: '/tmp/shared-failed-launch-fixture' });
         expect(store.getState().currentRuntimeRunIdByTeam['ptc-a']).toBe(old.runId);
         expect(store.getState().provisioningErrorByTeam['ptc-a']).toBeUndefined();
         expect(store.getState().memberSpawnStatusesByTeam['ptc-a']).toBe(spawn.statuses);

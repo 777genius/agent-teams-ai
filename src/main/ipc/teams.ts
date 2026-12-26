@@ -1005,7 +1005,7 @@ async function wrapTeamHandler<T>(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logger.error(`[teams:${operation}] ${message}`);
-    return teamReadFailureResult(error);
+    return projectContextLaunchFailureResult<T>(error);
   }
 }
 

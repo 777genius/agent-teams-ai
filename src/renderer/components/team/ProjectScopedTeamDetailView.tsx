@@ -110,8 +110,11 @@ export const ProjectScopedTeamDetailView = ({
       : null;
   const selectedProjectPath = pendingNavigationPath ?? resolvedSelectionPath;
   const otherLaunchingProject =
-    provisioningActive && provisioningProjectPath && selectedProjectPath &&
-    normalizePathForMatching(provisioningProjectPath) !== normalizePathForMatching(selectedProjectPath)
+    provisioningActive &&
+    provisioningProjectPath &&
+    selectedProjectPath &&
+    normalizePathForMatching(provisioningProjectPath) !==
+      normalizePathForMatching(selectedProjectPath)
       ? provisioningProjectPath
       : null;
   const key = `${teamName}\u0000${selectedProjectPath ?? ''}`;

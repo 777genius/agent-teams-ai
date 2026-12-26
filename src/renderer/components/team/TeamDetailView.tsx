@@ -48,7 +48,7 @@ import { cn } from '@renderer/lib/utils';
 import { useStore } from '@renderer/store';
 import {
   getCurrentProvisioningProgressForTeam,
-  isTeamProvisioningActive,
+  isTeamProvisioningActive as isProvisioning,
   selectResolvedMemberForTeamName,
   selectResolvedMembersForTeamName,
   selectTeamDataForName,
@@ -1448,7 +1448,7 @@ export const TeamDetailView = memo(function TeamDetailView({
         : null,
       clearProvisioningError: s.clearProvisioningError,
       isTeamProvisioning: teamName
-        ? isTeamProvisioningActive(s, logicalTeamName ?? teamName)
+        ? isProvisioning(s, logicalTeamName ?? teamName, s.selectedTeamData?.config.projectPath)
         : false,
       data: s.selectedTeamName === teamName ? s.selectedTeamData : null,
       members: selectResolvedMembersForTeamName(s, teamName),
@@ -2757,6 +2757,7 @@ export const TeamDetailView = memo(function TeamDetailView({
       isThisTabActive={isThisTabActive}
     />
   );
+  const teamStatus = isTeamProvisioning ? 'provisioning' : data?.isAlive ? 'idle' : 'offline';
   const renderBody = (): React.JSX.Element => {
     if ((loading && !data) || (data && data.teamName !== teamName)) {
       return (
@@ -2922,7 +2923,7 @@ export const TeamDetailView = memo(function TeamDetailView({
                     <span className="min-w-0">
                       <TeamStatusBadge
                         teamName={teamName}
-                        status={isTeamProvisioning ? 'provisioning' : data.isAlive ? 'idle' : 'offline'}
+                        status={teamStatus}
                         projectPath={data.config.projectPath}
                       />
                     </span>

@@ -3315,6 +3315,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "Pasukan ini sudah berjalan dalam “{{project}}”. Buka projek tersebut untuk menyemak pasukan yang sedang berjalan.",
+    "launchBlockedTransition": "Pasukan masih bermula atau berhenti dalam “{{project}}”. Tunggu sehingga selesai, kemudian cuba lagi.",
+    "launchBlockedUnresolved": "Pelaksanaan pasukan sebelumnya dalam “{{project}}” memerlukan perhatian. Buka projek tersebut, semak statusnya, kemudian cuba lagi.",
+    "openBlockingProject": "Buka pasukan dalam projek tersebut",
     "incomplete": "Pelancaran pasukan dalam projek “{{project}}” tidak selesai. Cuba lancarkan semula.",
     "unknown": "Proses sebelumnya dalam projek “{{project}}” belum disahkan berhenti. Semak statusnya sebelum melancarkan semula.",
     "retryLaunch": "Cuba lancarkan semula",
