@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Ekipler arasi iletisim",
-      "description": "Ajanlar ayni ekip icinde ve ekipler arasinda mesajlasir. Direkt mesajlar, gorev yorumlari ve hizli aksiyonlar."
+      "description": "Ajanlar ayni ekip icinde ve ekipler arasinda mesajlasir. Direkt mesajlar, gorev yorumlari ve hizli aksiyonlar. Seçtiğiniz üyelerle grup sohbetleri oluşturun ve görevlere bağlayın."
     },
     {
       "id": "soloMode",
       "title": "Solo mod",
       "description": "Gorevlerini kendi yoneten tek bir ajanla basla. Daha fazla guc gerektiginde tam ekibe genislet."
+    },
+    {
+      "id": "localModels",
+      "title": "Yerel ve kendi sunucunuzdaki modeller",
+      "description": "Ekip üyelerini Ollama, LM Studio, llama.cpp veya OpenAI uyumlu başka bir uç noktayla çalıştırın: bilgisayarınızda, yerel ağda veya uzak bir HTTPS sunucusunda. Başlatmadan önce uyumluluğu test edin."
+    },
+    {
+      "id": "scheduled",
+      "title": "Zamanlanmış otomasyon",
+      "description": "Tek bir ajanı veya tüm ekibi cron ve saat dilimleriyle zamanlayın. Sıradaki çalıştırmaları görün, pano görevlerine bağlayın ve bütçe sınırı koyun."
+    },
+    {
+      "id": "attention",
+      "title": "Dikkatinizi bekleyenler",
+      "description": "Tüm ekiplerde sizi bekleyen görevleri ve okunmamış mesajları tek yerde görün, doğrudan göreve veya konuşmaya geçin."
+    },
+    {
+      "id": "templates",
+      "title": "Yeniden kullanılabilir ekip şablonları",
+      "description": "Hazır şablonlarla başlayın ya da geliştirme, satış, destek, operasyon ve öğrenme için kendi şablonunuzu oluşturun, içe ve dışa aktarın."
     }
   ],
   "faq": [

@@ -288,14 +288,14 @@ function slideNext() {
 <template>
   <section id="screenshots" ref="sectionRef" class="screenshots-section section anchor-offset">
     <v-container>
-      <div class="screenshots-section__header">
+      <AnimatedContent class="screenshots-section__header">
         <h2 class="screenshots-section__title">
           {{ t('screenshots.sectionTitle') }}
         </h2>
         <p class="screenshots-section__subtitle">
           {{ t('screenshots.sectionSubtitle') }}
         </p>
-      </div>
+      </AnimatedContent>
     </v-container>
 
     <div class="screenshots-section__carousel-wrap" :class="{ 'is-ready': swiperReady }">
@@ -306,7 +306,7 @@ function slideNext() {
           class="screenshots-section__slide"
           :data-swiper-autoplay="idx === 0 ? 7000 : 4000"
         >
-          <div
+          <AnimatedContent
             class="screenshots-section__card"
             @mouseenter="preloadScreenshot(idx)"
             @focusin="preloadScreenshot(idx)"
@@ -325,7 +325,7 @@ function slideNext() {
             <div class="screenshots-section__card-overlay">
               <v-icon :icon="mdiArrowExpand" size="24" />
             </div>
-          </div>
+          </AnimatedContent>
         </swiper-slide>
       </swiper-container>
 
@@ -651,7 +651,7 @@ function slideNext() {
 .screenshots-lightbox__counter {
   font-size: 14px;
   color: rgba(255, 255, 255, 0.6);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--at-font-mono);
   letter-spacing: 0.05em;
 }
 

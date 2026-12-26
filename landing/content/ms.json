@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Komunikasi antara pasukan",
-      "description": "Agent menghantar mesej dalam pasukan dan antara pasukan. Mesej terus, komen task dan tindakan pantas."
+      "description": "Agent menghantar mesej dalam pasukan dan antara pasukan. Mesej terus, komen task dan tindakan pantas. Cipta sembang kumpulan dengan ahli pilihan dan pautkannya kepada tugasan."
     },
     {
       "id": "soloMode",
       "title": "Mod solo",
       "description": "Mulakan dengan satu agent yang mengurus task sendiri. Kembangkan kepada pasukan penuh bila perlukan lebih kuasa."
+    },
+    {
+      "id": "localModels",
+      "title": "Model tempatan dan hos sendiri",
+      "description": "Jalankan ahli pasukan dengan Ollama, LM Studio, llama.cpp atau endpoint lain yang serasi OpenAI, pada komputer, rangkaian tempatan atau pelayan HTTPS jauh. Uji keserasian sebelum dilancarkan."
+    },
+    {
+      "id": "scheduled",
+      "title": "Automasi berjadual",
+      "description": "Jadualkan seorang ejen atau seluruh pasukan dengan cron dan zon waktu. Lihat larian seterusnya, pautkan kepada tugasan dan tetapkan had bajet."
+    },
+    {
+      "id": "attention",
+      "title": "Perkara yang perlukan anda",
+      "description": "Lihat tugasan yang memerlukan anda dan mesej belum dibaca daripada semua pasukan di satu tempat, kemudian terus ke tugasan atau perbualan."
+    },
+    {
+      "id": "templates",
+      "title": "Templat pasukan boleh guna semula",
+      "description": "Mula dengan templat terbina atau cipta, import dan eksport templat sendiri untuk pembangunan, jualan, sokongan, operasi dan pembelajaran."
     }
   ],
   "faq": [

@@ -1,4 +1,5 @@
 {
+  "sponsorsTitle": "స్పాన్సర్లు మరియు భాగస్వాములు",
   "nav": {
     "features": "ఫీచర్లు",
     "screenshots": "స్క్రీన్‌షాట్‌లు",
@@ -19,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "పూర్తి స్క్రీన్ నుండి నిష్క్రమించు",
     "badge": "Agent Teams",
     "downloadNow": "ఇప్పుడే డౌన్‌లోడ్ చేయండి",
     "ctaPrimary": "{platform} కోసం డౌన్‌లోడ్ చేయండి",

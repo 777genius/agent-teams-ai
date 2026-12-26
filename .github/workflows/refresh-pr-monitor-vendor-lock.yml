@@ -78,6 +78,8 @@ jobs:
             echo "The cohort branch is unavailable after merge; verifying the matching default-branch cohort without recreating it."
           fi
       - name: Download and verify the source-pinned qualified package cohort
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -92,6 +94,7 @@ jobs:
           ref="consumer-artifacts%2F${source_sha}"
           curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
             -H "Accept: application/vnd.github.raw+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
             "$api/manifest.json?ref=$ref" -o "$temporary/manifest.json"
           node - "$temporary/manifest.json" "$source_sha" <<'NODE'
           const fs = require('node:fs');
@@ -121,6 +124,7 @@ jobs:
           while IFS=$'\t' read -r file hash; do
             curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
               -H "Accept: application/vnd.github.raw+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
               "$api/$file?ref=$ref" -o "$temporary/$file"
             printf '%s  %s\n' "$hash" "$temporary/$file" | sha256sum --check --status
           done < <(node -e "for (const p of JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).packages) console.log(p.file + '\t' + p.sha256)" "$temporary/manifest.json")

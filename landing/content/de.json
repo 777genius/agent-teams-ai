@@ -37,12 +37,32 @@
     {
       "id": "crossTeam",
       "title": "Teamübergreifende Kommunikation",
-      "description": "Agenten kommunizieren inner- und teamübergreifend. Direktnachrichten, Aufgabenkommentare und Schnellaktionen."
+      "description": "Agenten kommunizieren inner- und teamübergreifend. Direktnachrichten, Aufgabenkommentare und Schnellaktionen. Erstelle Gruppenchats mit ausgewählten Teammitgliedern und verknüpfe sie mit Aufgaben."
     },
     {
       "id": "soloMode",
       "title": "Solo-Modus",
       "description": "Starten Sie mit einem einzelnen Agenten, der seine Aufgaben selbst verwaltet. Erweitern Sie jederzeit zum vollständigen Team."
+    },
+    {
+      "id": "localModels",
+      "title": "Lokale und selbst gehostete Modelle",
+      "description": "Betreibe Teammitglieder mit Ollama, LM Studio, llama.cpp oder einem anderen OpenAI-kompatiblen Endpunkt, auf deinem Rechner, im lokalen Netz oder auf einem entfernten HTTPS-Server. Die Kompatibilität lässt sich vor dem Start prüfen."
+    },
+    {
+      "id": "scheduled",
+      "title": "Zeitgesteuerte Automatisierung",
+      "description": "Plane einzelne Agenten oder ganze Teams mit Cron und Zeitzonen. Sieh die nächsten Läufe, verknüpfe sie mit Board-Aufgaben und setze Budgetgrenzen."
+    },
+    {
+      "id": "attention",
+      "title": "Alles, was dich braucht",
+      "description": "Aufgaben, bei denen du gefragt bist, und ungelesene Nachrichten aller Teams an einem Ort, mit direktem Sprung zur Aufgabe oder Unterhaltung."
+    },
+    {
+      "id": "templates",
+      "title": "Wiederverwendbare Teamvorlagen",
+      "description": "Starte mit mitgelieferten Vorlagen oder erstelle, importiere und exportiere eigene für Entwicklung, Vertrieb, Support, Betrieb und Lernen."
     }
   ],
   "faq": [

@@ -170,6 +170,10 @@ async function withholdOffscreenForecast(
 async function hoverForecastEnd(board: VisualBoard, target: string): Promise<void> {
   for (let step = 0; step <= 14; step++) {
     try {
+      // A narrow native window can leave the forecast under the sticky row
+      // gutter even though scrollIntoView considers it inside the scroller.
+      // Pan with real input before probing and hovering the visible target.
+      await board.revealTimelineTarget(target);
       await board.point(target, 'hover');
       return;
     } catch (error) {
@@ -256,7 +260,8 @@ export async function qualifyObservedAccuracy(
   await hoverForecastEnd(board, forecastTrigger);
   const forecastTooltip = await board.tooltipWitness(forecastTriggerSelector);
   assert(
-    forecastTooltip.text.includes('replay samples') && !forecastTooltip.text.includes('No comparable'),
+    forecastTooltip.text.includes('replay samples') &&
+      !forecastTooltip.text.includes('No comparable'),
     'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
   );
   await board.neutralPointer();
@@ -335,9 +340,11 @@ export async function qualifyObservedAccuracy(
   // taking the last persisted layout. A final poll can change the snapshot-relative
   // horizontal anchor between a storage read and process shutdown.
   assert.equal(
-    await s.client().evaluate(
-      "(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));return document.hidden;})()"
-    ),
+    await s
+      .client()
+      .evaluate(
+        "(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));return document.hidden;})()"
+      ),
     true
   );
   await s
@@ -402,9 +409,7 @@ export async function qualifyObservedAccuracy(
     );
   }
   const horizontalDriftCssPx =
-    (Math.abs(restoredViewPrefs.leftBeforeNowMs - saved.leftBeforeNowMs) *
-      saved.pxPerMin) /
-    60_000;
+    (Math.abs(restoredViewPrefs.leftBeforeNowMs - saved.leftBeforeNowMs) * saved.pxPerMin) / 60_000;
   assert(
     Number.isFinite(horizontalDriftCssPx) && horizontalDriftCssPx <= 1,
     `Scoped timeline anchor drifted ${horizontalDriftCssPx.toFixed(3)} CSS px across restart`
