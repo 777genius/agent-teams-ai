@@ -62,19 +62,18 @@ export function projectHostProvisioningProgress(
   const state: TeamProvisioningProgress['state'] =
     unknown && !pending
       ? 'disconnected'
-      : stopped
+      : // Nobody is starting any more once some members were stopped and the rest settled.
+        stopped || partialStop
         ? 'disconnected'
-        : partialStop
-          ? 'assembling'
-          : readyWithFailures
-            ? 'ready'
-            : failed.length && !pending
-              ? 'failed'
-              : ready
-                ? 'ready'
-                : human
-                  ? 'verifying'
-                  : 'assembling';
+        : readyWithFailures
+          ? 'ready'
+          : failed.length && !pending
+            ? 'failed'
+            : ready
+              ? 'ready'
+              : human
+                ? 'verifying'
+                : 'assembling';
   const message = unknown
     ? 'Some team members have unavailable runtime observations.'
     : stopped

@@ -63,6 +63,9 @@ export type HostLaunchNotice = (typeof HOST_LAUNCH_NOTICES)[keyof typeof HOST_LA
 /** Translation key (`team` namespace) of a submitted launch the owner has not confirmed yet. */
 export const HOST_LAUNCH_UNCONFIRMED = 'launch.hostResume.stillStarting';
 
+/** Translation key (`team` namespace) of a resume whose restored members did not come back. */
+const HOST_LAUNCH_MEMBERS_FAILED = 'launch.hostResume.membersFailed';
+
 /** The app context a launch belongs to; a resume in flight stops only when it changes. */
 const launchContextKey = (state: AppState): string =>
   JSON.stringify([
@@ -380,6 +383,7 @@ export function useHostTeamResume(input: {
           );
         let keepCardMs = 0;
         let unconfirmed = false;
+        let failed = false;
         let handedOver = false;
         // The team page shows the progress and every member's status or failure from here on.
         const handOver = () => {
@@ -394,7 +398,8 @@ export function useHostTeamResume(input: {
         try {
           const result = await controller.submit(source, handOver);
           // An accepted restore reports its own progress shortly; the card bridges the gap.
-          if (result.ready || result.accepted) keepCardMs = HOST_RESUME_CARD_KEEP_MS;
+          failed = result.failed && !result.ready;
+          if (!failed && (result.ready || result.accepted)) keepCardMs = HOST_RESUME_CARD_KEEP_MS;
           if (result.ready || result.accepted || result.failed) handOver();
           if (result.ready) await useStore.getState().refreshTeamData(input.teamName);
           unconfirmed = !result.ready && !result.accepted && !result.failed;
@@ -411,8 +416,8 @@ export function useHostTeamResume(input: {
           // The dialog is gone after the handover, so the team page keeps the notice instead.
           settleCard(
             keepCardMs,
-            handedOver && unconfirmed && !isHostResumeStopped(input.teamName)
-              ? t(HOST_LAUNCH_UNCONFIRMED)
+            handedOver && (failed || unconfirmed) && !isHostResumeStopped(input.teamName)
+              ? { error: t(failed ? HOST_LAUNCH_MEMBERS_FAILED : HOST_LAUNCH_UNCONFIRMED), failed }
               : undefined
           );
           if (busy.current === controller) busy.current = null;

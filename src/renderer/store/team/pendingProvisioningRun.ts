@@ -17,6 +17,7 @@ import type { IgnoredTeamRunOwners } from './teamProvisioningRunIdentity';
 import type {
   MemberSpawnStatusEntry,
   MemberSpawnStatusesSnapshot,
+  TeamAgentRuntimeSnapshot,
   TeamProvisioningProgress,
 } from '@shared/types';
 
@@ -67,6 +68,13 @@ interface ResumeCardState extends PendingRunState {
   memberSpawnStatusesByTeam: Record<string, Record<string, MemberSpawnStatusEntry>>;
   memberSpawnSnapshotsByTeam: Record<string, MemberSpawnStatusesSnapshot>;
   provisioningErrorByTeam: Record<string, string | null>;
+  teamAgentRuntimeByTeam: Record<string, TeamAgentRuntimeSnapshot>;
+}
+
+/** Why a resume did not bring the team back; `failed` when the owner confirmed it. */
+export interface ResumeFailure {
+  error: string;
+  failed: boolean;
 }
 
 const withoutTeam = <T>(byTeam: Record<string, T>, teamName: string): Record<string, T> =>
@@ -93,6 +101,32 @@ function addResumeProvisioningRun(
     memberSpawnStatusesByTeam: withoutTeam(state.memberSpawnStatusesByTeam, teamName),
     memberSpawnSnapshotsByTeam: withoutTeam(state.memberSpawnSnapshotsByTeam, teamName),
     provisioningErrorByTeam: withoutTeam(state.provisioningErrorByTeam, teamName),
+    teamAgentRuntimeByTeam: withoutTeam(state.teamAgentRuntimeByTeam, teamName),
+  };
+}
+
+/**
+ * Keeps the reason on the team page when the settled owner state has none of its own. A confirmed
+ * failure is shown on the launch card, which carries the diagnostics of every member.
+ */
+function addResumeFailure(
+  state: ResumeCardState,
+  teamName: string,
+  { error, failed }: ResumeFailure
+): Partial<ResumeCardState> {
+  const runId = state.currentProvisioningRunIdByTeam[teamName];
+  const run = runId ? state.provisioningRuns[runId] : undefined;
+  if (run && run.state !== 'disconnected') return {};
+  return {
+    provisioningErrorByTeam: { ...state.provisioningErrorByTeam, [teamName]: error },
+    ...(run && failed
+      ? {
+          provisioningRuns: {
+            ...state.provisioningRuns,
+            [run.runId]: { ...run, state: 'failed', error, messageSeverity: 'error' },
+          },
+        }
+      : {}),
   };
 }
 
@@ -297,7 +331,7 @@ export async function settleHostResumeCard(input: {
 
 /**
  * Shows the launch card at once for a Host resume. The returned settle ends it, keeping the card a
- * while if wanted; `error` stays on the team page when the owner has no launch state to show.
+ * while if wanted.
  */
 export function createHostResumeCardAction(
   get: () => ResumeCardState & {
@@ -315,11 +349,7 @@ export function createHostResumeCardAction(
     );
     const startedAt = new Date().toISOString();
     set((state) => addResumeProvisioningRun(state, teamName, pendingRunId, startedAt, runId));
-    return (keepCardMs = 0, error?: string): void => {
-      if (error)
-        set((state) => ({
-          provisioningErrorByTeam: { ...state.provisioningErrorByTeam, [teamName]: error },
-        }));
+    return (keepCardMs = 0, failure?: ResumeFailure): void => {
       void settleHostResumeCard({
         teamName,
         keepCardMs,
@@ -330,9 +360,18 @@ export function createHostResumeCardAction(
           return stored?.state === read.state && stored.updatedAt === read.updatedAt;
         },
         remove: (held, previous) =>
-          set((state) =>
-            removePendingProvisioningRun(state, teamName, pendingRunId, held, previous)
-          ),
+          set((state) => {
+            const settled = removePendingProvisioningRun(
+              state,
+              teamName,
+              pendingRunId,
+              held,
+              previous
+            );
+            return failure
+              ? { ...settled, ...addResumeFailure({ ...state, ...settled }, teamName, failure) }
+              : settled;
+          }),
       });
     };
   };

@@ -1636,6 +1636,7 @@
       "stuck": "Durdurma tamamlanmadı. Durdurmayı yeniden deneyin veya temiz bir sayfayla başlayın.",
       "unavailable": "Ekibin önceki konuşması yok. Ekip baştan başlayacak.",
       "edited": "Ayarları değiştirdiniz, bu yüzden ekip önceki konuşması olmadan baştan başlayacak.",
+      "membersFailed": "Bazı ekip üyeleri başlatılamadı. Ekip başlatma tanılamasını inceleyin.",
       "stillStarting": "Ekip hâlâ başlatılıyor. Durumunu kontrol etmek için yeniden başlatın.",
       "continuing": "Önceki konuşmaya devam edilecek.",
       "startFresh": "Temiz bir sayfayla başla",

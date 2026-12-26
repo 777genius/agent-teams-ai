@@ -1636,6 +1636,7 @@
       "stuck": "Hindi natapos ang paghinto. Subukan ulit ang paghinto, o magsimula sa malinis na pahina.",
       "unavailable": "Walang dating usapan ang team. Magsisimula ulit ang team.",
       "edited": "Binago mo ang mga setting, kaya magsisimula ulit ang team, nang wala ang dating usapan nito.",
+      "membersFailed": "May ilang kasapi ng team na hindi nakapagsimula. Suriin ang diagnostics ng paglulunsad ng team.",
       "stillStarting": "Nagsisimula pa ang team. Ilunsad muli para tingnan ang status nito.",
       "continuing": "Ipagpapatuloy ang nakaraang usapan.",
       "startFresh": "Magsimula sa malinis na pahina",

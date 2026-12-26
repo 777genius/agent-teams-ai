@@ -2066,6 +2066,10 @@ describe('LaunchTeamDialog', () => {
           } else if (outcome === 'failed') {
             // The team page shows which members failed and why, so the dialog does not stay in its way.
             expect(onClose).toHaveBeenCalledTimes(1);
+            expect(settleResumeCard).toHaveBeenCalledWith(0, {
+              error: expect.stringContaining('failed to start'),
+              failed: true,
+            });
             expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             await act(async () => {
               render();

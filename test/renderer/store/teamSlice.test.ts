@@ -1006,6 +1006,20 @@ describe('teamSlice actions', () => {
       expect(store.getState().currentProvisioningRunIdByTeam[team]).toBe('TEST-run');
     });
 
+    it('ends a resume whose members came back stopped as a failed launch, not an endless one', async () => {
+      const store = createSliceStore(true);
+      const settle = store.getState().beginHostResume(team, 'TEST-run');
+      store.getState().onProvisioningProgress(run('disconnected'));
+      hoisted.getProvisioningStatus.mockResolvedValueOnce(run('disconnected'));
+      settle(0, { error: 'TEST members failed', failed: true });
+      await settled(store);
+      expect(store.getState().provisioningRuns['TEST-run']).toMatchObject({
+        state: 'failed',
+        error: 'TEST members failed',
+      });
+      expect(store.getState().provisioningErrorByTeam[team]).toBe('TEST members failed');
+    });
+
     it('gives the replaced run back when every read fails, whatever state it had', async () => {
       for (const state of ['failed', 'ready'] as const) {
         const store = start(state);

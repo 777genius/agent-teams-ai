@@ -33,6 +33,8 @@ export function getCurrentRuntimeOfflineVisualState(
   spawnBootstrapConfirmed: boolean | undefined,
   isTeamProvisioning: boolean | undefined
 ): MemberLaunchVisualState {
+  // A member the user stopped is offline, not a runtime that went missing.
+  if (spawnLaunchState === 'stopped') return null;
   // The team lead's runtime is tracked via config.leadSessionId, not as a
   // spawned runtime process.  In the OpenCode adapter path,
   // buildTeamAgentRuntimeSnapshot creates a synthetic runtime entry for the

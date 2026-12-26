@@ -204,7 +204,10 @@ describe('captured Host member spawn observations', () => {
         expect(snapshot.statuses.bob).toMatchObject({ status: 'offline', launchState: 'stopped' });
         expect(snapshot.statuses.bob).not.toHaveProperty('hostFailedMemberRetry');
       } else {
-        expect(snapshot.statuses.bob).toMatchObject({ status: 'error', launchState: 'failed_to_start' });
+        expect(snapshot.statuses.bob).toMatchObject({
+          status: 'error',
+          launchState: 'failed_to_start',
+        });
       }
     }
   );
@@ -212,7 +215,10 @@ describe('captured Host member spawn observations', () => {
   it('keeps a ready peer online when another member is explicitly stopped', () => {
     const view = configuration();
     Object.assign(view.launch.members[1]!, {
-      status: 'failed', reason: 'explicit-stop', usable: false, nativeReady: false,
+      status: 'failed',
+      reason: 'explicit-stop',
+      usable: false,
+      nativeReady: false,
       controlAvailable: false,
     });
     view.launch.ready = 2;
@@ -220,11 +226,19 @@ describe('captured Host member spawn observations', () => {
     const snapshot = projectHostMemberSpawnStatuses(handleId, view);
     expect(snapshot.statuses.bob).toMatchObject({ status: 'offline', launchState: 'stopped' });
     expect(snapshot.statuses.bob).not.toHaveProperty('hostFailedMemberRetry');
-    expect(snapshot.statuses.carol).toMatchObject({ status: 'online', launchState: 'confirmed_alive' });
+    expect(snapshot.statuses.carol).toMatchObject({
+      status: 'online',
+      launchState: 'confirmed_alive',
+    });
     const progress = projectHostProvisioningProgress(handleId, view);
-    expect(progress).toMatchObject({ state: 'assembling', message: 'Some team members were stopped.' });
+    expect(progress).toMatchObject({
+      state: 'disconnected',
+      message: 'Some team members were stopped.',
+    });
     expect(progress).not.toHaveProperty('error');
-    expect(progress.launchDiagnostics?.find((row) => row.memberName === 'bob')?.severity).toBe('info');
+    expect(progress.launchDiagnostics?.find((row) => row.memberName === 'bob')?.severity).toBe(
+      'info'
+    );
   });
 
   it('connects the existing facade and actual shared readiness presentation without native process claims', async () => {
