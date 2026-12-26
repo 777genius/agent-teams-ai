@@ -16,6 +16,7 @@ import {
   mixedConfiguredMembers,
   assertMixedSavedSettings,
   assertMixedLaunchHydration,
+  readMixedLaunchDialogDiagnostics,
   startMixedProgressObservation,
   finishMixedProgressObservation,
 } from './desktop-mixed-dialog-settings.ts';
@@ -388,6 +389,10 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
           count <= (index === 0 ? 9 : 8 + (index === 2 ? models.settingsProbes.expectedCount : 0))),
       'all3 selected namespaces have actual bounded model preflights'
     );
+  } catch (error) {
+    proof.preflightTimeoutDialog = await readMixedLaunchDialogDiagnostics(cdp);
+    proof.preflightTimeoutCounts = { probesBeforeLaunch, now: modelRows.map((model) => model.probes.length) };
+    throw error;
   } finally {
     // Persist the original fixture's count-only timeline on PASS and INCOMPLETE.
     proof.preflightProbeTimeline = preflightProbeTimeline;
