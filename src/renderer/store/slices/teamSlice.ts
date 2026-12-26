@@ -190,6 +190,7 @@ import {
   projectProvisioningRuntimeAdoption,
   pruneProvisioningRuns,
 } from '../team/teamProvisioningRunIdentity';
+import { retryHostReadCrossing } from '../team/retryHostReadCrossing';
 import {
   isActiveProvisioningState,
   isTerminalProvisioningState,
@@ -2016,10 +2017,12 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       }
       try {
         const { items: teams, unavailable } = normalizeTeamAggregateRead(
-          await withTimeout(
-            unwrapIpc('team:list', () => api.teams.list()),
-            TEAM_FETCH_TIMEOUT_MS,
-            'fetchTeams'
+          await retryHostReadCrossing(() =>
+            withTimeout(
+              unwrapIpc('team:list', () => api.teams.list()),
+              TEAM_FETCH_TIMEOUT_MS,
+              'fetchTeams'
+            )
           )
         );
         if (
