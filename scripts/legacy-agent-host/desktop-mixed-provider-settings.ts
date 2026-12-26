@@ -101,9 +101,14 @@ async function directorySnapshot(directory: string, settled: boolean) {
 
 async function journal(root: string, settled = false) {
   const rows = await directorySnapshot(join(root, 'hoststore/management-commands'), settled);
-  return rows.map(({ name, file }) => {
+  return rows.flatMap(({ name, file }) => {
     const { digest, ...body } = file.value;
     assert.equal(digest, managementDigest(body));
+    // Like the Host store, a probe cancellation marker is not a management command.
+    if (body.kind === 'model.probe.cancelled') {
+      assert.equal(name, managementDigest(storedModelProbeCancellationSchema.parse(body).commandId) + '.json');
+      return [];
+    }
     const command = storedManagementCommandSchema.parse(body);
     assert.equal(name, managementDigest(command.commandId) + '.json');
     if (settled) {
@@ -115,7 +120,7 @@ async function journal(root: string, settled = false) {
         command.kind === 'model.probe' && (command.phase === 'completed' && command.ok || command.phase === 'cancelled'),
       'only known original source publications and settled model checks');
     }
-    return { name, sha256: file.sha256, command };
+    return [{ name, sha256: file.sha256, command }];
   });
 }
 
