@@ -48,7 +48,7 @@ import { cn } from '@renderer/lib/utils';
 import { useStore } from '@renderer/store';
 import {
   getCurrentProvisioningProgressForTeam,
-  isTeamProvisioningActive as isProvisioning,
+  isTeamDetailProvisioningActive as isProvisioning,
   selectResolvedMemberForTeamName,
   selectResolvedMembersForTeamName,
   selectTeamDataForName,
@@ -1447,9 +1447,7 @@ export const TeamDetailView = memo(function TeamDetailView({
         ? (s.provisioningErrorByTeam[logicalTeamName ?? teamName] ?? null)
         : null,
       clearProvisioningError: s.clearProvisioningError,
-      isTeamProvisioning: teamName
-        ? isProvisioning(s, logicalTeamName ?? teamName, s.selectedTeamData?.config.projectPath)
-        : false,
+      isTeamProvisioning: teamName ? isProvisioning(s, teamName, logicalTeamName) : false,
       data: s.selectedTeamName === teamName ? s.selectedTeamData : null,
       members: selectResolvedMembersForTeamName(s, teamName),
       summaryKnownTeammateCount: teamName

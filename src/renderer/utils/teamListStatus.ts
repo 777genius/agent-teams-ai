@@ -57,7 +57,19 @@ export function resolveTeamStatus(
     return 'provisioning';
   }
 
-  const leadActivity = leadActivityByTeam[liveProject?.executionTeamName ?? teamName];
+  const readyProjectPath = isRecentReadyProgress(currentProgress, nowMs)
+    ? currentProgress?.projectPath
+    : undefined;
+  const activityProject =
+    readyProjectPath && team.projectContextMode === 'per_project'
+      ? team.projectHistoryContexts?.find(
+          (context) => normalizePath(context.projectPath) === normalizePath(readyProjectPath)
+        )
+      : liveProject;
+  const activityTeamName =
+    activityProject?.executionTeamName ??
+    (readyProjectPath && team.projectContextMode === 'per_project' ? undefined : teamName);
+  const leadActivity = activityTeamName ? leadActivityByTeam[activityTeamName] : undefined;
 
   // The renderer keeps an async alive-list cache. After a stop/cancel event,
   // that cache can briefly still include the team, but terminal progress is
@@ -112,9 +124,17 @@ export function resolveTeamStatusProjectPath(
   team: TeamSummary,
   status: TeamStatus,
   aliveTeams: readonly string[],
-  progress: TeamProvisioningProgress | null
+  progress: TeamProvisioningProgress | null,
+  nowMs: number = Date.now()
 ): string | undefined {
   if (status === 'provisioning' && progress?.projectPath) return progress.projectPath;
+  if (
+    isTeamListStatusRunning(status) &&
+    isRecentReadyProgress(progress, nowMs) &&
+    progress?.projectPath
+  ) {
+    return progress.projectPath;
+  }
   if (team.projectContextMode !== 'per_project' || !isTeamListStatusRunning(status)) {
     return team.projectPath;
   }

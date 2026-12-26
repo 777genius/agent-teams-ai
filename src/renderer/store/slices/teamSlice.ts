@@ -1667,6 +1667,7 @@ const LAUNCH_PARAMS_PREFIX = 'team:launchParams:';
 
 export {
   getCurrentProvisioningProgressForTeam,
+  isTeamDetailProvisioningActive,
   isTeamProvisioningActive,
 } from '../team/teamProvisioningRunIdentity';
 

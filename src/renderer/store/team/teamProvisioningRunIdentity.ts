@@ -14,6 +14,7 @@ import type {
   TeamLaunchDiagnosticItem,
   TeamProvisioningProgress,
   TeamSummary,
+  TeamViewSnapshot,
 } from '@shared/types';
 
 /** Keep raw run IDs as keys; one native run can have logical and physical owners. */
@@ -328,5 +329,20 @@ export function provisioningProgressPayloadEqual(
     a.retainedSecondaryRuntime === b.retainedSecondaryRuntime &&
     stringArraysEqual(a.warnings, b.warnings) &&
     launchDiagnosticsEqual(a.launchDiagnostics, b.launchDiagnostics)
+  );
+}
+
+/** Shared teams keep one runtime; only a physical project copy scopes its launch banner. */
+export function isTeamDetailProvisioningActive(
+  state: Parameters<typeof getCurrentProvisioningProgressForTeam>[0] & {
+    selectedTeamData: Pick<TeamViewSnapshot, 'config'> | null;
+  },
+  teamName: string,
+  logicalTeamName?: string
+): boolean {
+  return isTeamProvisioningActive(
+    state,
+    logicalTeamName ?? teamName,
+    logicalTeamName ? state.selectedTeamData?.config.projectPath : undefined
   );
 }
