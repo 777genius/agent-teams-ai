@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} rekan tim masih bergabung",
         "teammatesConfirmedRatio": "{{count}}/{{total}} rekan tim dikonfirmasi"
       },
+      "progress": {
+        "starting": "Memulai proses agen...",
+        "awaitingReadiness": "Menunggu anggota siap dan menerima konteks tim.",
+        "awaitingDecision": "Menunggu izin alat atau jawaban Anda.",
+        "ready": "Tim siap.",
+        "failed": "Beberapa anggota tim gagal dimulai.",
+        "partialFailure": "Beberapa anggota gagal dimulai; anggota lain masih dimulai.",
+        "stopped": "Peluncuran tim dihentikan.",
+        "partialStop": "Beberapa anggota tim dihentikan.",
+        "unobservable": "Status beberapa anggota tim tidak dapat ditentukan."
+      },
       "ready": {
         "leadOnline": "Lead online",
         "allTeammatesJoined": "Semua {{count}} rekan tim bergabung",

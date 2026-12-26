@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} teammate ang sumasali pa",
         "teammatesConfirmedRatio": "{{count}}/{{total}} teammate ang nakumpirma"
       },
+      "progress": {
+        "starting": "Sinisimulan ang mga proseso ng agent...",
+        "awaitingReadiness": "Hinihintay na maging handa ang mga miyembro at matanggap ang konteksto ng team.",
+        "awaitingDecision": "Naghihintay ng pahintulot sa tool o ng sagot mo.",
+        "ready": "Handa na ang team.",
+        "failed": "Hindi nagsimula ang ilang miyembro ng team.",
+        "partialFailure": "Hindi nagsimula ang ilang miyembro; nagsisimula pa ang iba.",
+        "stopped": "Itinigil ang paglulunsad ng team.",
+        "partialStop": "Itinigil ang ilang miyembro ng team.",
+        "unobservable": "Hindi matukoy ang estado ng ilang miyembro ng team."
+      },
       "ready": {
         "leadOnline": "Online ang lead",
         "allTeammatesJoined": "Lahat ng {{count}} teammate ay sumali",

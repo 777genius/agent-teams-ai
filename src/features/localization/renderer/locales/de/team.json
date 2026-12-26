@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} Teamkollegen beitreten",
         "teammatesConfirmedRatio": "{{count}}/{{total}} Teamkollegen bestätigt"
       },
+      "progress": {
+        "starting": "Agentenprozesse werden gestartet...",
+        "awaitingReadiness": "Warten, bis die Mitglieder bereit sind und den Teamkontext erhalten haben.",
+        "awaitingDecision": "Warten auf eine Tool-Freigabe oder Ihre Antwort.",
+        "ready": "Das Team ist bereit.",
+        "failed": "Einige Teammitglieder konnten nicht gestartet werden.",
+        "partialFailure": "Einige Mitglieder konnten nicht gestartet werden, die übrigen starten noch.",
+        "stopped": "Der Teamstart wurde gestoppt.",
+        "partialStop": "Einige Teammitglieder wurden gestoppt.",
+        "unobservable": "Der Status einiger Teammitglieder konnte nicht ermittelt werden."
+      },
       "ready": {
         "leadOnline": "Lead online",
         "allTeammatesJoined": "Alle {{count}} Teamkollegen beigetreten",

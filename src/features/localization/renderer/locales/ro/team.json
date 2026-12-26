@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} coechipieri încă se alătură",
         "teammatesConfirmedRatio": "{{count}}/{{total}} coechipieri confirmați"
       },
+      "progress": {
+        "starting": "Se pornesc procesele agenților...",
+        "awaitingReadiness": "Se așteaptă ca membrii să fie gata și să primească contextul echipei.",
+        "awaitingDecision": "Se așteaptă o permisiune pentru un instrument sau răspunsul tău.",
+        "ready": "Echipa este gata.",
+        "failed": "Unii membri ai echipei nu au pornit.",
+        "partialFailure": "Unii membri nu au pornit; ceilalți încă pornesc.",
+        "stopped": "Pornirea echipei a fost oprită.",
+        "partialStop": "Unii membri ai echipei au fost opriți.",
+        "unobservable": "Starea unor membri ai echipei nu a putut fi stabilită."
+      },
       "ready": {
         "leadOnline": "Lider online",
         "allTeammatesJoined": "Toți cei {{count}} coechipieri s-au alăturat",

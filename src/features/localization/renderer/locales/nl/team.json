@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} teamleden sluiten zich nog aan",
         "teammatesConfirmedRatio": "{{count}}/{{total}} teamleden bevestigd"
       },
+      "progress": {
+        "starting": "Agentprocessen worden gestart...",
+        "awaitingReadiness": "Wachten tot de leden klaar zijn en de teamcontext hebben ontvangen.",
+        "awaitingDecision": "Wachten op toestemming voor een tool of je antwoord.",
+        "ready": "Het team is klaar.",
+        "failed": "Sommige teamleden zijn niet gestart.",
+        "partialFailure": "Sommige leden zijn niet gestart; de andere starten nog.",
+        "stopped": "Het starten van het team is gestopt.",
+        "partialStop": "Sommige teamleden zijn gestopt.",
+        "unobservable": "De status van sommige teamleden kon niet worden bepaald."
+      },
       "ready": {
         "leadOnline": "Lead online",
         "allTeammatesJoined": "Alle {{count}} teamleden aangesloten",

@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} członków zespołu wciąż dołącza",
         "teammatesConfirmedRatio": "{{count}}/{{total}} członków zespołu potwierdzonych"
       },
+      "progress": {
+        "starting": "Uruchamianie procesów agentów...",
+        "awaitingReadiness": "Oczekiwanie, aż członkowie będą gotowi i otrzymają kontekst zespołu.",
+        "awaitingDecision": "Oczekiwanie na zgodę na użycie narzędzia lub odpowiedź.",
+        "ready": "Zespół jest gotowy.",
+        "failed": "Nie udało się uruchomić niektórych członków zespołu.",
+        "partialFailure": "Nie udało się uruchomić niektórych członków; pozostali nadal się uruchamiają.",
+        "stopped": "Zatrzymano uruchamianie zespołu.",
+        "partialStop": "Zatrzymano niektórych członków zespołu.",
+        "unobservable": "Nie udało się ustalić stanu niektórych członków zespołu."
+      },
       "ready": {
         "leadOnline": "Lider online",
         "allTeammatesJoined": "Wszystkich {{count}} członków zespołu dołączyło",

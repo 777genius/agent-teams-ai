@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} takım arkadaşı hâlâ katılıyor",
         "teammatesConfirmedRatio": "{{count}}/{{total}} takım arkadaşı onaylandı"
       },
+      "progress": {
+        "starting": "Ajan süreçleri başlatılıyor...",
+        "awaitingReadiness": "Üyelerin hazır olması ve ekip bağlamını alması bekleniyor.",
+        "awaitingDecision": "Araç izni veya yanıtınız bekleniyor.",
+        "ready": "Ekip hazır.",
+        "failed": "Bazı ekip üyeleri başlatılamadı.",
+        "partialFailure": "Bazı üyeler başlatılamadı; diğerleri hâlâ başlatılıyor.",
+        "stopped": "Ekibin başlatılması durduruldu.",
+        "partialStop": "Bazı ekip üyeleri durduruldu.",
+        "unobservable": "Bazı ekip üyelerinin durumu belirlenemedi."
+      },
       "ready": {
         "leadOnline": "Lider çevrimiçi",
         "allTeammatesJoined": "Tüm {{count}} takım arkadaşı katıldı",

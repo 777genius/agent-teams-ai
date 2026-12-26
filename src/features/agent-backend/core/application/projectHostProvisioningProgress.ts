@@ -1,3 +1,4 @@
+import { HOST_LAUNCH_PROGRESS_MESSAGES } from '../../contracts/launchProgressMessages';
 import { hostLaunchRunId } from '../../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../../contracts/teamSelection';
 
@@ -75,20 +76,20 @@ export function projectHostProvisioningProgress(
                 ? 'verifying'
                 : 'assembling';
   const message = unknown
-    ? 'Some team members have unavailable runtime observations.'
+    ? HOST_LAUNCH_PROGRESS_MESSAGES.unobservable
     : stopped
-      ? 'Team launch stopped.'
+      ? HOST_LAUNCH_PROGRESS_MESSAGES.stopped
       : partialStop
-        ? 'Some team members were stopped.'
+        ? HOST_LAUNCH_PROGRESS_MESSAGES.partialStop
         : partialFailure
-          ? 'Some team members failed; other members are still starting.'
+          ? HOST_LAUNCH_PROGRESS_MESSAGES.partialFailure
           : failed.length
-            ? 'Some team members failed to start.'
+            ? HOST_LAUNCH_PROGRESS_MESSAGES.failed
             : ready
-              ? 'Team is ready.'
+              ? HOST_LAUNCH_PROGRESS_MESSAGES.ready
               : human
-                ? 'Waiting for a tool permission or answer.'
-                : 'Waiting for native readiness and team context.';
+                ? HOST_LAUNCH_PROGRESS_MESSAGES.awaitingDecision
+                : HOST_LAUNCH_PROGRESS_MESSAGES.awaitingReadiness;
   const observedAtIso = new Date(observedAt).toISOString();
   const diagnostics: TeamLaunchDiagnosticItem[] = [];
   for (const member of members) {
@@ -136,7 +137,7 @@ export function projectHostProvisioningProgress(
       ? { messageSeverity: 'warning' as const }
       : {}),
     ...(partialFailure || readyWithFailures
-      ? { warnings: ['Some team members failed to start.'] }
+      ? { warnings: [HOST_LAUNCH_PROGRESS_MESSAGES.failed] }
       : {}),
   };
 }

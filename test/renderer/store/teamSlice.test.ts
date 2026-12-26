@@ -8644,6 +8644,33 @@ describe('teamSlice actions', () => {
       expect(store.getState().selectedTeamError).toBe('Team not found');
     });
 
+    it('keeps the team loading, not failed, while its reads cross the mutations of a launch', async () => {
+      vi.useFakeTimers();
+      try {
+        const store = createSliceStore();
+        const ready = createTeamSnapshot();
+        hoisted.getData
+          .mockReset()
+          .mockRejectedValueOnce(new Error('Host read crossed a mutation boundary'))
+          .mockRejectedValueOnce(new Error('Stale Host launch read'))
+          .mockResolvedValue(ready);
+
+        const load = store.getState().selectTeam('my-team');
+        await vi.advanceTimersByTimeAsync(500);
+        expect(hoisted.getData).toHaveBeenCalledTimes(2);
+        expect(store.getState().selectedTeamLoading).toBe(true);
+        expect(store.getState().selectedTeamError).toBeNull();
+
+        await vi.advanceTimersByTimeAsync(1_000);
+        await load;
+        expect(store.getState().selectedTeamLoading).toBe(false);
+        expect(store.getState().selectedTeamError).toBeNull();
+        expect(store.getState().selectedTeamData?.teamName).toBe('my-team');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('invalidates changed task summaries without warming task availability on refresh', async () => {
       const store = createSliceStore();
       const invalidateTaskChangePresence = vi.fn();

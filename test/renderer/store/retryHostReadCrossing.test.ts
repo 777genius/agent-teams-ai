@@ -17,6 +17,6 @@ describe('retryHostReadCrossing', () => {
     expect(other).toHaveBeenCalledTimes(1);
     const stuck = vi.fn().mockRejectedValue(crossing());
     await expect(retryHostReadCrossing(stuck, async () => {})).rejects.toThrow('crossed a mutation');
-    expect(stuck).toHaveBeenCalledTimes(4);
+    expect(stuck).toHaveBeenCalledTimes(21);
   });
 });

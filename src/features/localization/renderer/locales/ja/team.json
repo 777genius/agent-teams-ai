@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} チームメイトはまだ参加",
         "teammatesConfirmedRatio": "{{count}}/{{total}} チームメイトの確認"
       },
+      "progress": {
+        "starting": "エージェントのプロセスを起動しています...",
+        "awaitingReadiness": "メンバーの準備完了とチームのコンテキストの受信を待っています。",
+        "awaitingDecision": "ツールの許可または回答を待っています。",
+        "ready": "チームの準備ができました。",
+        "failed": "一部のチームメンバーを起動できませんでした。",
+        "partialFailure": "一部のメンバーを起動できませんでした。他のメンバーは起動中です。",
+        "stopped": "チームの起動を停止しました。",
+        "partialStop": "一部のチームメンバーを停止しました。",
+        "unobservable": "一部のチームメンバーの状態を確認できませんでした。"
+      },
       "ready": {
         "leadOnline": "オンラインでリード",
         "allTeammatesJoined": "{{count}}チームメイト全員が参加",

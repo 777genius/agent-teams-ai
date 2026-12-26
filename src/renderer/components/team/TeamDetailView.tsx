@@ -2669,6 +2669,13 @@ export const TeamDetailView = memo(function TeamDetailView({
       isThisTabActive={isThisTabActive}
     />
   );
+  const provisioningBanner = (
+    <TeamProvisioningBanner
+      teamName={teamName}
+      logicalTeamName={logicalTeamName}
+      runtimeTeamName={provisioningRuntimeTeamName}
+    />
+  );
   const renderBody = (): React.JSX.Element => {
     if ((loading && !data) || (data && data.teamName !== teamName)) {
       return (
@@ -2682,6 +2689,7 @@ export const TeamDetailView = memo(function TeamDetailView({
           isLight={isLight}
           contentRef={contentRef}
           provisioningBannerRef={provisioningBannerRef}
+          provisioningBanner={provisioningBanner}
         />
       );
     }
@@ -2693,13 +2701,7 @@ export const TeamDetailView = memo(function TeamDetailView({
 
       return (
         <div className="size-full overflow-auto p-6">
-          <div ref={provisioningBannerRef}>
-            <TeamProvisioningBanner
-              teamName={teamName}
-              logicalTeamName={logicalTeamName}
-              runtimeTeamName={provisioningRuntimeTeamName}
-            />
-          </div>
+          <div ref={provisioningBannerRef}>{provisioningBanner}</div>
           <div className="flex min-h-[calc(100vh-12rem)] items-center justify-center">
             <div className="max-w-md text-center">
               <p className="text-sm font-medium text-text">{t('detail.draft.title')}</p>
@@ -2734,8 +2736,9 @@ export const TeamDetailView = memo(function TeamDetailView({
 
     if (error && !(data && isHostReadUnavailable(teamName, error, isElectronMode()))) {
       return (
-        <div className="flex size-full items-center justify-center p-6">
-          <div className="text-center">
+        <div className="flex size-full flex-col p-6">
+          <div ref={provisioningBannerRef}>{provisioningBanner}</div>
+          <div className="m-auto text-center">
             <p className="text-sm font-medium text-red-400">{t('detail.loadFailed')}</p>
             {/* A stopped Host is explained by the Restart banner above; no internal marker. */}
             {isHostUnavailableError(error) ? null : (
@@ -2749,13 +2752,7 @@ export const TeamDetailView = memo(function TeamDetailView({
     if (!data) {
       return (
         <div className="size-full overflow-auto p-4">
-          <div ref={provisioningBannerRef}>
-            <TeamProvisioningBanner
-              teamName={teamName}
-              logicalTeamName={logicalTeamName}
-              runtimeTeamName={provisioningRuntimeTeamName}
-            />
-          </div>
+          <div ref={provisioningBannerRef}>{provisioningBanner}</div>
           <div className="flex flex-1 items-center justify-center p-6 text-sm text-[var(--color-text-muted)]">
             {t('detail.waitingForProvisioning')}
           </div>
@@ -3022,13 +3019,7 @@ export const TeamDetailView = memo(function TeamDetailView({
                 />
               ) : null}
 
-              <div ref={provisioningBannerRef}>
-                <TeamProvisioningBanner
-                  teamName={teamName}
-                  logicalTeamName={logicalTeamName}
-                  runtimeTeamName={provisioningRuntimeTeamName}
-                />
-              </div>
+              <div ref={provisioningBannerRef}>{provisioningBanner}</div>
 
               {data.warnings?.some((warning) => warning.toLowerCase().includes('kanban')) ? (
                 <div className="mb-3 rounded-md border border-[var(--step-warning-border)] bg-[var(--step-warning-bg)] px-3 py-2 text-xs text-[var(--step-warning-text)]">

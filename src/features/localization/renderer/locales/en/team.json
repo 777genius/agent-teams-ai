@@ -2769,6 +2769,17 @@
         "teammatesStillJoining_other": "{{count}} teammates still joining",
         "teammatesConfirmedRatio": "{{count}}/{{total}} teammates confirmed"
       },
+      "progress": {
+        "starting": "Starting agent runtime process...",
+        "awaitingReadiness": "Waiting for native readiness and team context.",
+        "awaitingDecision": "Waiting for a tool permission or answer.",
+        "ready": "Team is ready.",
+        "failed": "Some team members failed to start.",
+        "partialFailure": "Some team members failed; other members are still starting.",
+        "stopped": "Team launch stopped.",
+        "partialStop": "Some team members were stopped.",
+        "unobservable": "Some team members have unavailable runtime observations."
+      },
       "ready": {
         "leadOnline": "Lead online",
         "allTeammatesJoined": "All {{count}} teammates joined",

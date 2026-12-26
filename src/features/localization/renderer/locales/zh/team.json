@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} 队友仍在加入",
         "teammatesConfirmedRatio": "{{count}}/{{total}} 队友确认"
       },
+      "progress": {
+        "starting": "正在启动智能体进程...",
+        "awaitingReadiness": "正在等待成员就绪并接收团队上下文。",
+        "awaitingDecision": "正在等待工具授权或您的回答。",
+        "ready": "团队已就绪。",
+        "failed": "部分团队成员启动失败。",
+        "partialFailure": "部分成员启动失败，其他成员仍在启动。",
+        "stopped": "团队启动已停止。",
+        "partialStop": "部分团队成员已停止。",
+        "unobservable": "无法确定部分团队成员的状态。"
+      },
       "ready": {
         "leadOnline": "在线引导",
         "allTeammatesJoined": "{{count}} 队友全部加入",

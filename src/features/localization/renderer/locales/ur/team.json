@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} ٹیمیں اب بھی شامل ہیں",
         "teammatesConfirmedRatio": "{{count}}/{{total}} فریقین نے تصدیق کی"
       },
+      "progress": {
+        "starting": "ایجنٹ کے عمل شروع ہو رہے ہیں...",
+        "awaitingReadiness": "اراکین کے تیار ہونے اور ٹیم کا سیاق ملنے کا انتظار ہے۔",
+        "awaitingDecision": "ٹول کی اجازت یا آپ کے جواب کا انتظار ہے۔",
+        "ready": "ٹیم تیار ہے۔",
+        "failed": "ٹیم کے کچھ اراکین شروع نہیں ہوئے۔",
+        "partialFailure": "کچھ اراکین شروع نہیں ہوئے؛ باقی ابھی شروع ہو رہے ہیں۔",
+        "stopped": "ٹیم کا آغاز روک دیا گیا۔",
+        "partialStop": "ٹیم کے کچھ اراکین کو روک دیا گیا۔",
+        "unobservable": "ٹیم کے کچھ اراکین کی حالت معلوم نہیں ہو سکی۔"
+      },
       "ready": {
         "leadOnline": "قیادت آن لائن",
         "allTeammatesJoined": "تمام {{count}} گروہیوں نے ساتھ لیا",

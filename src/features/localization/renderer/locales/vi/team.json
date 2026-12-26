@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} thành viên vẫn đang tham gia",
         "teammatesConfirmedRatio": "{{count}}/{{total}} thành viên đã được xác nhận"
       },
+      "progress": {
+        "starting": "Đang khởi động tiến trình của tác nhân...",
+        "awaitingReadiness": "Đang chờ các thành viên sẵn sàng và nhận ngữ cảnh của nhóm.",
+        "awaitingDecision": "Đang chờ quyền dùng công cụ hoặc câu trả lời của bạn.",
+        "ready": "Nhóm đã sẵn sàng.",
+        "failed": "Một số thành viên trong nhóm không khởi động được.",
+        "partialFailure": "Một số thành viên không khởi động được; những thành viên khác vẫn đang khởi động.",
+        "stopped": "Đã dừng khởi chạy nhóm.",
+        "partialStop": "Một số thành viên trong nhóm đã bị dừng.",
+        "unobservable": "Không xác định được trạng thái của một số thành viên trong nhóm."
+      },
       "ready": {
         "leadOnline": "Trưởng nhóm trực tuyến",
         "allTeammatesJoined": "Tất cả {{count}} thành viên đã tham gia",
