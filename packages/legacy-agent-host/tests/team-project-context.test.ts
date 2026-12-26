@@ -406,6 +406,13 @@ test('a running project copy restarts only the teammate whose settings were edit
         baseline: source.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })) } },
     binding: { ...logical.binding, owner: f.profile.owner }, conversation: { phase: 'capture' as const, remainingMs: 10000 } });
   await assert.rejects(f.definitions.execute(target, input('TEST-missing', 'nobody')), { code: 'conflict' });
+  const stale = input('TEST-stale', 'alice');
+  stale.payload.memberSettingsRelaunch.expectedFingerprint = 'f'.repeat(64);
+  await assert.rejects(f.definitions.execute(target, stale), { code: 'conflict' });
+  const staleBaseline = input('TEST-stale-baseline', 'alice');
+  staleBaseline.payload.memberSettingsRelaunch.baseline = staleBaseline.payload.memberSettingsRelaunch.baseline.map(row => ({ ...row, expectedFingerprint: 'f'.repeat(64) }));
+  await assert.rejects(f.definitions.execute(target, staleBaseline), { code: 'conflict' });
+  assert.equal(dispatched.length, 0, 'a stale intent is refused before any copy is written');
   assert.equal(dispatched.length, 0, 'an edit naming a member the copy lacks is refused before any effect');
   assert.deepEqual(target.team.connection.readRoster(), source);
   const before = f.teams.get(child.teamId)!.connection.readRoster();
@@ -418,6 +425,26 @@ test('a running project copy restarts only the teammate whose settings were edit
   assert.equal(dispatched[0]!.intent.expectedFingerprint, before.members.find(row => row.name === 'alice')!.settingsFingerprint);
   const copy = f.teams.get(child.teamId)!.connection.readRoster();
   assert.equal(copy.members.find(row => row.name === 'alice')!.settings.role, 'Researcher');
+});
+
+test('a running copy that refuses a member edit abandons the plan and leaves the definition as it was', async t => {
+  let dispatches = 0;
+  const f = projectTeamFixture(t, { liveMembershipAdmission: () => 'admit',
+    async executeLive() { dispatches++; return { ok: false, code: 'conflict', outcome: 'rejected' }; } });
+  const logical = f.create().record; f.prepare(logical, 'TEST-launch');
+  const target = f.target(logical), child = f.child(logical), source = target.team.connection.readRoster();
+  f.live.add(child.teamId);
+  const alice = source.members.find(row => row.name === 'alice')!;
+  const input = { teamId: logical.teamId, commandId: 'TEST-refused', method: 'team.roster.replace' as const,
+    payload: { expectedRevision: source.revision, members: [{ name: 'alice', role: 'Researcher' }],
+      memberSettingsRelaunch: { memberName: 'alice', targetKind: 'member' as const, expectedFingerprint: alice.settingsFingerprint!,
+        expectedTeamSettingsFingerprint: source.revision, model: null, effort: null,
+        baseline: source.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })) } },
+    binding: { ...logical.binding, owner: f.profile.owner }, conversation: { phase: 'capture' as const, remainingMs: 10000 } };
+  const response = await f.definitions.execute(target, input);
+  assert.equal(response?.ok, false);
+  assert.equal(dispatches, 1);
+  assert.deepEqual(target.team.connection.readRoster(), source);
 });
 
 test('a stopped project copy takes an add and a removal without any refusal', async t => {

@@ -95,6 +95,19 @@ export class HostProjectDefinitionEdits {
     }
   }
 
+  /** The caller's intent must be current against the saved definition before any copy is rewritten from it. */
+  private assertFreshIntent(roster: ReturnType<HostedTeam['connection']['readRoster']>,
+    intent: ProjectDefinitionPlan['payload']['memberSettingsRelaunch']): void {
+    if (!intent) return;
+    const target = intent.targetKind === 'lead' ? roster.members.find(row => row.role === 'lead')
+      : roster.members.find(row => row.role !== 'lead' && row.name === intent.memberName);
+    if (intent.expectedTeamSettingsFingerprint !== roster.revision || !target ||
+        intent.expectedFingerprint !== target.settingsFingerprint ||
+        intent.baseline.length !== roster.members.length ||
+        roster.members.some(row => intent.baseline.find(item => item.memberName === row.name)?.expectedFingerprint !== row.settingsFingerprint))
+      throw new TeamOwnerError('conflict');
+  }
+
   /** The same member edit against the running copy's own revision; a stopped copy only saves its settings. */
   private leadRestart(child: HostedTeam, roster: ReturnType<HostedTeam['connection']['readRoster']>,
     intent: ProjectDefinitionPlan['payload']['memberSettingsRelaunch']): Pick<ProjectDefinitionPlan['payload'], 'memberSettingsRelaunch'> {
@@ -146,6 +159,7 @@ export class HostProjectDefinitionEdits {
       this.options.assertNotLaunching(target);
       if (activeProjectDefinitionPlan(source.store) || source.roster.revision !== original.expectedRevision) throw new TeamOwnerError('conflict');
       if (original.savedSettings && original.savedSettings.projectContextMode !== 'per_project') throw new TeamOwnerError('invalid');
+      this.assertFreshIntent(source.roster, original.memberSettingsRelaunch);
       let restart: ReturnType<HostProjectDefinitionEdits['requiresLiveRestart']> = 'none';
       const children = source.children.map(row => {
         const child = this.options.teams.get(row.record.teamId);
@@ -229,7 +243,7 @@ export class HostProjectDefinitionEdits {
           payload: { expected: captured.payload }, conversation: input.conversation,
         }));
         this.child(target, plan, captured);
-        const rejected = refusedLead(captured, response) ?? rejectedResponse(captured, response);
+        const rejected = rejectedResponse(captured, response) ?? refusedLead(captured, response);
         if (rejected) return rejected;
         if (response.ok && 'liveRosterCapture' in response)
           return { ...response, projectDefinition: envelope(captured, response.liveRosterCapture) };
@@ -273,7 +287,7 @@ export class HostProjectDefinitionEdits {
         this.child(target, plan, captured);
         if (response.ok && 'liveRosterCapture' in response)
           return { ...response, projectDefinition: envelope(captured, response.liveRosterCapture) };
-        const rejected = refusedLead(captured, response) ?? rejectedResponse(captured, response);
+        const rejected = rejectedResponse(captured, response) ?? refusedLead(captured, response);
         if (rejected) return rejected;
         if (!response.ok || !('value' in response)) return held();
         if (response.value.commandId !== captured.commandId ||
