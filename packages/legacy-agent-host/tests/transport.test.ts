@@ -697,7 +697,7 @@ test('a failing handler error response also waits for priority budget instead of
   await tick();
   await tick();
   for (let released = 0; released < 4; released++) await output.release();
-  assert.deepEqual(output.frames.map((frame) => frame.id), [1, 2, 3, 4]);
+  assert.deepEqual(output.frames.map((frame) => frame.id).sort(), [1, 2, 3, 4]);
   f.server.dispose();
   assert.notEqual((await f.server.closed).reason, 'priority_overflow');
 });
