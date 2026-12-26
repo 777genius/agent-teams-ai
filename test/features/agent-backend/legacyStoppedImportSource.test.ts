@@ -11,6 +11,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1124,6 +1125,64 @@ describe('actual legacy source owners and existing fences', () => {
         taskId: 'TEST-task', attachmentId, offset: 0 }) as { base64: string } | null;
       expect(Buffer.from(read!.base64, 'base64').toString('utf8')).toBe(bytes);
     }
+  });
+
+  describe('profile roots that are symlinks', () => {
+    function offloadedApp(f: ReturnType<typeof fixture>) {
+      const offloaded = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-offloaded-app-')));
+      roots.push(offloaded);
+      mkdirSync(join(offloaded, 'attachments', f.teamName), { recursive: true });
+      rmSync(join(f.root, 'app'), { recursive: true, force: true });
+      symlinkSync(offloaded, join(f.root, 'app'));
+      return offloaded;
+    }
+    function writeAttachmentTask(f: ReturnType<typeof fixture>, entries: [string, string][]) {
+      const attachments = entries.map(([id, filePath]) => {
+        writeFileSync(filePath, `TEST ${id}`);
+        return { id, filename: `${id}.txt`, mimeType: 'text/plain', size: 5 + id.length,
+          addedAt: '2026-10-01T00:00:00.000Z', filePath };
+      });
+      writeFileSync(join(f.root, 'claude/tasks', f.teamName, 'TEST-task.json'), JSON.stringify({
+        id: 'TEST-task', subject: 'TEST', status: 'pending', attachments }));
+    }
+    const capture = (f: ReturnType<typeof fixture>) => {
+      const captured = captureLegacyStoppedSource(f.teamName, 'TEST-context', () => true);
+      return { captured, source: createLegacyStoppedTeamSource(captured, f.owners) };
+    };
+
+    it('exports and validates attachments stored through the symlink and through its real directory', async () => {
+      const f = fixture();
+      const offloaded = offloadedApp(f);
+      const viaLink = join(f.root, 'app/attachments', f.teamName, 'TEST-link--a.txt');
+      const viaReal = join(offloaded, 'attachments', f.teamName, 'TEST-real--b.txt');
+      writeAttachmentTask(f, [['TEST-link', viaLink], ['TEST-real', viaReal]]);
+      const snapshot = await exportStoppedTeam(capture(f).source);
+      expect(snapshot.blobs.map(blob => [blob.originalPath, blob.category]).sort()).toEqual(
+        [[viaLink, 'attachments'], [viaReal, 'attachments']].sort());
+      expect(validateStoppedSnapshot(snapshot)).toEqual(snapshot);
+    });
+
+    it('still holds when a symlink sits inside the team attachment directory', async () => {
+      const f = fixture();
+      const offloaded = offloadedApp(f);
+      const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-elsewhere-')));
+      roots.push(elsewhere);
+      rmSync(join(offloaded, 'attachments', f.teamName), { recursive: true });
+      symlinkSync(elsewhere, join(offloaded, 'attachments', f.teamName));
+      await expect(exportStoppedTeam(capture(f).source)).rejects.toMatchObject({ code: 'hold' });
+    });
+
+    it('is no longer current after the symlink is retargeted', () => {
+      const f = fixture();
+      offloadedApp(f);
+      const { captured } = capture(f);
+      expect(captured.isCurrent()).toBe(true);
+      const other = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-retarget-')));
+      roots.push(other);
+      rmSync(join(f.root, 'app'));
+      symlinkSync(other, join(f.root, 'app'));
+      expect(captured.isCurrent()).toBe(false);
+    });
   });
 
   it('holds a Team whose process is still alive and imports it once the process exits', async () => {

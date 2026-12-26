@@ -395,6 +395,8 @@ function validateProduct(
     ) {
       if (typeof row.filePath === 'string') {
         if (!isAbsolute(row.filePath) || resolve(row.filePath) !== row.filePath) hold();
+        // A stored path may go through a symlinked profile root: match it lexically against both
+        // the real root and the path it was configured with. No filesystem access on untrusted paths.
         const selected = source.roots
           .filter(
             (root) =>
@@ -402,12 +404,17 @@ function validateProduct(
               root.category === 'task-attachments' ||
               root.category === 'team'
           )
-          .flatMap((root) => {
-            const path = relativeImportPath(root.path, row.filePath as string);
-            return attachments.filter(
-              (file) => file.category === root.category && file.path === path
-            );
-          });
+          .flatMap((root) =>
+            [root.path, root.configuredPath]
+              .filter((base): base is string => base !== undefined)
+              .flatMap((base) => {
+                const path = relativeImportPath(base, row.filePath as string);
+                return attachments.filter(
+                  (file) => file.category === root.category && file.path === path
+                );
+              })
+          )
+          .filter((file, index, all) => all.indexOf(file) === index);
         if (selected.length !== 1) hold();
         const file = selected[0]!;
         blobs.set(row.filePath, {
@@ -623,7 +630,7 @@ function validateDetachedSnapshot(raw: StoppedTeamSnapshot): StoppedTeamSnapshot
       hold();
     json(file);
   }
-  const roots = importCategories.map((category) => {
+  const roots = importCategories.flatMap((category) => {
     const mappings = raw.blobs.filter((blob) => blob.category === category);
     const inferred = mappings.map((blob) => {
       safeImportPath(blob.path);
@@ -636,8 +643,11 @@ function validateDetachedSnapshot(raw: StoppedTeamSnapshot): StoppedTeamSnapshot
         return hold();
       return blob.originalPath.slice(0, -nativeSuffix.length);
     });
-    if (new Set(inferred).size > 1) hold();
-    return { category, path: inferred[0] ?? `/__host_import_without_source_reads__/${category}` };
+    // A team may hold paths written through a symlinked root and through its real directory.
+    const prefixes = [...new Set(inferred)];
+    return (
+      prefixes.length ? prefixes : [`/__host_import_without_source_reads__/${category}`]
+    ).map((path) => ({ category, path }));
   });
   const product = validateProduct(raw, { roots });
   if (

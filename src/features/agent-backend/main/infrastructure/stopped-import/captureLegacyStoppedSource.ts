@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { lstatSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 import { getAppDataPath, getTasksBasePath, getTeamsBasePath } from '@main/utils/pathDecoder';
 
@@ -12,6 +12,18 @@ const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(valu
 /** Names the legacy roots in use now; Teams of another root never match it. */
 export const legacyStoppedSourceOwnerId = (contextId: string): string =>
   hash([contextId, getTeamsBasePath(), getTasksBasePath(), getAppDataPath()]);
+/** A profile root may itself be a symlink (offloaded storage); the import reads through its real directory. */
+const resolveRoot = (path: string): string => {
+  const missing: string[] = [];
+  for (let current = path; ; current = dirname(current)) {
+    try {
+      return join(realpathSync(current), ...missing);
+    } catch {
+      if (dirname(current) === current) return path;
+      missing.unshift(basename(current));
+    }
+  }
+};
 /** Existing local service roots only; capture immutable directory identity before the first await. */
 export function captureLegacyStoppedSource(
   teamName: string,
@@ -21,7 +33,10 @@ export function captureLegacyStoppedSource(
   const teams = getTeamsBasePath(),
     tasks = getTasksBasePath(),
     app = getAppDataPath(),
-    team = join(teams, teamName);
+    realTeams = resolveRoot(teams),
+    realTasks = resolveRoot(tasks),
+    realApp = resolveRoot(app),
+    team = join(realTeams, teamName);
   const identity = () => {
     const stat = lstatSync(team);
     if (!stat.isDirectory() || stat.isSymbolicLink())
@@ -36,13 +51,25 @@ export function captureLegacyStoppedSource(
     teamName,
     contextId,
     roots: [
-      { category: 'team', path: team },
-      { category: 'tasks', path: join(tasks, teamName) },
-      { category: 'attachments', path: join(app, 'attachments', teamName) },
-      { category: 'task-attachments', path: join(app, 'task-attachments', teamName) },
+      { category: 'team', path: team, configuredPath: join(teams, teamName) },
+      { category: 'tasks', path: join(realTasks, teamName), configuredPath: join(tasks, teamName) },
+      {
+        category: 'attachments',
+        path: join(realApp, 'attachments', teamName),
+        configuredPath: join(app, 'attachments', teamName),
+      },
+      {
+        category: 'task-attachments',
+        path: join(realApp, 'task-attachments', teamName),
+        configuredPath: join(app, 'task-attachments', teamName),
+      },
       // Retained review history/evidence are also covered by the exhaustive team-root census.
-      { category: 'history', path: join(team, 'review-decisions') },
-      { category: 'evidence', path: join(team, 'members') },
+      {
+        category: 'history',
+        path: join(team, 'review-decisions'),
+        configuredPath: join(teams, teamName, 'review-decisions'),
+      },
+      { category: 'evidence', path: join(team, 'members'), configuredPath: join(teams, teamName, 'members') },
     ],
     isCurrent: () => {
       try {
@@ -51,6 +78,9 @@ export function captureLegacyStoppedSource(
           getTeamsBasePath() === teams &&
           getTasksBasePath() === tasks &&
           getAppDataPath() === app &&
+          resolveRoot(teams) === realTeams &&
+          resolveRoot(tasks) === realTasks &&
+          resolveRoot(app) === realApp &&
           JSON.stringify(identity()) === JSON.stringify(original)
         );
       } catch {

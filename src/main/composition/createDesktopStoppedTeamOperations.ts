@@ -110,7 +110,9 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
         });
       throw error;
     }
-    const team = source.roots.find((root) => root.category === 'team')?.path;
+    const teamRoot = source.roots.find((root) => root.category === 'team');
+    // The marker key names the configured path, so moving the profile root does not change it.
+    const team = teamRoot && (teamRoot.configuredPath ?? teamRoot.path);
     return queue.run(key, async () => {
       if (team && isImportedToHost(team)) throw new StoppedSourceRefusal('imported-to-host');
       const assertCurrent = () => {
@@ -168,7 +170,8 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
           throw new StoppedSourceRefusal('not-eligible');
         if (!isCurrent() || (source && !source.isCurrent()))
           throw new StoppedSourceRefusal('source-changed');
-        const team = source?.roots.find((root) => root.category === 'team')?.path;
+        const teamRoot = source?.roots.find((root) => root.category === 'team');
+        const team = teamRoot && (teamRoot.configuredPath ?? teamRoot.path);
         const run = () =>
           importStoppedLegacyTeam({
             feature: original.feature,

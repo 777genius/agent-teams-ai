@@ -144,7 +144,8 @@ export type StoppedTeamSnapshot = SnapshotCommon &
   );
 /** Private, trusted source boundary. Desktop must actually wire its existing operation fence/census. */
 export interface StoppedTeamSource {
-  roots: readonly { category: ImportCategory; path: string }[];
+  /** `configuredPath` is the path the profile root was configured with when `path` is its real directory. */
+  roots: readonly { category: ImportCategory; path: string; configuredPath?: string }[];
   fenced<T>(read: () => Promise<T>): Promise<T>;
   describe(): Promise<SnapshotHeader>;
 }
