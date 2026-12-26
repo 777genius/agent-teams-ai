@@ -10,7 +10,11 @@ import {
   selectThenComparePairs,
 } from './runtimeControlAuthority.js';
 import { runtimeDigest } from '../runtime/identity.js';
-import { markConfirmedDispose, recoverConfirmedDispose } from './confirmedDisposeSteps.js';
+import {
+  markConfirmedDispose,
+  pendingOpenEntries,
+  recoverConfirmedDispose,
+} from './confirmedDisposeSteps.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
@@ -232,6 +236,7 @@ export async function closeRuntimeEntries(options: {
   closeEndpoint(entry: MemberEntry): Promise<void>;
   assertUnavailableReleased(): void;
 }): Promise<void> {
+  const pendingOpens = pendingOpenEntries(options.runtime, options.entries.values());
   const openingEntries = [...options.entries.values()].filter((entry) => {
     try {
       return !!entry.provider && !options.runtime.readCapturedSession(entry.binding).attached;
@@ -285,7 +290,7 @@ export async function closeRuntimeEntries(options: {
     try {
       const confirmed = await (openingCleanup.get(entry) ?? cleanup(entry));
       if (!confirmed) complete = false;
-      else if (openingCleanup.has(entry)) markConfirmedDispose(options.runtime, entry.binding);
+      else if (pendingOpens.has(entry)) markConfirmedDispose(options.runtime, entry.binding);
     } catch {
       complete = false;
     }

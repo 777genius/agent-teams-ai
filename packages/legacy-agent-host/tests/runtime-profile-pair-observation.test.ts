@@ -14,7 +14,10 @@ import type { MemberEntry, MemberProfilePairs } from '../dist/composition/Member
 import { readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
 import { createRuntimeLaunchOpeningPorts } from '../dist/composition/createRuntimeLifecyclePorts.js';
 import { withDisplayRead } from '../dist/composition/displayReadCache.js';
-import { assertMemberProfilePairsMatch, normalizeMemberProfilePairs } from '../dist/composition/memberProfilePairChecks.js';
+import {
+  assertMemberProfilePairsMatch,
+  normalizeMemberProfilePairs,
+} from '../dist/composition/memberProfilePairChecks.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import {
   assertRuntimeMemberCurrent,
@@ -222,20 +225,31 @@ test('profile pair observation rejects accessor material without invoking it', a
 });
 
 test('shared original methods preserve distinct receivers and invalidate an enclosing guard after caller code', async (t) => {
-  const f = await fixture(t), secondPath = `${f.path}.second`;
+  const f = await fixture(t),
+    secondPath = `${f.path}.second`;
   writeFileSync(secondPath, 'TEST-original');
-  const firstProfile = structuredClone(f.entry.baseProfile), secondProfile = structuredClone(f.entry.baseProfile);
-  const paths = new WeakMap<object, string>([[firstProfile, f.path], [secondProfile, secondPath]]);
+  const firstProfile = structuredClone(f.entry.baseProfile),
+    secondProfile = structuredClone(f.entry.baseProfile);
+  const paths = new WeakMap<object, string>([
+    [firstProfile, f.path],
+    [secondProfile, secondPath],
+  ]);
   function assertCurrent(this: { profile: object }): void {
     const path = paths.get(this.profile);
     assert.ok(path, 'the original method receives its captured profile receiver');
     assert.equal(readFileSync(path, 'utf8'), 'TEST-original');
   }
   const first = await PreparedRuntimeProfileIdentity.prepareDerived({
-    profile: firstProfile, previous: f.base, assertCurrent, assertPreparationCurrent() {},
+    profile: firstProfile,
+    previous: f.base,
+    assertCurrent,
+    assertPreparationCurrent() {},
   });
   const second = await PreparedRuntimeProfileIdentity.prepareDerived({
-    profile: secondProfile, previous: f.base, assertCurrent, assertPreparationCurrent() {},
+    profile: secondProfile,
+    previous: f.base,
+    assertCurrent,
+    assertPreparationCurrent() {},
   });
   withVerificationPass(() => {
     first.assertCurrent();
@@ -245,7 +259,8 @@ test('shared original methods preserve distinct receivers and invalidate an encl
   writeFileSync(secondPath, 'TEST-original');
   assert.throws(() => second.assertCurrent(), { code: 'hold' });
   assert.doesNotThrow(() => first.assertCurrent(), 'the independent receiver remains current');
-  const enclosing = {}, check = () => first.assertCurrent();
+  const enclosing = {},
+    check = () => first.assertCurrent();
   withVerificationPass(() => {
     passGuard(enclosing, check);
     writeFileSync(f.path, 'TEST-replacement');
@@ -257,23 +272,37 @@ test('shared original methods preserve distinct receivers and invalidate an encl
 
 for (const boundary of ['profile-parser', 'header-callback'] as const) {
   test(`physical Header loss inside the ${boundary} is observed by the closing profile check`, async (t) => {
-    const f = await fixture(t), header = f.originalInput.identity;
-    const path = join(f.entry.baseProfile.cwd, '.host-fingerprint-identity.json'), bytes = readFileSync(path);
+    const f = await fixture(t),
+      header = f.originalInput.identity;
+    const path = join(f.entry.baseProfile.cwd, '.host-fingerprint-identity.json'),
+      bytes = readFileSync(path);
     let changed = false;
-    const lose = () => { if (!changed) { changed = true; rmSync(path); } };
+    const lose = () => {
+      if (!changed) {
+        changed = true;
+        rmSync(path);
+      }
+    };
     let check: () => unknown;
     if (boundary === 'profile-parser') {
       const profile = { ...f.entry.baseProfile };
       Object.defineProperty(profile, 'model', {
         enumerable: true,
-        get() { lose(); return f.entry.baseProfile.model; },
+        get() {
+          lose();
+          return f.entry.baseProfile.model;
+        },
       });
       check = () => f.base.digest(profile);
     } else {
-      check = () => f.base.assertHeader({
-        value: header.value,
-        assertCurrent() { header.assertCurrent(); lose(); },
-      });
+      check = () =>
+        f.base.assertHeader({
+          value: header.value,
+          assertCurrent() {
+            header.assertCurrent();
+            lose();
+          },
+        });
     }
     assert.throws(() => withVerificationPass(check));
     assert.equal(changed, true, 'the actual caller-code boundary removed the physical Header');
@@ -283,22 +312,25 @@ for (const boundary of ['profile-parser', 'header-callback'] as const) {
 }
 
 for (const kind of ['base', 'effective'] as const)
-test(`retained ${kind} material without its companion stays metadata and cannot qualify a profile`, async (t) => {
-  const f = await fixture(t), selected = structuredClone(f.expected);
-  if (kind === 'base') {
-    delete selected.baseConfigurationIdentity;
-    selected.baseConfigurationDigest = runtimeDigest(f.entry.baseProfile);
-  } else {
-    delete selected.configurationIdentity;
-    selected.configurationDigest = runtimeDigest(f.entry.profile);
-  }
-  const original = structuredClone(selected);
-  assert.deepEqual(normalizeMemberProfilePairs(selected), original);
-  assert.throws(() => assertMemberProfilePairsMatch(f.entry, selected, f.expected),
-    { code: 'hold', reason: 'runtime-profile-original' });
-  assert.deepEqual(selected, original);
-  assert.doesNotThrow(() => assertMemberProfilePairsMatch(f.entry, f.expected, f.read()));
-});
+  test(`retained ${kind} material without its companion stays metadata and cannot qualify a profile`, async (t) => {
+    const f = await fixture(t),
+      selected = structuredClone(f.expected);
+    if (kind === 'base') {
+      delete selected.baseConfigurationIdentity;
+      selected.baseConfigurationDigest = runtimeDigest(f.entry.baseProfile);
+    } else {
+      delete selected.configurationIdentity;
+      selected.configurationDigest = runtimeDigest(f.entry.profile);
+    }
+    const original = structuredClone(selected);
+    assert.deepEqual(normalizeMemberProfilePairs(selected), original);
+    assert.throws(() => assertMemberProfilePairsMatch(f.entry, selected, f.expected), {
+      code: 'hold',
+      reason: 'runtime-profile-original',
+    });
+    assert.deepEqual(selected, original);
+    assert.doesNotThrow(() => assertMemberProfilePairsMatch(f.entry, f.expected, f.read()));
+  });
 
 test('one guard brackets nominal checks of every proof issued for it and loses them on a failed close', async (t) => {
   const { root, path, identity } = testRoot(t);
@@ -357,12 +389,14 @@ test('one guard brackets nominal checks of every proof issued for it and loses t
 
 test('a member check leaves only its own pair read to the caller comparison right after it', () => {
   type Entry = Parameters<typeof assertRuntimeMemberCurrent>[1];
-  const entry = (memberId: string) => ({
-    binding: { teamId: 'TEST-team', memberId },
-    profile: { principalId: 'TEST-principal', memberId },
-    team: { owner: { authorizeMemberBinding: () => true } },
-  }) as unknown as Entry;
-  const own = entry('TEST-own'), other = entry('TEST-other');
+  const entry = (memberId: string) =>
+    ({
+      binding: { teamId: 'TEST-team', memberId },
+      profile: { principalId: 'TEST-principal', memberId },
+      team: { owner: { authorizeMemberBinding: () => true } },
+    }) as unknown as Entry;
+  const own = entry('TEST-own'),
+    other = entry('TEST-other');
   const reads: string[] = [];
   const ports = {
     options: { assertWriter: () => {} },
@@ -378,22 +412,53 @@ test('a member check leaves only its own pair read to the caller comparison righ
   const compare = () => {
     reads.push('compare');
   };
-  selectThenComparePairs(own, () => {
-    assertRuntimeMemberCurrent(ports, own);
-    assertRuntimeMemberCurrent(ports, other);
-  }, compare);
+  selectThenComparePairs(
+    own,
+    () => {
+      assertRuntimeMemberCurrent(ports, own);
+      assertRuntimeMemberCurrent(ports, other);
+    },
+    compare
+  );
   assert.deepEqual(reads, ['TEST-other', 'compare'], 'only the compared entry skips its read');
   reads.length = 0;
-  assert.throws(() => selectThenComparePairs(own, () => { throw new Error('TEST-select'); }, compare),
-    /TEST-select/);
+  assert.throws(
+    () =>
+      selectThenComparePairs(
+        own,
+        () => {
+          throw new Error('TEST-select');
+        },
+        compare
+      ),
+    /TEST-select/
+  );
   assert.deepEqual(reads, [], 'a failed selection never reaches the comparison');
-  assert.throws(() => selectThenComparePairs(own, () => 'selected', () => { throw new Error('TEST-pairs'); }),
-    /TEST-pairs/, 'a failed comparison fails the whole check');
+  assert.throws(
+    () =>
+      selectThenComparePairs(
+        own,
+        () => 'selected',
+        () => {
+          throw new Error('TEST-pairs');
+        }
+      ),
+    /TEST-pairs/,
+    'a failed comparison fails the whole check'
+  );
   assertRuntimeMemberCurrent(ports, own);
   assert.deepEqual(reads, ['TEST-own'], 'after the call every member check reads its pairs again');
   reads.length = 0;
-  selectThenComparePairs(own, () => withDisplayRead(() => assertRuntimeMemberCurrent(ports, own)), compare);
-  assert.deepEqual(reads, ['TEST-own', 'compare'], 'a reusable display verdict reads its own pairs');
+  selectThenComparePairs(
+    own,
+    () => withDisplayRead(() => assertRuntimeMemberCurrent(ports, own)),
+    compare
+  );
+  assert.deepEqual(
+    reads,
+    ['TEST-own', 'compare'],
+    'a reusable display verdict reads its own pairs'
+  );
 });
 
 test('a launch preparation check reads the selected pairs once per stable check and refuses a pair change', async (t) => {
@@ -425,7 +490,12 @@ test('a launch preparation check reads the selected pairs once per stable check 
     {
       entries: [entry],
       runtime: {
-        prepareSession: (_input: unknown, _authority: unknown, captured: { assertCurrent(): void }) => {
+        confirmedDispose: { recover() {} },
+        prepareSession: (
+          _input: unknown,
+          _authority: unknown,
+          captured: { assertCurrent(): void }
+        ) => {
           evidence = captured;
           return 'TEST-prepared';
         },
@@ -459,5 +529,9 @@ test('a launch preparation check reads the selected pairs once per stable check 
   between = () => {
     pairs = { ...pairs, configurationDigest: 'f'.repeat(64) };
   };
-  assert.throws(() => evidence!.assertCurrent(), { code: 'hold' }, 'the second check sees the change');
+  assert.throws(
+    () => evidence!.assertCurrent(),
+    { code: 'hold' },
+    'the second check sees the change'
+  );
 });

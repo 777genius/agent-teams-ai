@@ -73,7 +73,8 @@ export class ConfirmedDispose {
         record.phase = 'closed';
         record.custody = 'released';
         record.diagnostic = 'open-refused'; // The retained evidence marks the recovery.
-        for (const input of record.inputs) if (input.phase === 'admitted') input.phase = 'cancelled';
+        for (const input of record.inputs)
+          if (input.phase === 'admitted') input.phase = 'cancelled';
         for (const interaction of record.interactions)
           if (interaction.phase === 'pending') interaction.phase = 'unknown';
         tx.put(record);
