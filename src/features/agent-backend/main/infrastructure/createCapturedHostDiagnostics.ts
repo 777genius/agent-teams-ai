@@ -229,6 +229,31 @@ export function observeCapturedHostRpcSettled(
   }
 }
 
+const HOST_LARGE_FRAME_BYTES = 128 * 1024;
+let largeFrameCount = 0;
+/**
+ * TEST opt-in: a Host reply of at least 128 KiB (method name and byte count only). Several of them
+ * in flight can overflow the Host's bounded priority output queue and close the Host.
+ */
+export function observeCapturedHostRpcFrame(requestId: string, frameBytes: number): void {
+  if (
+    process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' ||
+    largeFrameCount >= 64 ||
+    frameBytes < HOST_LARGE_FRAME_BYTES
+  )
+    return;
+  try {
+    createLogger('TEST:HostRpcLarge').diagnostic('Large Host reply', {
+      method: requestMethods.get(requestId),
+      frameBytes,
+      observation: ++largeFrameCount,
+      elapsedMs: Math.round(performance.now()),
+    });
+  } catch {
+    /* Passive diagnostics cannot change transport outcomes. */
+  }
+}
+
 let refusedRpcCount = 0;
 /**
  * TEST opt-in: a Host reply that the transport itself refused (busy, closing, unknown method, bad
