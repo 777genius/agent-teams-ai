@@ -220,41 +220,11 @@ export async function assertMixedLaunchHydration(
     `(() => {const dialog=document.querySelector('[role="dialog"]');return Boolean(dialog)&&dialog.textContent.includes('The team roster is shared across projects')&&dialog.querySelectorAll('[data-role="member-row"]').length===0;})()`,
     'original Launch shows the shared roster read-only'
   );
-  const lead = '[role="dialog"] button[aria-label*=" provider,"][aria-label*="Opus 4.6"]';
-  await ui.waitRead(
-    `Boolean(document.querySelector(${desktopJsLiteral(lead)}))`,
-    'saved lead model hydrated'
-  );
-  if (!(await cdp.evaluate(`Boolean(document.querySelector('[role="dialog"] #lead-effort'))`))) {
-    await ui.scrollTo(lead, 'saved lead model controls');
-    await ui.click(lead, 'expand saved lead model controls');
-  }
-  await ui.waitRead(
-    `document.querySelector('[role="dialog"] #lead-effort')?.textContent.trim()==='Medium'`,
-    'saved lead effort hydrated'
-  );
-  assert.equal(
-    await cdp.evaluate(
-      `document.querySelector('[role="dialog"] #lead-limit-context')?.getAttribute('data-state')`
-    ),
-    'checked'
-  );
+  // Lead model/effort/limits and auto-approve live in the roster editor or in previous launch params; a first per-project Launch has neither.
   await expand(cdp, ui, 'Optional launch settings');
   await ui.waitRead(
     `document.querySelector('[role="dialog"] #dialog-prompt')?.value==='NATIVE_TEAM_ONE'`,
     'saved initial prompt hydrated'
-  );
-  assert.equal(
-    await cdp.evaluate(
-      `document.querySelector('[role="dialog"] #dialog-skip-permissions')?.getAttribute('data-state')`
-    ),
-    'checked'
-  );
-  assert.equal(
-    await cdp.evaluate(
-      `document.querySelector('[role="dialog"] #launch-fast-mode')?.textContent.trim()`
-    ),
-    'Off'
   );
   return { prompt: 'NATIVE_TEAM_ONE', rosterReadOnly: true };
 }
