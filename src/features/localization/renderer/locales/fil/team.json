@@ -2069,9 +2069,10 @@
       "removedModelLockReason": "Pinapanatili ang mga tinanggal na miyembro para sa soft delete history. Ibalik ang mga ito para i-edit ang mga setting.",
       "memberNamesUnique": "Ang mga pangalan ng miyembro ay dapat natatangi",
       "worktreeDescription": "Naka-check: magkakahiwalay na worktree para sa lahat ng teammate. Bahagyang naka-check: para lang sa mga napiling teammate. Hindi naka-check: shared project workspace. Kapag in-off ito, mananatili sa disk ang mga dati nang worktree.",
-      "nameTaken": "Ginagamit na ang pangalang ito ng kasalukuyan o inalis na miyembro.",
+      "nameTaken": "Ginagamit na ang pangalang ito ng kasalukuyang miyembro.",
       "nameReserved": "Nakareserba ang pangalang \"{{name}}\".",
-      "nameDuplicate": "Lumalabas nang higit sa isang beses ang pangalang ito sa listahan."
+      "nameDuplicate": "Lumalabas nang higit sa isang beses ang pangalang ito sa listahan.",
+      "nameRemoved": "Inalis ang miyembro. Ibalik siya mula sa listahan ng mga inalis na miyembro."
     },
     "stats": {
       "computing": "Kinakalkula ang mga stat...",

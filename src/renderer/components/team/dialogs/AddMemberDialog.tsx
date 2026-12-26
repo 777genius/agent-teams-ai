@@ -157,7 +157,11 @@ export const AddMemberDialog = ({
         !submittedNames.includes(trimmed) &&
         existingNames.some((n) => n.toLowerCase() === trimmed)
       )
-        return t('members.editor.nameTaken');
+        return existingMembers?.some(
+          (member) => member.removedAt && member.name.trim().toLowerCase() === trimmed
+        )
+          ? t('members.editor.nameRemoved')
+          : t('members.editor.nameTaken');
 
       // Check for duplicates within the draft list
       const draftOccurrences = members.filter(
@@ -167,7 +171,7 @@ export const AddMemberDialog = ({
 
       return null;
     },
-    [existingNames, members, addedNames, submittedNames, t]
+    [existingNames, existingMembers, members, addedNames, submittedNames, t]
   );
 
   const hasValidMembers = useMemo(() => {

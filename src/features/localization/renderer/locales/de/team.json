@@ -2069,9 +2069,10 @@
       "removedModelLockReason": "Die entfernten Mitglieder werden für die Geschichte der Soft delete gehalten. Wiederherstellen Sie sie, um Einstellungen zu bearbeiten.",
       "memberNamesUnique": "Die Mitgliedstaaten müssen eindeutig sein",
       "worktreeDescription": "Aktiviert: separate Worktrees für alle Teammitglieder. Teilweise aktiviert: separate Worktrees nur für ausgewählte Teammitglieder. Deaktiviert: gemeinsamer Projekt-Workspace. Beim Deaktivieren bleiben vorhandene Worktrees auf dem Datenträger erhalten.",
-      "nameTaken": "Dieser Name ist bereits von einem aktuellen oder entfernten Mitglied belegt.",
+      "nameTaken": "Dieser Name ist bereits von einem aktuellen Mitglied belegt.",
       "nameReserved": "Der Name \"{{name}}\" ist reserviert.",
-      "nameDuplicate": "Dieser Name kommt in der Liste mehrfach vor."
+      "nameDuplicate": "Dieser Name kommt in der Liste mehrfach vor.",
+      "nameRemoved": "Das Mitglied wurde entfernt. Stelle es in der Liste der entfernten Mitglieder wieder her."
     },
     "stats": {
       "computing": "Statistiken...",

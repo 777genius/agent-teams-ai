@@ -2309,9 +2309,10 @@
       "removedModelLockReason": "已刪除的成員將保留軟刪除歷史記錄。還原它們以編輯設定。",
       "memberNamesUnique": "成員名稱必須是唯一的",
       "worktreeDescription": "勾選：所有隊友使用獨立的 worktree。部分勾選：僅選取的隊友使用。未勾選：使用共用的專案工作區。關閉此選項後，現有 worktree 仍會保留在磁碟上。",
-      "nameTaken": "該名稱已被目前或已移除的成員使用。",
+      "nameTaken": "該名稱已被目前成員使用。",
       "nameReserved": "名稱「{{name}}」為保留名稱。",
-      "nameDuplicate": "該名稱在清單中重複出現。"
+      "nameDuplicate": "該名稱在清單中重複出現。",
+      "nameRemoved": "該成員已被移除。請從已移除成員清單中還原。"
     },
     "stats": {
       "computing": "計算統計資料…",
