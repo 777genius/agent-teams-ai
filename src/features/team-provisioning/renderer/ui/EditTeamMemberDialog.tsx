@@ -167,7 +167,9 @@ export const EditTeamMemberDialog = ({
   const saveWarning = impact === 'relaunch' ? relaunchWarning : restartWarning;
   // One notice: the current task, when there is one, only prefixes the same text.
   const taskPrefix =
-    isTeamAlive && member.currentTaskId ? `${t('detail.actions.task')}: ${member.currentTaskId}. ` : '';
+    isTeamAlive && member.currentTaskId
+      ? `${t('detail.actions.task')}: ${member.currentTaskId}. `
+      : '';
   const warningText = impact !== 'offline' || taskPrefix ? `${taskPrefix}${saveWarning}` : null;
 
   useEffect(() => {
