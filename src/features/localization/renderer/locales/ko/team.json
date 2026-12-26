@@ -2069,9 +2069,10 @@
       "removedModelLockReason": "제거된 회원은 soft delete History에 보관됩니다. 설정을 편집합니다.",
       "memberNamesUnique": "회원 이름은",
       "worktreeDescription": "선택: 모든 팀원에게 별도의 worktree를 사용합니다. 일부 선택: 선택한 팀원에게만 사용합니다. 선택 해제: 공유 프로젝트 작업 공간을 사용합니다. 이 옵션을 꺼도 기존 worktree는 디스크에 유지됩니다.",
-      "nameTaken": "이 이름은 현재 또는 제거된 멤버가 이미 사용 중입니다.",
+      "nameTaken": "이 이름은 현재 멤버가 이미 사용 중입니다.",
       "nameReserved": "\"{{name}}\" 이름은 예약되어 있습니다.",
-      "nameDuplicate": "이 이름이 목록에 여러 번 나타납니다."
+      "nameDuplicate": "이 이름이 목록에 여러 번 나타납니다.",
+      "nameRemoved": "이 멤버는 제거되었습니다. 제거된 멤버 목록에서 복원하세요."
     },
     "stats": {
       "computing": "계산 통계...",

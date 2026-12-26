@@ -2069,9 +2069,10 @@
       "removedModelLockReason": "Los miembros eliminados se mantienen para la historia de borrado suave. Restaurar los ajustes para editar.",
       "memberNamesUnique": "Los nombres de los Miembros deben ser únicos",
       "worktreeDescription": "Marcado: worktrees independientes para todos los miembros. Mixto: solo para los miembros seleccionados. Desmarcado: espacio de trabajo compartido del proyecto. Al desactivarlo, los worktrees existentes se conservan en el disco.",
-      "nameTaken": "Este nombre ya lo usa un miembro actual o eliminado.",
+      "nameTaken": "Este nombre ya lo usa un miembro actual.",
       "nameReserved": "El nombre \"{{name}}\" está reservado.",
-      "nameDuplicate": "Este nombre aparece más de una vez en la lista."
+      "nameDuplicate": "Este nombre aparece más de una vez en la lista.",
+      "nameRemoved": "El miembro fue eliminado. Restáuralo desde la lista de miembros eliminados."
     },
     "stats": {
       "computing": "Estadísticas de computación...",

@@ -114,7 +114,9 @@ describe('member addition acknowledgement retry', () => {
       );
     await act(async () => render());
     const submit = () =>
-      [...host.querySelectorAll('button')].find((button) => button.textContent === 'memberDraft.addMembers.submitOne')!;
+      [...host.querySelectorAll('button')].find(
+        (button) => button.textContent === 'memberDraft.addMembers.submitOne'
+      )!;
     await act(async () => submit().click());
     expect(added).toHaveBeenCalledOnce();
     expect(existingNames).toEqual(['alice']);
@@ -173,5 +175,22 @@ describe('member addition acknowledgement retry', () => {
     expect(submit.disabled).toBe(true);
     await act(async () => submit.click());
     expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it('tells that a name is held by a removed member', async () => {
+    await act(async () =>
+      root.render(
+        <AddMemberDialog
+          open
+          teamName="test-only"
+          existingNames={['alice']}
+          existingMembers={[{ name: 'alice', removedAt: 1 }]}
+          onClose={vi.fn()}
+          onAdd={vi.fn()}
+        />
+      )
+    );
+    expect(host.textContent).toContain('members.editor.nameRemoved');
+    expect(host.textContent).not.toContain('members.editor.nameTaken');
   });
 });
