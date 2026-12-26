@@ -78,6 +78,7 @@
     "simple-git": "4.0.2",
     "source-map-js": "1.2.2",
     "svgo": "4.1.0",
+    "css-select": "7.0.0",
     "tar": "8.1.0",
     "axios": "1.18.1",
     "nanoid@3": "3.3.18",
