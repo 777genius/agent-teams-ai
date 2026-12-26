@@ -4,7 +4,7 @@ import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 // Source preparation only. The existing desktop smoke owns all import/Launch acceptance.
 import assert from 'node:assert/strict';
 import { createWriteStream } from 'node:fs';
-import { chmod, copyFile, lstat, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { runControlledPriorRun } from './desktop-stopped-import-controlled-prior-run.ts';
@@ -84,9 +84,16 @@ export async function produceDesktopCurrentStoppedTeam(options: {
   // Passive diagnostic: label each refusing `claude` sentinel so a refused call names the directory it was
   // resolved from and its parent command. The journal rows themselves stay unchanged.
   const claudeCallers = join(fixture.root, 'claude-callers.ndjson');
+  // The Host resolves Claude from the selected vendor directory (`<claudeRoot>/local/node_modules/.bin`) before
+  // CLAUDE_CLI_PATH or PATH, so its model probe hit the refusing sentinel there (run18 claude-callers: all calls
+  // via vendor-bin, parent = the Host cli). For this producer phase only, that entry is the reviewed native
+  // Claude; the refusing sentinel is put back in `finally`.
+  const vendorClaude = join(fixture.root, 'claude/local/node_modules/.bin/claude');
+  const vendorSentinelSource = await readFile(vendorClaude, 'utf8');
+  await rm(vendorClaude);
+  await symlink(nativeClaude, vendorClaude);
   for (const [label, file] of [
     ['root-bin', join(fixture.root, 'bin/claude')],
-    ['vendor-bin', join(fixture.root, 'claude/local/node_modules/.bin/claude')],
   ] as const) {
     const source = await readFile(file, 'utf8').catch(() => null);
     const marker = "import {appendFileSync} from 'node:fs';";
@@ -317,10 +324,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
         anthropicBaseUrlHost: baseUrl,
         localModelFlag: env.AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL,
         binClaude: await lstat(join(bin, 'claude')).then((s) => (s.isSymbolicLink() ? 'symlink' : 'file'), () => 'absent'),
-        vendorClaudeSentinel: await lstat(join(fixture.root, 'claude/local/node_modules/.bin/claude')).then(
-          () => 'present',
-          () => 'absent'
-        ),
+        vendorClaude: await lstat(vendorClaude).then((s) => (s.isSymbolicLink() ? 'symlink' : 'file'), () => 'absent'),
         hostProfileClaude: await readFile(join(fixture.root, 'host-profile.json'), 'utf8')
           .then((text) => {
             const runtime = (JSON.parse(text) as { runtime?: { members?: { executable?: { path?: string } }[] } }).runtime;
@@ -618,6 +622,8 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       hostPid: undefined,
       packedRelaunchMode: false,
     });
+    await rm(vendorClaude, { force: true });
+    await writeFile(vendorClaude, vendorSentinelSource, { mode: 0o700 });
     try { custody?.assertAbsent(); } catch { proof.status = 'INCOMPLETE'; }
     proof.cleanup = cleanup;
     const nativeChildrenAfterCleanup = {

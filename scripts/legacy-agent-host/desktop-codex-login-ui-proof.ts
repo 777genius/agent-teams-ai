@@ -72,9 +72,17 @@ export async function runDesktopCodexLoginUiProof(
   for (const [index, mode, label] of [[0, 'browser', 'Connect ChatGPT'], [1, 'device_code', 'Use code']] as const) {
     const result: Record<string, unknown> = { mode, status: 'INCOMPLETE' };
     cases.push(result);
-    await ui.click(dialogButtons, 'start one original ' + mode + ' login', label, undefined, {
-      scrollBeforeClick: { label: 'show original login action', selector: `${dialogButtons}:enabled`, requireCenterHit: true },
-    });
+    try {
+      await ui.click(dialogButtons, 'start one original ' + mode + ' login', label, undefined, {
+        scrollBeforeClick: { label: 'show original login action', selector: `${dialogButtons}:enabled`, requireCenterHit: true },
+      });
+    } catch (error) {
+      // TEST-only evidence for an intermittent timeout: what the Codex settings dialog showed (no login data exists yet).
+      result.dialogFacts = await cdp.evaluate(`(()=>{const d=[...document.querySelectorAll('[role="dialog"]')];
+        return {dialogs:d.length,buttons:[...document.querySelectorAll('[role="dialog"] button')].slice(0,24).map(b=>({text:b.textContent.trim().slice(0,60),disabled:b.disabled})),
+        text:d.map(e=>e.innerText.slice(0,300)).slice(0,2)}})()`).catch(() => null);
+      throw error;
+    }
     // Private read remains in this process; neither URLs nor codes enter the receipt/logs.
     const login = record(await ui.waitRead(
       `window.electronAPI.getCodexAccountSnapshot().then(s=>s.login?.authUrl?{status:s.login.status,authUrl:s.login.authUrl,userCode:s.login.userCode??null}:s.login?.status==='failed'?{status:'failed'}:null)`,
