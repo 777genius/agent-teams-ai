@@ -508,7 +508,9 @@ export async function prepareCapturedTeamModels(options: {
         }
       }
       if (!result.ok)
-        return unavailable('The original Team model check is unavailable. It was not resubmitted.');
+        return unavailable(
+          `The original Team model check is unavailable (${result.reason ?? result.code}). It was not resubmitted.`
+        );
       const preparationDeadline = connected(selection)
         ? Date.now() + LAUNCH_CAPTURE_BUDGET_MS
         : undefined;
