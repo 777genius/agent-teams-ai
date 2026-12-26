@@ -7,7 +7,7 @@ export function registerGlobalTasksRoute(
   app: FastifyInstance,
   services: Pick<HttpServices, 'teamDataApi'>
 ): void {
-  app.get<{ Querystring: Record<string, unknown> }>('/api/teams/tasks', async (request, reply) => {
+  app.get<{ Querystring: Record<string, unknown> }>('/api/tasks/global', async (request, reply) => {
     const { includeHistory, ...rest } = request.query;
     const query = parseGlobalTaskQuery({
       ...rest,

@@ -225,6 +225,7 @@ import { loadTeamSessionMetadata } from './teamSessionFetchGuards';
 import { TeamSessionsSection } from './TeamSessionsSection';
 import { useStableActiveMembers } from './useStableActiveMembers';
 import { useTeamAgentRuntimeWatcher } from './useTeamAgentRuntimeWatcher';
+import { useTeamFocusRefresh } from './useTeamFocusRefresh';
 
 import type { UsageLike } from './context-metric-alias';
 import type { KanbanFilterState } from './kanban/KanbanFilterPopover';
@@ -1525,7 +1526,6 @@ export const TeamDetailView = memo(function TeamDetailView({
     onNativeOwnershipChange: handleNativeSidebarOwnershipChange,
     onRenderedSidebarChange: handleRenderedSidebarChange,
   } = expandedChatController;
-  const interactiveTeamRef = useRef<string | null>(null);
   const memberRosterHydrationRetryRef = useRef<string | null>(null);
   const loadingHeaderColorSet = useMemo(
     () =>
@@ -1662,48 +1662,14 @@ export const TeamDetailView = memo(function TeamDetailView({
     }
   }, [isThisTabActive, isPaneFocused, teamName, storedTeamName, loading, selectTeam]);
 
-  useEffect(() => {
-    const isInteractive = isThisTabActive && isPaneFocused;
-    if (!isInteractive) {
-      interactiveTeamRef.current = null;
-      return;
-    }
-    if (!teamName) {
-      return;
-    }
-
-    const selected = useStore.getState();
-    if (selected.selectedTeamName === teamName && selected.selectedTeamLoading) {
-      // Drop the marker so error/provisioning paths that skip post-paint still retry.
-      interactiveTeamRef.current = null;
-      return;
-    }
-
-    if (interactiveTeamRef.current === teamName) {
-      return;
-    }
-    interactiveTeamRef.current = teamName;
-    void (async () => {
-      try {
-        const headResult = await refreshTeamMessagesHead(teamName);
-        if (interactiveTeamRef.current !== teamName) {
-          return;
-        }
-        if (headResult.feedChanged) {
-          await refreshMemberActivityMeta(teamName);
-        }
-      } catch {
-        // Best-effort refresh on tab focus.
-      }
-    })();
-  }, [
-    isPaneFocused,
-    isThisTabActive,
-    loading,
-    refreshMemberActivityMeta,
-    refreshTeamMessagesHead,
+  useTeamFocusRefresh({
     teamName,
-  ]);
+    isInteractive: isThisTabActive && isPaneFocused,
+    loading,
+    refreshTeamData,
+    refreshTeamMessagesHead,
+    refreshMemberActivityMeta,
+  });
 
   useEffect(() => {
     if (!isThisTabActive || !launchDialogOpen) return;

@@ -27,6 +27,7 @@ const apiMock = vi.hoisted(() => ({
     getActive: vi.fn(async () => 'local'),
     onChanged: vi.fn(() => () => undefined),
   },
+  getSessionsPaginated: vi.fn(),
   getProjects: vi.fn(async (): Promise<unknown[]> => []),
   getRepositoryGroups: vi.fn(async (): Promise<unknown[]> => []),
   notifications: {
@@ -171,6 +172,82 @@ describe('context slice team/task reset', () => {
     resetContextScopedRequestEpochForTests();
     resetChangeReviewLifecycleCoordinatorForTests();
     vi.restoreAllMocks();
+  });
+
+  it.each(['success', 'failure'] as const)(
+    'clears cached-context loading and ignores an old initial read %s',
+    async (outcome) => {
+      let resolveOld!: (value: unknown) => void;
+      let rejectOld!: (error: Error) => void;
+      const oldRead = new Promise((resolve, reject) => {
+        resolveOld = resolve;
+        rejectOld = reject;
+      });
+      const newRead = deferred<unknown>();
+      const scan = deferred<unknown[]>();
+      apiMock.getSessionsPaginated
+        .mockReturnValueOnce(oldRead)
+        .mockReturnValueOnce(newRead.promise);
+      apiMock.getProjects.mockReturnValueOnce(scan.promise);
+      const store = createTestStore();
+      store.setState({ selectedProjectId: 'local-project', sessionsLoadingMore: true });
+      const oldLoad = store.getState().fetchSessionsInitial('local-project');
+      const switchPromise = store.getState().switchContext('ssh-dev');
+      await flushMicrotasks();
+
+      expect(store.getState().activeContextId).toBe('ssh-dev');
+      expect(store.getState().sessionsLoading).toBe(false);
+      expect(store.getState().sessionsLoadingMore).toBe(false);
+      const newLoad = store.getState().fetchSessionsInitial('ssh-project');
+      if (outcome === 'success')
+        resolveOld({ sessions: [{ id: 'old' }], nextCursor: null, hasMore: false, totalCount: 1 });
+      else rejectOld(new Error('old failure'));
+      await oldLoad;
+      expect(store.getState().sessions).toEqual([]);
+      expect(store.getState().sessionsError).toBeNull();
+      expect(store.getState().sessionsLoading).toBe(true);
+
+      scan.resolve(targetSnapshot().projects);
+      await switchPromise;
+      expect(store.getState().sessionsLoading).toBe(true);
+      store.setState({
+        loadPinnedSessions: vi.fn(async () => undefined),
+        loadHiddenSessions: vi.fn(async () => undefined),
+      });
+      newRead.resolve({
+        sessions: [{ id: 'new' }],
+        nextCursor: null,
+        hasMore: false,
+        totalCount: 1,
+      });
+      await newLoad;
+      expect(store.getState().sessionsLoading).toBe(false);
+      expect(store.getState().sessions[0]?.id).toBe('new');
+    }
+  );
+
+  it('clears pending next-page loading when restoring a cached context', async () => {
+    const pageRead = deferred<unknown>();
+    apiMock.getSessionsPaginated.mockReturnValueOnce(pageRead.promise);
+    const store = createTestStore();
+    store.setState({
+      selectedProjectId: 'local-project',
+      sessionsCursor: 'cursor',
+      sessionsHasMore: true,
+    });
+    const pageLoad = store.getState().fetchSessionsMore();
+    expect(store.getState().sessionsLoadingMore).toBe(true);
+    await store.getState().switchContext('ssh-dev');
+    expect(store.getState().sessionsLoadingMore).toBe(false);
+    pageRead.resolve({
+      sessions: [{ id: 'old-page' }],
+      nextCursor: null,
+      hasMore: false,
+      totalCount: 1,
+    });
+    await pageLoad;
+    expect(store.getState().sessions).toEqual([]);
+    expect(store.getState().sessionsLoadingMore).toBe(false);
   });
 
   it('restores valid task tabs and removes malformed or foreign identities from every pane', async () => {
