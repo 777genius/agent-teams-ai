@@ -163,9 +163,10 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   const poll = async <T>(
     observe: () => Promise<T>,
     accepts: (value: T) => boolean,
-    label: string
+    label: string,
+    budgetMs = 90_000
   ) => {
-    const until = Date.now() + 90_000;
+    const until = Date.now() + budgetMs;
     let value = await observe();
     while (!accepts(value) && Date.now() < until) {
       assertCurrent();
@@ -387,7 +388,8 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
       (counts) => counts.every((count, index) =>
         count > probesBeforeLaunch[index]! &&
           count <= (index === 0 ? 9 : 8 + (index === 2 ? models.settingsProbes.expectedCount : 0))),
-      'all3 selected namespaces have actual bounded model preflights'
+      'all3 selected namespaces have actual bounded model preflights',
+      180_000 // run34: Anthropic 21s, Codex 45s sequentially; the OpenCode probe was still running (resource held) at 90s
     );
   } catch (error) {
     proof.preflightTimeoutDialog = await readMixedLaunchDialogDiagnostics(cdp);
