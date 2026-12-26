@@ -105,9 +105,15 @@ export async function prepareDesktopNativeExtensionSkillsUi(
     await ui.click('button', 'Create Skill through original control', 'Create Skill');
     await ui.waitRead('Boolean(document.querySelector("#skill-scope"))', 'original scope selector');
     await ui.click('#skill-scope', 'choose original skill scope');
-    await ui.waitRead('[...document.querySelectorAll(\'[role="option"]\')].some(e=>' +
-      'e.textContent.trim().startsWith("Project: ")&&!e.hasAttribute("data-disabled")&&e.getAttribute("aria-disabled")!=="true")',
-      'actual selected project is available for project skills');
+    try {
+      await ui.waitRead('[...document.querySelectorAll(\'[role="option"]\')].some(e=>' +
+        'e.textContent.trim().startsWith("Project: ")&&!e.hasAttribute("data-disabled")&&e.getAttribute("aria-disabled")!=="true")',
+        'actual selected project is available for project skills');
+    } catch (error) {
+      // TEST-only evidence: why the Extensions tab has no project (tab projectId vs loaded project lists).
+      proof.projectUnavailableFacts = await readExtensionsProjectFacts(cdp);
+      throw error;
+    }
     if (selected.scope === 'user') await ui.click('[role="option"]', 'select original user scope', 'User');
     else await ui.clickExpression('(() => {const rows=[...document.querySelectorAll(\'[role="option"]\')]' +
       '.filter(e=>e.textContent.trim().startsWith("Project: ")&&!e.hasAttribute("data-disabled"));' +
@@ -153,4 +159,32 @@ export async function prepareDesktopNativeExtensionSkillsUi(
   proof.status = 'PASS';
   await ui.clickSidebar(options.seed.subject);
   return sources;
+}
+
+/** Read-only renderer snapshot used only when the project scope is unavailable. */
+async function readExtensionsProjectFacts(cdp: UiCdpPort): Promise<unknown> {
+  const expression = `(() => {
+    try {
+      const store = window.__agentTeamsDevStore;
+      if (!store) return { store: false };
+      const s = store.getState();
+      const panes = Array.isArray(s.paneLayout?.panes) ? s.paneLayout.panes : [];
+      const tabs = panes.flatMap(p => (p.tabs || []).map(t => ({ paneId: p.id, id: t.id, type: t.type,
+        projectId: t.projectId ?? null, teamName: t.teamName ?? null })));
+      const projects = Array.isArray(s.projects) ? s.projects : [];
+      const groups = Array.isArray(s.repositoryGroups) ? s.repositoryGroups : [];
+      return { store: true, activeContextId: s.activeContextId ?? null,
+        selectedProjectId: s.selectedProjectId ?? null, selectedTeamName: s.selectedTeamName ?? null,
+        focusedPaneId: s.paneLayout?.focusedPaneId ?? null, tabs: tabs.slice(0, 16),
+        projectsCount: projects.length, projects: projects.slice(0, 8).map(p => ({ id: p.id, name: p.name, path: p.path })),
+        groupsCount: groups.length,
+        worktrees: groups.flatMap(g => g.worktrees || []).slice(0, 8).map(w => ({ id: w.id, name: w.name, path: w.path })),
+        projectsLoading: s.projectsLoading ?? null, projectsError: s.projectsError ?? null,
+        scopeOptions: [...document.querySelectorAll('[role="option"]')].map(e => e.textContent.trim().slice(0, 120)),
+        projectBadge: document.body.innerText.match(/Project unavailable|\\d+ project/g) };
+    } catch (error) { return { error: String(error).slice(0, 200) }; }
+  })()`;
+  const result = await cdp.send('Runtime.evaluate', { expression, returnByValue: true }).catch((error: unknown) =>
+    ({ failure: String(error).slice(0, 200) }));
+  return (result as { result?: { value?: unknown } }).result?.value ?? result;
 }
