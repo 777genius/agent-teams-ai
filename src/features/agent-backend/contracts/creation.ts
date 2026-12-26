@@ -34,3 +34,11 @@ export function parseTeamCreationFailure(value: unknown): TeamCreationFailure | 
     outcome: row.outcome as TeamCreationFailure['outcome'],
   };
 }
+
+/** The Host found no project folder yet; the form explains it instead of reporting a hold. */
+export class TeamCreationWorkspaceMissing extends Error {
+  constructor() {
+    super('Project folder does not exist. Create it first.');
+    this.name = 'TeamCreationWorkspaceMissing';
+  }
+}

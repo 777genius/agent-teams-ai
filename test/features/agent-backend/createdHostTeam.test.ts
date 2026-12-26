@@ -6,6 +6,7 @@ import {
   createLaunchedHostTeam,
   prepareCreatedHostTeam,
 } from '../../../src/features/agent-backend/main/application/createdHostTeam';
+import { TeamCreationWorkspaceMissing } from '../../../src/features/agent-backend/contracts/creation';
 import { createdTeamSelectionSignature } from '../../../src/shared/utils/createdTeamReadiness';
 import { ForegroundModelChecks } from '../../../src/features/agent-backend/main/application/ForegroundModelChecks';
 import { CapturedCreationAccounts } from '../../../src/features/agent-backend/main/composition/CapturedCreationAccounts';
@@ -132,6 +133,28 @@ describe('captured Create application boundary', () => {
     // 25 waiting polls cost one full verified read, not 25.
     expect(calls.filter((call) => call === 'status')).toHaveLength(25);
     expect(calls.filter((call) => call !== 'status')).toEqual(['prepare', 'probe.read', 'probe.cancel']);
+  });
+  it('explains a missing project folder instead of reporting a hold', async () => {
+    const target: CapturedTeamCreationPort = {
+      prepare: vi.fn(async (action) => {
+        if (action === 'prepare') throw new TeamCreationWorkspaceMissing();
+        return snapshot(false);
+      }),
+      status: vi.fn(),
+      submit: vi.fn(),
+    };
+    const checked = await prepareCreatedHostTeam({
+      target,
+      contextId: 'local',
+      preparationId: 'TEST-preparation',
+      draft,
+      guard: { isCurrent: () => true },
+      wait: async () => {},
+    });
+    expect(checked).toEqual({
+      ready: false,
+      message: 'Project folder does not exist. Create it first.',
+    });
   });
   it('treats a failed or unknown status as "read in full now", never as an outcome', async () => {
     for (const status of [

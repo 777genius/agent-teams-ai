@@ -185,11 +185,7 @@ export function captureDraftSource(
     const selected = row;
     const effort = teamModelProbeEffort(selected);
     const context = selected.provider === 'claude' ? selected.nativeOptions?.context : undefined;
-    if (
-      validateWorkspace &&
-      (realpathSync(selected.cwd) !== selected.cwd || !statSync(selected.cwd).isDirectory())
-    )
-      throw new TeamLaunchError('invalid', 'creation-workspace');
+    if (validateWorkspace) assertCreationWorkspace(selected.cwd);
     const template = templates.find((candidate) => candidate.provider === selected.provider);
     if (!template) throw new TeamLaunchError('invalid', 'creation-provider-unconfigured');
     const probeRecipe = prepared
@@ -255,6 +251,21 @@ const held = (): never => {
 };
 
 /** Capture actual original slots before a preparation owner schedules its asynchronous callback. */
+/** A missing folder is a typed refusal the form can explain; a changed or foreign one stays fail-closed. */
+function assertCreationWorkspace(path: string): void {
+  let canonical: string;
+  try {
+    canonical = realpathSync(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR')
+      throw new TeamLaunchError('invalid', 'creation-workspace-missing');
+    throw new TeamLaunchError('invalid', 'creation-workspace');
+  }
+  if (canonical !== path || !statSync(path).isDirectory())
+    throw new TeamLaunchError('invalid', 'creation-workspace');
+}
+
 export function captureCreateTeamDraftOriginal(
   profile: TeamHostProfile,
   raw: unknown,
@@ -301,11 +312,7 @@ export function captureCreateTeamDraftOriginal(
       member.role === 'lead'
         ? input.draft.savedSettings.cwd
         : (member.settings.cwd ?? input.draft.savedSettings.cwd);
-    if (
-      validateWorkspace &&
-      (realpathSync(projectPath) !== projectPath || !statSync(projectPath).isDirectory())
-    )
-      throw new TeamLaunchError('invalid', 'creation-workspace');
+    if (validateWorkspace) assertCreationWorkspace(projectPath);
     const original =
       sourceOwner &&
       (sourceOwner.captureRecipeSelection ?? held()).call(sourceOwner, {
