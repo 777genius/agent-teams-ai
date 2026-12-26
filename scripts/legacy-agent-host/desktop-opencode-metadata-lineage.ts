@@ -377,9 +377,18 @@ export function captureDesktopSourceMetadataLineage(options: {
       const birth = result.births.find(value => value.pid === ready.pid); assert.ok(birth);
       live.push({ ...birth });
     } else {
-      assert.ok(before, 'a retired profile needs its previously retained physical lineage');
-      result = { profileHashes: [profileHash], events: subset, births: before.births };
-      assertDesktopMetadataReleasedEvidence({ host, children: [], metadataLineage: before }, result, observed);
+      if (before) {
+        result = { profileHashes: [profileHash], events: subset, births: before.births };
+        assertDesktopMetadataReleasedEvidence({ host, children: [], metadataLineage: before }, result, observed);
+      } else {
+        // Born and closed between two censuses: no physical birth was observed, so the Host journal must show every
+        // exact ready closed once (lifecycle) and none of those PIDs may still exist.
+        const closed = lifecycle(subset, [profileHash], host.pid);
+        assert.equal(closed.active.size, 0, 'an unobserved retired profile closed every metadata owner');
+        for (const pid of closed.originals.keys())
+          assert.equal(observed.some(row => row.pid === pid), false, 'every unobserved retired metadata PID is absent');
+        result = { profileHashes: [profileHash], events: subset, births: [] };
+      }
     }
     partitions.push(result);
   }
