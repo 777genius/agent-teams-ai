@@ -3,7 +3,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { TeamTaskAttachmentStore } from '@main/services/team/TeamTaskAttachmentStore';
-import { getAppDataPath, getTeamsBasePath, setAppDataBasePath, setClaudeBasePathOverride } from '@main/utils/pathDecoder';
+import {
+  getAppDataPath,
+  getTeamsBasePath,
+  setAppDataBasePath,
+  setClaudeBasePathOverride,
+} from '@main/utils/pathDecoder';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('TeamTaskAttachmentStore historical paths', () => {
@@ -34,7 +39,14 @@ describe('TeamTaskAttachmentStore historical paths', () => {
           const filename = `image-${index}.png`;
           const data = Buffer.from(`image payload ${index}`);
           if (layout === 'app data') {
-            return store.saveAttachment(previousTeam, taskId, id, filename, 'image/png', data.toString('base64'));
+            return store.saveAttachment(
+              previousTeam,
+              taskId,
+              id,
+              filename,
+              'image/png',
+              data.toString('base64')
+            );
           }
 
           const directory = path.join(getTeamsBasePath(), previousTeam, 'task-attachments', taskId);
@@ -58,9 +70,9 @@ describe('TeamTaskAttachmentStore historical paths', () => {
     await store.saveAttachment(projectTeam, taskId, 'image', 'image.png', 'image/png', payload);
     const lookup = vi.fn(async () => undefined);
 
-    await expect(store.getAttachment(projectTeam, taskId, 'image', 'image/png', lookup)).resolves.toBe(
-      payload
-    );
+    await expect(
+      store.getAttachment(projectTeam, taskId, 'image', 'image/png', lookup)
+    ).resolves.toBe(payload);
     expect(lookup).not.toHaveBeenCalled();
   });
 
@@ -69,12 +81,32 @@ describe('TeamTaskAttachmentStore historical paths', () => {
     await fs.mkdir(path.dirname(outside), { recursive: true });
     await fs.writeFile(outside, 'outside store');
     const payload = Buffer.from('unrelated content').toString('base64');
-    const otherTask = await store.saveAttachment(previousTeam, 'other-task', 'image', 'image.png', 'image/png', payload);
-    const otherImage = await store.saveAttachment(previousTeam, taskId, 'other-image', 'image.png', 'image/png', payload);
+    const otherTask = await store.saveAttachment(
+      previousTeam,
+      'other-task',
+      'image',
+      'image.png',
+      'image/png',
+      payload
+    );
+    const otherImage = await store.saveAttachment(
+      previousTeam,
+      taskId,
+      'other-image',
+      'image.png',
+      'image/png',
+      payload
+    );
 
     for (const candidate of [outside, otherTask.filePath, otherImage.filePath]) {
       await expect(
-        store.getAttachment(projectTeam, taskId, 'image', 'image/png', async () => candidate ?? undefined)
+        store.getAttachment(
+          projectTeam,
+          taskId,
+          'image',
+          'image/png',
+          async () => candidate ?? undefined
+        )
       ).resolves.toBeNull();
     }
   });
@@ -97,22 +129,25 @@ describe('TeamTaskAttachmentStore historical paths', () => {
       candidate: (root: string) =>
         `${root}${path.sep}..${path.sep}task-attachments${path.sep}migrated-task${path.sep}image--outside.png`,
     },
-  ])('rejects parent-relative historical paths that escape the $layout store root', async ({ root, candidate }) => {
-    const storeRoot = root();
-    const historicalPath = candidate(storeRoot);
+  ])(
+    'rejects parent-relative historical paths that escape the $layout store root',
+    async ({ root, candidate }) => {
+      const storeRoot = root();
+      const historicalPath = candidate(storeRoot);
 
-    // The store root must exist so realpath(root) does not throw ENOENT, which
-    // would yield null for the wrong reason and mask a containment regression.
-    await fs.mkdir(storeRoot, { recursive: true });
+      // The store root must exist so realpath(root) does not throw ENOENT, which
+      // would yield null for the wrong reason and mask a containment regression.
+      await fs.mkdir(storeRoot, { recursive: true });
 
-    // Materialize the real escape target the `..` traversal resolves to, so a
-    // vulnerable implementation would actually return its contents.
-    const resolved = path.normalize(historicalPath);
-    await fs.mkdir(path.dirname(resolved), { recursive: true });
-    await fs.writeFile(resolved, 'outside store');
+      // Materialize the real escape target the `..` traversal resolves to, so a
+      // vulnerable implementation would actually return its contents.
+      const resolved = path.normalize(historicalPath);
+      await fs.mkdir(path.dirname(resolved), { recursive: true });
+      await fs.writeFile(resolved, 'outside store');
 
-    await expect(
-      store.getAttachment(projectTeam, taskId, 'image', 'image/png', async () => historicalPath)
-    ).resolves.toBeNull();
-  });
+      await expect(
+        store.getAttachment(projectTeam, taskId, 'image', 'image/png', async () => historicalPath)
+      ).resolves.toBeNull();
+    }
+  );
 });

@@ -169,7 +169,12 @@ export class TeamTaskAttachmentStore {
     getHistoricalPath?: () => Promise<string | undefined>
   ): Promise<string | null> {
     try {
-      const currentPath = await this.findAttachmentFilePath(teamName, taskId, attachmentId, mimeType);
+      const currentPath = await this.findAttachmentFilePath(
+        teamName,
+        taskId,
+        attachmentId,
+        mimeType
+      );
       const filePath =
         currentPath ??
         (getHistoricalPath &&
