@@ -81,7 +81,12 @@ export async function runDesktopCodexLoginUiProof(
       // TEST-only evidence for an intermittent timeout: what the Codex settings dialog showed (no login data exists yet).
       result.dialogFacts = await cdp.evaluate(`(()=>{const d=[...document.querySelectorAll('[role="dialog"]')];
         return {dialogs:d.length,buttons:[...document.querySelectorAll('[role="dialog"] button')].slice(0,24).map(b=>({text:b.textContent.trim().slice(0,60),disabled:b.disabled})),
-        text:d.map(e=>e.innerText.slice(0,300)).slice(0,2)}})()`).catch(() => null);
+        text:d.map(e=>e.innerText.slice(0,300)).slice(0,2),
+        // Tells a slow lazy dialog chunk (requested, no/late response) from a lost click (never requested).
+        manage:(b=>b?{disabled:b.disabled,connected:b.isConnected}:null)(document.querySelector('[data-testid="runtime-manage-codex"]')),
+        nowMs:Math.round(performance.now()),
+        dialogModules:performance.getEntriesByType('resource').filter(e=>/ProviderRuntimeSettings|RuntimeProviderManagement/.test(e.name)).slice(0,12)
+          .map(e=>({name:e.name.split('/').slice(-2).join('/').slice(0,90),startMs:Math.round(e.startTime),durationMs:Math.round(e.duration),status:e.responseStatus}))}})()`).catch(() => null);
       throw error;
     }
     // Private read remains in this process; neither URLs nor codes enter the receipt/logs.
