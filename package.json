@@ -78,7 +78,7 @@
     "typecheck:legacy": "node ./node_modules/typescript/bin/tsc --noEmit",
     "typecheck:workspace": "pnpm typecheck && pnpm typecheck:legacy-host-scripts && pnpm --filter @agent-teams/legacy-agent-host typecheck:test && pnpm --filter agent-teams-mcp typecheck && pnpm --filter agent-teams-mcp typecheck:test",
     "lint": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js src/ --cache --cache-location .eslintcache --cache-strategy content",
-    "lint:ci:files": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js --cache --cache-strategy content",
+    "lint:ci:files": "node --max-old-space-size=12288 node_modules/eslint/bin/eslint.js --cache --cache-strategy content",
     "lint:fast": "eslint --config eslint.fast.config.js --cache --cache-location .eslintcache-fast --cache-strategy content src/",
     "lint:fast:files": "eslint --config eslint.fast.config.js --cache --cache-location .eslintcache-fast --cache-strategy content",
     "lint:mcp": "pnpm --filter agent-teams-mcp lint",
