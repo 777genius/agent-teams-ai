@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import robotLeadLounge from "~/assets/images/footer/robot-lead-lounge-v1.webp";
+import { guidePages } from "~/data/guidePages";
 import { buildDocsHref } from "~/utils/docsUrl";
 
 const { t, locale } = useI18n();
@@ -30,6 +31,11 @@ const docsHref = computed(() => buildDocsHref({
         draggable="false"
       >
     </div>
+    <v-container class="app-footer__guides">
+      <nav aria-label="Guides" lang="en" dir="ltr">
+        <NuxtLink v-for="page in guidePages" :key="page.path" class="app-footer__link" :to="page.path">{{ page.label }}</NuxtLink>
+      </nav>
+    </v-container>
     <v-container class="app-footer__inner">
       <span class="app-footer__copy"
         >{{ t('footer.copyright', { year }) }} · {{ t('footer.tagline') }}</span
@@ -97,6 +103,16 @@ const docsHref = computed(() => buildDocsHref({
   left: -18px;
   transform: rotate(-2deg);
   transform-origin: 72% 74%;
+}
+
+.app-footer__guides {
+  padding-block: 0;
+}
+
+.app-footer__guides nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
 }
 
 .app-footer__inner {
@@ -168,6 +184,10 @@ const docsHref = computed(() => buildDocsHref({
 @media (max-width: 600px) {
   .app-footer__robot-stage {
     display: none;
+  }
+
+  .app-footer__guides nav {
+    justify-content: center;
   }
 
   .app-footer__inner {

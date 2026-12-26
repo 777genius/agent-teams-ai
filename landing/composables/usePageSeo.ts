@@ -15,6 +15,10 @@ type PageSeoOptions = {
   type?: 'website' | 'article';
   robots?: string;
   image?: PageSeoImage;
+  /** The page exists only in English: title and description are literal copy, no hreflang. */
+  englishOnly?: boolean;
+  /** Questions shown on the page, published as FAQPage. The home page uses its own content. */
+  faq?: { question: string; answer: string }[];
 };
 
 export const usePageSeo = (
@@ -29,8 +33,10 @@ export const usePageSeo = (
   const siteName = 'Agent Teams';
   const switchLocale = useSwitchLocalePath();
 
-  const title = computed(() => t(titleKey));
-  const description = computed(() => t(descriptionKey));
+  const title = computed(() => (options.englishOnly ? titleKey : t(titleKey)));
+  const description = computed(() =>
+    options.englishOnly ? descriptionKey : t(descriptionKey),
+  );
 
   // Static routes and the sitemap use slashless page URLs. Keep the same
   // canonical after client hydration when a visitor opens a trailing-slash URL.
@@ -87,8 +93,11 @@ export const usePageSeo = (
   });
 
   useHead(() => {
-    const currentLocale = getLocaleMeta(locale.value as LocaleCode);
-    const links: { rel: string; hreflang?: string; href: string }[] = supportedLocales.map(
+    const currentLocale = getLocaleMeta(
+      options.englishOnly ? defaultLocale : (locale.value as LocaleCode),
+    );
+    const pageLocales = options.englishOnly ? [] : supportedLocales;
+    const links: { rel: string; hreflang?: string; href: string }[] = pageLocales.map(
       (locale) => {
         const path = switchLocale(locale.code) || canonicalPath.value;
         return {
@@ -99,12 +108,14 @@ export const usePageSeo = (
       },
     );
 
-    const defaultPath = switchLocale(defaultLocale) || canonicalPath.value;
-    links.push({ rel: 'alternate', hreflang: 'x-default', href: toSiteUrl(defaultPath) });
+    if (!options.englishOnly) {
+      const defaultPath = switchLocale(defaultLocale) || canonicalPath.value;
+      links.push({ rel: 'alternate', hreflang: 'x-default', href: toSiteUrl(defaultPath) });
+    }
     links.push({ rel: 'canonical', href: canonicalUrl.value });
 
     const ogLocale = currentLocale.iso.replace('-', '_');
-    const ogAlternateLocales = supportedLocales
+    const ogAlternateLocales = pageLocales
       .filter((locale) => locale.iso !== currentLocale.iso)
       .map((locale) => locale.iso.replace('-', '_'));
 
@@ -186,26 +197,24 @@ export const usePageSeo = (
     }
 
     // FAQ rich snippets - Google показывает их прямо в выдаче
-    if (isHome) {
-      const content = getContent(locale.value as LocaleCode);
-      if (content.faq?.length) {
-        jsonLd.push({
-          '@context': 'https://schema.org',
-          '@type': 'FAQPage',
-          '@id': `${canonicalUrl.value}#faq`,
-          inLanguage: currentLocale.iso,
-          isPartOf: { '@id': webpageId },
-          mainEntity: content.faq.map((item) => ({
-            '@type': 'Question',
-            name: item.question,
-            acceptedAnswer: {
-              '@type': 'Answer',
-              // HTML-теги из ответа убираем для JSON-LD
-              text: item.answer.replace(/<[^>]*>/g, ''),
-            },
-          })),
-        });
-      }
+    const faq = isHome ? getContent(locale.value as LocaleCode).faq : options.faq;
+    if (faq?.length) {
+      jsonLd.push({
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        '@id': `${canonicalUrl.value}#faq`,
+        inLanguage: currentLocale.iso,
+        isPartOf: { '@id': webpageId },
+        mainEntity: faq.map((item) => ({
+          '@type': 'Question',
+          name: item.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            // HTML-теги из ответа убираем для JSON-LD
+            text: item.answer.replace(/<[^>]*>/g, ''),
+          },
+        })),
+      });
     }
 
     return {
@@ -228,7 +237,7 @@ export const usePageSeo = (
         },
         { property: 'og:locale', content: ogLocale },
         ...ogAlternateLocales.map((content) => ({ property: 'og:locale:alternate', content })),
-        { name: 'keywords', content: t('meta.keywords') },
+        ...(options.englishOnly ? [] : [{ name: 'keywords', content: t('meta.keywords') }]),
       ],
       script: jsonLd.map((item) => ({
         type: 'application/ld+json',

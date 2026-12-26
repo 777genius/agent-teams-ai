@@ -1,3 +1,4 @@
+import { guidePages } from "~/data/guidePages";
 import { defaultLocale, getLocalizedPagePath, sitemapPages, supportedLocales } from "~/data/i18n";
 import { normalizeDocsSiteUrl } from "~/utils/docsUrl";
 
@@ -26,6 +27,10 @@ export default defineEventHandler((event) => {
     )
     .join("\n");
 
+  const guides = guidePages
+    .map((page) => `- ${page.label}: ${toSiteUrl(page.path)} - ${page.summary}`)
+    .join("\n");
+
   return `# Agent Teams
 
 > Agent Teams is a free, open-source desktop app for leading teams of AI agents. Set a goal, organize agents into teams, and give each teammate a role. Tell leads which teams should coordinate and when to contact you. Teams can exchange requests and results directly. Ask your lead to bring you the outcome, blockers it cannot resolve, and decisions that need your input.
@@ -48,6 +53,10 @@ export default defineEventHandler((event) => {
 - GitHub repository: ${githubUrl}
 - Releases: ${releasesUrl}
 - Sitemap: ${toSiteUrl("/sitemap.xml")}
+
+## Guides (English)
+
+${guides}
 
 ## Localized landing pages
 
