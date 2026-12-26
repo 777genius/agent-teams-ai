@@ -20,6 +20,8 @@ const docsUrl = (
   process.env.NUXT_PUBLIC_DOCS_SITE_URL ||
   `${landingUrl}/docs/`
 ).replace(/\/?$/, "/");
+const canonicalLandingUrl = (process.env.NUXT_PUBLIC_CANONICAL_SITE_URL || landingUrl).replace(/\/+$/, "");
+const canonicalDocsUrl = (process.env.CANONICAL_DOCS_SITE_URL || docsUrl).replace(/\/?$/, "/");
 const appBase = `/${(process.env.NUXT_APP_BASE_URL || "").replace(/^\/+|\/+$/g, "")}/`.replace(/\/+/g, "/");
 const docsBase = `/${(process.env.VITEPRESS_BASE || `${appBase}docs/`).replace(/^\/+|\/+$/g, "")}/`.replace(/\/+/g, "/");
 
@@ -106,6 +108,11 @@ for (const locale of supportedLocales) {
     assert.equal(typeof title, "string", `${name}: missing localized title copy`);
     assert.equal(typeof description, "string", `${name}: missing localized description copy`);
     verifySocial(html, name, title, description, locale.iso.replaceAll("-", "_"));
+    assert.equal(
+      attr(tags(html, "link").find((tag) => attr(tag, "rel") === "canonical") ?? "", "href"),
+      `${canonicalLandingUrl}${route}`,
+      `${name}: wrong canonical`
+    );
     if (locale.code !== defaultLocale) {
       assert.notEqual(description, english.meta[`${key}Description`], `${name}: default English description`);
     }
@@ -149,7 +156,7 @@ for (const source of sourcePaths) {
   const file = join(docsDir, name);
   assert(existsSync(file), `Missing generated VitePress page: ${name}`);
   generatedPages.add(name);
-  const expected = new URL(docsRouteFromHtml(name), docsUrl).href;
+  const expected = new URL(docsRouteFromHtml(name), canonicalDocsUrl).href;
   const html = read(file).split("</head>")[0];
   const locale = docsLanguages[name.split("/")[0]] ? name.split("/")[0] : "en";
   const [language, ogLocale] = docsLanguages[locale];
