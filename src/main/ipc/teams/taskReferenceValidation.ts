@@ -1,5 +1,7 @@
 import { validateTaskId, validateTeamName } from '../guards';
 
+import type { TeamDataService } from '../../services/team/TeamDataService';
+import type { TeamTaskAttachmentStore } from '../../services/team/TeamTaskAttachmentStore';
 import type { TaskRef } from '@shared/types';
 
 export function validateTaskRefs(
@@ -40,4 +42,22 @@ export function validateTaskRefs(
   }
 
   return { valid: true, value: taskRefs };
+}
+
+/** Reads one stored task attachment; its saved file path is looked up lazily from the task. */
+export function createTaskAttachmentReader(
+  store: TeamTaskAttachmentStore,
+  getTeamData: () => Pick<TeamDataService, 'getTask'>
+) {
+  return (teamName: string, taskId: string, attachmentId: string, mimeType: string) =>
+    store.getAttachment(
+      teamName,
+      taskId,
+      attachmentId,
+      mimeType,
+      async () =>
+        (await getTeamData().getTask(teamName, taskId))?.attachments?.find(
+          (attachment) => attachment.id === attachmentId
+        )?.filePath ?? undefined
+    );
 }
