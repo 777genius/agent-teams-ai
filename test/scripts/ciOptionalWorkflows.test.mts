@@ -361,7 +361,7 @@ test('Stage 1 Desktop canary is one existing leg with the same selection and ste
     'canary must keep the original selection, runner and timeout');
   assert.match(canary, /^ {4}name: Stage 1 source Desktop \(mixed Create and Launch with OpenCode V2\)$/m);
   assert.deepEqual(legs(canary), ['mixed Create and Launch with OpenCode V2']);
-  assert.equal(legs(desktop).length, 16);
+  assert.equal(legs(desktop).length, 15);
   assert.ok(!legs(desktop).includes('mixed Create and Launch with OpenCode V2'), 'no duplicate leg');
   assert.match(desktop, /^ {4}env: &stage1_desktop_env$/m);
   assert.match(desktop, /^ {4}steps: &stage1_desktop_steps$/m);
