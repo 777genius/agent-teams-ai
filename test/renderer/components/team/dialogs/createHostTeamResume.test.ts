@@ -349,10 +349,11 @@ describe('Host team Resume source', () => {
     vi.stubGlobal('crypto', webcrypto);
     const f = fixture();
     const source = await f.controller.read();
+    f.fault.refuseMember = f.ledger.preparations[0]?.members[0]?.memberId ?? source.members[0].memberId;
+    await f.controller.submit(source).catch(() => undefined);
     // The Host keeps the closed map; resubmitting its resumeId would return it unchanged.
-    await f.controller.submit(source);
+    f.fault.refuseMember = '';
     const closed = f.ledger.preparations[0];
-    f.ledger.restorations.length = 0;
     for (const member of closed.members) Object.assign(member, { requested: true, refused: 'hold' });
     const result = await f.controller.submit(await f.controller.read());
     expect(f.ledger.preparations).toHaveLength(2);
