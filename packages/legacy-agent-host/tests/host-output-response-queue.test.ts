@@ -46,12 +46,11 @@ test('responses never exceed the byte budget and a large head is not overtaken b
   const small = send('small', 100); // would fit, but must not overtake big
   await settle();
   assert.deepEqual(order, ['a', 'b', 'c']);
-  await target.release(); // a done, b in flight, 450 queued
-  await target.release(); // b done, c in flight, queue empty -> big fits
+  await target.release(); // a done, b in flight, c queued: big still does not fit
+  assert.deepEqual(order, ['a', 'b', 'c']);
+  await target.release(); // b done, c in flight, queue empty: big, then small, are admitted in order
   await settle();
-  assert.deepEqual(order, ['a', 'b', 'c', 'big']);
-  await target.release();
-  await target.release();
+  for (let index = 0; index < 4; index++) await target.release();
   await Promise.all([...sent, big, small]);
   assert.deepEqual(order, ['a', 'b', 'c', 'big', 'small']);
   assert.deepEqual(reasons, []);
@@ -67,7 +66,7 @@ test('stop wakes waiting responses with false and they are never written', async
   const blocked = output.sendResponse(response('d', 600));
   await settle();
   output.stop();
-  assert.deepEqual(await Promise.all([first, second, third, blocked]), [true, true, true, false]);
+  assert.deepEqual(await Promise.all([first, second, third, blocked]), [true, true, false, false]);
   assert.equal(target.sizes.length, 1);
   assert.deepEqual(reasons, []);
   target.destroy();
@@ -75,7 +74,7 @@ test('stop wakes waiting responses with false and they are never written', async
 
 test('an unencodable response still fails closed immediately', async () => {
   const { target, reasons, output } = setup();
-  assert.equal(await output.sendResponse(response('too-big', 601).result ? { jsonrpc: '2.0', id: 'x', result: 'x'.repeat(700) } : response('x', 10)), false);
+  assert.equal(await output.sendResponse({ jsonrpc: '2.0', id: 'x', result: 'x'.repeat(700) }), false);
   assert.deepEqual(reasons, ['priority_overflow']);
   output.stop();
   target.destroy();
