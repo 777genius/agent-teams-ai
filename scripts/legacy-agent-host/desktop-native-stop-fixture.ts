@@ -607,6 +607,12 @@ async function metadataOnlyRuntimeDigest(root: string): Promise<string> {
   const directory = join(root, 'hoststore/management-commands');
   const names = (await readdir(directory)).filter(name => /^[a-f0-9]{64}\.json$/.test(name));
   assert.ok(names.length <= 128);
+  // A catalog/preflight probe finishes its native close shortly after its read returns (still running
+  // at a one-shot read on a loaded runner, run34); wait a bounded moment before asserting.
+  const holding = async () => (await Promise.all(names.map(async name =>
+    object(JSON.parse(await readFile(join(directory, name), 'utf8'))).resourceHeld === true))).some(Boolean);
+  for (let waited = 0; waited < 60_000 && await holding(); waited += 250)
+    await new Promise<void>(done => setTimeout(done, 250));
   for (const name of names) {
     const receipt = object(JSON.parse(await readFile(join(directory, name), 'utf8')));
     assert.equal(receipt.resourceHeld, false, 'no probe, verification or credential child remains held');
