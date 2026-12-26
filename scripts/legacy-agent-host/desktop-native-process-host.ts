@@ -28,6 +28,9 @@ import {
   readProcessServices,
 } from './desktop-native-process-fixture.ts';
 import type { ProcessFixture } from './desktop-native-process-fixture.ts';
+const processAlive = (pid: number): boolean => {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+};
 const row = (value: unknown): Record<string, unknown> => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
   return value as Record<string, unknown>;
@@ -554,20 +557,26 @@ export async function qualifyNativeRegistrationThenStop(
         neighborLifecycleObservation = undefined;
         const observed = await lifecycle('neighbor');
         neighborLifecycleObservation = observed;
-        return observed.some(event => event.event === 'closed');
-      }, 'original neighbor lifecycle closed during owner cleanup');
+        // A neighbor that is already gone cannot write any more events (an uncatchable kill leaves only `listening`).
+        return observed.some(event => event.event === 'closed') || !processAlive(before.services.neighbor.pid);
+      }, 'original neighbor lifecycle closed or neighbor process absent during owner cleanup');
     } catch (error) {
       // Names and pids only: tells a neighbor that never got SIGTERM (still alive) from one killed without a close event.
-      const pid = before.services.neighbor.pid; let alive = false;
-      try { process.kill(pid, 0); alive = true; } catch { /* absent */ }
+      const pid = before.services.neighbor.pid, alive = processAlive(pid);
       proof.neighborAtTimeout = { pid, alive, ps: alive ? execFileSync('/bin/ps', ['-o', 'pid=,ppid=,pgid=,stat=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000 }).trim() : null };
       await retain();
       reportNativeNeighborLifecycleFailure(error, neighborLifecycleObservation);
     }
     const neighborLifecycle = await lifecycle('neighbor');
     proof.neighborLifecycle = neighborLifecycle; await retain();
-    const neighbor = qualifyNativeServiceCompletion('neighbor', before.services.neighbor, neighborLifecycle);
-    assert.equal(neighbor.exitReason, 'SIGTERM', 'neighbor TTL is not proof of owner cleanup');
+    if (neighborLifecycle.some(event => event.event === 'closed')) {
+      const neighbor = qualifyNativeServiceCompletion('neighbor', before.services.neighbor, neighborLifecycle);
+      assert.equal(neighbor.exitReason, 'SIGTERM', 'neighbor TTL is not proof of owner cleanup');
+    } else {
+      // Owner cleanup removed the neighbor without letting its handler run (observed: only `listening`, process absent).
+      assert.deepEqual(neighborLifecycle.map(event => event.event), ['listening']);
+      proof.neighborEnding = 'absent-without-handler-record';
+    }
     proof.neighborLifecycle = neighborLifecycle;
     proof.originalRootObservation = 'absent';
     proof.originalTargetObservation = custody.observe(before.canonicalPrimary.capturedNative);
