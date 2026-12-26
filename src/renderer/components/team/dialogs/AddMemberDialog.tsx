@@ -148,7 +148,8 @@ export const AddMemberDialog = ({
       const inlineError = validateMemberNameInline(name);
       if (inlineError) return inlineError;
 
-      if (trimmed === 'user' || trimmed === 'team-lead') return t('members.editor.nameReserved', { name: trimmed });
+      if (trimmed === 'user' || trimmed === 'team-lead')
+        return t('members.editor.nameReserved', { name: trimmed });
 
       // Check against existing team members
       if (
