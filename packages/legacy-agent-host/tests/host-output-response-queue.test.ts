@@ -79,3 +79,17 @@ test('an unencodable response still fails closed immediately', async () => {
   output.stop();
   target.destroy();
 });
+
+test('a response larger than the whole priority budget fails closed instead of waiting forever', async () => {
+  const target = new GateWritable();
+  const reasons: HostCloseReason[] = [];
+  const output = new HostOutput(
+    target,
+    { ...DEFAULT_HOST_LIMITS, maxPriorityBytes: 500, maxFrameBytes: 600 },
+    (reason) => reasons.push(reason)
+  );
+  assert.equal(await output.sendResponse(response('big', 550)), false);
+  assert.deepEqual(reasons, ['priority_overflow']);
+  output.stop();
+  target.destroy();
+});

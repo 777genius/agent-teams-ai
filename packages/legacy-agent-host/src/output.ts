@@ -64,7 +64,8 @@ export class HostOutput {
    */
   async sendResponse(message: RpcResponse, maxFrameBytes = this.limits.maxFrameBytes): Promise<boolean> {
     const frame = this.encode(message, maxFrameBytes);
-    if (!frame) {
+    if (!frame || frame.length > this.limits.maxPriorityBytes) {
+      // A frame above the whole budget could never be admitted: fail closed instead of waiting forever.
       this.failPriority(frame);
       return false;
     }
