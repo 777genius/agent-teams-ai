@@ -1869,7 +1869,9 @@
       "memberHold": "{{member}} did not start: the team is busy with another operation. Wait a moment and launch again.",
       "memberConflict": "{{member}} did not start: its saved state changed in the meantime. Launch again.",
       "memberRefused": "{{member}} did not start: the team service refused to restore it. Launch again.",
-      "memberTimeout": "{{member}} did not start: the team service did not answer in time. Launch again to check the team."
+      "memberTimeout": "{{member}} did not start: the team service did not answer in time. Launch again to check the team.",
+      "interrupted": "The previous launch was interrupted and the team has not been released yet. Nothing was started. Stop the team, then launch again.",
+      "refused": "The previous conversation could not be restored. Launch again to start the team without it."
     }
   },
   "teamImport": {

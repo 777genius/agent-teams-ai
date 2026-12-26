@@ -51,11 +51,10 @@ export function projectHostProvisioningProgress(
     );
   const leadId = view.members.find((member) => member.role === 'lead')?.memberId;
   // A usable lead makes the launch finished with teammate errors, not a failed team.
-  const readyWithFailures =
-    failed.length > 0 &&
-    !pending &&
-    !unknown &&
-    members.some((member) => member.memberId === leadId && member.usable && member.nativeReady);
+  const leadUsable = members.some(
+    (member) => member.memberId === leadId && member.usable && member.nativeReady
+  );
+  const readyWithFailures = failed.length > 0 && !pending && !unknown && leadUsable;
   const ready = launch.status === 'ready' && allReady;
   if (launch.status === 'ready' && !allReady) throw new Error('Invalid Host aggregate readiness');
   // One unobservable member never hides the progress of the members that are still starting.
@@ -63,9 +62,10 @@ export function projectHostProvisioningProgress(
     unknown && !pending
       ? 'disconnected'
       : // Nobody is starting any more once some members were stopped and the rest settled.
-        stopped || partialStop
+        // A team whose lead works is still running, whoever else was stopped.
+        stopped || (partialStop && !leadUsable)
         ? 'disconnected'
-        : readyWithFailures
+        : readyWithFailures || partialStop
           ? 'ready'
           : failed.length && !pending
             ? 'failed'
@@ -132,7 +132,7 @@ export function projectHostProvisioningProgress(
     configReady: true,
     launchDiagnostics: diagnostics,
     ...(state === 'failed' ? { error: message, messageSeverity: 'error' as const } : {}),
-    ...(unknown || human || partialFailure || partialStop || readyWithFailures
+    ...(unknown || human || partialFailure || (partialStop && !leadUsable) || readyWithFailures
       ? { messageSeverity: 'warning' as const }
       : {}),
     ...(partialFailure || readyWithFailures

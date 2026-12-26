@@ -1651,7 +1651,9 @@
       "memberHold": "{{member}} 未启动：团队正忙于其他操作。请稍候再重新启动。",
       "memberConflict": "{{member}} 未启动：其保存的状态在此期间已更改。请重新启动。",
       "memberRefused": "{{member}} 未启动：团队服务拒绝恢复。请重新启动。",
-      "memberTimeout": "{{member}} 未启动：团队服务未及时响应。请重新启动以检查团队。"
+      "memberTimeout": "{{member}} 未启动：团队服务未及时响应。请重新启动以检查团队。",
+      "interrupted": "上次启动被中断，团队尚未释放。未启动任何内容。请停止团队，然后重新启动。",
+      "refused": "无法恢复之前的对话。请重新启动，以不带该对话的方式启动团队。"
     }
   },
   "teamImport": {

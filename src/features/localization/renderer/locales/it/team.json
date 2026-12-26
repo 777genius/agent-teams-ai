@@ -1651,7 +1651,9 @@
       "memberHold": "{{member}} non è stato avviato: il team è occupato con un'altra operazione. Attendi un momento e avvia di nuovo.",
       "memberConflict": "{{member}} non è stato avviato: nel frattempo lo stato salvato è cambiato. Avvia di nuovo.",
       "memberRefused": "{{member}} non è stato avviato: il servizio del team ha rifiutato il ripristino. Avvia di nuovo.",
-      "memberTimeout": "{{member}} non è stato avviato: il servizio del team non ha risposto in tempo. Avvia di nuovo per controllare il team."
+      "memberTimeout": "{{member}} non è stato avviato: il servizio del team non ha risposto in tempo. Avvia di nuovo per controllare il team.",
+      "interrupted": "L'avvio precedente è stato interrotto e il team non è ancora stato rilasciato. Non è stato avviato nulla. Arresta il team e avvia di nuovo.",
+      "refused": "Impossibile ripristinare la conversazione precedente. Avvia di nuovo per iniziare senza."
     }
   },
   "teamImport": {

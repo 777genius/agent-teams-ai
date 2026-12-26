@@ -1651,7 +1651,9 @@
       "memberHold": "{{member}} – nie uruchomiono: zespół jest zajęty inną operacją. Poczekaj chwilę i uruchom ponownie.",
       "memberConflict": "{{member}} – nie uruchomiono: zapisany stan w międzyczasie się zmienił. Uruchom ponownie.",
       "memberRefused": "{{member}} – nie uruchomiono: usługa zespołu odmówiła przywrócenia. Uruchom ponownie.",
-      "memberTimeout": "{{member}} – nie uruchomiono: usługa zespołu nie odpowiedziała na czas. Uruchom ponownie, aby sprawdzić zespół."
+      "memberTimeout": "{{member}} – nie uruchomiono: usługa zespołu nie odpowiedziała na czas. Uruchom ponownie, aby sprawdzić zespół.",
+      "interrupted": "Poprzednie uruchomienie zostało przerwane, a zespół nie został jeszcze zwolniony. Niczego nie uruchomiono. Zatrzymaj zespół i uruchom ponownie.",
+      "refused": "Nie udało się przywrócić poprzedniej rozmowy. Uruchom ponownie, aby zacząć bez niej."
     }
   },
   "teamImport": {

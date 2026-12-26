@@ -1651,7 +1651,9 @@
       "memberHold": "{{member}} is niet gestart: het team is bezig met een andere bewerking. Wacht even en start opnieuw.",
       "memberConflict": "{{member}} is niet gestart: de opgeslagen status is intussen gewijzigd. Start opnieuw.",
       "memberRefused": "{{member}} is niet gestart: de teamservice weigerde het herstel. Start opnieuw.",
-      "memberTimeout": "{{member}} is niet gestart: de teamservice reageerde niet op tijd. Start opnieuw om het team te controleren."
+      "memberTimeout": "{{member}} is niet gestart: de teamservice reageerde niet op tijd. Start opnieuw om het team te controleren.",
+      "interrupted": "De vorige start is onderbroken en het team is nog niet vrijgegeven. Er is niets gestart. Stop het team en start opnieuw.",
+      "refused": "Het vorige gesprek kon niet worden hersteld. Start opnieuw om het team zonder dat gesprek te starten."
     }
   },
   "teamImport": {

@@ -1860,7 +1860,9 @@
       "memberHold": "{{member}} 未啟動：團隊正忙於其他操作。請稍候再重新啟動。",
       "memberConflict": "{{member}} 未啟動：其儲存的狀態在此期間已變更。請重新啟動。",
       "memberRefused": "{{member}} 未啟動：團隊服務拒絕還原。請重新啟動。",
-      "memberTimeout": "{{member}} 未啟動：團隊服務未及時回應。請重新啟動以檢查團隊。"
+      "memberTimeout": "{{member}} 未啟動：團隊服務未及時回應。請重新啟動以檢查團隊。",
+      "interrupted": "上次啟動被中斷，團隊尚未釋放。未啟動任何項目。請停止團隊，然後重新啟動。",
+      "refused": "無法還原先前的對話。請重新啟動，以不帶該對話的方式啟動團隊。"
     }
   },
   "teamImport": {

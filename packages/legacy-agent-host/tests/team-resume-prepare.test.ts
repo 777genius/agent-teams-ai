@@ -254,27 +254,6 @@ test('known preselection refusal persists only with no-allocation proof; uncerta
   assert.equal(selected.cold().readRestorations().preparations[0]!.members[0]!.refused, undefined);
 });
 
-test('an explicit Stop refuses only the member restores never requested, so a new Resume or launch is admitted', () => {
-  const f = fixture();
-  f.owner.prepareResume(f.request, () => {});
-  const [first, second] = f.request.members;
-  f.owner.requestResumeMember(f.request.resumeId, first!);
-  // A request already sent keeps its unknown outcome; another generation is not this Stop's source.
-  f.owner.refuseUnrequestedResumeMember(first!.memberId, 'TEST-source');
-  f.owner.refuseUnrequestedResumeMember(second!.memberId, 'TEST-other');
-  assert.deepEqual(
-    f.cold().readRestorations().preparations[0]!.members.map((row) => row.refused),
-    [undefined, undefined]
-  );
-  f.owner.refuseUnrequestedResumeMember(second!.memberId, 'TEST-source');
-  assert.deepEqual(
-    f.cold().readRestorations().preparations[0]!.members.map((row) => row.refused),
-    [undefined, 'conflict']
-  );
-  // The late restore of a cancelled resume cannot bring the member back.
-  assert.throws(() => f.owner.requestResumeMember(f.request.resumeId, second!), code('hold'));
-});
-
 test('composition records normalized refusal only after released-source proof and no selected native intent', async () => {
   const { settleLaunchResumeRefusal } = await import('../dist/composition/prepareLaunchResume.js');
   const { RuntimeOwnerError } = await import('../dist/runtime/contracts.js');

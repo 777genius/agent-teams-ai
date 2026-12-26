@@ -1651,7 +1651,9 @@
       "memberHold": "{{member}} n’a pas démarré : l’équipe est occupée par une autre opération. Patientez un instant, puis relancez.",
       "memberConflict": "{{member}} n’a pas démarré : son état enregistré a changé entre-temps. Relancez.",
       "memberRefused": "{{member}} n’a pas démarré : le service d’équipe a refusé la restauration. Relancez.",
-      "memberTimeout": "{{member}} n’a pas démarré : le service d’équipe n’a pas répondu à temps. Relancez pour vérifier l’équipe."
+      "memberTimeout": "{{member}} n’a pas démarré : le service d’équipe n’a pas répondu à temps. Relancez pour vérifier l’équipe.",
+      "interrupted": "Le lancement précédent a été interrompu et l’équipe n’est pas encore libérée. Rien n’a été lancé. Arrêtez l’équipe, puis relancez.",
+      "refused": "La conversation précédente n’a pas pu être restaurée. Relancez pour démarrer l’équipe sans elle."
     }
   },
   "teamImport": {

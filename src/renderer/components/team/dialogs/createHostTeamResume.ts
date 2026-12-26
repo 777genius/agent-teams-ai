@@ -29,7 +29,7 @@ export interface HostTeamResumeSource {
 /** No restorable launch history exists: the ordinary launch path applies. */
 export class HostTeamResumeUnavailable extends Error {}
 
-/** The original owner definitively refused the prepared map; nothing was allocated. */
+/** The original owner definitively refused the prepared map (by this code); nothing was allocated. */
 export class HostTeamResumeRefused extends Error {}
 
 /** The first member the owner did not restore; nobody after it was requested. */
@@ -613,9 +613,7 @@ export function createHostTeamResume(input: {
       ])}`;
       // The owner already refused exactly this map; preparing it again could only repeat that.
       if (observed.preparations.some((preparation) => preparation.resumeId === resumeId))
-        throw new HostTeamResumeRefused(
-          'Saved team state could not be restored. Launch again to start the team without it.'
-        );
+        throw new HostTeamResumeRefused('refused');
       const members = [];
       for (const choice of choices)
         members.push({ ...choice, commandId: `restore-${await digest([resumeId, choice])}` });
@@ -655,9 +653,7 @@ export function createHostTeamResume(input: {
       assertCurrent();
       if (!result.ok) {
         if (result.outcome === 'unknown') return progress(source, await query(source));
-        throw new HostTeamResumeRefused(
-          `Saved team state could not be restored (${result.code}). Launch again to start the team without it.`
-        );
+        throw new HostTeamResumeRefused(result.code);
       }
       if (
         !result.value ||

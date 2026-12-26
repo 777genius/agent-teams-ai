@@ -1269,12 +1269,15 @@ describe('teamSlice actions', () => {
           messageSeverity: 'warning',
           message: error,
         });
-        // A later Stop of the team is just a stopped team again.
+        // A Stop ends the notice about the earlier resume.
         stopHostResume(ownerTeam);
         store
           .getState()
           .onProvisioningProgress(observe({ alice: 'stopped', bob: 'stopped' }, { at: 2_000 }));
-        expect(store.getState().provisioningRuns[ownerRun]?.state).toBe('disconnected');
+        expect(store.getState().provisioningRuns[ownerRun]).toMatchObject({
+          state: 'ready',
+          message: 'Some team members were stopped.',
+        });
         hoisted.getProvisioningStatus.mockReset();
       });
 

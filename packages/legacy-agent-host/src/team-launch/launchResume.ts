@@ -224,29 +224,6 @@ export function requestResumeMember(
   });
 }
 
-/**
- * An explicit Stop also ends a prepared Resume for this exact source generation. `requested` is
- * written before any native effect, so its absence proves that nothing was opened for the member.
- */
-export function refuseUnrequestedResumeMember(
-  journal: ResumeJournal,
-  memberId: string,
-  sourceGeneration: string
-): void {
-  journal.authorized(() => {
-    const record = journal.read();
-    const members = (record.resumePreparations ?? [])
-      .flatMap((group) => group.members)
-      .filter(
-        (row) =>
-          row.memberId === memberId && row.sourceGeneration === sourceGeneration && !row.requested
-      );
-    if (!members.length) return;
-    for (const member of members) Object.assign(member, { requested: true, refused: 'conflict' });
-    journal.write(record);
-  });
-}
-
 export function refuseResumeMember(
   journal: ResumeJournal,
   resumeId: string,

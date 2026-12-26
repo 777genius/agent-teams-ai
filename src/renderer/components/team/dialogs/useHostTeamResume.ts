@@ -77,6 +77,8 @@ export const HOST_LAUNCH_UNCONFIRMED = 'launch.hostResume.stillStarting';
 const HOST_LAUNCH_NOT_STARTED = {
   changed: 'launch.hostResume.changed',
   inProgress: 'launch.hostResume.inProgress',
+  interrupted: 'launch.hostResume.interrupted',
+  refused: 'launch.hostResume.refused',
 } as const;
 
 type HostLaunchClickNotice =
@@ -404,9 +406,14 @@ export function useHostTeamResume(input: {
           return HOST_LAUNCH_NOT_STARTED.changed;
         if (loading || busy.current === active.controller)
           return HOST_LAUNCH_NOT_STARTED.inProgress;
-        const { controller, source } = active;
+        const { controller } = active;
+        let { source } = active;
         busy.current = controller;
         setLoading(true);
+        const release = () => {
+          if (busy.current === controller) busy.current = null;
+          if (active.current()) setLoading(false);
+        };
         if (isInterruptedHostResume(source.restorations, source.configuration.launch)) {
           try {
             let next = await controller.read();
@@ -420,13 +427,27 @@ export function useHostTeamResume(input: {
               next = await controller.read();
             }
             if (active.current()) setObservation({ ...active, source: next });
+            source = next;
+          } catch (error) {
+            release();
+            throw error;
+          }
+          if (hasUnresolvedHostResume(source.restorations, source.configuration.launch)) {
+            release();
+            return isTeamProvisioningActive(useStore.getState(), input.teamName)
+              ? HOST_LAUNCH_NOT_STARTED.inProgress
+              : HOST_LAUNCH_NOT_STARTED.interrupted;
+          }
+          // The released team continues in this same click, unless the dialog now offers another way.
+          if (
+            !active.current() ||
+            startFreshScope === scope ||
+            changed ||
+            latestHostCheckpointContinuation(source).kind !== 'resume'
+          ) {
+            release();
+            if (active.current()) setSubmitted(false);
             return HOST_LAUNCH_NOT_STARTED.changed;
-          } finally {
-            if (busy.current === controller) busy.current = null;
-            if (active.current()) {
-              setLoading(false);
-              setSubmitted(false);
-            }
           }
         }
         // The launch card is there from the click, not from the first owner report seconds later.
@@ -469,8 +490,10 @@ export function useHostTeamResume(input: {
           unconfirmed = true;
           if (handedOver) return null;
           if (!active.current()) return HOST_LAUNCH_NOT_STARTED.changed;
-          if (error instanceof HostTeamResumeRefused && !controller.hasSubmitted())
+          if (error instanceof HostTeamResumeRefused && !controller.hasSubmitted()) {
             setRefusedScope(scope);
+            return HOST_LAUNCH_NOT_STARTED.refused;
+          }
           throw error;
         } finally {
           // The dialog is gone after the handover, so the team page keeps the notice instead.

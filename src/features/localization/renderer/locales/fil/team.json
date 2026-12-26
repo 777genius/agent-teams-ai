@@ -1651,7 +1651,9 @@
       "memberHold": "Hindi nagsimula si {{member}}: abala ang team sa ibang gawain. Maghintay sandali at ilunsad muli.",
       "memberConflict": "Hindi nagsimula si {{member}}: nagbago ang naka-save na estado. Ilunsad muli.",
       "memberRefused": "Hindi nagsimula si {{member}}: tumanggi ang serbisyo ng team na ibalik ito. Ilunsad muli.",
-      "memberTimeout": "Hindi nagsimula si {{member}}: hindi sumagot sa oras ang serbisyo ng team. Ilunsad muli para suriin ang team."
+      "memberTimeout": "Hindi nagsimula si {{member}}: hindi sumagot sa oras ang serbisyo ng team. Ilunsad muli para suriin ang team.",
+      "interrupted": "Naputol ang nakaraang paglunsad at hindi pa napapalaya ang team. Walang nasimulan. Ihinto ang team, saka ilunsad muli.",
+      "refused": "Hindi naibalik ang nakaraang usapan. Ilunsad muli para simulan ang team nang wala ito."
     }
   },
   "teamImport": {

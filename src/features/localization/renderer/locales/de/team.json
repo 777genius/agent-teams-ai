@@ -1651,7 +1651,9 @@
       "memberHold": "{{member}} wurde nicht gestartet: Das Team ist mit einem anderen Vorgang beschäftigt. Warte einen Moment und starte erneut.",
       "memberConflict": "{{member}} wurde nicht gestartet: Der gespeicherte Stand hat sich inzwischen geändert. Starte erneut.",
       "memberRefused": "{{member}} wurde nicht gestartet: Der Teamdienst hat die Wiederherstellung abgelehnt. Starte erneut.",
-      "memberTimeout": "{{member}} wurde nicht gestartet: Der Teamdienst hat nicht rechtzeitig geantwortet. Starte erneut, um das Team zu prüfen."
+      "memberTimeout": "{{member}} wurde nicht gestartet: Der Teamdienst hat nicht rechtzeitig geantwortet. Starte erneut, um das Team zu prüfen.",
+      "interrupted": "Der vorherige Start wurde unterbrochen und das Team ist noch nicht freigegeben. Es wurde nichts gestartet. Stoppe das Team und starte erneut.",
+      "refused": "Die vorherige Unterhaltung konnte nicht wiederhergestellt werden. Starte erneut, um das Team ohne sie zu starten."
     }
   },
   "teamImport": {

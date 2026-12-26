@@ -250,9 +250,14 @@ export function presentFailedResume(
 ): TeamProvisioningProgress {
   const failure = failedResumes.get(progress.runId)?.failure;
   if (!failure) return progress;
-  if (progress.state === 'ready') failedResumes.delete(progress.runId);
-  if (progress.state !== 'disconnected') return progress;
   const { error, memberName } = failure;
+  // With a working lead the owner calls the run ready while this member is stopped.
+  const stillMissing = progress.launchDiagnostics?.some(
+    (item) => item.code === 'runtime_not_found' && item.memberName === memberName
+  );
+  if (progress.state === 'ready' && !stillMissing) failedResumes.delete(progress.runId);
+  if (progress.state !== 'disconnected' && !(progress.state === 'ready' && stillMissing))
+    return progress;
   // With the lead back, the launch finished with a teammate error rather than failed.
   const finished =
     memberName !== undefined &&
@@ -272,7 +277,9 @@ function isUnsettledResumeProgress(progress: TeamProvisioningProgress): boolean 
     progress.state === 'failed' ||
     progress.state === 'disconnected' ||
     (progress.state === 'ready' &&
-      progress.launchDiagnostics?.some((item) => item.severity === 'error') === true)
+      progress.launchDiagnostics?.some(
+        (item) => item.severity === 'error' || item.code === 'runtime_not_found'
+      ) === true)
   );
 }
 

@@ -51,12 +51,7 @@ import type {
   LaunchReadinessCaptureAdmission,
   LiveReadinessCapture,
 } from './launchReadiness.js';
-import {
-  prepareResume,
-  requestResumeMember,
-  refuseResumeMember,
-  refuseUnrequestedResumeMember,
-} from './launchResume.js';
+import { prepareResume, requestResumeMember, refuseResumeMember } from './launchResume.js';
 import type {
   ResumeJournal,
   ResumePreparation,
@@ -512,9 +507,6 @@ export class TeamLaunchOwner {
   }
   refuseResumeMember(input: ResumeRefusal, prove: () => boolean): void {
     refuseResumeMember(this.resumeJournal(), input.resumeId, input.commandId, input.code, prove);
-  }
-  refuseUnrequestedResumeMember(memberId: string, sourceGeneration: string): void {
-    refuseUnrequestedResumeMember(this.resumeJournal(), memberId, sourceGeneration);
   }
   private resumeJournal(): ResumeJournal {
     return {

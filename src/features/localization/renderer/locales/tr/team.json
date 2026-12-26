@@ -1651,7 +1651,9 @@
       "memberHold": "{{member}} başlatılamadı: ekip başka bir işlemle meşgul. Biraz bekleyip yeniden başlatın.",
       "memberConflict": "{{member}} başlatılamadı: kayıtlı durumu bu sırada değişti. Yeniden başlatın.",
       "memberRefused": "{{member}} başlatılamadı: ekip hizmeti geri yüklemeyi reddetti. Yeniden başlatın.",
-      "memberTimeout": "{{member}} başlatılamadı: ekip hizmeti zamanında yanıt vermedi. Ekibi kontrol etmek için yeniden başlatın."
+      "memberTimeout": "{{member}} başlatılamadı: ekip hizmeti zamanında yanıt vermedi. Ekibi kontrol etmek için yeniden başlatın.",
+      "interrupted": "Önceki başlatma yarıda kesildi ve ekip henüz serbest bırakılmadı. Hiçbir şey başlatılmadı. Ekibi durdurup yeniden başlatın.",
+      "refused": "Önceki konuşma geri yüklenemedi. Ekibi onsuz başlatmak için yeniden başlatın."
     }
   },
   "teamImport": {

@@ -231,11 +231,20 @@ describe('captured Host member spawn observations', () => {
       launchState: 'confirmed_alive',
     });
     const progress = projectHostProvisioningProgress(handleId, view);
-    expect(progress).toMatchObject({
-      state: 'disconnected',
-      message: 'Some team members were stopped.',
-    });
+    // The lead still works, so the team is running and never listed as offline.
+    expect(progress).toMatchObject({ state: 'ready', message: 'Some team members were stopped.' });
     expect(progress).not.toHaveProperty('error');
+    expect(progress).not.toHaveProperty('messageSeverity');
+    expect(
+      getLaunchJoinMilestonesFromMembers({ members: [], memberSpawnSnapshot: snapshot })
+    ).toMatchObject({ expectedTeammateCount: 1 });
+    // Without a working lead nobody runs the team.
+    Object.assign(view.launch.members[0]!, view.launch.members[1]!, {
+      memberId: view.launch.members[0]!.memberId,
+      attemptId: view.launch.members[0]!.attemptId,
+    });
+    view.launch.ready = 1;
+    expect(projectHostProvisioningProgress(handleId, view).state).toBe('disconnected');
     expect(progress.launchDiagnostics?.find((row) => row.memberName === 'bob')?.severity).toBe(
       'info'
     );

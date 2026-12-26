@@ -1651,7 +1651,9 @@
       "memberHold": "{{member}} tidak dimulakan: pasukan sedang sibuk dengan operasi lain. Tunggu sebentar dan lancarkan semula.",
       "memberConflict": "{{member}} tidak dimulakan: keadaan tersimpannya telah berubah. Lancarkan semula.",
       "memberRefused": "{{member}} tidak dimulakan: perkhidmatan pasukan enggan memulihkannya. Lancarkan semula.",
-      "memberTimeout": "{{member}} tidak dimulakan: perkhidmatan pasukan tidak menjawab tepat pada masanya. Lancarkan semula untuk menyemak pasukan."
+      "memberTimeout": "{{member}} tidak dimulakan: perkhidmatan pasukan tidak menjawab tepat pada masanya. Lancarkan semula untuk menyemak pasukan.",
+      "interrupted": "Pelancaran sebelumnya terganggu dan pasukan belum dilepaskan. Tiada apa-apa dimulakan. Hentikan pasukan, kemudian lancarkan semula.",
+      "refused": "Perbualan sebelumnya tidak dapat dipulihkan. Lancarkan semula untuk memulakan pasukan tanpanya."
     }
   },
   "teamImport": {

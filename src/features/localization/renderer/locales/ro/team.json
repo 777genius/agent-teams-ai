@@ -1651,7 +1651,9 @@
       "memberHold": "{{member}} nu a pornit: echipa este ocupată cu altă operațiune. Așteaptă puțin și lansează din nou.",
       "memberConflict": "{{member}} nu a pornit: starea salvată s-a schimbat între timp. Lansează din nou.",
       "memberRefused": "{{member}} nu a pornit: serviciul echipei a refuzat restaurarea. Lansează din nou.",
-      "memberTimeout": "{{member}} nu a pornit: serviciul echipei nu a răspuns la timp. Lansează din nou pentru a verifica echipa."
+      "memberTimeout": "{{member}} nu a pornit: serviciul echipei nu a răspuns la timp. Lansează din nou pentru a verifica echipa.",
+      "interrupted": "Lansarea anterioară a fost întreruptă, iar echipa nu a fost încă eliberată. Nu s-a pornit nimic. Oprește echipa, apoi lansează din nou.",
+      "refused": "Conversația anterioară nu a putut fi restaurată. Lansează din nou pentru a porni echipa fără ea."
     }
   },
   "teamImport": {

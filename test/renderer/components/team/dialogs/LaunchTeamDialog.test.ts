@@ -1597,6 +1597,8 @@ describe('LaunchTeamDialog', () => {
     'gone-while-stopping',
     'checks-pending',
     'stuck-stop-unedited',
+    'interrupted',
+    'interrupted-held',
   ] as const)(
     'Launch continues the latest saved checkpoint without a checkpoint choice (%s)',
     async (outcome) => {
@@ -1668,6 +1670,33 @@ describe('LaunchTeamDialog', () => {
         preparations: [],
         restorations: [],
       };
+      vi.mocked(api.teams.stop).mockReset().mockResolvedValue(undefined);
+      if (outcome === 'interrupted' || outcome === 'interrupted-held') {
+        const member = (memberId: string, requested: boolean) => ({
+          memberId,
+          commandId: `TEST-earlier-${memberId}`,
+          reference: older,
+          sourceGeneration: 'TEST-earlier-generation',
+          requested,
+        });
+        const members: any[] = [member('TEST-lead', true), member('TEST-other', false)];
+        ledger.preparations.push({
+          resumeId: 'TEST-earlier-resume',
+          rosterRevision: launch.rosterRevision,
+          members,
+        });
+        ledger.restorations.push({
+          ...members[0],
+          selectedGeneration: 'TEST-source-generation',
+          current: true,
+          phase: 'closed',
+          custody: 'released',
+          attached: false,
+        });
+        vi.mocked(api.teams.stop).mockImplementation(async () => {
+          if (outcome === 'interrupted') members[1].refused = 'conflict';
+        });
+      }
       vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
       vi.mocked(api.agentBackend.getConnections).mockResolvedValue({
         state: 'ready',
@@ -1741,12 +1770,13 @@ describe('LaunchTeamDialog', () => {
           return { ok: true, value: structuredClone(prepared) };
         }
         if (request.operation === 'runtime.restore') {
-          ledger.preparations[0].members[0].requested = true;
+          const restored = outcome === 'interrupted' ? 'ready' : outcome;
+          ledger.preparations.at(-1).members[0].requested = true;
           if (outcome === 'late-rejection')
             return new Promise((_resolve, reject) => {
               rejectRestore = reject;
             });
-          if (outcome !== 'ready' && outcome !== 'pending' && outcome !== 'failed')
+          if (restored !== 'ready' && restored !== 'pending' && restored !== 'failed')
             throw new Error('TEST original restore ACK unknown before selection');
           provisioningActivity.active = outcome === 'pending';
           // The generation that never opened has no checkpoint of its own.
@@ -1758,15 +1788,15 @@ describe('LaunchTeamDialog', () => {
             status:
               outcome === 'failed'
                 ? 'failed'
-                : outcome === 'pending'
+                : restored === 'pending'
                   ? 'pending-bootstrap'
                   : 'ready',
-            nativeReady: outcome === 'ready',
-            usable: outcome === 'ready',
+            nativeReady: restored === 'ready',
+            usable: restored === 'ready',
             ...(outcome === 'failed' ? { noAllocation: true, reason: 'no-allocation' } : {}),
           });
           ledger.restorations.push({
-            ...ledger.preparations[0].members[0],
+            ...ledger.preparations.at(-1).members[0],
             selectedGeneration: 'TEST-restored-generation',
             current: true,
             phase: outcome === 'failed' ? 'unopened' : 'allocated',
@@ -1781,7 +1811,7 @@ describe('LaunchTeamDialog', () => {
               phase: outcome === 'failed' ? 'unopened' : 'allocated',
               sealed: false,
               custody: outcome === 'failed' ? 'released' : 'owned',
-              nativeReady: outcome === 'ready',
+              nativeReady: restored === 'ready',
               attached: outcome !== 'failed',
               inputs: [],
               interactions: [],
@@ -1990,6 +2020,25 @@ describe('LaunchTeamDialog', () => {
             expect(plan()).toBe('pending');
           } finally {
             clock.mockRestore();
+          }
+          return;
+        }
+        if (outcome === 'interrupted' || outcome === 'interrupted-held') {
+          await act(async () => {
+            launchButton().click();
+            await flush();
+          });
+          await settle();
+          expect(api.teams.stop).toHaveBeenCalledTimes(1);
+          expect(onLaunch).not.toHaveBeenCalled();
+          if (outcome === 'interrupted') {
+            // The same click goes on once the owner released the interrupted resume.
+            expect(operations('runtime.restore')).toHaveLength(1);
+            expect(onClose).toHaveBeenCalledTimes(1);
+          } else {
+            expect(operations('runtime.restore')).toHaveLength(0);
+            expect(onClose).not.toHaveBeenCalled();
+            expect(host.textContent).toContain('The previous launch was interrupted');
           }
           return;
         }

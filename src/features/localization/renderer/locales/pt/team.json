@@ -1651,7 +1651,9 @@
       "memberHold": "{{member}} não foi iniciado: a equipe está ocupada com outra operação. Aguarde um momento e inicie novamente.",
       "memberConflict": "{{member}} não foi iniciado: o estado salvo mudou nesse meio-tempo. Inicie novamente.",
       "memberRefused": "{{member}} não foi iniciado: o serviço da equipe recusou a restauração. Inicie novamente.",
-      "memberTimeout": "{{member}} não foi iniciado: o serviço da equipe não respondeu a tempo. Inicie novamente para verificar a equipe."
+      "memberTimeout": "{{member}} não foi iniciado: o serviço da equipe não respondeu a tempo. Inicie novamente para verificar a equipe.",
+      "interrupted": "O início anterior foi interrompido e a equipe ainda não foi liberada. Nada foi iniciado. Pare a equipe e inicie novamente.",
+      "refused": "Não foi possível restaurar a conversa anterior. Inicie novamente para começar sem ela."
     }
   },
   "teamImport": {

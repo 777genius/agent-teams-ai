@@ -1653,7 +1653,9 @@
       "memberHold": "{{member}} hakuanza: timu inashughulika na operesheni nyingine. Subiri kidogo kisha uzindue tena.",
       "memberConflict": "{{member}} hakuanza: hali yake iliyohifadhiwa ilibadilika wakati huo. Zindua tena.",
       "memberRefused": "{{member}} hakuanza: huduma ya timu ilikataa kumrejesha. Zindua tena.",
-      "memberTimeout": "{{member}} hakuanza: huduma ya timu haikujibu kwa wakati. Zindua tena ili kukagua timu."
+      "memberTimeout": "{{member}} hakuanza: huduma ya timu haikujibu kwa wakati. Zindua tena ili kukagua timu.",
+      "interrupted": "Uzinduzi uliopita ulikatizwa na timu bado haijaachiliwa. Hakuna kilichoanzishwa. Simamisha timu, kisha uzindue tena.",
+      "refused": "Mazungumzo ya awali hayakuweza kurejeshwa. Zindua tena ili kuanza timu bila hayo."
     }
   },
   "teamImport": {
