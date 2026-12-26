@@ -1688,6 +1688,7 @@
       "openCodeLeadModelRequired": "Лідер OpenCode вимагає вибраної моделі.",
       "openCodeTeammateRequired": "Лідер OpenCode вимагає щонайменше одного учасника OpenCode.",
       "selectWorkingDirectory": "Виберіть робочий каталог (cwd)",
+      "workingDirectoryRequired": "Виберіть папку проєкту, у якій запустити команду.",
       "fixMemberNames": "Виправте імена учасників перед запуском",
       "memberNamesUnique": "Імена учасників мають бути унікальними перед запуском"
     },

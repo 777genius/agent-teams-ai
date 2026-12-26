@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "Il lead OpenCode richiede un modello selezionato.",
       "openCodeTeammateRequired": "Il lead OpenCode richiede almeno un membro del team OpenCode.",
       "selectWorkingDirectory": "Seleziona la directory di lavoro (cwd)",
+      "workingDirectoryRequired": "Scegli una cartella di progetto in cui avviare il team.",
       "fixMemberNames": "Correggi i nomi dei membri prima dell'avvio",
       "memberNamesUnique": "I nomi dei membri devono essere univoci prima dell'avvio"
     },

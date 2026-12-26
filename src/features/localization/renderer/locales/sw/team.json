@@ -1621,6 +1621,7 @@
       "openCodeLeadModelRequired": "Kiongozi wa OpenCode anahitaji modeli iliyochaguliwa.",
       "openCodeTeammateRequired": "Kiongozi wa OpenCode anahitaji angalau mwenzako mmoja wa timu wa OpenCode.",
       "selectWorkingDirectory": "Chagua saraka ya kazi (cwd)",
+      "workingDirectoryRequired": "Chagua folda ya mradi ya kuzindua timu.",
       "fixMemberNames": "Rekebisha majina ya wanachama kabla ya uzinduzi",
       "memberNamesUnique": "Majina ya wanachama lazima yawe ya kipekee kabla ya uzinduzi"
     },

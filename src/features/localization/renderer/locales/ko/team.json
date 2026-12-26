@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "OpenCode 리드는 선택한 모델이 필요합니다.",
       "openCodeTeammateRequired": "OpenCode 리드는 적어도 하나의 OpenCode 팀메이트가 필요합니다.",
       "selectWorkingDirectory": "작업 디렉토리 선택 (cwd)",
+      "workingDirectoryRequired": "팀을 실행할 프로젝트 폴더를 선택하세요.",
       "fixMemberNames": "시작하기 전에 회원 이름 수정",
       "memberNamesUnique": "회원 이름은 출시 전에 고유해야합니다."
     },

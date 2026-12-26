@@ -1943,6 +1943,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
     worktreeGitBlockingMessage,
     rosterUnavailable: t('members.list.unavailable'),
     recipientUnavailable: t('messages.manualQueue.recipientUnavailable'),
+    workingDirectoryRequired: t('launch.validation.workingDirectoryRequired'),
   });
   // On the Host path the captured Host checks every selected model itself (pending or proven), and the
   // launch guard stays blocked until that proof exists. The status-based availability check cannot know

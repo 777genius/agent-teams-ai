@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "OpenCode-lead vereist een geselecteerd model.",
       "openCodeTeammateRequired": "OpenCode-lead vereist minstens één OpenCode-teamlid.",
       "selectWorkingDirectory": "Selecteer werkdirectory (cwd)",
+      "workingDirectoryRequired": "Kies een projectmap om het team in te starten.",
       "fixMemberNames": "Herstel ledennamen vóór het starten",
       "memberNamesUnique": "Ledennamen moeten uniek zijn vóór het starten"
     },

@@ -20,6 +20,7 @@ interface ScheduleFormValidation {
   worktreeGitBlockingMessage: string | null | undefined;
   rosterUnavailable: string;
   recipientUnavailable: string;
+  workingDirectoryRequired: string;
 }
 
 /** Validate recipient identity before unrelated one-shot filesystem errors. */
@@ -46,7 +47,7 @@ export function validateScheduleForm(input: ScheduleFormValidation): string[] {
     if (input.selectedProjectPathDeleted) {
       errors.push('Project folder no longer exists');
     } else if (!input.cwd) {
-      errors.push('Working directory is required');
+      errors.push(input.workingDirectoryRequired);
     } else if (input.isCustomCwd && input.customFolderBlocksSubmit) {
       errors.push('Project folder is not available');
     }

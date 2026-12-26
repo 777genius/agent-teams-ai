@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "Trưởng nhóm OpenCode yêu cầu một mô hình được chọn.",
       "openCodeTeammateRequired": "Trưởng nhóm OpenCode yêu cầu ít nhất một thành viên OpenCode.",
       "selectWorkingDirectory": "Chọn thư mục làm việc (cwd)",
+      "workingDirectoryRequired": "Chọn thư mục dự án để khởi chạy nhóm.",
       "fixMemberNames": "Sửa tên thành viên trước khi khởi chạy",
       "memberNamesUnique": "Tên thành viên phải là duy nhất trước khi khởi chạy"
     },

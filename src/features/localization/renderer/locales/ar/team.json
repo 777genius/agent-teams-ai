@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "-الخيار المفتوح يتطلب نموذجاً مختاراً",
       "openCodeTeammateRequired": "القيادة المفتوحة تتطلب على الأقل زميل واحد من الفريق المفتوح العضوية",
       "selectWorkingDirectory": "دليل عمل مختار",
+      "workingDirectoryRequired": "اختر مجلد المشروع لتشغيل الفريق فيه.",
       "fixMemberNames": "أسماء الأعضاء الستة قبل الإطلاق",
       "memberNamesUnique": "يجب أن تكون أسماء الأعضاء فريدة قبل الإطلاق"
     },

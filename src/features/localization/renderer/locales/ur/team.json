@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "اوپن کوڈ کی لیڈرشپ ایک منتخب ماڈل کی ضرورت ہوتی ہے۔",
       "openCodeTeammateRequired": "اوپن کوڈ کی قیادت کم از کم ایک اوپن کووڈ ٹیم ساتھی کی ضرورت ہوتی ہے۔",
       "selectWorkingDirectory": "ورک منیجر منتخب کریں",
+      "workingDirectoryRequired": "ٹیم چلانے کے لیے پروجیکٹ فولڈر منتخب کریں۔",
       "fixMemberNames": "لانچ سے پہلےx ممبر نام",
       "memberNamesUnique": "ممبر نام لانچ سے پہلے منفرد ہونا ضروری ہے"
     },

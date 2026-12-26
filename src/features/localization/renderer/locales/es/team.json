@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "OpenCode plomo requiere un modelo seleccionado.",
       "openCodeTeammateRequired": "OpenCode líder requiere al menos un compañero de equipo de OpenCode.",
       "selectWorkingDirectory": "Seleccione directorio de trabajo (cwd)",
+      "workingDirectoryRequired": "Elige una carpeta de proyecto para iniciar el equipo.",
       "fixMemberNames": "Fijar nombres de miembros antes del lanzamiento",
       "memberNamesUnique": "Los nombres de los miembros deben ser únicos antes del lanzamiento"
     },

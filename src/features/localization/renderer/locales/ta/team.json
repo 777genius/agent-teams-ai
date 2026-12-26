@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "OpenCode lead க்கு ஒரு தேர்ந்தெடுத்த மாதிரி தேவை.",
       "openCodeTeammateRequired": "OpenCode lead க்கு குறைந்தது ஒரு OpenCode teammate தேவை.",
       "selectWorkingDirectory": "working directory ஐத் தேர்ந்தெடு (cwd)",
+      "workingDirectoryRequired": "குழுவைத் தொடங்க திட்ட கோப்புறையைத் தேர்ந்தெடுக்கவும்.",
       "fixMemberNames": "தொடங்குவதற்கு முன் உறுப்பினர் பெயர்களைச் சரிசெய்யவும்",
       "memberNamesUnique": "தொடங்குவதற்கு முன் உறுப்பினர் பெயர்கள் தனித்துவமாக இருக்க வேண்டும்"
     },

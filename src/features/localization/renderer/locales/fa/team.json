@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "سرتیم OpenCode به یک مدل انتخاب‌شده نیاز دارد.",
       "openCodeTeammateRequired": "سرتیم OpenCode به حداقل یک هم‌تیمی OpenCode نیاز دارد.",
       "selectWorkingDirectory": "انتخاب دایرکتوری کاری (cwd)",
+      "workingDirectoryRequired": "پوشه پروژه‌ای را برای اجرای تیم انتخاب کنید.",
       "fixMemberNames": "نام اعضا را پیش از راه‌اندازی اصلاح کنید",
       "memberNamesUnique": "نام اعضا باید پیش از راه‌اندازی یکتا باشند"
     },

@@ -165,6 +165,10 @@ export const EditTeamMemberDialog = ({
     ? t('editTeam.leadRestartWarning')
     : t('editTeam.memberRestartWarning');
   const saveWarning = impact === 'relaunch' ? relaunchWarning : restartWarning;
+  // One notice: the current task, when there is one, only prefixes the same text.
+  const taskPrefix =
+    isTeamAlive && member.currentTaskId ? `${t('detail.actions.task')}: ${member.currentTaskId}. ` : '';
+  const warningText = impact !== 'offline' || taskPrefix ? `${taskPrefix}${saveWarning}` : null;
 
   useEffect(() => {
     if (acceptRefreshedTarget && !saving) {
@@ -371,12 +375,7 @@ export const EditTeamMemberDialog = ({
           inheritedModel={leadModel}
           inheritedEffort={leadEffort}
         />
-        {impact !== 'offline' ? <p className="text-xs text-amber-300">{saveWarning}</p> : null}
-        {isTeamAlive && member.currentTaskId ? (
-          <p className="text-xs text-amber-300">
-            {`${t('detail.actions.task')}: ${member.currentTaskId}. ${saveWarning}`}
-          </p>
-        ) : null}
+        {warningText ? <p className="text-xs text-amber-300">{warningText}</p> : null}
         {error || !targetAvailable ? (
           <p role="alert" className="text-xs text-red-300">
             {error ?? t('editTeam.errors.settingsChanged')}

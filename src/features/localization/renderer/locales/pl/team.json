@@ -1619,6 +1619,7 @@
       "openCodeLeadModelRequired": "Lider OpenCode wymaga wybranego modelu.",
       "openCodeTeammateRequired": "Lider OpenCode wymaga co najmniej jednego członka zespołu OpenCode.",
       "selectWorkingDirectory": "Wybierz katalog roboczy (cwd)",
+      "workingDirectoryRequired": "Wybierz folder projektu, w którym uruchomić zespół.",
       "fixMemberNames": "Popraw nazwy członków przed uruchomieniem",
       "memberNamesUnique": "Nazwy członków muszą być unikalne przed uruchomieniem"
     },
