@@ -1,10 +1,13 @@
 import { managementValuesEqual } from '../management/identity.js';
 import type { HostedTeam } from './MemberEntry.js';
 
-type TeamView = Pick<
-  HostedTeam,
-  'definition' | 'capture' | 'configurationRevision' | 'launchId' | 'operatorPrincipalId'
->;
+interface TeamView {
+  definition: HostedTeam['definition'];
+  capture: unknown;
+  configurationRevision: unknown;
+  launchId?: unknown;
+  operatorPrincipalId?: unknown;
+}
 
 /** Host moves a member's delivery and launch policy itself, so neither identifies the Team. */
 const view = (team: TeamView) => ({
