@@ -243,3 +243,16 @@ export async function finishMixedProgressObservation(cdp: UiCdpPort) {
     `(()=>{window.__TEST_mixedProgressObserver?.disconnect();return window.__TEST_mixedProgress??[]})()`
   );
 }
+
+/** Diagnostics only (no secrets, no replay): what the Launch dialog shows when no new model preflight arrived. */
+export const readMixedLaunchDialogDiagnostics = (cdp: UiCdpPort) => cdp.evaluate(`(() => {
+  const dialog = document.querySelector('[role="dialog"]');
+  if (!dialog) return null;
+  return {
+    text: dialog.textContent.replace(/\\s+/g, ' ').slice(0, 4000),
+    buttons: [...dialog.querySelectorAll('button')].slice(0, 64).map(button => ({
+      text: button.textContent.trim().slice(0, 60), label: button.getAttribute('aria-label'), disabled: button.disabled })),
+    providerControls: [...dialog.querySelectorAll('[aria-label*=" provider,"]')].slice(0, 16)
+      .map(element => element.getAttribute('aria-label'))
+  };
+})()`).catch((reason: unknown) => ({ unavailable: String(reason).slice(0, 200) }));

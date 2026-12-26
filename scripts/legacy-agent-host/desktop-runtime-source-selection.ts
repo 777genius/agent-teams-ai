@@ -334,7 +334,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
           const verifyIdentity = () => {
             const now = gone(() => linuxProcessIdentity(child.pid));
             assert.equal(now.pid, identity.pid); assert.equal(now.ppid, identity.ppid); assert.equal(now.group, identity.group); assert.equal(now.birth, identity.birth);
-            assert.notEqual(now.state, 'Z');
+            if (now.state === 'Z') throw new SnapshotChanged('child exited during census');
           };
           verifyIdentity();
           const executable = await readlink(`/proc/${child.pid}/exe`);
@@ -362,7 +362,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
             const now = linuxProcessIdentity(native.pid);
             assert.equal(now.pid, native.pid); assert.equal(now.ppid, native.ppid);
             assert.equal(now.group, native.group); assert.equal(now.birth, native.birth);
-            assert.notEqual(now.state, 'Z');
+            if (now.state === 'Z') throw new SnapshotChanged('child exited during census');
           };
           sameBirth();
           assert.equal(await readlink(`/proc/${native.pid}/exe`), text(bun.path));
