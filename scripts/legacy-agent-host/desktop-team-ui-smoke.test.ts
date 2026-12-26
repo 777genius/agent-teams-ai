@@ -5764,10 +5764,10 @@ test('actual native setup refuses missing duplicate or reused original Host fact
   }
 });
 
-test('standalone actual global metadata retains its default CDP override without selecting a setup window', { timeout: 5000 }, async () => {
+test('standalone actual global metadata uses the 90s cold catalog CDP budget without selecting a setup window', { timeout: 5000 }, async () => {
   const clock = { now: 0 }, f = await originalNativeSetupWindow({ clock, onStep() { clock.now += 200_000; } });
   assert.deepEqual(await f.global(), { captured: f.globalCaptured, source: f.globalSource, runtimeDigest: 'TEST-runtime-digest' });
-  assert.deepEqual(f.calls, [{ step: 'global-catalog', timeoutMs: undefined }]);
+  assert.deepEqual(f.calls, [{ step: 'global-catalog', timeoutMs: 90_000 }]);
   assert.deepEqual(f.trace, ['guard', 'global-catalog', 'guard', 'global-source', 'global-lineage', 'global-digest']);
   assert.deepEqual(f.countsOfPreparation(), { arms: 0, disarms: 0 }); assert.deepEqual(f.evidence, {});
 });
