@@ -2068,7 +2068,10 @@
       "removedCount": "已删除 ({{count}})",
       "removedModelLockReason": "已删除的成员将保留软删除历史记录。恢复它们以编辑设置。",
       "memberNamesUnique": "成员名称必须是唯一的",
-      "worktreeDescription": "选中: 所有队友使用单独的 worktree。部分选中: 仅所选队友使用。未选中: 使用共享项目工作区。关闭此选项后，现有 worktree 仍会保留在磁盘上。"
+      "worktreeDescription": "选中: 所有队友使用单独的 worktree。部分选中: 仅所选队友使用。未选中: 使用共享项目工作区。关闭此选项后，现有 worktree 仍会保留在磁盘上。",
+      "nameTaken": "该名称已被当前或已移除的成员使用。",
+      "nameReserved": "名称“{{name}}”为保留名称。",
+      "nameDuplicate": "该名称在列表中重复出现。"
     },
     "stats": {
       "computing": "计算统计数据…",

@@ -2068,7 +2068,10 @@
       "removedCount": "Đã xóa ({{count}})",
       "removedModelLockReason": "Các thành viên đã xóa được giữ lại cho lịch sử xóa mềm. Hãy khôi phục họ để chỉnh sửa cài đặt.",
       "memberNamesUnique": "Tên thành viên phải là duy nhất",
-      "worktreeDescription": "Đã chọn: worktree riêng cho tất cả thành viên. Một phần: chỉ dành cho các thành viên đã chọn. Bỏ chọn: không gian làm việc chung của dự án. Việc tắt tùy chọn này vẫn giữ các worktree hiện có trên đĩa."
+      "worktreeDescription": "Đã chọn: worktree riêng cho tất cả thành viên. Một phần: chỉ dành cho các thành viên đã chọn. Bỏ chọn: không gian làm việc chung của dự án. Việc tắt tùy chọn này vẫn giữ các worktree hiện có trên đĩa.",
+      "nameTaken": "Tên này đã được một thành viên hiện tại hoặc đã bị gỡ sử dụng.",
+      "nameReserved": "Tên \"{{name}}\" đã được dành riêng.",
+      "nameDuplicate": "Tên này xuất hiện nhiều lần trong danh sách."
     },
     "stats": {
       "computing": "Đang tính toán thống kê...",

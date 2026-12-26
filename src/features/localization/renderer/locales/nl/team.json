@@ -2068,7 +2068,10 @@
       "removedCount": "Verwijderd ({{count}})",
       "removedModelLockReason": "Verwijderde leden worden bewaard voor de soft-delete-geschiedenis. Herstel ze om instellingen te bewerken.",
       "memberNamesUnique": "Ledennamen moeten uniek zijn",
-      "worktreeDescription": "Aangevinkt: aparte worktrees voor alle teamleden. Gemengd: alleen voor geselecteerde teamleden. Niet aangevinkt: gedeelde projectwerkruimte. Bij uitschakelen blijven bestaande worktrees op de schijf staan."
+      "worktreeDescription": "Aangevinkt: aparte worktrees voor alle teamleden. Gemengd: alleen voor geselecteerde teamleden. Niet aangevinkt: gedeelde projectwerkruimte. Bij uitschakelen blijven bestaande worktrees op de schijf staan.",
+      "nameTaken": "Deze naam is al in gebruik door een huidig of verwijderd lid.",
+      "nameReserved": "De naam \"{{name}}\" is gereserveerd.",
+      "nameDuplicate": "Deze naam komt meer dan eens voor in de lijst."
     },
     "stats": {
       "computing": "Statistieken berekenen...",

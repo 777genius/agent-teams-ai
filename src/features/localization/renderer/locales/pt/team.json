@@ -2068,7 +2068,10 @@
       "removedCount": "Removido ({{count}})",
       "removedModelLockReason": "Os membros removidos são mantidos para o histórico de exclusão suave. Restaure-os para editar as configurações.",
       "memberNamesUnique": "Os nomes dos membros devem ser únicos",
-      "worktreeDescription": "Selecionado: worktrees separados para todos os membros. Misto: apenas para os membros selecionados. Não selecionado: espaço de trabalho partilhado do projeto. Ao desativar esta opção, os worktrees existentes são mantidos no disco."
+      "worktreeDescription": "Selecionado: worktrees separados para todos os membros. Misto: apenas para os membros selecionados. Não selecionado: espaço de trabalho partilhado do projeto. Ao desativar esta opção, os worktrees existentes são mantidos no disco.",
+      "nameTaken": "Este nome já está em uso por um membro atual ou removido.",
+      "nameReserved": "O nome \"{{name}}\" é reservado.",
+      "nameDuplicate": "Este nome aparece mais de uma vez na lista."
     },
     "stats": {
       "computing": "Computando estatísticas...",
