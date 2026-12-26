@@ -628,9 +628,6 @@ export async function captureDesktopOpenCodeColdMetadata(fixture: MetadataFixtur
   return { captured, source };
 }
 
-/** First cold OpenCode catalog read measured >30s on a loaded runner (Host and child alive); only this evaluate. */
-const COLD_CATALOG_EVALUATE_MS = 90_000;
-
 /** Before project selection, observe one actual global catalog child through the existing read-only IPC. */
 export async function captureDesktopOpenCodeGlobalMetadata(cdp: Pick<DesktopCdpPort, 'evaluate'>, fixture: MetadataFixture,
   group: number, assertOwnedRenderer: () => void, remainingMs?: () => number | undefined): Promise<GlobalMetadata> {
@@ -641,7 +638,7 @@ export async function captureDesktopOpenCodeGlobalMetadata(cdp: Pick<DesktopCdpP
     raw = await cdp.evaluate(
       `window.electronAPI.runtimeProviderManagement.loadModels(${desktopJsLiteral({
         runtimeId: 'opencode', providerId: 'test-local', projectPath: null,
-      })})`, remainingMs?.() ?? COLD_CATALOG_EVALUATE_MS
+      })})`, remainingMs?.() ?? 90_000 /* first cold OpenCode catalog read measured >30s on a loaded runner; only this evaluate */
     );
     console.error(`TEST_COLD_CATALOG_READ_OK elapsedMs=${Date.now() - startedAt}`);
   } catch (error) {
