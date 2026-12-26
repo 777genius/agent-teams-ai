@@ -2068,7 +2068,10 @@
       "removedCount": "Kaldırıldı ({{count}})",
       "removedModelLockReason": "Kaldırılan üyeler yumuşak silme geçmişi için korunur. Ayarları düzenlemek için onları geri yükleyin.",
       "memberNamesUnique": "Üye adları benzersiz olmalıdır",
-      "worktreeDescription": "İşaretli: tüm takım arkadaşları için ayrı worktree'ler. Karma: yalnızca seçili takım arkadaşları için. İşaretli değil: paylaşılan proje çalışma alanı. Bu seçenek kapatıldığında mevcut worktree'ler diskte tutulur."
+      "worktreeDescription": "İşaretli: tüm takım arkadaşları için ayrı worktree'ler. Karma: yalnızca seçili takım arkadaşları için. İşaretli değil: paylaşılan proje çalışma alanı. Bu seçenek kapatıldığında mevcut worktree'ler diskte tutulur.",
+      "nameTaken": "Bu ad zaten mevcut veya kaldırılmış bir üye tarafından kullanılıyor.",
+      "nameReserved": "\"{{name}}\" adı ayrılmıştır.",
+      "nameDuplicate": "Bu ad listede birden fazla kez geçiyor."
     },
     "stats": {
       "computing": "İstatistikler hesaplanıyor...",

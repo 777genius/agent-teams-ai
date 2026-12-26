@@ -149,9 +149,9 @@ describe('member addition acknowledgement retry', () => {
     await act(async () => submit.click());
     // The refreshed roster shows the new member before Add resolves.
     await act(async () => render(['alice']));
-    expect(host.textContent).not.toContain('Name is already taken');
+    expect(host.textContent).not.toContain('members.editor.nameTaken');
     await act(async () => finish());
-    expect(host.textContent).not.toContain('Name is already taken');
+    expect(host.textContent).not.toContain('members.editor.nameTaken');
   });
 
   it('continues to reject an unrelated pre-existing member with the same name', async () => {
