@@ -3,6 +3,7 @@ import {
   createHostTeamResume,
   HostTeamResumeRefused,
   HostTeamResumeUnavailable,
+  isInterruptedHostResume,
   latestHostCheckpointContinuation,
 } from '@renderer/components/team/dialogs/createHostTeamResume';
 import { describe, expect, it, vi } from 'vitest';
@@ -260,6 +261,41 @@ describe('latest Host checkpoint continuation', () => {
       ).toEqual({ kind: 'wait' });
     }
   );
+
+  it('is interrupted only once every restored member ended and others were never requested', () => {
+    const member = (memberId: string, requested: boolean) => ({
+      memberId,
+      commandId: `TEST-command-${memberId}`,
+      reference: `TEST-reference-${memberId}`,
+      sourceGeneration: 'TEST-source',
+      requested,
+    });
+    const interrupted = (custody: 'released' | 'owned', restRequested: boolean) => {
+      const first = member('TEST-first', true);
+      const members = [first, member('TEST-second', restRequested)];
+      const { launch } = fixture().configuration;
+      const rows = {
+        launchId: 'TEST-launch',
+        rosterRevision: 'TEST-roster',
+        preparations: [{ resumeId: 'TEST-resume', rosterRevision: 'TEST-roster', members }],
+        restorations: [
+          {
+            ...first,
+            selectedGeneration: 'TEST-selected',
+            current: true,
+            phase: 'closed',
+            custody,
+            attached: false,
+          },
+        ],
+      } as unknown as BackendLaunchRestorations;
+      return isInterruptedHostResume(rows, launch);
+    };
+    expect(interrupted('released', false)).toBe(true);
+    // A session still held, or a request with an unknown outcome, is never stopped by a launch.
+    expect(interrupted('owned', false)).toBe(false);
+    expect(interrupted('released', true)).toBe(false);
+  });
 
   it('is an ordinary launch without any restorable history', () => {
     expect(

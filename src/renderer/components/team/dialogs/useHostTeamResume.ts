@@ -20,6 +20,8 @@ import {
 } from './createHostTeamResume';
 
 import type { HostCheckpointContinuation, HostTeamResumeSource } from './createHostTeamResume';
+import { isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
+
 import type { HostResumeCard } from '@renderer/store/team/pendingProvisioningRun';
 import type { AppState } from '@renderer/store/types';
 
@@ -388,10 +390,17 @@ export function useHostTeamResume(input: {
         busy.current = controller;
         setLoading(true);
         if (isInterruptedHostResume(source.restorations, source.configuration.launch)) {
-          // Nobody runs any more; the Stop only lets the owner admit the next launch.
           try {
-            await api.teams.stop(hostTeamSelectionKey(source.handle.handleId));
-            const next = await controller.read();
+            let next = await controller.read();
+            // Nobody runs any more, so the Stop only lets the owner admit the next launch. A resume
+            // still going looks the same between two members and must not be stopped.
+            if (
+              isInterruptedHostResume(next.restorations, next.configuration.launch) &&
+              !isTeamProvisioningActive(useStore.getState(), input.teamName)
+            ) {
+              await api.teams.stop(hostTeamSelectionKey(next.handle.handleId));
+              next = await controller.read();
+            }
             if (active.current()) setObservation({ ...active, source: next });
             return null;
           } finally {

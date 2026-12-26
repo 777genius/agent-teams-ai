@@ -1086,6 +1086,32 @@ describe('teamSlice actions', () => {
       }
     });
 
+    it('writes nothing about a resume into another app context', async () => {
+      const store = start('failed');
+      const card = store.getState().beginHostResume(team);
+      expect(card.isCurrent()).toBe(true);
+      store.setState({ activeContextId: 'TEST-other-context' });
+      expect(card.isCurrent()).toBe(false);
+      const before = store.getState();
+      hoisted.getProvisioningStatus.mockClear();
+      card.settle(0, { error: 'TEST still starting', failed: false });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(store.getState().provisioningErrorByTeam).toBe(before.provisioningErrorByTeam);
+      expect(store.getState().provisioningRuns).toBe(before.provisioningRuns);
+      expect(hoisted.getProvisioningStatus).not.toHaveBeenCalled();
+    });
+
+    it('stops the resume behind a cancelled card and cancels the run of the owner', async () => {
+      const store = start('failed');
+      const card = store.getState().beginHostResume(team, 'TEST-owner-run');
+      const shown = store.getState().currentProvisioningRunIdByTeam[team]!;
+      hoisted.cancelProvisioning.mockResolvedValueOnce(undefined);
+      await store.getState().cancelProvisioning(shown);
+      expect(card.isCurrent()).toBe(false);
+      expect(hoisted.cancelProvisioning).toHaveBeenLastCalledWith('TEST-owner-run');
+      card.settle();
+    });
+
     describe('with progress carrying a verified Host owner', () => {
       const handleId = 'TEST-owner-team';
       const ownerTeam = hostTeamSelectionKey(handleId);
@@ -1116,7 +1142,7 @@ describe('teamSlice actions', () => {
           provisioningRuns: { [ownerRun]: first },
           currentProvisioningRunIdByTeam: { [ownerTeam]: ownerRun },
         });
-        return { store, settle: store.getState().beginHostResume(ownerTeam) };
+        return { store, settle: store.getState().beginHostResume(ownerTeam).settle };
       };
 
       it('holds a verified failure and writes it back when the reads fail', async () => {
@@ -1152,12 +1178,12 @@ describe('teamSlice actions', () => {
       const store = start('failed');
       const first = store.getState().beginHostResume(team);
       hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
-      first(60_000);
+      first.settle(60_000);
       await vi.waitFor(() => expect(hoisted.getProvisioningStatus).toHaveBeenCalled());
       const second = store.getState().beginHostResume(team);
       hoisted.getProvisioningStatus.mockReset();
       hoisted.getProvisioningStatus.mockResolvedValueOnce(run('ready'));
-      second();
+      second.settle();
       await vi.waitFor(() =>
         expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('ready')
       );

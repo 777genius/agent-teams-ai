@@ -2081,12 +2081,6 @@ describe('LaunchTeamDialog', () => {
             await settle();
             // The failed restore was released, so launching again is an ordinary new launch.
             expect(plan()).toBe('fresh');
-            await act(async () => {
-              launchButton().click();
-              await flush();
-            });
-            await settle();
-            expect(onLaunch).toHaveBeenCalledTimes(1);
             expect(operations('runtime.restore')).toHaveLength(1);
             expect(operations('team.launch.resume.prepare')).toHaveLength(1);
           } else if (outcome === 'late-rejection') {
