@@ -437,7 +437,7 @@ export function createHostTeamsApi(
         result.config = {
           ...result.config,
           // The saved display name, not the connection label (which can be the Host key).
-          name: saved.displayName ?? result.config.name,
+          name: saved?.displayName ?? result.config.name,
           members: projected.configMembers,
         };
         result.members = projected.members;
