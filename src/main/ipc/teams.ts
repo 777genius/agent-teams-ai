@@ -4673,7 +4673,11 @@ async function handleGetTaskAttachment(
   }
 
   return wrapTeamHandler('getTaskAttachment', () =>
-    taskAttachmentStore.getAttachment(vTeam.value!, vTask.value!, safeAttId, mimeType.trim())
+    taskAttachmentStore.getAttachment(vTeam.value!, vTask.value!, safeAttId, mimeType.trim(), async () =>
+      (await getTeamDataService().getTask(vTeam.value!, vTask.value!))?.attachments?.find(
+        (attachment) => attachment.id === safeAttId
+      )?.filePath ?? undefined
+    )
   );
 }
 
