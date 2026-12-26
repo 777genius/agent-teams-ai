@@ -692,7 +692,6 @@ export async function runDesktopRuntimeSourceSelection(input: {
         if (v2) {
           const beforeRepair = await support(selectedB.selected);
           assert.deepEqual(beforeRepair, await support(selectedA.selected), 'healthy update retains the same support instance');
-          // The Update's own follow-up (provider catalog refresh) holds the install flag and hides Repair until it settles.
           await poll(() => app!.cdp.evaluate<boolean>('window.__agentTeamsDevStore.getState().openCodeRuntimeInstallInFlight===true'), inFlight => !inFlight, 'original Update install follow-up settles');
           await maintenance('Reinstall V2 support', selectedB.selected.revision);
           await ui.waitRead("Boolean(document.querySelector('[data-testid=\"opencode-v2-reinstall-dialog\"]'))", 'original support Repair dialog');
@@ -701,8 +700,9 @@ export async function runDesktopRuntimeSourceSelection(input: {
           assert.ok(Number.isSafeInteger(beforeStatus.scopeRevision));
           await ui.click('[data-testid="opencode-v2-reinstall-confirm"]', 'one original healthy support Repair confirmation');
           await ui.waitRead("!document.querySelector('[data-testid=\"opencode-v2-reinstall-dialog\"]')", 'original Repair dialog closes');
+          await poll(() => app!.cdp.evaluate<boolean>('window.__agentTeamsDevStore.getState().openCodeRuntimeInstallInFlight===true'), inFlight => !inFlight, 'original Repair install settles');
           const completed = await poll(() => status('repair-completion'), value => value?.loading === false &&
-            value.scopeRevision === Number(beforeStatus.scopeRevision) + 1, 'original Repair operation completes');
+            value.scopeRevision === Number(beforeStatus.scopeRevision) + 1, 'original Repair status refresh completes');
           assert.equal(completed?.state, 'ready'); assert.equal(completed?.sourceRevision, selectedB.selected.revision);
           assert.deepEqual(await sourceIndex(root), selectedB.index); assert.deepEqual(await support(selectedB.selected), beforeRepair);
           assert.equal(await fileDigest(selectedB.selected.candidate.nativeCli!.executable.path), digestB);
