@@ -51,13 +51,25 @@ export function captureLegacyStoppedSource(
     teamName,
     contextId,
     roots: [
-      { category: 'team', path: team },
-      { category: 'tasks', path: join(realTasks, teamName) },
-      { category: 'attachments', path: join(realApp, 'attachments', teamName) },
-      { category: 'task-attachments', path: join(realApp, 'task-attachments', teamName) },
+      { category: 'team', path: team, configuredPath: join(teams, teamName) },
+      { category: 'tasks', path: join(realTasks, teamName), configuredPath: join(tasks, teamName) },
+      {
+        category: 'attachments',
+        path: join(realApp, 'attachments', teamName),
+        configuredPath: join(app, 'attachments', teamName),
+      },
+      {
+        category: 'task-attachments',
+        path: join(realApp, 'task-attachments', teamName),
+        configuredPath: join(app, 'task-attachments', teamName),
+      },
       // Retained review history/evidence are also covered by the exhaustive team-root census.
-      { category: 'history', path: join(team, 'review-decisions') },
-      { category: 'evidence', path: join(team, 'members') },
+      {
+        category: 'history',
+        path: join(team, 'review-decisions'),
+        configuredPath: join(teams, teamName, 'review-decisions'),
+      },
+      { category: 'evidence', path: join(team, 'members'), configuredPath: join(teams, teamName, 'members') },
     ],
     isCurrent: () => {
       try {

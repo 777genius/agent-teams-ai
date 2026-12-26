@@ -7,9 +7,8 @@ import {
   openSync,
   readSync,
   readdirSync,
-  realpathSync,
 } from 'node:fs';
-import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { bracketedCheck } from '../adapters/fs/verificationPass.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest } from '../team/identity.js';
@@ -28,18 +27,6 @@ export const STOPPED_IMPORT_LIMITS = {
   fileBytes: 20 * 1024 * 1024,
   totalBytes: 64 * 1024 * 1024,
 } as const;
-/** Roots are real directories; a stored attachment path may still go through a symlinked profile root. */
-function realImportPath(path: string): string {
-  const missing: string[] = [];
-  for (let current = path; ; current = dirname(current)) {
-    try {
-      return join(realpathSync(current), ...missing);
-    } catch {
-      if (dirname(current) === current) return path;
-      missing.unshift(basename(current));
-    }
-  }
-}
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const hold = (): never => {
   throw new TeamOwnerError('hold');
@@ -408,23 +395,26 @@ function validateProduct(
     ) {
       if (typeof row.filePath === 'string') {
         if (!isAbsolute(row.filePath) || resolve(row.filePath) !== row.filePath) hold();
-        const candidates = [row.filePath as string, realImportPath(row.filePath as string)];
-        const selected = candidates.reduce<typeof attachments>((found, candidate) => {
-          if (found.length) return found;
-          return source.roots
-            .filter(
-              (root) =>
-                root.category === 'attachments' ||
-                root.category === 'task-attachments' ||
-                root.category === 'team'
-            )
-            .flatMap((root) => {
-              const path = relativeImportPath(root.path, candidate);
-              return attachments.filter(
-                (file) => file.category === root.category && file.path === path
-              );
-            });
-        }, []);
+        // A stored path may go through a symlinked profile root: match it lexically against both
+        // the real root and the path it was configured with. No filesystem access on untrusted paths.
+        const selected = source.roots
+          .filter(
+            (root) =>
+              root.category === 'attachments' ||
+              root.category === 'task-attachments' ||
+              root.category === 'team'
+          )
+          .flatMap((root) =>
+            [root.path, root.configuredPath]
+              .filter((base): base is string => base !== undefined)
+              .flatMap((base) => {
+                const path = relativeImportPath(base, row.filePath as string);
+                return attachments.filter(
+                  (file) => file.category === root.category && file.path === path
+                );
+              })
+          )
+          .filter((file, index, all) => all.indexOf(file) === index);
         if (selected.length !== 1) hold();
         const file = selected[0]!;
         blobs.set(row.filePath, {
@@ -640,7 +630,7 @@ function validateDetachedSnapshot(raw: StoppedTeamSnapshot): StoppedTeamSnapshot
       hold();
     json(file);
   }
-  const roots = importCategories.map((category) => {
+  const roots = importCategories.flatMap((category) => {
     const mappings = raw.blobs.filter((blob) => blob.category === category);
     const inferred = mappings.map((blob) => {
       safeImportPath(blob.path);
@@ -653,8 +643,11 @@ function validateDetachedSnapshot(raw: StoppedTeamSnapshot): StoppedTeamSnapshot
         return hold();
       return blob.originalPath.slice(0, -nativeSuffix.length);
     });
-    if (new Set(inferred).size > 1) hold();
-    return { category, path: inferred[0] ?? `/__host_import_without_source_reads__/${category}` };
+    // A team may hold paths written through a symlinked root and through its real directory.
+    const prefixes = [...new Set(inferred)];
+    return (
+      prefixes.length ? prefixes : [`/__host_import_without_source_reads__/${category}`]
+    ).map((path) => ({ category, path }));
   });
   const product = validateProduct(raw, { roots });
   if (
