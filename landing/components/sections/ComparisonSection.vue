@@ -676,7 +676,7 @@ function getPowerLabel(power: number): string {
   color: #8892b0;
   border-bottom: 1px solid rgba(0, 240, 255, 0.1);
   white-space: nowrap;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
   background: rgb(10, 10, 15);
 }
 
@@ -825,7 +825,7 @@ function getPowerLabel(power: number): string {
   font-size: 0.75rem;
   color: #00f0ff;
   background: rgba(0, 240, 255, 0.08);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
 }
 
 .comparison-table__cell--free .comparison-table__cell-content,
@@ -833,7 +833,7 @@ function getPowerLabel(power: number): string {
   width: auto;
   padding: 4px 10px;
   font-size: 0.75rem;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--at-font-mono);
   letter-spacing: 0.04em;
 }
 
