@@ -17,7 +17,7 @@ type PageSeoOptions = {
   robots?: string;
   image?: PageSeoImage;
   /** Guide copy is already translated and only available for a subset of locales. */
-  guide?: boolean;
+  guide?: 'localized' | 'comparison';
   /** Questions shown on the page, published as FAQPage. The home page uses its own content. */
   faq?: { question: string; answer: string }[];
 };
@@ -97,7 +97,7 @@ export const usePageSeo = (
     const currentLocale = getLocaleMeta(
       locale.value as LocaleCode,
     );
-    const pageLocales = options.guide ? supportedLocales.filter(item => isGuideLocale(item.code)) : supportedLocales;
+    const pageLocales = options.guide === 'comparison' ? [] : options.guide ? supportedLocales.filter(item => isGuideLocale(item.code)) : supportedLocales;
     const links: { rel: string; hreflang?: string; href: string }[] = pageLocales.map(
       (locale) => {
         const path = switchLocale(locale.code) || canonicalPath.value;
@@ -110,7 +110,7 @@ export const usePageSeo = (
     );
 
     const defaultPath = switchLocale(defaultLocale) || canonicalPath.value;
-    links.push({ rel: 'alternate', hreflang: 'x-default', href: toSiteUrl(defaultPath) });
+    if (pageLocales.length) links.push({ rel: 'alternate', hreflang: 'x-default', href: toSiteUrl(defaultPath) });
     links.push({ rel: 'canonical', href: canonicalUrl.value });
 
     const ogLocale = currentLocale.iso.replace('-', '_');

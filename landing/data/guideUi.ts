@@ -1,4 +1,4 @@
-import { isGuideLocale, guidePages, type GuideLocale, type GuidePagePath } from './guidePages';
+import { comparisonPages, isGuideLocale, guidePages, type GuideLocale, type GuidePagePath } from './guidePages';
 import { getLocalizedPagePath } from './i18n';
 
 type GuideUi = {
@@ -28,6 +28,20 @@ const copy: Record<GuideLocale, GuideUi> = {
     download: 'Download Agent Teams',
     docs: 'Read the docs',
     related: 'Related pages',
+  },
+  ja: {
+    guides: 'ガイド', author: '作者', privacy: 'プライバシー',
+    downloadFree: '無料でダウンロード', source: 'GitHubでソースコードを見る',
+    questions: 'よくある質問', tryTask: '小さなタスクから試してみましょう',
+    setup: 'Agent Teams は macOS、Windows、Linux に対応しています。Agent Teams のアカウントは不要です。登録も API キーもクレジットカードも必要ない無料モデルで始められます。',
+    download: 'Agent Teams をダウンロード', docs: 'ドキュメントを読む', related: '関連ガイド',
+  },
+  zh: {
+    guides: '使用指南', author: '作者', privacy: '隐私政策',
+    downloadFree: '免费下载', source: '在 GitHub 上查看源代码',
+    questions: '常见问题', tryTask: '从一个小任务开始',
+    setup: 'Agent Teams 支持 macOS、Windows 和 Linux，无需创建 Agent Teams 账号。你可以先试用免费模型，无需注册、API 密钥或信用卡。',
+    download: '下载 Agent Teams', docs: '阅读文档', related: '相关指南',
   },
   ru: {
     guides: 'Руководства',
@@ -84,6 +98,18 @@ const copy: Record<GuideLocale, GuideUi> = {
 };
 
 const translatedLinks: Record<Exclude<GuideLocale, 'en'>, Record<GuidePagePath, [label: string, summary: string]>> = {
+  ja: {
+    '/claude-code-agent-teams-gui': ['Claude Code チームの GUI', 'デスクトップから Claude Code のエージェントチームを指揮します。'],
+    '/multi-agent-kanban': ['複数の AI エージェント向けカンバン', 'エージェントが作業に合わせてタスクを更新します。'],
+    '/ai-agent-orchestration-app': ['AI エージェントのオーケストレーション', '作業を分担し、進捗を調整して結果を確認します。'],
+    '/claude-code-codex-opencode-team': ['Claude Code・Codex・OpenCode', 'メンバーごとに実行環境とモデルを選びます。'],
+  },
+  zh: {
+    '/claude-code-agent-teams-gui': ['Claude Code 智能体团队图形界面', '在桌面窗口中管理 Claude Code 智能体团队。'],
+    '/multi-agent-kanban': ['多智能体任务看板', '编程智能体会随工作进度更新任务。'],
+    '/ai-agent-orchestration-app': ['AI 智能体编排工具', '分配任务、协调多个智能体并检查工作成果。'],
+    '/claude-code-codex-opencode-team': ['Claude Code、Codex 和 OpenCode', '为每位成员选择运行环境和模型。'],
+  },
   ru: {
     '/claude-code-agent-teams-gui': ['Интерфейс для команд Claude Code', 'Управляйте командой агентов Claude Code в одном окне.'],
     '/multi-agent-kanban': ['Канбан-доска для ИИ-агентов', 'Агенты сами обновляют карточки задач по ходу работы.'],
@@ -117,5 +143,5 @@ export function getGuideUi(language: string) {
     const [label, summary] = translatedLinks[locale][page.path];
     return { path: getLocalizedPagePath(page.path, locale), label, summary };
   });
-  return { locale, pages, ...copy[locale] };
+  return { locale, pages: locale === 'en' ? [...pages, ...comparisonPages] : pages, ...copy[locale] };
 }

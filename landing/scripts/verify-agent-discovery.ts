@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { guideLocales, guidePages } from "../data/guidePages.ts";
+import { comparisonPages, guideLocales, guidePages } from "../data/guidePages.ts";
 import { defaultLocale, getLocaleMeta, getLocalizedPagePath, supportedLocales } from "../data/i18n.ts";
 
 // Inspect the actual static output, not source-only helpers. The same generated
@@ -136,8 +136,16 @@ for (const code of guideLocales) {
   const locale = getLocaleMeta(code);
   const homeHtml = read(join(outDir, getLocalizedPagePath("/", code), "index.html"));
   const homeLinks = new Set(tags(homeHtml, "a").map((tag) => attr(tag, "href")));
-  for (const page of guidePages) {
-    const path = getLocalizedPagePath(page.path, code);
+  const routes = guidePages.map(page => ({
+    path: getLocalizedPagePath(page.path, code),
+    languages: [...guideLocales, "x-default"] as const,
+    alternate: (language: typeof defaultLocale) => getLocalizedPagePath(page.path, language),
+    comparison: false,
+  }));
+  const comparisons = code === defaultLocale
+    ? comparisonPages.map(({ path }) => ({ path, languages: [] as const, alternate: () => path, comparison: true }))
+    : [];
+  for (const { path, languages, alternate, comparison } of [...routes, ...comparisons]) {
     const url = `${canonicalLandingUrl}${path}`;
     const html = read(join(outDir, path, "index.html"));
     const head = html.split("</head>")[0];
@@ -160,14 +168,19 @@ for (const code of guideLocales) {
     const canonical = links.filter((tag) => attr(tag, "rel") === "canonical").map((tag) => attr(tag, "href"));
     assert.deepEqual(canonical, [url], `${path}: wrong canonical`);
     const alternates = links.filter((tag) => attr(tag, "hreflang"));
-    assert.equal(alternates.length, guideLocales.length + 1, `${path}: wrong number of hreflang links`);
-    for (const language of [...guideLocales, "x-default"] as const) {
+    assert.equal(alternates.length, languages.length, `${path}: wrong number of hreflang links`);
+    for (const language of languages) {
       const target = language === "x-default" ? defaultLocale : language;
       const hrefs = alternates
         .filter((tag) => attr(tag, "rel") === "alternate" && attr(tag, "hreflang") === language)
         .map((tag) => attr(tag, "href"));
-      const expected = `${canonicalLandingUrl}${getLocalizedPagePath(page.path, target)}`;
+      const expected = `${canonicalLandingUrl}${alternate(target)}`;
       assert.deepEqual(hrefs, [expected], `${path}: wrong hreflang for ${language}`);
+    }
+    if (comparison) {
+      assert(tags(html, "table").length, path + ": comparison table missing");
+      const article = html.split("<article")[1]?.split("</article>")[0] ?? "";
+      assert(tags(article, "a").some(tag => /https:\/\/(?:www\.)?(?:vibekanban\.com|code\.claude\.com|docs\.anthropic\.com)\//.test(attr(tag, "href") || "")), path + ": missing primary source");
     }
     const schema = structuredData(html);
     assert.deepEqual(

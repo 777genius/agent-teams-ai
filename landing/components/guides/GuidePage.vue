@@ -4,7 +4,7 @@ import { getGuideUi } from '~/data/guideUi';
 import { screenshots } from '~/data/screenshots';
 import { buildDocsHref } from '~/utils/docsUrl';
 
-const { guide } = defineProps<{ guide: GuideContent }>();
+const { guide, comparison } = defineProps<{ guide: GuideContent; comparison?: boolean }>();
 
 const route = useRoute();
 const { locale } = useI18n();
@@ -31,7 +31,7 @@ const otherGuides = ui.pages.filter((page) => page.path !== currentPath);
 
 const localePath = useLocalePath();
 
-usePageSeo(guide.title, guide.description, { guide: true, faq: guide.faq });
+usePageSeo(guide.title, guide.description, { guide: comparison ? 'comparison' : 'localized', faq: guide.faq });
 </script>
 
 <template>
@@ -81,6 +81,11 @@ usePageSeo(guide.title, guide.description, { guide: true, faq: guide.faq });
         <component :is="section.list.ordered ? 'ol' : 'ul'" v-if="section.list">
           <li v-for="item in section.list.items" :key="item">{{ item }}</li>
         </component>
+        <ul v-if="section.sources">
+          <li v-for="source in section.sources" :key="source.href">
+            <a :href="source.href">{{ source.label }}</a>
+          </li>
+        </ul>
         <p v-if="section.link">
           <a :href="docHref(section.link.doc)">{{ section.link.label }}</a>
         </p>
