@@ -5,7 +5,10 @@ import {
   parseHostTeamRunId,
 } from '@features/agent-backend/contracts';
 import { cloneHostProjectProgress } from '@features/agent-backend/renderer';
-import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '@renderer/utils/memberLaunchFailureReasonText';
+import {
+  TEAM_LAUNCH_STARTING_MESSAGE,
+  TEAM_LAUNCH_UNCONFIRMED_MESSAGE,
+} from '@renderer/utils/memberLaunchFailureReasonText';
 import { IpcError } from '@renderer/utils/unwrapIpc';
 
 import {
@@ -61,7 +64,7 @@ export function addPendingProvisioningRun(
         runId: pendingRunId,
         teamName,
         state: 'spawning',
-        message: 'Starting agent runtime process...',
+        message: TEAM_LAUNCH_STARTING_MESSAGE,
         startedAt,
         updatedAt: startedAt,
       },

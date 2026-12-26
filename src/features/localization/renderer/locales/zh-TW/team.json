@@ -2736,6 +2736,17 @@
         "teammatesStillJoining_other": "{{count}} 隊友仍在加入",
         "teammatesConfirmedRatio": "{{count}}/{{total}} 隊友確認"
       },
+      "progress": {
+        "starting": "正在啟動代理程序...",
+        "awaitingReadiness": "正在等待成員就緒並接收團隊情境。",
+        "awaitingDecision": "正在等待工具授權或您的回答。",
+        "ready": "團隊已就緒。",
+        "failed": "部分團隊成員啟動失敗。",
+        "partialFailure": "部分成員啟動失敗，其他成員仍在啟動。",
+        "stopped": "團隊啟動已停止。",
+        "partialStop": "部分團隊成員已停止。",
+        "unobservable": "無法判斷部分團隊成員的狀態。"
+      },
       "ready": {
         "leadOnline": "負責人已上線",
         "allTeammatesJoined": "{{count}} 隊友全部加入",

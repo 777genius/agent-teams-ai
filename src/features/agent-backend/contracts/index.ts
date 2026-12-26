@@ -28,6 +28,7 @@ export * from './connections';
 export * from './creation';
 export type * from './launch';
 export { HOST_LAUNCH_MEMBER_REASONS } from './launch';
+export { HOST_LAUNCH_PROGRESS_MESSAGES } from './launchProgressMessages';
 export { readMemberActionView } from './memberActions';
 export * from './operations';
 export type { ProcessStopSelection } from './processes';

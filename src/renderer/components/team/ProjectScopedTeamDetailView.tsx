@@ -6,11 +6,14 @@ import { confirm } from '@renderer/components/common/ConfirmDialog';
 import { Button } from '@renderer/components/ui/button';
 import { useStore } from '@renderer/store';
 import { isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
+import { isPendingProvisioningRunId } from '@renderer/store/team/pendingProvisioningRun';
 import { redirectProjectAliasTaskNavigation } from '@renderer/store/team/projectAliasTaskNavigation';
+import { retryHostReadCrossing } from '@renderer/store/team/retryHostReadCrossing';
 import {
   registerFocusedProjectTeam,
   registerVisiblePhysicalTeam,
 } from '@renderer/store/team/teamViewVisibility';
+import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
 import { useShallow } from 'zustand/react/shallow';
 
 import { TeamDefinitionEditDialog } from './definitionEdit/TeamDefinitionEditDialog';
@@ -114,7 +117,9 @@ export const ProjectScopedTeamDetailView = ({
     async (isCurrent: () => boolean): Promise<void> => {
       const requestId = ++latestViewRequest.current;
       try {
-        const context = await api.teams.getProjectContextView(teamName, selectedProjectPath);
+        const context = await retryHostReadCrossing(() =>
+          api.teams.getProjectContextView(teamName, selectedProjectPath)
+        );
         if (
           isCurrent() &&
           activeKeyRef.current === key &&
@@ -369,7 +374,9 @@ export const ProjectScopedTeamDetailView = ({
   }
 
   const showPendingBanner =
-    context?.state === 'pending' && context.runId !== null && context.runId === provisioningRunId;
+    // The launch just clicked has no run of its own yet.
+    (provisioningRunId !== null && isPendingProvisioningRunId(provisioningRunId)) ||
+    (context?.state === 'pending' && context.runId !== null && context.runId === provisioningRunId);
   const incomplete = context?.state === 'pending' && context.reason === 'incomplete';
   const unresolved = context?.state === 'pending' && context.reason === 'unknown';
 
@@ -394,7 +401,7 @@ export const ProjectScopedTeamDetailView = ({
     (context?.state === 'empty' || context?.state === 'needs_project');
 
   let message = t('projectContextView.loading');
-  if (error) message = error;
+  if (error) message = describeMemberLaunchFailureReason(error, t) ?? error;
   else if (context?.state === 'needs_project') {
     message = t(
       lastProjectPath ? 'projectContextView.selectProject' : 'projectContextView.neverLaunched'

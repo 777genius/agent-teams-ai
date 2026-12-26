@@ -1,9 +1,17 @@
 const CROSSING_RETRY_DELAY_MS = 400;
-const CROSSING_RETRIES = 3;
+const CROSSING_RETRY_DELAY_MAX_MS = 1_200;
+/** A launch restores its members one by one, so one read may be crossed many times in a row. */
+const CROSSING_RETRIES = 20;
 
-/** A Host read that overlapped a mutation (for example Launch) is refused by design; it is not a failure. */
+const CROSSING_MESSAGES = [
+  'Host read crossed a mutation boundary',
+  'Stale Host launch read',
+  'Stale Host product snapshot',
+] as const;
+
+/** A Host read overtaken by a mutation or a newer read (for example Launch) is refused by design; it is not a failure. */
 export function isHostReadCrossing(error: unknown): boolean {
-  return error instanceof Error && error.message.includes('Host read crossed a mutation boundary');
+  return error instanceof Error && CROSSING_MESSAGES.some((text) => error.message.includes(text));
 }
 
 /** Repeats the same read after the mutation settles; any other error, or a persistent crossing, surfaces. */
@@ -16,7 +24,7 @@ export async function retryHostReadCrossing<T>(
       return await read();
     } catch (error) {
       if (!isHostReadCrossing(error) || attempt >= CROSSING_RETRIES) throw error;
-      await wait(CROSSING_RETRY_DELAY_MS * (attempt + 1));
+      await wait(Math.min(CROSSING_RETRY_DELAY_MS * (attempt + 1), CROSSING_RETRY_DELAY_MAX_MS));
     }
   }
 }

@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} rakan pasukan masih menyertai",
         "teammatesConfirmedRatio": "{{count}}/{{total}} rakan pasukan disahkan"
       },
+      "progress": {
+        "starting": "Memulakan proses ejen...",
+        "awaitingReadiness": "Menunggu ahli bersedia dan menerima konteks pasukan.",
+        "awaitingDecision": "Menunggu kebenaran alat atau jawapan anda.",
+        "ready": "Pasukan sudah bersedia.",
+        "failed": "Sesetengah ahli pasukan gagal dimulakan.",
+        "partialFailure": "Sesetengah ahli gagal dimulakan; ahli lain masih dimulakan.",
+        "stopped": "Pelancaran pasukan dihentikan.",
+        "partialStop": "Sesetengah ahli pasukan dihentikan.",
+        "unobservable": "Status sesetengah ahli pasukan tidak dapat ditentukan."
+      },
       "ready": {
         "leadOnline": "Ketua dalam talian",
         "allTeammatesJoined": "Semua {{count}} rakan pasukan menyertai",

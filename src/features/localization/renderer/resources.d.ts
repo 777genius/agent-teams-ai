@@ -6676,6 +6676,17 @@ export default interface Resources {
           "waitingForRuntime": "Waiting for runtime",
           "waitingForRuntimeLower": "waiting for runtime"
         },
+        "progress": {
+          "awaitingDecision": "Waiting for a tool permission or answer.",
+          "awaitingReadiness": "Waiting for native readiness and team context.",
+          "failed": "Some team members failed to start.",
+          "partialFailure": "Some team members failed; other members are still starting.",
+          "partialStop": "Some team members were stopped.",
+          "ready": "Team is ready.",
+          "starting": "Starting agent runtime process...",
+          "stopped": "Team launch stopped.",
+          "unobservable": "Some team members have unavailable runtime observations."
+        },
         "ready": {
           "allTeammatesJoined": "All {{count}} teammates joined",
           "launchContinuedSkipped": "Launch continued - {{count}}/{{total}} teammates skipped",

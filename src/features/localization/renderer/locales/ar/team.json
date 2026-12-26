@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} زملاء الفريق مازالوا ينضمون",
         "teammatesConfirmedRatio": "{{count}}/{{total}} زملاء الفريق أكدوا"
       },
+      "progress": {
+        "starting": "جارٍ تشغيل عمليات الوكلاء...",
+        "awaitingReadiness": "في انتظار جاهزية الأعضاء واستلامهم سياق الفريق.",
+        "awaitingDecision": "في انتظار إذن لأداة أو إجابة منك.",
+        "ready": "الفريق جاهز.",
+        "failed": "تعذّر تشغيل بعض أعضاء الفريق.",
+        "partialFailure": "تعذّر تشغيل بعض الأعضاء، ولا يزال الآخرون قيد التشغيل.",
+        "stopped": "تم إيقاف تشغيل الفريق.",
+        "partialStop": "تم إيقاف بعض أعضاء الفريق.",
+        "unobservable": "تعذّر تحديد حالة بعض أعضاء الفريق."
+      },
       "ready": {
         "leadOnline": "الرصاص على الإنترنت",
         "allTeammatesJoined": "كل شيء {{count}} زملاء الفريق انضموا",

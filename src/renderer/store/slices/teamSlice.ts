@@ -30,7 +30,10 @@ import * as productAnalytics from '@renderer/analytics/productAnalytics';
 import { api, isElectronMode } from '@renderer/api';
 import { composerDraftRepository } from '@renderer/services/composerDraftRepository';
 import { isOrdinaryTeamTab } from '@renderer/types/tabs';
-import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '@renderer/utils/memberLaunchFailureReasonText';
+import {
+  TEAM_LAUNCH_STARTING_MESSAGE,
+  TEAM_LAUNCH_UNCONFIRMED_MESSAGE,
+} from '@renderer/utils/memberLaunchFailureReasonText';
 import {
   buildOpenCodeRuntimeDeliveryDiagnostics,
   isOpenCodeRuntimeDeliveryHardUxFailure,
@@ -917,10 +920,12 @@ function fetchTeamDataPhysical(
   options?: TeamGetDataOptions
 ): Promise<TeamViewSnapshot> {
   const normalizedOptions = normalizeTeamGetDataOptions(options);
-  return withTimeout(
-    unwrapIpc('team:getData', () => readTeamData(teamName, normalizedOptions)),
-    TEAM_GET_DATA_TIMEOUT_MS,
-    getTeamDataRequestLabel(teamName, normalizedOptions)
+  return retryHostReadCrossing(() =>
+    withTimeout(
+      unwrapIpc('team:getData', () => readTeamData(teamName, normalizedOptions)),
+      TEAM_GET_DATA_TIMEOUT_MS,
+      getTeamDataRequestLabel(teamName, normalizedOptions)
+    )
   );
 }
 
@@ -2187,10 +2192,12 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         const oldTasks = get().globalTasks;
         try {
           const { items: tasks, unavailable } = normalizeTeamAggregateRead(
-            await withTimeout(
-              unwrapIpc('team:getAllTasks', () => api.teams.getAllTasks()),
-              TEAM_FETCH_TIMEOUT_MS,
-              'fetchAllTasks'
+            await retryHostReadCrossing(() =>
+              withTimeout(
+                unwrapIpc('team:getAllTasks', () => api.teams.getAllTasks()),
+                TEAM_FETCH_TIMEOUT_MS,
+                'fetchAllTasks'
+              )
             )
           );
           if (!isContextRequestScopeCurrent(get, requestScope)) {
@@ -4186,7 +4193,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
           runId: pendingRunId,
           teamName: request.teamName,
           state: 'spawning',
-          message: 'Starting agent runtime process...',
+          message: TEAM_LAUNCH_STARTING_MESSAGE,
           startedAt: floor,
           updatedAt: floor,
         },

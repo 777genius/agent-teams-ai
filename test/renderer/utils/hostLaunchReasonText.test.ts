@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { HOST_LAUNCH_MEMBER_REASONS } from '../../../src/features/agent-backend/contracts';
+import {
+  HOST_LAUNCH_MEMBER_REASONS,
+  HOST_LAUNCH_PROGRESS_MESSAGES,
+} from '../../../src/features/agent-backend/contracts';
 import enTeam from '../../../src/features/localization/renderer/locales/en/team.json';
 import ruTeam from '../../../src/features/localization/renderer/locales/ru/team.json';
 import {
@@ -34,6 +37,19 @@ describe('Host launch reason wording', () => {
       'Provider is not signed in.'
     );
     expect(describeMemberLaunchFailureReason('timeout')).toBe('timeout');
+  });
+
+  it('translates every launch progress message of the Host', () => {
+    const progress = (locale: unknown) =>
+      (locale as { provisioning: { presentation: { progress: Record<string, string> } } })
+        .provisioning.presentation.progress;
+    for (const [key, text] of Object.entries(HOST_LAUNCH_PROGRESS_MESSAGES)) {
+      expect(progress(enTeam)[key], key).toBe(text);
+      expect(progress(ruTeam)[key], key).toMatch(/[а-я]/i);
+      expect(describeMemberLaunchFailureReason(text, (name: string) => name)).toBe(
+        `provisioning.presentation.progress.${key}`
+      );
+    }
   });
 
   it('uses the translator with the code-specific key', () => {

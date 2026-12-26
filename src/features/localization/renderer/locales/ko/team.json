@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} 팀은 여전히 가입",
         "teammatesConfirmedRatio": "{{count}}/{{total}} 팀메이트 확인"
       },
+      "progress": {
+        "starting": "에이전트 프로세스를 시작하는 중...",
+        "awaitingReadiness": "팀원이 준비되고 팀 컨텍스트를 받기를 기다리는 중입니다.",
+        "awaitingDecision": "도구 권한 또는 답변을 기다리는 중입니다.",
+        "ready": "팀이 준비되었습니다.",
+        "failed": "일부 팀원을 시작하지 못했습니다.",
+        "partialFailure": "일부 팀원을 시작하지 못했습니다. 나머지는 아직 시작 중입니다.",
+        "stopped": "팀 시작이 중지되었습니다.",
+        "partialStop": "일부 팀원이 중지되었습니다.",
+        "unobservable": "일부 팀원의 상태를 확인할 수 없습니다."
+      },
       "ready": {
         "leadOnline": "온라인 채팅",
         "allTeammatesJoined": "모든 {{count}} 팀원 합류",

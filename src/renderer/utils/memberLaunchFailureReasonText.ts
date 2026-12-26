@@ -1,4 +1,7 @@
-import { HOST_LAUNCH_MEMBER_REASONS } from '@features/agent-backend/contracts';
+import {
+  HOST_LAUNCH_MEMBER_REASONS,
+  HOST_LAUNCH_PROGRESS_MESSAGES,
+} from '@features/agent-backend/contracts';
 import { MEMBER_LAUNCH_GRACE_TIMEOUT_REASON } from '@shared/utils/teamLaunchFailureReason';
 
 type HostLaunchMemberReasonCode = (typeof HOST_LAUNCH_MEMBER_REASONS)[number];
@@ -50,6 +53,9 @@ export const TEAM_LAUNCH_UNCONFIRMED_MESSAGE =
 export const SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE =
   "Couldn't load this team's saved settings. Close this window and open Launch again.";
 
+/** The launch card between the click and the owner's first progress. */
+export const TEAM_LAUNCH_STARTING_MESSAGE = 'Starting agent runtime process...';
+
 interface LaunchFailureReasonDisplayText {
   readonly key: string;
   readonly fallback: string;
@@ -89,6 +95,13 @@ const DISPLAY_TEXT_BY_REASON_IDENTIFIER: ReadonlyMap<string, LaunchFailureReason
         fallback: SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE,
       },
     ],
+    ...Object.entries({
+      ...HOST_LAUNCH_PROGRESS_MESSAGES,
+      starting: TEAM_LAUNCH_STARTING_MESSAGE,
+    }).map(([key, fallback]): [string, LaunchFailureReasonDisplayText] => [
+      fallback,
+      { key: `provisioning.presentation.progress.${key}`, fallback },
+    ]),
   ]);
 
 /**

@@ -512,6 +512,15 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     expect(host.textContent).toContain('projectContextView.pending');
   });
 
+  it('shows the launch just clicked before the project context is read', async () => {
+    getView.mockReturnValue(new Promise(() => undefined));
+    state.currentProvisioningRunIdByTeam.builders = 'pending:builders:resume-1';
+    await act(async () =>
+      root.render(React.createElement(ProjectScopedTeamDetailView, { teamName: 'builders' }))
+    );
+    expect(host.querySelector('[data-testid="provisioning-banner"]')).not.toBeNull();
+  });
+
   it('keeps the logical draft hidden until this project launch has a verified execution identity', async () => {
     getView.mockResolvedValue({
       mode: 'per_project',

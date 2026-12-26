@@ -2479,6 +2479,17 @@
         "teammatesStillJoining_other": "{{count}} هم‌تیمی همچنان در حال پیوستن",
         "teammatesConfirmedRatio": "{{count}}/{{total}} هم‌تیمی تأیید شدند"
       },
+      "progress": {
+        "starting": "در حال راه‌اندازی پردازش‌های عامل‌ها...",
+        "awaitingReadiness": "در انتظار آماده شدن اعضا و دریافت زمینهٔ تیم.",
+        "awaitingDecision": "در انتظار مجوز ابزار یا پاسخ شما.",
+        "ready": "تیم آماده است.",
+        "failed": "برخی از اعضای تیم راه‌اندازی نشدند.",
+        "partialFailure": "برخی از اعضا راه‌اندازی نشدند؛ بقیه هنوز در حال راه‌اندازی هستند.",
+        "stopped": "راه‌اندازی تیم متوقف شد.",
+        "partialStop": "برخی از اعضای تیم متوقف شدند.",
+        "unobservable": "وضعیت برخی از اعضای تیم مشخص نشد."
+      },
       "ready": {
         "leadOnline": "سرتیم آنلاین",
         "allTeammatesJoined": "همه {{count}} هم‌تیمی پیوستند",

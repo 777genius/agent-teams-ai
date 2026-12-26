@@ -16,6 +16,7 @@ import { isPendingProvisioningRunId } from '@renderer/store/team/pendingProvisio
 import { captureTeamLocalStateEpoch } from '@renderer/store/team/teamLocalStateEpoch';
 import { captureContextScopedRequestEpoch } from '@renderer/store/utils/contextScopedRequestEpoch';
 import { buildTeamMemberLaunchDiagnosticsPayloads } from '@renderer/utils/memberLaunchDiagnostics';
+import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
 import { applyLeadActivityToProvisioningPresentation } from '@renderer/utils/teamProvisioningLeadActivityPresentation';
 import { buildTeamProvisioningPresentation } from '@renderer/utils/teamProvisioningPresentation';
 import { useShallow } from 'zustand/react/shallow';
@@ -117,7 +118,10 @@ export function useTeamProvisioningPresentation(
     if (progress?.state === 'ready' && (!runtimeCurrent || isTeamAlive === false)) return null;
     return applyLeadActivityToProvisioningPresentation(
       buildTeamProvisioningPresentation({
-        progress,
+        progress: progress && {
+          ...progress,
+          message: describeMemberLaunchFailureReason(progress.message, t) ?? progress.message,
+        },
         members: teamMembers,
         memberSpawnStatuses,
         memberSpawnSnapshot,

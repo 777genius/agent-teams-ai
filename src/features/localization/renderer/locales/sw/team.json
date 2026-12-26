@@ -2481,6 +2481,17 @@
         "teammatesStillJoining_other": "wenzako {{count}} wa timu bado wanajiunga",
         "teammatesConfirmedRatio": "wenzako {{count}}/{{total}} wa timu wamethibitishwa"
       },
+      "progress": {
+        "starting": "Inaanzisha michakato ya mawakala...",
+        "awaitingReadiness": "Inasubiri wanachama wawe tayari na wapokee muktadha wa timu.",
+        "awaitingDecision": "Inasubiri ruhusa ya zana au jibu lako.",
+        "ready": "Timu iko tayari.",
+        "failed": "Baadhi ya wanachama wa timu hawakuanza.",
+        "partialFailure": "Baadhi ya wanachama hawakuanza; wengine bado wanaanza.",
+        "stopped": "Uzinduzi wa timu umesimamishwa.",
+        "partialStop": "Baadhi ya wanachama wa timu wamesimamishwa.",
+        "unobservable": "Hali ya baadhi ya wanachama wa timu haikuweza kubainishwa."
+      },
       "ready": {
         "leadOnline": "Kiongozi mtandaoni",
         "allTeammatesJoined": "Wenzako wote {{count}} wa timu wamejiunga",
