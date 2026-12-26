@@ -247,6 +247,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "حذف شدہ پروجیکٹس دکھائیں",
     "selectFolderTitle": "منصوبہ بندی فولڈر منتخب کریں",
     "selectFolder": "فولڈر منتخب کریں",
     "failedToLoad": "منصوبوں کو اٹھانے میں ناکامی",

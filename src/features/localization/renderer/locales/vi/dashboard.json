@@ -247,6 +247,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Hiển thị dự án đã xóa",
     "selectFolderTitle": "Chọn một thư mục dự án",
     "selectFolder": "Chọn thư mục",
     "failedToLoad": "Không thể tải dự án",

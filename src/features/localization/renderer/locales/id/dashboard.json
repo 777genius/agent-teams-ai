@@ -247,6 +247,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Tampilkan proyek yang dihapus",
     "selectFolderTitle": "Pilih folder projek",
     "selectFolder": "Pilih Folder",
     "failedToLoad": "Gagal memuat proyek",

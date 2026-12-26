@@ -267,6 +267,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "顯示已刪除的專案",
     "selectFolderTitle": "選擇專案資料夾",
     "selectFolder": "選擇資料夾",
     "failedToLoad": "無法載入專案",

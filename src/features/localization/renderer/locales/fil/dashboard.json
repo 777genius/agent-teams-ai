@@ -247,6 +247,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Ipakita ang mga tinanggal na proyekto",
     "selectFolderTitle": "Pumili ng folder ng proyekto",
     "selectFolder": "Pumili ng Folder",
     "failedToLoad": "Nabigong i-load ang mga proyekto",

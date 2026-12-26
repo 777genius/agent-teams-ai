@@ -247,6 +247,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "हटाए गए प्रोजेक्ट दिखाएँ",
     "selectFolderTitle": "एक परियोजना फ़ोल्डर चुनें",
     "selectFolder": "फ़ोल्डर चुनें",
     "failedToLoad": "परियोजनाओं को लोड करने में विफल",
