@@ -354,11 +354,51 @@ describe('Host team Resume source', () => {
     // The Host keeps the closed map; resubmitting its resumeId would return it unchanged.
     f.fault.refuseMember = '';
     const closed = f.ledger.preparations[0];
-    for (const member of closed.members) Object.assign(member, { requested: true, refused: 'hold' });
-    const result = await f.controller.submit(await f.controller.read());
+    for (const member of closed.members) Object.assign(member, { requested: true, refused: 'stopped' });
+    const reopened = createHostTeamResume({
+      backend: f.backend,
+      teamName: f.teamName,
+      current: () => true,
+      getSavedRequest: f.getSavedRequest,
+    });
+    const result = await reopened.submit(await reopened.read());
     expect(f.ledger.preparations).toHaveLength(2);
     expect(f.ledger.preparations[1].resumeId).not.toBe(closed.resumeId);
     expect(result.ready).toBe(true);
+  });
+
+  it('drops its retained intent when a Stop closed even one row of that map', async () => {
+    vi.stubGlobal('crypto', webcrypto);
+    const f = fixture();
+    const source = await f.controller.read();
+    f.fault.refuseMember = source.members[0].memberId;
+    await f.controller.submit(source).catch(() => undefined);
+    f.fault.refuseMember = '';
+    Object.assign(f.ledger.preparations[0].members[0], { requested: true, refused: 'stopped' });
+    const result = await f.controller.submit(await f.controller.read());
+    expect(f.ledger.preparations).toHaveLength(2);
+    expect(result.ready).toBe(true);
+  });
+
+  it('does not prepare again a map the owner refused for a reason other than a Stop', async () => {
+    vi.stubGlobal('crypto', webcrypto);
+    const f = fixture();
+    const source = await f.controller.read();
+    f.fault.refuseMember = source.members[0].memberId;
+    await f.controller.submit(source).catch(() => undefined);
+    f.fault.refuseMember = '';
+    for (const member of f.ledger.preparations[0].members)
+      Object.assign(member, { requested: true, refused: 'conflict' });
+    const reopened = createHostTeamResume({
+      backend: f.backend,
+      teamName: f.teamName,
+      current: () => true,
+      getSavedRequest: f.getSavedRequest,
+    });
+    await expect(reopened.submit(await reopened.read())).rejects.toBeInstanceOf(
+      HostTeamResumeRefused
+    );
+    expect(f.ledger.preparations).toHaveLength(1);
   });
 
   it('finishes the exact prepared Resume after its technical generation advances the live roster revision', async () => {

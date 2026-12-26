@@ -10430,7 +10430,7 @@ test('a Stop between a requested restore and its selection leaves the member sto
   assert.equal(bobLate.ok, false, 'the unrequested sibling of a stopped map is closed too');
   assert.equal(live.opens(), opensBefore, 'a stopped restore never starts a member');
   const ledger = await refusals();
-  assert.deepEqual(ledger.preparations.map((row) => row.members.map((member) => member.refused)), [['hold', 'hold']]);
+  assert.deepEqual(ledger.preparations.map((row) => row.members.map((member) => member.refused)), [['stopped', 'stopped']]);
   assert.equal(ledger.restorations.length, 0);
   // The next click prepares a fresh map and restores from the same checkpoints.
   const second = await prepare('TEST-resume-1');
@@ -10443,5 +10443,5 @@ test('a Stop between a requested restore and its selection leaves the member sto
   // A late replay of the old Stop closes nothing of the new attempt.
   await live.rpc('runtime.stop', { memberId: 'alice-id', expectedGeneration: generations['alice-id'] }, { commandId: 'TEST-race-stop' });
   assert.deepEqual((await refusals()).preparations.map((row) => row.members.map((member) => member.refused)),
-    [['hold', 'hold'], [undefined, undefined]]);
+    [['stopped', 'stopped'], [undefined, undefined]]);
 });
