@@ -83,13 +83,19 @@ warm_install() { # $1 = dir
     || { tail -20 "$1/.fast-install.log"; return 1; }
 }
 
-# Warm checkout follows the base; exclusive lock only while it reinstalls.
+# Warm checkout follows the base; exclusive lock only while it is rebuilt. It is a cache that
+# runs never write to (checks run in per-run worktrees below). When the base lockfile changed or
+# someone edited tracked files in it, it is never reset: a fresh checkout is installed beside it
+# and swapped in; the old directory stays as repo.old-<time> for manual removal.
 exec 9>"$ROOT/warm.lock"
 flock -x 9
-if [ "$(cat "$ROOT/repo/.fast-key" 2>/dev/null)" != "$(key "$BASE")" ]; then
-  echo "lockfile changed on base: refreshing warm checkout"
-  git -C "$ROOT/repo" checkout -q --detach "$BASE" && warm_install "$ROOT/repo" || exit 6
-  key "$BASE" > "$ROOT/repo/.fast-key"
+warm_dirty() { [ -n "$(git -C "$ROOT/repo" status --porcelain --untracked-files=no)" ]; }
+if [ "$(cat "$ROOT/repo/.fast-key" 2>/dev/null)" != "$(key "$BASE")" ] || warm_dirty; then
+  echo "warm checkout is stale or dirty: rebuilding it beside the old one"
+  NEW="$ROOT/repo.new-$$" OLD="$ROOT/repo.old-$(date +%Y%m%d-%H%M%S)"
+  { $G worktree add -q --detach "$NEW" "$BASE" && warm_install "$NEW" && key "$BASE" > "$NEW/.fast-key" \
+    && $G worktree move "$ROOT/repo" "$OLD" && $G worktree move "$NEW" "$ROOT/repo"; } || exit 6
+  echo "warm checkout rebuilt; previous one kept as $OLD"
 fi
 flock -s 9
 
