@@ -77,6 +77,15 @@ function refusalSite(error: unknown): CreateCheckSite {
   return 'unknown';
 }
 
+/** Innermost function identifiers of the refusal; code symbols only, never messages or paths. */
+function refusalFrames(error: unknown): string[] {
+  try {
+    return readStackFunctionNames(error, 6).map((name) => name.slice(0, 64));
+  } catch {
+    return [];
+  }
+}
+
 /** Whole milliseconds since the refused preparation started; unmeasured or out-of-range is null. */
 function boundedElapsedMs(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
@@ -115,6 +124,7 @@ export function reportCreateCheckRefusal(
       stage,
       reason: typeof code === 'string' && detailReasons.has(code) ? code : 'unavailable',
       site: refusalSite(error),
+      frames: refusalFrames(error),
       elapsedMs: boundedElapsedMs(elapsedMs),
     });
   } catch {
