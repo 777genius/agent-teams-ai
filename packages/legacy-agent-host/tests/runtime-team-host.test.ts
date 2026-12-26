@@ -3451,6 +3451,31 @@ for (const change of ['no change', 'a live model edit', 'a live add'] as const)
     assert.equal(restored.ok, true, JSON.stringify(restored));
   });
 
+for (const mode of ['same-host', 'restore-twice', 'restore-host-restart-twice', 'restart-action'] as const)
+for (const edit of [false, true])
+  test(`a stopped member restores again (${mode}, live edit: ${edit})`, async t => {
+  const f = await liveMemberEditFixture(t, {}, true), { live } = f;
+  await live.rpc('runtime.read', { memberId: 'alice-id' });
+  if (edit) { const payload = f.edit(await f.roster(), { model: 'TEST-bob-next' });
+    const c = await f.capture('TEST-bob-edit', payload), r = await f.resume('TEST-bob-edit', payload, c.captureDigest);
+    assert.ok(r.ok && 'value' in r, JSON.stringify(r)); }
+  if (mode === 'restart-action') await f.restartBob('TEST-again-restart');
+  const cycle = async (n: number, hostRestart: boolean) => {
+    const generation = (await f.launch()).members.find(row => row.memberId === 'bob-id')!.binding!.generation;
+    const cp = await live.rpc('runtime.checkpoint', { memberId: 'bob-id', expectedGeneration: generation,
+      checkpointId: 'TEST-again-cp-' + n }) as { ok: boolean; value: { reference: string } };
+    assert.equal(cp.ok, true, 'cp' + n + JSON.stringify(cp));
+    const st = await live.rpc('runtime.stop', { memberId: 'bob-id', expectedGeneration: generation }) as { ok: boolean };
+    assert.equal(st.ok, true, 'stop' + n + JSON.stringify(st));
+    if (hostRestart) await live.restart();
+    const r = await live.rpc('runtime.restore', { memberId: 'bob-id', expectedGeneration: generation,
+      reference: cp.value.reference }, { commandId: 'TEST-again-restore-' + n }) as { ok: boolean };
+    assert.equal(r.ok, true, 'restore' + n + JSON.stringify(r));
+  };
+  await cycle(1, mode === 'restore-host-restart-twice');
+  if (mode.includes('twice')) await cycle(2, mode === 'restore-host-restart-twice');
+});
+
 test('a refused live edit leaves the paused queue with the running session', async t => {
   const f = await liveMemberEditFixture(t), { live } = f, bob = live.sessions[1]!;
   const send = async (id: string, to: string) => assert.equal((await live.rpc('team.execute',

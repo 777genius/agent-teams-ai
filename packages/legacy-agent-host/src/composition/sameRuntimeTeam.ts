@@ -1,29 +1,33 @@
 import { managementValuesEqual } from '../management/identity.js';
 import type { HostedTeam } from './MemberEntry.js';
 
+type TeamView = Pick<
+  HostedTeam,
+  'definition' | 'capture' | 'configurationRevision' | 'launchId' | 'operatorPrincipalId'
+>;
+
+/** Host moves a member's delivery and launch policy itself, so neither identifies the Team. */
+const view = (team: TeamView) => ({
+  definition: {
+    ...team.definition,
+    members: team.definition.members.map(
+      ({ delivery: _delivery, launchPolicy: _launchPolicy, ...member }) => member
+    ),
+  },
+  capture: team.capture,
+  configurationRevision: team.configurationRevision,
+  launchId: team.launchId,
+  operatorPrincipalId: team.operatorPrincipalId,
+});
+
 /**
  * A live-roster member's Team view is rebuilt on every inventory read, so object identity cannot
  * prove it is the same Team. Same owner, scope and published definition do.
  */
-export function sameRuntimeTeam(
-  entry: HostedTeam,
-  team: HostedTeam,
-  captured: { definition: unknown; capture: unknown; configurationRevision: unknown }
-): boolean {
+export function sameRuntimeTeam(entry: HostedTeam, team: HostedTeam, captured: TeamView): boolean {
   return (
     entry === team ||
     (entry.owner === team.owner &&
-      managementValuesEqual(
-        {
-          definition: entry.definition,
-          capture: entry.capture,
-          configurationRevision: entry.configurationRevision,
-        },
-        {
-          definition: captured.definition,
-          capture: captured.capture,
-          configurationRevision: captured.configurationRevision,
-        }
-      ))
+      managementValuesEqual(view(entry), view(captured)))
   );
 }
