@@ -7,8 +7,9 @@ import {
   openSync,
   readSync,
   readdirSync,
+  realpathSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { bracketedCheck } from '../adapters/fs/verificationPass.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest } from '../team/identity.js';
@@ -27,6 +28,18 @@ export const STOPPED_IMPORT_LIMITS = {
   fileBytes: 20 * 1024 * 1024,
   totalBytes: 64 * 1024 * 1024,
 } as const;
+/** Roots are real directories; a stored attachment path may still go through a symlinked profile root. */
+function realImportPath(path: string): string {
+  const missing: string[] = [];
+  for (let current = path; ; current = dirname(current)) {
+    try {
+      return join(realpathSync(current), ...missing);
+    } catch {
+      if (dirname(current) === current) return path;
+      missing.unshift(basename(current));
+    }
+  }
+}
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const hold = (): never => {
   throw new TeamOwnerError('hold');
@@ -395,19 +408,23 @@ function validateProduct(
     ) {
       if (typeof row.filePath === 'string') {
         if (!isAbsolute(row.filePath) || resolve(row.filePath) !== row.filePath) hold();
-        const selected = source.roots
-          .filter(
-            (root) =>
-              root.category === 'attachments' ||
-              root.category === 'task-attachments' ||
-              root.category === 'team'
-          )
-          .flatMap((root) => {
-            const path = relativeImportPath(root.path, row.filePath as string);
-            return attachments.filter(
-              (file) => file.category === root.category && file.path === path
-            );
-          });
+        const candidates = [row.filePath as string, realImportPath(row.filePath as string)];
+        const selected = candidates.reduce<typeof attachments>((found, candidate) => {
+          if (found.length) return found;
+          return source.roots
+            .filter(
+              (root) =>
+                root.category === 'attachments' ||
+                root.category === 'task-attachments' ||
+                root.category === 'team'
+            )
+            .flatMap((root) => {
+              const path = relativeImportPath(root.path, candidate);
+              return attachments.filter(
+                (file) => file.category === root.category && file.path === path
+              );
+            });
+        }, []);
         if (selected.length !== 1) hold();
         const file = selected[0]!;
         blobs.set(row.filePath, {

@@ -1,11 +1,13 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TeamPermanentDeletionIdentity } from '../../../packages/legacy-agent-host/src/adapters/lifecycle/TeamPermanentDeletionIdentity';
+import { exportStoppedTeam } from '@agent-teams/legacy-agent-host/stopped-team-import';
+import { captureLegacyStoppedSource } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/captureLegacyStoppedSource';
 import { createLegacyStoppedTeamSource } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createLegacyStoppedTeamSource';
 import { createDraftTeamConfig } from '../../../src/main/services/team/createDraftTeamConfig';
 import {
@@ -524,5 +526,21 @@ describe('saved draft created without a project', () => {
     const f = await savedDraft(1);
     writeFileSync(f.metaPath, JSON.stringify({ ...f.meta, cwd: '' }));
     await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceKind: 'saved-draft' });
+  });
+});
+
+describe('profile roots that are symlinks', () => {
+  it('exports a saved team whose app data root is a symlink to offloaded storage', async () => {
+    const f = await savedDraft(1);
+    const offloaded = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-offloaded-app-')));
+    roots.push(offloaded);
+    mkdirSync(join(offloaded, 'data'));
+    rmSync(join(paths.root, 'app'), { recursive: true, force: true });
+    symlinkSync(join(offloaded, 'data'), join(paths.root, 'app'));
+    const source = createLegacyStoppedTeamSource(
+      captureLegacyStoppedSource(f.teamName, 'TEST-context', () => true),
+      f.owners
+    );
+    await expect(exportStoppedTeam(source)).resolves.toMatchObject({ header: { sourceTeamName: f.teamName } });
   });
 });
