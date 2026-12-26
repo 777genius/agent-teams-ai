@@ -247,6 +247,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Показати видалені проєкти",
     "selectFolderTitle": "Виберіть теку проєкту",
     "selectFolder": "Вибрати теку",
     "failedToLoad": "Не вдалося завантажити проєкти",

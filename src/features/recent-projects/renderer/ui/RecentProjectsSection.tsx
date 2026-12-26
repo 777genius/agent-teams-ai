@@ -1,7 +1,11 @@
 import './project-row-zebra-card.css';
 
+import { useId } from 'react';
+
 import { useAppTranslation } from '@features/localization/renderer';
 import { Button } from '@renderer/components/ui/button';
+import { Label } from '@renderer/components/ui/label';
+import { Switch } from '@renderer/components/ui/switch';
 import { FolderGit2, FolderOpen, Search } from 'lucide-react';
 
 import { useRecentProjectsSection } from '../hooks/useRecentProjectsSection';
@@ -10,6 +14,7 @@ import { RecentProjectCard } from './RecentProjectCard';
 
 interface RecentProjectsSectionProps {
   searchQuery: string;
+  onClearSearch?: () => void;
 }
 
 const titleWidths = [60, 66, 50, 55, 75, 45, 40, 65];
@@ -40,7 +45,52 @@ const SelectProjectFolderCard = ({
 
 export const RecentProjectsSection = ({
   searchQuery,
+  onClearSearch,
 }: Readonly<RecentProjectsSectionProps>): React.JSX.Element => {
+  const { t } = useAppTranslation('dashboard');
+  const section = useRecentProjectsSection(searchQuery);
+  const showDeletedId = useId();
+  const isSearching = Boolean(searchQuery.trim());
+
+  return (
+    <section>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xs font-medium uppercase tracking-wider text-text-muted">
+          {t(isSearching ? 'recentProjects.searchResults' : 'recentProjects.title')}
+        </h2>
+        <div className="flex flex-wrap items-center gap-3">
+          {isSearching && onClearSearch && (
+            <button
+              onClick={onClearSearch}
+              className="text-xs text-text-muted transition-colors hover:text-text-secondary"
+            >
+              {t('actions.clearSearch')}
+            </button>
+          )}
+          <div className="flex items-center gap-2">
+            <Switch
+              id={showDeletedId}
+              checked={section.showDeleted}
+              onCheckedChange={section.setShowDeleted}
+            />
+            <Label htmlFor={showDeletedId} className="cursor-pointer text-xs">
+              {t('recentProjects.showDeleted')}
+            </Label>
+          </div>
+        </div>
+      </div>
+      <RecentProjectsContent searchQuery={searchQuery} section={section} />
+    </section>
+  );
+};
+
+const RecentProjectsContent = ({
+  searchQuery,
+  section,
+}: Readonly<{
+  searchQuery: string;
+  section: ReturnType<typeof useRecentProjectsSection>;
+}>): React.JSX.Element => {
   const { t } = useAppTranslation('dashboard');
   const {
     cards,
@@ -53,7 +103,7 @@ export const RecentProjectsSection = ({
     openRecentProject,
     openProjectPath,
     selectProjectFolder,
-  } = useRecentProjectsSection(searchQuery);
+  } = section;
 
   if (loading) {
     return (

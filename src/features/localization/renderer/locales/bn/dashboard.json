@@ -237,6 +237,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "মুছে ফেলা প্রজেক্ট দেখান",
     "selectFolderTitle": "একটি প্রকল্প নির্বাচন করুন",
     "selectFolder": "ফোল্ডার নির্বাচন করুন",
     "failedToLoad": "প্রজেক্ট লোড করতে ব্যর্থ",
