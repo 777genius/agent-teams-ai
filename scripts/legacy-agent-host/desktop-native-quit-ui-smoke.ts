@@ -368,6 +368,7 @@ export async function runDesktopNativeQuitMode(
   });
   return true;
 }
+/** Last read immediately before the original common Quit, after screenshot and sentinel census. */
 export async function capturePendingDesktopNativeQuit(root: string, evidence: Record<string, unknown>, model: QuitModel | undefined): Promise<void> {
   const proof = evidence.nativeQuitUiProof;
   if (!proof || record(proof).scenario !== 'pending-open') return;
