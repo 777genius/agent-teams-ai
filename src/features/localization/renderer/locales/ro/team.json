@@ -2068,7 +2068,11 @@
       "removedCount": "Eliminați ({{count}})",
       "removedModelLockReason": "Membrii eliminați sunt păstrați pentru istoricul de ștergere temporară. Restaurează-i pentru a edita setările.",
       "memberNamesUnique": "Numele membrilor trebuie să fie unice",
-      "worktreeDescription": "Bifat: worktree-uri separate pentru toți membrii. Mixt: doar pentru membrii selectați. Debifat: spațiul de lucru partajat al proiectului. Dezactivarea acestei opțiuni păstrează worktree-urile existente pe disc."
+      "worktreeDescription": "Bifat: worktree-uri separate pentru toți membrii. Mixt: doar pentru membrii selectați. Debifat: spațiul de lucru partajat al proiectului. Dezactivarea acestei opțiuni păstrează worktree-urile existente pe disc.",
+      "nameTaken": "Acest nume este deja folosit de un membru actual.",
+      "nameReserved": "Numele \"{{name}}\" este rezervat.",
+      "nameDuplicate": "Acest nume apare de mai multe ori în listă.",
+      "nameRemoved": "Membrul a fost eliminat. Restaurează-l din lista membrilor eliminați."
     },
     "stats": {
       "computing": "Se calculează statisticile...",

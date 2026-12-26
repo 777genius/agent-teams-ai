@@ -2068,7 +2068,11 @@
       "removedCount": "Usunięci ({{count}})",
       "removedModelLockReason": "Usunięci członkowie są zachowywani na potrzeby historii miękkiego usuwania. Przywróć ich, aby edytować ustawienia.",
       "memberNamesUnique": "Nazwy członków muszą być unikalne",
-      "worktreeDescription": "Zaznaczone: oddzielne worktree dla wszystkich członków zespołu. Stan mieszany: tylko dla wybranych członków. Odznaczone: współdzielony obszar roboczy projektu. Wyłączenie tej opcji zachowuje istniejące worktree na dysku."
+      "worktreeDescription": "Zaznaczone: oddzielne worktree dla wszystkich członków zespołu. Stan mieszany: tylko dla wybranych członków. Odznaczone: współdzielony obszar roboczy projektu. Wyłączenie tej opcji zachowuje istniejące worktree na dysku.",
+      "nameTaken": "Ta nazwa jest już zajęta przez obecnego członka.",
+      "nameReserved": "Nazwa \"{{name}}\" jest zarezerwowana.",
+      "nameDuplicate": "Ta nazwa występuje na liście więcej niż raz.",
+      "nameRemoved": "Członek został usunięty. Przywróć go z listy usuniętych członków."
     },
     "stats": {
       "computing": "Obliczanie statystyk...",

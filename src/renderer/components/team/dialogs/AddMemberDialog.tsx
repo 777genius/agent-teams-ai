@@ -148,7 +148,8 @@ export const AddMemberDialog = ({
       const inlineError = validateMemberNameInline(name);
       if (inlineError) return inlineError;
 
-      if (trimmed === 'user' || trimmed === 'team-lead') return `Name "${trimmed}" is reserved`;
+      if (trimmed === 'user' || trimmed === 'team-lead')
+        return t('members.editor.nameReserved', { name: trimmed });
 
       // Check against existing team members
       if (
@@ -156,17 +157,21 @@ export const AddMemberDialog = ({
         !submittedNames.includes(trimmed) &&
         existingNames.some((n) => n.toLowerCase() === trimmed)
       )
-        return 'Name is already taken';
+        return existingMembers?.some(
+          (member) => member.removedAt && member.name.trim().toLowerCase() === trimmed
+        )
+          ? t('members.editor.nameRemoved')
+          : t('members.editor.nameTaken');
 
       // Check for duplicates within the draft list
       const draftOccurrences = members.filter(
         (m) => m.name.trim().toLowerCase() === trimmed
       ).length;
-      if (draftOccurrences > 1) return 'Duplicate name in the list';
+      if (draftOccurrences > 1) return t('members.editor.nameDuplicate');
 
       return null;
     },
-    [existingNames, members, addedNames, submittedNames]
+    [existingNames, existingMembers, members, addedNames, submittedNames, t]
   );
 
   const hasValidMembers = useMemo(() => {

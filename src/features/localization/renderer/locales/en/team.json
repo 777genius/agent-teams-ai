@@ -2341,7 +2341,11 @@
       "removedCount": "Removed ({{count}})",
       "removedModelLockReason": "Removed members are kept for soft delete history. Restore them to edit settings.",
       "memberNamesUnique": "Member names must be unique",
-      "worktreeDescription": "Checked: separate worktrees for all teammates. Mixed: only selected teammates. Unchecked: shared project workspace. Turning this off keeps existing worktrees on disk."
+      "worktreeDescription": "Checked: separate worktrees for all teammates. Mixed: only selected teammates. Unchecked: shared project workspace. Turning this off keeps existing worktrees on disk.",
+      "nameTaken": "This name is already taken by a current member.",
+      "nameReserved": "The name \"{{name}}\" is reserved.",
+      "nameDuplicate": "This name appears more than once in the list.",
+      "nameRemoved": "The member was removed. Restore them from the removed members list."
     },
     "stats": {
       "computing": "Computing stats...",

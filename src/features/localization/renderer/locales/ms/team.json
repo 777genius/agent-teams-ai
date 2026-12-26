@@ -2068,7 +2068,11 @@
       "removedCount": "Dibuang ({{count}})",
       "removedModelLockReason": "Ahli yang dibuang dikekalkan untuk sejarah padam lembut. Pulihkan mereka untuk menyunting tetapan.",
       "memberNamesUnique": "Nama ahli mesti unik",
-      "worktreeDescription": "Ditandakan: worktree berasingan untuk semua rakan pasukan. Sebahagian: hanya untuk rakan pasukan yang dipilih. Tidak ditandakan: ruang kerja projek yang dikongsi. Mematikan pilihan ini akan mengekalkan worktree sedia ada pada cakera."
+      "worktreeDescription": "Ditandakan: worktree berasingan untuk semua rakan pasukan. Sebahagian: hanya untuk rakan pasukan yang dipilih. Tidak ditandakan: ruang kerja projek yang dikongsi. Mematikan pilihan ini akan mengekalkan worktree sedia ada pada cakera.",
+      "nameTaken": "Nama ini sudah digunakan oleh ahli semasa.",
+      "nameReserved": "Nama \"{{name}}\" ditempah.",
+      "nameDuplicate": "Nama ini muncul lebih daripada sekali dalam senarai.",
+      "nameRemoved": "Ahli ini telah dibuang. Pulihkan daripada senarai ahli yang dibuang."
     },
     "stats": {
       "computing": "Mengira statistik...",
