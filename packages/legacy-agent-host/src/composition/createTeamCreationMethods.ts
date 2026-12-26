@@ -131,6 +131,19 @@ export function createTeamCreationMethods(options: {
             code,
             outcome: code === 'hold' ? 'unknown' : 'rejected',
             ...(error instanceof TeamLaunchError ? { reason: error.reason } : {}),
+            // Closed diagnostic only: the error class name, never its message.
+            ...(code === 'hold' && error instanceof Error
+              ? {
+                  cause: error.name.slice(0, 48),
+                  // Function identifiers of the first frames; never the message or any path.
+                  at: (error.stack ?? '')
+                    .split('\n')
+                    .slice(1)
+                    .map((line) => /^\s*at (?:async )?([A-Za-z_$][\w.$]{0,63})/.exec(line)?.[1])
+                    .filter((name): name is string => name !== undefined)
+                    .slice(0, 5),
+                }
+              : {}),
           };
         }
       },

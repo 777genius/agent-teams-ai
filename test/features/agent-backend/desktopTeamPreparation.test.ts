@@ -446,7 +446,13 @@ describe('captured Create preparation exception diagnostics', () => {
         ['Create check', { stage: 'create', reason: 'unavailable' }],
         [
           'Create check detail',
-          { stage: 'create', reason: 'invalid-binding', site: 'create-request', elapsedMs: null },
+          {
+            stage: 'create',
+            reason: 'invalid-binding',
+            site: 'create-request',
+            elapsedMs: null,
+            frames: expect.any(Array),
+          },
         ],
       ]);
       expect(JSON.stringify(entries)).not.toContain('TEST-private');
