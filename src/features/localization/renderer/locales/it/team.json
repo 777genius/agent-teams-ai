@@ -1645,7 +1645,9 @@
       "waitingEdited": "Un membro si sta ancora fermando. Hai cambiato le impostazioni: dopo l’arresto il team ripartirà da zero, senza la conversazione precedente.",
       "waitingFresh": "Un membro si sta ancora fermando. Avvia ora e il team ripartirà da zero appena si sarà fermato.",
       "queuedFresh": "Attendo l’arresto, poi riparto da zero",
-      "queueDropped": "Non è stato avviato nulla: l’avvio è passato dalla ripresa della conversazione a una partenza da zero. Leggi la nota sopra e riavvia."
+      "queueDropped": "Non è stato avviato nulla: l’avvio è passato dalla ripresa della conversazione a una partenza da zero. Leggi la nota sopra e riavvia.",
+      "changed": "Non è stato avviato nulla perché lo stato dell'avvio è cambiato. Controlla la nota sopra e avvia di nuovo.",
+      "inProgress": "L'avvio è già in corso. Attendi che finisca o annullalo."
     }
   },
   "teamImport": {

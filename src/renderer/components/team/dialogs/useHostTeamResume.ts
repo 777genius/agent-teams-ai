@@ -62,6 +62,8 @@ export type HostLaunchNotice = (typeof HOST_LAUNCH_NOTICES)[keyof typeof HOST_LA
 export const HOST_LAUNCH_PENDING = {
   failed: 'launch.hostResume.membersFailed',
   starting: 'launch.hostResume.stillStarting',
+  changed: 'launch.hostResume.changed',
+  inProgress: 'launch.hostResume.inProgress',
 } as const;
 
 type HostLaunchPending = (typeof HOST_LAUNCH_PENDING)[keyof typeof HOST_LAUNCH_PENDING];
@@ -354,14 +356,11 @@ export function useHostTeamResume(input: {
         message: HostLaunchPending | null;
         accepted?: boolean;
       }> {
-        if (
-          plan !== 'resume' ||
-          !active ||
-          !active.current() ||
-          loading ||
-          busy.current === active.controller
-        )
-          return { ready: false, message: null };
+        // A click that cannot start says why; it never ends without a word.
+        if (plan !== 'resume' || !active || !active.current())
+          return { ready: false, message: HOST_LAUNCH_PENDING.changed };
+        if (loading || busy.current === active.controller)
+          return { ready: false, message: HOST_LAUNCH_PENDING.inProgress };
         busy.current = active.controller;
         setLoading(true);
         // The launch card is there from the click, not from the first owner report seconds later.
@@ -371,7 +370,7 @@ export function useHostTeamResume(input: {
           const result = await active.controller.submit(active.source);
           // An accepted restore reports its own progress shortly; the card bridges the gap.
           if (result.ready || result.accepted) keepCardMs = HOST_RESUME_CARD_KEEP_MS;
-          if (!active.current()) return { ready: false, message: null };
+          if (!active.current()) return { ready: false, message: HOST_LAUNCH_PENDING.changed };
           setObservation({
             ...active,
             source: { ...active.source, restorations: result.restorations },
@@ -395,7 +394,7 @@ export function useHostTeamResume(input: {
             accepted: result.accepted,
           };
         } catch (error) {
-          if (!active.current()) return { ready: false, message: null };
+          if (!active.current()) return { ready: false, message: HOST_LAUNCH_PENDING.changed };
           if (error instanceof HostTeamResumeRefused && !active.controller.hasSubmitted())
             setRefusedScope(scope);
           throw error;

@@ -1863,7 +1863,9 @@
       "waitingEdited": "A teammate is still stopping. You changed the settings, so once it has stopped the team will start fresh, without its previous conversation.",
       "waitingFresh": "A teammate is still stopping. Launch now and the team will start fresh as soon as it has stopped.",
       "queuedFresh": "Waiting for the stop, then starting fresh",
-      "queueDropped": "Nothing was started: the launch changed from continuing the conversation to a clean start. Check the note above and launch again."
+      "queueDropped": "Nothing was started: the launch changed from continuing the conversation to a clean start. Check the note above and launch again.",
+      "changed": "Nothing was started because the launch state changed. Check the note above and launch again.",
+      "inProgress": "The launch is already in progress. Wait for it to finish or cancel it."
     }
   },
   "teamImport": {

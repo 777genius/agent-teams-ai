@@ -1645,7 +1645,9 @@
       "waitingEdited": "Un miembro aún se está deteniendo. Cambiaste los ajustes, así que al detenerse el equipo empezará de cero, sin su conversación anterior.",
       "waitingFresh": "Un miembro aún se está deteniendo. Inicia ahora y el equipo empezará de cero en cuanto se detenga.",
       "queuedFresh": "Esperando la detención y luego empezamos de cero",
-      "queueDropped": "No se inició nada: el lanzamiento pasó de continuar la conversación a empezar de cero. Revisa la nota de arriba y vuelve a iniciar."
+      "queueDropped": "No se inició nada: el lanzamiento pasó de continuar la conversación a empezar de cero. Revisa la nota de arriba y vuelve a iniciar.",
+      "changed": "No se inició nada porque cambió el estado del lanzamiento. Revisa la nota de arriba y vuelve a lanzar.",
+      "inProgress": "El lanzamiento ya está en curso. Espera a que termine o cancélalo."
     }
   },
   "teamImport": {

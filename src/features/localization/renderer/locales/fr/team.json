@@ -1645,7 +1645,9 @@
       "waitingEdited": "Un membre est encore en cours d’arrêt. Vous avez modifié les réglages : une fois arrêté, l’équipe repartira de zéro, sans sa conversation précédente.",
       "waitingFresh": "Un membre est encore en cours d’arrêt. Lancez maintenant, l’équipe repartira de zéro dès qu’il sera arrêté.",
       "queuedFresh": "On attend l’arrêt, puis on repart de zéro",
-      "queueDropped": "Rien n’a été lancé : le lancement est passé de la reprise de la conversation à un départ de zéro. Lisez la note ci-dessus et relancez."
+      "queueDropped": "Rien n’a été lancé : le lancement est passé de la reprise de la conversation à un départ de zéro. Lisez la note ci-dessus et relancez.",
+      "changed": "Rien n'a été démarré car l'état du lancement a changé. Lisez la note ci-dessus et relancez.",
+      "inProgress": "Le lancement est déjà en cours. Attendez sa fin ou annulez-le."
     }
   },
   "teamImport": {

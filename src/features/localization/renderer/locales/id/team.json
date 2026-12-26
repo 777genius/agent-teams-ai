@@ -1645,7 +1645,9 @@
       "waitingEdited": "Seorang anggota masih berhenti. Anda mengubah pengaturan, jadi setelah berhenti tim akan mulai dari awal tanpa percakapan sebelumnya.",
       "waitingFresh": "Seorang anggota masih berhenti. Luncurkan sekarang, tim akan mulai dari awal begitu ia berhenti.",
       "queuedFresh": "Menunggu berhenti, lalu mulai dari awal",
-      "queueDropped": "Tidak ada yang dimulai: peluncuran berubah dari melanjutkan percakapan menjadi mulai dari awal. Baca catatan di atas lalu luncurkan lagi."
+      "queueDropped": "Tidak ada yang dimulai: peluncuran berubah dari melanjutkan percakapan menjadi mulai dari awal. Baca catatan di atas lalu luncurkan lagi.",
+      "changed": "Tidak ada yang dimulai karena status peluncuran berubah. Baca catatan di atas lalu luncurkan lagi.",
+      "inProgress": "Peluncuran sudah berjalan. Tunggu sampai selesai atau batalkan."
     }
   },
   "teamImport": {

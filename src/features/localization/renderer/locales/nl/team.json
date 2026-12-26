@@ -1645,7 +1645,9 @@
       "waitingEdited": "Een teamlid wordt nog gestopt. U hebt de instellingen gewijzigd, dus daarna start het team opnieuw, zonder het vorige gesprek.",
       "waitingFresh": "Een teamlid wordt nog gestopt. Start nu, het team begint opnieuw zodra het gestopt is.",
       "queuedFresh": "Wachten op het stoppen, dan opnieuw beginnen",
-      "queueDropped": "Er is niets gestart: de start veranderde van het gesprek voortzetten naar opnieuw beginnen. Lees de opmerking hierboven en start opnieuw."
+      "queueDropped": "Er is niets gestart: de start veranderde van het gesprek voortzetten naar opnieuw beginnen. Lees de opmerking hierboven en start opnieuw.",
+      "changed": "Er is niets gestart omdat de startstatus is gewijzigd. Lees de opmerking hierboven en start opnieuw.",
+      "inProgress": "Het starten loopt al. Wacht tot het klaar is of annuleer het."
     }
   },
   "teamImport": {

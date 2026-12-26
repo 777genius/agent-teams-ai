@@ -5169,8 +5169,10 @@ export default interface Resources {
         "stoppedTeamUnavailable": "Couldn't load this team. Try selecting it again."
       },
       "hostResume": {
+        "changed": "Nothing was started because the launch state changed. Check the note above and launch again.",
         "continuing": "Continuing the previous conversation.",
         "edited": "You changed the settings, so the team will start fresh, without its previous conversation.",
+        "inProgress": "The launch is already in progress. Wait for it to finish or cancel it.",
         "membersFailed": "Some teammates failed to start. Review the team launch diagnostics.",
         "queueDropped": "Nothing was started: the launch changed from continuing the conversation to a clean start. Check the note above and launch again.",
         "queued": "Waiting for the stop, then continuing",
