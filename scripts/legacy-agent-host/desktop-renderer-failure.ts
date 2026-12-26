@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { bounded } from './desktop-proof-bounds.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { assertOwnedCdpListener } from './desktop-backend-observations.ts';
+import { observeDesktopGroupLiveness } from './desktop-group-liveness.ts';
 import { readRendererFailureSnapshot } from './desktop-team-ui-smoke.ts';
 import type { DesktopCdpPort } from './desktop-captured-app.ts';
 import type { DesktopDevCustody } from './desktop-dev-custody.ts';
@@ -20,6 +21,9 @@ export async function captureDesktopRendererFailure(cdp: DesktopCdpPort, options
   try {
     options.custody?.assertLive();
     assertOwnedCdpListener(group);
+    // An unanswered CDP command: which captured processes were busy (names and CPU only).
+    if (String(evidence.failure).startsWith('CDP command timed out: '))
+      evidence.failureLiveness = await bounded(observeDesktopGroupLiveness(group), 6000, 'group liveness');
     try {
       evidence.rendererFailureSnapshot = await bounded(readRendererFailureSnapshot(cdp), 4000, 'read renderer startup snapshot');
     } catch {
