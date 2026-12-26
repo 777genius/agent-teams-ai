@@ -282,7 +282,38 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       const gates = await renderer.evaluate(
         `(() => {const b=[...document.querySelectorAll('${page} button[data-submit-gates]')][0];return b?{gates:b.getAttribute('data-submit-gates'),submit:b.getAttribute('data-submit-state'),prepare:b.getAttribute('data-prepare-state'),disabled:b.disabled}:null})()`
       ).catch(() => null);
-      throw new Error(`${error instanceof Error ? error.message : String(error)}; Create gates: ${JSON.stringify(gates)}`, { cause: error });
+      // Passive diagnostic: which claude the Host could pick (no key values, only presence and host:port).
+      const tail = async (path: string, max: number) =>
+        (await readFile(path, 'utf8').catch(() => '')).split('\n').slice(-max).join('\n');
+      const baseUrl = (() => {
+        try {
+          return new URL(env.ANTHROPIC_BASE_URL ?? '').host;
+        } catch {
+          return 'absent';
+        }
+      })();
+      const selection = {
+        claudeCliPath: env.CLAUDE_CLI_PATH,
+        path: env.PATH,
+        anthropicBaseUrlHost: baseUrl,
+        localModelFlag: env.AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL,
+        binClaude: await lstat(join(bin, 'claude')).then((s) => (s.isSymbolicLink() ? 'symlink' : 'file'), () => 'absent'),
+        vendorClaudeSentinel: await lstat(join(fixture.root, 'claude/local/node_modules/.bin/claude')).then(
+          () => 'present',
+          () => 'absent'
+        ),
+        hostProfileClaude: await readFile(join(fixture.root, 'host-profile.json'), 'utf8')
+          .then((text) => JSON.stringify((JSON.parse(text) as Row).claude ?? null))
+          .catch(() => 'no-profile'),
+        sentinelJournal: await tail(join(fixture.root, 'sentinel-invocations.ndjson'), 30),
+        appLogClaudeLines: (await tail(join(fixture.root, 'desktop-current-stopped-app.log'), 4000))
+          .split('\n')
+          .filter((line) => /claude|preflight|probe/i.test(line))
+          .slice(-40)
+          .map((line) => line.replace(/(key|token|secret)[=:]\S+/gi, '$1=<redacted>')),
+      };
+      console.error(`[producer-diag] ${JSON.stringify(selection)}`);
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; Create gates: ${JSON.stringify(gates)}; selection: ${JSON.stringify(selection)}`, { cause: error });
     }
     await ui.waitRead(`!document.querySelector('${page}')`, 'current Create completes', 90_000);
     const poll = async <T>(
