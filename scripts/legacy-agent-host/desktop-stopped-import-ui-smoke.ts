@@ -201,9 +201,11 @@ export async function runDesktopStoppedImportUiSmoke(
       clickCount: 1,
     });
     await ui.waitRead(
+      // A saved legacy Team opens as its full Host Detail (tasks, roster, Launch); the older
+      // draft-only screen is still accepted.
       launchContinuation
         ? `Boolean(document.querySelector('button[aria-label="Edit team"]'))`
-        : `document.body.innerText.includes('This is a draft team -')`,
+        : `Boolean(document.querySelector('button[aria-label="Edit team"]')) || document.body.innerText.includes('This is a draft team -')`,
       'original saved metadata-only draft Detail'
     );
   };
