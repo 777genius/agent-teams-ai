@@ -205,9 +205,10 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
     const found = groupMembers(firstGroup).filter(row => command(row.pid) === fixture.node + ' ' + fixture.hostEntry);
     assert.equal(found.length, 1); return found[0]!;
   };
-  const poll = async <T>(read: () => T | Promise<T>, accept: (value: T) => boolean, label: string) => {
+  const poll = async <T>(read: () => T | Promise<T>, accept: (value: T) => boolean, label: string, onFail?: () => Promise<void>) => {
     const until = Date.now() + 60000; let value: T;
     do { observe(); value = await read(); if (accept(value)) return value; await tick(); } while (Date.now() < until);
+    if (onFail) await onFail().catch(() => undefined);
     assert.ok(accept(value!), `${label}: ${JSON.stringify(value, (key, item) => key === 'sourceRevision' ? undefined : item)?.slice(0, 1200)}`);
     return value!;
   };
@@ -224,6 +225,21 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       if (!isDeepStrictEqual(progress.at(-1), observed)) { assert.ok(progress.length < 256); progress.push(observed); }
     }
     return row;
+  };
+  // Why provider status stays 'unknown': finite store flags only, no text or secrets.
+  const statusDiagnostic = async () => {
+    proof.statusUnavailable = {
+      store: await cdp.evaluate(`(()=>{const s=window.__agentTeamsDevStore?.getState();if(!s)return null;
+        const p=s.cliStatus?.providers??[];
+        return{cliStatusLoading:s.cliStatusLoading??null,cliStatusError:s.cliStatusError??null,
+        cliProviderStatusLoading:s.cliProviderStatusLoading??null,codexRuntimeStatusLoading:s.codexRuntimeStatusLoading??null,
+        codexRuntimeError:s.codexRuntimeError??null,codexRuntimeStatusPresent:Boolean(s.codexRuntimeStatus),
+        providers:p.map(x=>({id:x.providerId,supported:x.supported??null,authenticated:x.authenticated??null,
+        statusMessage:typeof x.statusMessage==='string'?x.statusMessage.slice(0,120):null,
+        catalog:x.modelCatalogRefreshState??null,catalogStatus:x.modelCatalog?.status??null}))}})()`),
+      businessRequests: model.observations.length, probes: model.probes.length, nativeObservations: nativeObservations.length,
+      atMs: Date.now(),
+    };
   };
   let first: { capture: Row; source: ReturnType<typeof capturedSource>; native: CodeMode; revision: string } | undefined;
   let selected: ReturnType<typeof sourceIndex> | undefined, bPair: NativePair | undefined;
@@ -250,7 +266,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       const original = await poll(status, row => row?.version === '0.162.0' && row.latestVersion === '0.169.0' &&
         row.updateAvailable === true && row.loading === false && row.provider !== null &&
         record(row.provider).modelCatalogRefreshState === 'ready' && record(record(row.provider).modelCatalog).status === 'ready',
-        'actual A status offers qualified B');
+        'actual A status offers qualified B', statusDiagnostic);
       assert.ok(original); const revision = hash(original.sourceRevision);
       first = { capture: structuredClone(capture), source, native, revision };
       assert.ok(nativeObservations.some(row => row.path === codex.nativeInputs[0]!.path && row.businessRequests === 0),
