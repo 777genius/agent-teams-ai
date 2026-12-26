@@ -244,6 +244,7 @@ export async function prepareCapturedTeamModels(options: {
       return unavailable('The edited providers or workspace require explicit member destinations.');
     interface Planned {
       memberId: string;
+      name: string;
       saved: NonNullable<ModelView['members'][number]['selected']> | undefined;
       choice?: TeamProvisioningModelCheckRequest;
       draft?: BackendLaunchModelSelection['draft'];
@@ -324,6 +325,7 @@ export async function prepareCapturedTeamModels(options: {
               };
           planned.push({
             memberId,
+            name,
             saved: row?.selected ?? undefined,
             choice,
             ...(draft ? { draft } : {}),
@@ -361,6 +363,7 @@ export async function prepareCapturedTeamModels(options: {
               (choice.effort === undefined && saved.effort !== undefined)));
         planned.push({
           memberId: member.memberId,
+          name: member.label,
           saved,
           choice,
           ...(needsDraft
@@ -451,7 +454,33 @@ export async function prepareCapturedTeamModels(options: {
       }
       if (!alive()) throw new Error('Team context changed.');
     }
-    for (const selection of selected) {
+    // The dialog reads these "Selected model" lines per model and shows them on its members.
+    const modelOf = (index: number) => planned[index].choice?.model ?? selected[index].model;
+    const refuse = (index: number, reason: string): TeamProvisioningPrepareResult => {
+      const model = modelOf(index);
+      const models = selected.map((_, position) => modelOf(position));
+      const passed = new Set(models.slice(0, index));
+      const pending = new Set(models.slice(index + 1).filter((row) => !passed.has(row)));
+      passed.delete(model);
+      pending.delete(model);
+      return {
+        ready: false,
+        message: `Selected model ${model} is unavailable. ${reason}`,
+        details: [
+          ...[...passed].map((row) => `Selected model ${row} is available for launch.`),
+          ...[...pending].map(
+            (row) => `Selected model ${row} verification deferred. It was not checked yet.`
+          ),
+        ],
+      };
+    };
+    for (const [index, selection] of selected.entries()) {
+      const { name } = planned[index];
+      const unfinished = (code: string) =>
+        refuse(
+          index,
+          `The model check for ${name} did not finish (${code}), so the model is not confirmed. Choose another model or reopen this dialog to check again.`
+        );
       if (!alive()) throw new Error('Team context changed.');
       const rootId = capturedTeamModelProbeRootId(handle, selection);
       const retained =
@@ -507,10 +536,7 @@ export async function prepareCapturedTeamModels(options: {
           if (!alive()) throw new Error('Team context changed.');
         }
       }
-      if (!result.ok)
-        return unavailable(
-          `The original Team model check is unavailable (${result.reason ?? result.code}). It was not resubmitted.`
-        );
+      if (!result.ok) return unfinished(result.reason ?? result.code);
       const preparationDeadline = connected(selection)
         ? Date.now() + LAUNCH_CAPTURE_BUDGET_MS
         : undefined;
@@ -540,28 +566,26 @@ export async function prepareCapturedTeamModels(options: {
           !('expiresAt' in result.value) ||
           !('model' in result.value)
         )
-          return unavailable(
-            'The original Team model check outcome is unknown. Refresh reads the same check.'
-          );
+          return unfinished(result.ok ? 'no-result' : (result.reason ?? result.code));
         const probe = result.value;
         if (probe.phase !== 'running') {
           active.delete(id);
-          if (probe.phase !== 'completed' || !probe.ok || probe.expiresAt <= Date.now())
-            return unavailable(
-              probe.phase === 'completed' && probe.expiresAt <= Date.now()
-                ? 'The previous Team model check expired. An explicit new check is required.'
-                : 'The captured Team model check did not succeed.'
+          if (probe.phase !== 'completed') return unfinished(probe.phase);
+          if (probe.expiresAt <= Date.now())
+            return refuse(
+              index,
+              `The previous model check for ${name} expired. Reopen this dialog to check again.`
+            );
+          if (!probe.ok)
+            return refuse(
+              index,
+              `The model check for ${name} did not pass. Choose another model or check the provider account.`
             );
           completed.push(probe);
           break;
         }
         active.set(id, selection);
-        if (Date.now() >= deadline) {
-          throw new CapturedModelCheckError(
-            'The original Team model check timed out.',
-            'timed-out'
-          );
-        }
+        if (Date.now() >= deadline) return unfinished('timed-out');
         // Between full reads only the status is polled, on the same interval. Its end, an
         // unknown answer, every STATUS_POLLS_PER_FULL_READ-th wait or the unchanged deadline
         // returns to the full verified read, which alone yields a phase, evidence or the timeout.
