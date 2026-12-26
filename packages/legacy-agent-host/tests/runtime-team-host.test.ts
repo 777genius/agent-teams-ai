@@ -3216,9 +3216,11 @@ test('NDJSON roster replacement refuses live allocation, then saves only after c
 });
 
 /** A live Anthropic lead (alice) with one edited member (bob); `failing` models never become ready. */
-async function liveMemberEditFixture(t: TestContext, failing: Record<string, CloseReceipt['cleanup']> = {}) {
+async function liveMemberEditFixture(t: TestContext, failing: Record<string, CloseReceipt['cleanup']> = {},
+  history = false) {
   const live: Awaited<ReturnType<typeof fixture>> = await fixture(t, {
     independentProviders: true,
+    ...(history ? { checkpointHistory: true } : {}),
     onOpen(context) {
       const cleanup = failing[context.profile.model];
       if (!cleanup) return;
@@ -3419,6 +3421,27 @@ for (const mode of ['settings edit', 'Restart'] as const)
     assert.match(notices[0]!.text, /^bob restarted before confirming[^]*TEST-busy$/);
     assert.equal(outbox('TEST-discarded').phase, 'not_admitted');
   });
+
+test('an edited member restores from its checkpoint after Stop and a Host restart', async t => {
+  const f = await liveMemberEditFixture(t, {}, true), { live } = f;
+  await f.restartBob('TEST-pre-restart');
+  const apply = async (id: string, payload: unknown) => {
+    const captured = await f.capture(id, payload), result = await f.resume(id, payload, captured.captureDigest);
+    assert.ok(result.ok && 'value' in result, JSON.stringify(result));
+  };
+  await apply('TEST-bob-edit', f.edit(await f.roster(), { model: 'TEST-bob-next' }));
+  const edited = (await f.launch()).members.find(row => row.memberId === 'bob-id')!;
+  assert.equal(edited.attempt.status, 'ready');
+  const generation = edited.binding!.generation;
+  const checkpoint = await live.rpc('runtime.checkpoint', { memberId: 'bob-id', expectedGeneration: generation,
+    checkpointId: 'TEST-edited-checkpoint' }) as { ok: boolean; value: { reference: string } };
+  assert.equal(checkpoint.ok, true, JSON.stringify(checkpoint));
+  assert.equal((await live.rpc('runtime.stop', { memberId: 'bob-id', expectedGeneration: generation }) as { ok: boolean }).ok, true);
+  await live.restart();
+  const restored = await live.rpc('runtime.restore', { memberId: 'bob-id', expectedGeneration: generation,
+    reference: checkpoint.value.reference }, { commandId: 'TEST-edited-restore' }) as { ok: boolean };
+  assert.equal(restored.ok, true, JSON.stringify(restored));
+});
 
 test('a refused live edit leaves the paused queue with the running session', async t => {
   const f = await liveMemberEditFixture(t), { live } = f, bob = live.sessions[1]!;
