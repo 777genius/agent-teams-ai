@@ -438,7 +438,13 @@ export async function startNativeTeamModel(
         assert.equal(currentLegacyTurns.length, 0, 'one original legacy business turn');
         assert.ok(
           probeText && probeText.endsWith('\nUser instructions:\n' + source.prompt),
-          'exact original Create prompt'
+          'exact original Create prompt; rejected request shape: ' +
+            JSON.stringify({
+              messages: messages.map((message) => message.role),
+              probeMessages: probeMessages.length,
+              tools: tools.length,
+              probeText: probeText === undefined ? null : probeText.slice(0, 300),
+            })
         );
         assert.equal(probeText.split(source.prompt).length, 2, 'one deliberate source marker');
         assert.ok(
