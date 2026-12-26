@@ -224,7 +224,7 @@ export async function runDesktopNativeQuitMode(
     const after = record(prior.afterQuit);
     assert.deepEqual(
       await originalSession(options.root),
-      after.session,
+      afterColdStart(after.session),
       'cold startup preserves original sealed input outcomes'
     );
     if (prior.scenario === 'pending-open') assert.deepEqual(inputs(await originalSession(options.root)), []);
@@ -367,6 +367,17 @@ export async function runDesktopNativeQuitMode(
   });
   return true;
 }
+/**
+ * A Quit during a pending open can leave the session held with unknown custody. The next cold Host
+ * start releases that confirmed-disposed open once (closed, released, open-refused, one more activity);
+ * every other field, including inputs, stays exactly as after the Quit.
+ */
+function afterColdStart(session: unknown): unknown {
+  const row = record(session);
+  if (row.phase !== 'held' || row.custody !== 'unknown' || row.diagnostic !== 'open-unknown') return session;
+  return { ...row, phase: 'closed', custody: 'released', diagnostic: 'open-refused',
+    activitySequence: Number(row.activitySequence) + 1 };
+}
 /** Last read immediately before the original common Quit, after screenshot and sentinel census. */
 export async function capturePendingDesktopNativeQuit(root: string, evidence: Record<string, unknown>, model: QuitModel | undefined): Promise<void> {
   const proof = evidence.nativeQuitUiProof;
@@ -403,7 +414,7 @@ export async function verifyDesktopNativeQuitAfterShutdown(
     );
     const source = record(await json(join(root, 'desktop-backend-receipt.json')));
     const after = record(record(source.nativeQuitUiProof).afterQuit);
-    assert.deepEqual(await originalSession(root), after.session);
+    assert.deepEqual(await originalSession(root), afterColdStart(after.session));
     assert.deepEqual(await productSnapshot(root), after.product);
     assert.equal(await absent(join(root, 'hoststore/.legacy-agent-host-writer.lock')), true);
     Object.assign(record(evidence.nativeQuitReadback), {
