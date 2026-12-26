@@ -70,10 +70,14 @@ export const RecentProjectsSection = ({
           <div className="flex items-center gap-2">
             <Switch
               id={showDeletedId}
+              className="h-4 w-7 px-px data-[state=checked]:bg-[var(--color-text-secondary)] [&>span]:size-3 [&>span]:shadow-none [&>span[data-state=checked]]:translate-x-3 [&>span[data-state=checked]]:bg-[var(--color-surface)]"
               checked={section.showDeleted}
               onCheckedChange={section.setShowDeleted}
             />
-            <Label htmlFor={showDeletedId} className="cursor-pointer text-xs">
+            <Label
+              htmlFor={showDeletedId}
+              className="cursor-pointer py-1 text-xs text-text-muted hover:text-text-secondary"
+            >
               {t('recentProjects.showDeleted')}
             </Label>
           </div>
