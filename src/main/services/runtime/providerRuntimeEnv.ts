@@ -1,3 +1,4 @@
+import { getCachedShellEnv } from '@main/utils/shellEnv';
 import {
   AGENT_TEAMS_ANTHROPIC_CONNECTION_MODE_ENV,
   ANTHROPIC_EXTERNAL_ROUTE_ENV_KEYS,
@@ -40,6 +41,18 @@ export interface AnthropicRuntimeConnectionPreference {
   compatibleEndpoint: {
     enabled: boolean;
   };
+}
+
+/** Preserve the original shell-first external configuration precedence. */
+export function getExternalRuntimeEnvValue(envVarName: string): string | null {
+  const shellEnv = getCachedShellEnv() ?? {};
+  for (const source of [shellEnv, process.env]) {
+    const value = source[envVarName];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value;
+    }
+  }
+  return null;
 }
 
 export function applyConfiguredRuntimeBackendsEnv(

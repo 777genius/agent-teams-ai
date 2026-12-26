@@ -15,6 +15,10 @@ import type { LocalProcessRecord } from '../../../src/features/pr-monitor/main/i
 import type { TeamAgentRuntimeSnapshot } from '@shared/types';
 
 const now = Date.parse('2026-12-01T20:00:00Z');
+const macResourceRoot = '/Applications/Agent Teams AI.app/Contents/Resources/legacy-agent-host';
+const macBun = `${macResourceRoot}/native/opencode-v2/bun`;
+const macChild = `${macResourceRoot}/host/packages/0000/dist/adapters/providers/OpenCodeV2EmbeddedChild.js`;
+const macCommand = `${macBun} --no-env-file --config=/dev/null --no-install ${macChild}`;
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -70,6 +74,104 @@ describe('scoped native process observations', () => {
     expect(result.processes[0]?.id).toMatch(/^[a-f0-9]{64}$/);
     expect(JSON.stringify(result)).not.toContain(f.root);
     expect(f.read).toHaveBeenCalledWith([f.root], f.input.signal);
+  });
+
+  it.each([
+    [
+      'packaged POSIX',
+      '/resources/native/opencode-v2/bun --no-env-file --config=/dev/null --no-install /resources/legacy-agent-host/dist/adapters/providers/OpenCodeV2EmbeddedChild.js',
+    ],
+    [
+      'source POSIX',
+      '/resources/runtime/bun/bun --no-env-file --config=/dev/null --no-install /workspace/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedChild.ts',
+    ],
+    [
+      'packaged Windows',
+      '"C:\\Program Files\\Agent Teams\\native\\opencode-v2\\bun.exe" --no-env-file --config=NUL --no-install "C:\\Program Files\\Agent Teams\\legacy-agent-host\\dist\\adapters\\providers\\OpenCodeV2EmbeddedChild.js"',
+    ],
+    ['unquoted macOS bundle', macCommand],
+    [
+      'unquoted Linux bundle',
+      '/opt/Agent Teams AI/resources/legacy-agent-host/native/opencode-v2/bun --no-env-file --config=/dev/null --no-install /opt/Agent Teams AI/resources/legacy-agent-host/host/packages/0000/dist/adapters/providers/OpenCodeV2EmbeddedChild.js',
+    ],
+  ])(
+    'observes the %s OpenCode V2 child and its descendant without a runtime snapshot',
+    async (_kind, command) => {
+      const f = await fixture();
+      f.read.mockResolvedValue({
+        coverage: 'complete',
+        processes: [
+          f.record({ command }),
+          f.record({
+            pid: 124,
+            parentPid: 123,
+            startIdentity: 'birth:124',
+            command: 'pnpm test',
+            cwd: path.join(f.root, 'src'),
+          }),
+          f.record({ pid: 125, startIdentity: 'birth:125', command: 'pnpm unrelated' }),
+        ],
+      });
+      const result = await observeLocalProcesses(f.input);
+      expect(result.coverage).toBe('complete');
+      expect(result.processes).toEqual([
+        expect.objectContaining({ pid: 123, tool: 'opencode', source: 'os', folder: '.' }),
+        expect.objectContaining({
+          pid: 124,
+          tool: 'opencode',
+          source: 'os',
+          folder: 'src',
+          command: 'pnpm test',
+        }),
+      ]);
+    }
+  );
+
+  it.each([
+    ['unrelated Bun script', 'bun --no-env-file --config=/dev/null --no-install unrelated.js'],
+    ['changed flags', 'bun --preload --config=/dev/null --no-install OpenCodeV2EmbeddedChild.js'],
+    [
+      'reordered flags',
+      'bun --no-install --config=/dev/null --no-env-file OpenCodeV2EmbeddedChild.js',
+    ],
+    [
+      'non-null config',
+      'bun --no-env-file --config=custom.toml --no-install OpenCodeV2EmbeddedChild.js',
+    ],
+    [
+      'prompt mention',
+      'bun unrelated.js "--no-env-file --config=/dev/null --no-install OpenCodeV2EmbeddedChild.js"',
+    ],
+    [
+      'multiple child positions',
+      'bun --no-env-file --config=/dev/null --no-install OpenCodeV2EmbeddedChild.js OpenCodeV2EmbeddedChild.ts',
+    ],
+    [
+      'extra arguments',
+      'bun --no-env-file --config=/dev/null --no-install OpenCodeV2EmbeddedChild.js --prompt test',
+    ],
+    [
+      'different runtime',
+      'node --no-env-file --config=/dev/null --no-install OpenCodeV2EmbeddedChild.js',
+    ],
+    [
+      'executable wrapper',
+      'bun.cmd --no-env-file --config=NUL --no-install OpenCodeV2EmbeddedChild.js',
+    ],
+    [
+      'different extension',
+      'bun --no-env-file --config=/dev/null --no-install OpenCodeV2EmbeddedChild.mjs',
+    ],
+    ['unquoted bundle with extra argv', `${macCommand} --prompt test`],
+    ['unquoted bundle with multiple child positions', `${macCommand} ${macChild}`],
+    ['unquoted bundle with multiple executable positions', `${macBun} ${macCommand}`],
+    ['unquoted bundle command in a prompt', `bun unrelated.js "${macCommand}"`],
+    [
+      'unquoted bundle with another resource root',
+      `${macBun} --no-env-file --config=/dev/null --no-install ${macChild.replace('Agent Teams AI.app', 'Other App.app')}`,
+    ],
+  ])('does not infer OpenCode V2 from %s', (_kind, command) => {
+    expect(localProcessTool(command)).toBeUndefined();
   });
 
   it('inherits only a same-worktree agent ancestor and suppresses wrapper duplicates', async () => {

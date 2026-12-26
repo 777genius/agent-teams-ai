@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "Thiết lập OpenCode V2 bị thiếu hoặc bị hỏng nên các nhóm không thể khởi chạy. Trong mục OpenCode, nhấn \"Finish OpenCode V2 setup\" hoặc \"Reinstall V2 support\", rồi khởi động lại ứng dụng. Các nhóm của bạn không bị ảnh hưởng.",
+      "accountSettingsChanged": "Tài khoản nhà cung cấp của bạn đã thay đổi sau khi thiết lập các nhóm này nên chúng không thể khởi chạy. Đăng nhập lại bằng các tài khoản bạn đã dùng trước đó, rồi khởi động lại ứng dụng. Các nhóm của bạn không bị ảnh hưởng.",
+      "missingComponents": "Thiếu một số tệp của ứng dụng nên các nhóm không thể khởi chạy. Tải xuống và cài đặt phiên bản mới nhất của ứng dụng. Các nhóm của bạn không bị ảnh hưởng.",
+      "preparationFailed": "Không thể khởi chạy các nhóm. Khởi động lại ứng dụng để thử lại. Các nhóm của bạn không bị ảnh hưởng.",
+      "downloadApp": "Tải phiên bản mới nhất",
+      "restartApp": "Khởi động lại ứng dụng",
+      "restarting": "Đang khởi động lại…",
+      "restartFailed": "Không thể khởi động lại ứng dụng. Hãy đóng rồi mở lại."
+    },
     "actions": {
       "alreadyLoggedIn": "Đã đăng nhập rồi?",
       "becomeSponsor": "Trở thành nhà tài trợ",
@@ -294,7 +304,7 @@
       "label": "Nguồn sử dụng",
       "all": "Tất cả",
       "other": "Khác",
-      "getTokHistory": "Lịch sử GetTok có thể thay đổi sau khi quyết toán chậm. Hạn mức đăng ký còn lại được hiển thị trong thẻ GetTok."
+      "getTokHistory": "Lịch sử Agent Teams AI có thể thay đổi sau khi quyết toán chậm. Hạn mức đăng ký còn lại được hiển thị trong thẻ Agent Teams AI."
     },
     "title": "Mức dùng",
     "gateway": {

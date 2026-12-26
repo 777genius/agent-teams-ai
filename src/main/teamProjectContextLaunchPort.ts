@@ -7,6 +7,7 @@ import { createProjectContextRuntimeParts } from './ipc/teams/teamProjectContext
 import { projectContextLaunchPorts } from './ipc/teams/teamProjectContextLaunch';
 
 import type { ProjectTeamRuntimePorts } from './ipc/teams/teamProjectContextCreate';
+import type { ProjectContextLaunchAdmission } from './ipc/teams/teamProjectContextLaunch';
 import type { ProjectTeamLaunch } from '@features/team-project-context/main';
 
 /**
@@ -14,9 +15,12 @@ import type { ProjectTeamLaunch } from '@features/team-project-context/main';
  * API (and MCP through it): the same runtime parts, gate and use case as the
  * desktop launch. One instance per request.
  */
-export function createProjectTeamLaunch(ports: ProjectTeamRuntimePorts): ProjectTeamLaunch {
+export function createProjectTeamLaunch(
+  ports: ProjectTeamRuntimePorts,
+  admission?: ProjectContextLaunchAdmission
+): ProjectTeamLaunch {
   const parts = createProjectContextRuntimeParts(ports);
-  const launchPorts = projectContextLaunchPorts(ports, parts);
+  const launchPorts = projectContextLaunchPorts(ports, parts, admission);
   return {
     classify: (teamName) => classifyTeamKind(parts.kinds, teamName),
     inspectCopy: (logicalTeamName, projectPath) =>

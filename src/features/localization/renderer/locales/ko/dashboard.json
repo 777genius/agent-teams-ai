@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "OpenCode V2 설정이 없거나 손상되어 팀을 시작할 수 없습니다. OpenCode 섹션에서 \"Finish OpenCode V2 setup\" 또는 \"Reinstall V2 support\"을 클릭한 다음 앱을 다시 시작하세요. 팀에는 영향이 없습니다.",
+      "accountSettingsChanged": "이 팀을 설정한 후 제공자 계정이 변경되어 시작할 수 없습니다. 이전에 사용한 계정으로 다시 로그인한 다음 앱을 다시 시작하세요. 팀에는 영향이 없습니다.",
+      "missingComponents": "일부 앱 파일이 없어 팀을 시작할 수 없습니다. 최신 버전의 앱을 다운로드하여 설치하세요. 팀에는 영향이 없습니다.",
+      "preparationFailed": "팀을 시작하지 못했습니다. 다시 시도하려면 앱을 다시 시작하세요. 팀에는 영향이 없습니다.",
+      "downloadApp": "최신 버전 다운로드",
+      "restartApp": "앱 다시 시작",
+      "restarting": "다시 시작하는 중…",
+      "restartFailed": "앱을 다시 시작하지 못했습니다. 앱을 닫고 다시 여세요."
+    },
     "actions": {
       "alreadyLoggedIn": "로그인 하시겠습니까?",
       "becomeSponsor": "후원하기",
@@ -294,7 +304,7 @@
       "label": "사용량 출처",
       "all": "전체",
       "other": "기타",
-      "getTokHistory": "정산이 지연되면 GetTok 기록이 나중에 변경될 수 있습니다. 구독의 사용 가능 한도는 GetTok 카드에 표시됩니다."
+      "getTokHistory": "정산이 지연되면 Agent Teams AI 기록이 나중에 변경될 수 있습니다. 구독의 사용 가능 한도는 Agent Teams AI 카드에 표시됩니다."
     },
     "title": "사용량",
     "gateway": {

@@ -168,6 +168,8 @@ declare module 'agent-teams-controller' {
     approveReview(taskId: string, flags?: Record<string, unknown>): unknown;
     completeReview(taskId: string, flags?: Record<string, unknown>): unknown;
     approveAsHuman(taskId: string): unknown;
+    approveReviewFromUser(taskId: string, flags?: Record<string, unknown>): unknown;
+    requestChangesFromUser(taskId: string, flags?: Record<string, unknown>): unknown;
     requestChangesAsHuman(taskId: string, flags?: Record<string, unknown>): unknown;
     requestChanges(taskId: string, flags?: Record<string, unknown>): unknown;
     startReview(taskId: string, flags?: Record<string, unknown>): unknown;
@@ -236,7 +238,16 @@ declare module 'agent-teams-controller' {
   export interface ControllerAppRoutingApi {
     /** The team holding this team's board in a project, as the app answers. */
     getBoardTarget(projectPath?: string): Promise<Record<string, unknown> | null>;
+    invokeBoardTool(input: Record<string, unknown>): Promise<unknown>;
   }
+  export function createAppRoutingClient(
+    options: ControllerContextOptions
+  ): ControllerAppRoutingApi & {
+    readonly desktopBound: boolean;
+    readonly mcpBridgeBound: boolean;
+    readonly backendOwner: 'host' | 'legacy' | undefined;
+  };
+  export function getDesktopMcpBackendOwner(): 'host' | 'legacy' | undefined;
 
   export interface ControllerWorkSyncApi {
     memberWorkSyncStatus(flags: Record<string, unknown>): Promise<unknown>;

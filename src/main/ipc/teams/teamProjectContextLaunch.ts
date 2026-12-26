@@ -45,6 +45,13 @@ export interface PreparedTeamContextLaunch {
   launch?: ProjectCopyLaunch;
 }
 
+/** Private Main continuation. The canonical resolver supplies the physical name, never IPC. */
+export type ProjectContextLaunchAdmission = <T>(
+  selected: TeamLaunchRequest,
+  materialize: () => Promise<PreparedTeamContextLaunch>,
+  use: (prepared: PreparedTeamContextLaunch) => Promise<T>
+) => Promise<T>;
+
 /**
  * Caller holds the logical-team configuration lock and has already checked
  * project path and basic launch request validity. Resolve an existing project
@@ -55,6 +62,19 @@ export async function prepareTeamContextLaunch(
   ports: ProjectTeamRuntimePorts,
   options: { expectedExecutionTeamName?: string; parts?: ProjectContextRuntimeParts } = {}
 ): Promise<PreparedTeamContextLaunch> {
+  return prepareTeamContextLaunchUsing(request, ports, options, async (prepared) => prepared);
+}
+
+async function prepareTeamContextLaunchUsing<T>(
+  request: TeamLaunchRequest,
+  ports: ProjectTeamRuntimePorts,
+  options: {
+    expectedExecutionTeamName?: string;
+    parts?: ProjectContextRuntimeParts;
+    admission?: ProjectContextLaunchAdmission;
+  },
+  use: (prepared: PreparedTeamContextLaunch) => Promise<T>
+): Promise<T> {
   const parts = options.parts ?? createProjectContextRuntimeParts(ports);
   const kind = await classifyTeamKind(parts.kinds, request.teamName);
   // Public launch requests must never bypass logical-team admission by
@@ -62,7 +82,7 @@ export async function prepareTeamContextLaunch(
   if (kind === 'alias') {
     throw new Error('Project runtime alias cannot launch directly; open its logical team');
   }
-  if (kind === 'native') return { request };
+  if (kind === 'native') return use({ request });
   const logicalMeta = await new TeamMetaStore().getMeta(request.teamName);
   if (logicalMeta?.deletedAt) {
     throw new Error('TEAM_TRASHED: Restore the team before launching');
@@ -103,36 +123,49 @@ export async function prepareTeamContextLaunch(
       address.logicalTeamName,
       reserved.executionTeamName
     );
-    const physical = await parts.materializer.ensureProjectDraft(canonicalAddress);
-    if (physical.executionTeamName !== reserved.executionTeamName) {
-      throw new TeamProjectContextLaunchConflictError(
-        'Project context changed during launch admission'
-      );
-    }
-    return {
-      request: { ...request, cwd: reserved.projectPath, teamName: physical.executionTeamName },
-      launch,
-      recordLaunch: (response) =>
-        recordAcceptedLaunch(parts.launchSettings, request, physical.executionTeamName, response),
-      mapProgress: (progress, deliver) => {
-        const logicalProgress = { ...progress, teamName: address.logicalTeamName };
-        if (progress.state !== 'ready') {
-          deliver(logicalProgress);
-          return;
-        }
-        void parts.resolver
-          .confirmProvisionedContext(canonicalAddress, physical.executionTeamName)
-          .then(() => deliver(logicalProgress))
-          .catch((error: unknown) => {
-            deliver({
-              ...logicalProgress,
-              state: 'failed',
-              message: 'Could not verify the project runtime context',
-              error: error instanceof Error ? error.message : String(error),
+    const materialize = async (): Promise<PreparedTeamContextLaunch> => {
+      const physical = await parts.materializer.ensureProjectDraft(canonicalAddress);
+      if (physical.executionTeamName !== reserved.executionTeamName) {
+        throw new TeamProjectContextLaunchConflictError(
+          'Project context changed during launch admission'
+        );
+      }
+      return {
+        request: {
+          ...request,
+          cwd: canonicalAddress.projectPath,
+          teamName: physical.executionTeamName,
+        },
+        launch,
+        recordLaunch: (response) =>
+          recordAcceptedLaunch(parts.launchSettings, request, physical.executionTeamName, response),
+        mapProgress: (progress, deliver) => {
+          const logicalProgress = { ...progress, teamName: address.logicalTeamName };
+          if (progress.state !== 'ready') {
+            deliver(logicalProgress);
+            return;
+          }
+          void parts.resolver
+            .confirmProvisionedContext(canonicalAddress, physical.executionTeamName)
+            .then(() => deliver(logicalProgress))
+            .catch((error: unknown) => {
+              deliver({
+                ...logicalProgress,
+                state: 'failed',
+                message: 'Could not verify the project runtime context',
+                error: error instanceof Error ? error.message : String(error),
+              });
             });
-          });
-      },
+        },
+      };
     };
+    return options.admission
+      ? await options.admission(
+          { ...request, cwd: canonicalAddress.projectPath, teamName: reserved.executionTeamName },
+          materialize,
+          use
+        )
+      : await use(await materialize());
   } catch (error) {
     launch?.end();
     // Only an empty, unmaterialized reservation may be forgotten. Retain any
@@ -164,11 +197,20 @@ export function buildTeamProgressReporter(
 /** The ports of the launch use case, bound to this app; `parts` are shared with the caller. */
 export function projectContextLaunchPorts(
   ports: ProjectTeamRuntimePorts,
-  parts: ProjectContextRuntimeParts = createProjectContextRuntimeParts(ports)
+  parts: ProjectContextRuntimeParts = createProjectContextRuntimeParts(ports),
+  admission?: ProjectContextLaunchAdmission
 ): ProjectContextLaunchPorts {
   return {
     getSavedRequest: (teamName) => ports.data.getSavedRequest(teamName),
     prepare: (request) => prepareTeamContextLaunch(request, ports, { parts }),
+    ...(admission
+      ? {
+          withPrepared: <T>(
+            request: TeamLaunchRequest,
+            use: (prepared: PreparedTeamContextLaunch) => Promise<T>
+          ) => prepareTeamContextLaunchUsing(request, ports, { parts, admission }, use),
+        }
+      : {}),
     isProvisioningLaunchActive: (teamName) =>
       ports.run.isProvisioningLaunchActive?.(teamName) ?? ports.run.hasProvisioningRun(teamName),
     rememberRunIdentity: rememberProjectRunIdentity,

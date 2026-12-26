@@ -22,13 +22,15 @@ const defaultWriteOpenCodeTeamConfigPorts: WriteOpenCodeTeamConfigPorts = {
 
 export function buildOpenCodeTeamConfig(
   request: TeamCreateRequest,
-  members: TeamCreateRequest['members']
-): TeamConfig {
+  members: TeamCreateRequest['members'],
+  createdAt: number
+): TeamConfig & { createdAt: number } {
   return {
     name: request.displayName?.trim() || request.teamName,
     description: request.description,
     color: request.color,
     projectPath: request.cwd,
+    createdAt,
     members: [
       {
         name: 'team-lead',
@@ -57,10 +59,11 @@ export function buildOpenCodeTeamConfig(
 export async function writeOpenCodeTeamConfig(
   request: TeamCreateRequest,
   members: TeamCreateRequest['members'],
+  createdAt: number,
   ports: WriteOpenCodeTeamConfigPorts = defaultWriteOpenCodeTeamConfigPorts
 ): Promise<void> {
   const configPath = path.join(ports.getTeamsBasePath(), request.teamName, 'config.json');
-  const config = buildOpenCodeTeamConfig(request, members);
+  const config = buildOpenCodeTeamConfig(request, members, createdAt);
 
   await ports.writeFileAtomic(configPath, `${JSON.stringify(config, null, 2)}\n`);
   ports.invalidateTeam(request.teamName);

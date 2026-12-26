@@ -236,6 +236,48 @@ describe('OpenCodeLocalModelLimitsCard', () => {
     act(() => root.unmount());
   });
 
+  it('keeps the verified message when applying limits that differ from the loaded suggestion', async () => {
+    const projectPath = path.join(process.cwd(), '.test-projects', 'local-limits-keep-verified');
+    mocks.loadModels.mockResolvedValue(modelsResponse([makeModel('local/model-a')]));
+    mocks.configureModelLimits.mockResolvedValue({
+      schemaVersion: 1,
+      runtimeId: 'opencode',
+      result: {
+        providerId: 'local',
+        modelId: 'local/model-a',
+        contextTokens: 65_536,
+        outputTokens: 1_536,
+        saved: true,
+        verified: true,
+        message: 'Model probe passed',
+        diagnostics: [],
+      },
+    });
+    const { host, root } = await renderCard({ model: 'local/model-a', projectPath });
+    const [context, output] = Array.from(host.querySelectorAll<HTMLInputElement>('input'));
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setValue.call(context, '65536');
+      context.dispatchEvent(new Event('input', { bubbles: true }));
+      setValue.call(output, '1536');
+      output.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>('button[type="submit"]')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(host.textContent).toContain('openCodeLocalModelLimits.verified');
+    expect(host.textContent).toContain('openCodeLocalModelLimits.saved');
+    act(() => root.unmount());
+  });
+
   it('ignores a completed probe after the selected model changes', async () => {
     let resolveProbe: ((value: unknown) => void) | null = null;
     const probePromise = new Promise((resolve) => {

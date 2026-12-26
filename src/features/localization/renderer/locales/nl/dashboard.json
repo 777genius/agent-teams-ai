@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "De OpenCode V2-installatie ontbreekt of is beschadigd, dus teams kunnen niet starten. Klik in het onderdeel OpenCode op \"Finish OpenCode V2 setup\" of \"Reinstall V2 support\" en start de app daarna opnieuw. Je teams worden niet beïnvloed.",
+      "accountSettingsChanged": "Je provideraccounts zijn gewijzigd nadat deze teams zijn ingesteld, dus ze kunnen niet starten. Meld je opnieuw aan met de accounts die je eerder gebruikte en start de app daarna opnieuw. Je teams worden niet beïnvloed.",
+      "missingComponents": "Sommige app-bestanden ontbreken, dus teams kunnen niet starten. Download en installeer de nieuwste versie van de app. Je teams worden niet beïnvloed.",
+      "preparationFailed": "Teams konden niet starten. Start de app opnieuw om het nogmaals te proberen. Je teams worden niet beïnvloed.",
+      "downloadApp": "Nieuwste versie downloaden",
+      "restartApp": "App opnieuw starten",
+      "restarting": "Opnieuw starten…",
+      "restartFailed": "De app kon niet opnieuw worden gestart. Sluit hem en open hem opnieuw."
+    },
     "actions": {
       "alreadyLoggedIn": "Al ingelogd?",
       "becomeSponsor": "Word sponsor",
@@ -294,7 +304,7 @@
       "label": "Gebruiksbron",
       "all": "Alle",
       "other": "Overige",
-      "getTokHistory": "De GetTok-geschiedenis kan veranderen na een vertraagde afrekening. Het beschikbare abonnementstegoed staat op de GetTok-kaart."
+      "getTokHistory": "De Agent Teams AI-geschiedenis kan veranderen na een vertraagde afrekening. Het beschikbare abonnementstegoed staat op de Agent Teams AI-kaart."
     },
     "title": "Gebruik",
     "gateway": {

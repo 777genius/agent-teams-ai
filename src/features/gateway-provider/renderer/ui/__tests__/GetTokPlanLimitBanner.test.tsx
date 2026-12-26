@@ -98,7 +98,7 @@ it('shows one deduplicated notice and opens the reported upgrade page through ma
 
   expect(host.querySelectorAll('[data-testid="gettok-plan-limit-banner"]')).toHaveLength(1);
   const text = host.textContent ?? '';
-  expect(text).toContain('GetTok plan limit reached (paid period)');
+  expect(text).toContain('Agent Teams AI subscription limit reached (paid period)');
   expect(text).toContain('Lite plan');
   // A paid-period limit has no reset inside the period, only its end.
   expect(text).toContain('Paid period ends:');
@@ -113,7 +113,7 @@ it('shows one deduplicated notice and opens the reported upgrade page through ma
   await act(async () => button('Details').click());
   expect(host.textContent).toContain('alice, bob');
   expect(host.textContent).toContain('Period ends');
-  expect(host.textContent).toContain('GetTok says');
+  expect(host.textContent).toContain('Agent Teams AI says');
 });
 
 it('localizes the notice and keeps a dismissal across remounts', async () => {
@@ -121,7 +121,7 @@ it('localizes the notice and keeps a dismissal across remounts', async () => {
   const members = membersFor('2099-02-12T10:00:00.000Z');
   await act(async () => root.render(<GetTokPlanLimitBanner members={members} />));
 
-  expect(host.textContent).toContain('Достигнут лимит плана GetTok (оплаченный период)');
+  expect(host.textContent).toContain('Достигнут лимит подписки Agent Teams AI (оплаченный период)');
   expect(host.textContent).toContain('Оплаченный период закончится:');
   expect(host.textContent).toContain('Улучшить план');
   expect(host.textContent).toContain('Подробнее');

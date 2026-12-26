@@ -689,6 +689,28 @@ describe('memberHelpers spawn-aware presence', () => {
     });
   });
 
+  it('shows a member the user stopped as offline, not as a stale runtime', () => {
+    expect(
+      buildMemberLaunchPresentation({
+        member,
+        spawnStatus: 'offline',
+        spawnLaunchState: 'stopped',
+        spawnLivenessSource: undefined,
+        spawnRuntimeAlive: undefined,
+        runtimeEntry: {
+          memberName: 'alice',
+          alive: false,
+          restartable: false,
+          updatedAt: '2026-04-24T12:00:00.000Z',
+        },
+        runtimeAdvisory: undefined,
+        isLaunchSettling: false,
+        isTeamAlive: true,
+        isTeamProvisioning: false,
+      })
+    ).toMatchObject({ presenceLabel: 'offline', launchVisualState: null });
+  });
+
   it('marks dead confirmed runtime entries as stale runtime', () => {
     for (const livenessKind of ['runtime_process', 'confirmed_bootstrap'] as const) {
       expect(
@@ -1184,9 +1206,11 @@ describe('memberHelpers spawn-aware presence', () => {
         upgradeUrl: 'https://gettok.example/subscriptions?intent=upgrade',
       },
     };
-    expect(getMemberRuntimeAdvisoryLabel(advisory, 'opencode')).toBe('GetTok plan limit');
+    expect(getMemberRuntimeAdvisoryLabel(advisory, 'opencode')).toBe(
+      'Agent Teams AI subscription limit'
+    );
     expect(getMemberRuntimeAdvisoryTitle(advisory, 'opencode')).toBe(
-      'GetTok Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue.'
+      'Agent Teams AI Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan to continue.'
     );
   });
 

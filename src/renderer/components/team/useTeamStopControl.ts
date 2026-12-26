@@ -1,8 +1,10 @@
 import { useCallback, useSyncExternalStore } from 'react';
 
+import { isHostUnavailableError } from '@features/agent-backend/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import { confirm } from '@renderer/components/common/ConfirmDialog';
+import { stopHostResume } from '@renderer/store/team/pendingProvisioningRun';
 
 import { runTeamStopAction } from './teamStopAction';
 
@@ -57,6 +59,7 @@ export function useTeamStopControl(): TeamStopControl {
   const stopTeam = useCallback(
     async (teamName: string, options: StopTeamOptions): Promise<TeamStopActionOutcome | null> => {
       if (!acquireTeamStop(teamName)) return null;
+      stopHostResume(teamName);
       let actionError: unknown;
       try {
         const outcome = await runTeamStopAction({
@@ -65,12 +68,19 @@ export function useTeamStopControl(): TeamStopControl {
           processAlive: (name) => api.teams.processAlive(name),
           refresh: options.refresh,
           setBusy: () => undefined,
-          reportFailure: (kind) => {
-            const unknown = kind === 'status_unknown';
+          reportFailure: (kind, message) => {
+            // A stopped Host refused before dispatch: Restart, not another Stop, is the next step.
+            const key = isHostUnavailableError(message)
+              ? 'detail.hostUnavailable'
+              : kind === 'launch_starting'
+                ? 'detail.launchStarting'
+                : kind === 'status_unknown'
+                  ? 'detail.stopUnknown'
+                  : 'detail.stopFailed';
             void confirm({
               mode: 'info',
-              title: t(unknown ? 'detail.stopUnknown.title' : 'detail.stopFailed.title'),
-              message: t(unknown ? 'detail.stopUnknown.message' : 'detail.stopFailed.message'),
+              title: t(`${key}.title`),
+              message: t(`${key}.message`),
               confirmLabel: tCommon('actions.close'),
             });
           },

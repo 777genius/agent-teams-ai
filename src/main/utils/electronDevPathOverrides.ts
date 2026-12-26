@@ -7,12 +7,17 @@ import { setAppDataBasePath, setClaudeBasePathOverride } from './pathDecoder';
 
 export const AGENT_TEAMS_ELECTRON_USER_DATA_DIR_ENV = 'AGENT_TEAMS_ELECTRON_USER_DATA_DIR';
 export const AGENT_TEAMS_ELECTRON_CLAUDE_ROOT_ENV = 'AGENT_TEAMS_ELECTRON_CLAUDE_ROOT';
+export const AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV = 'AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN';
 
 export interface ElectronDevPathOverrideApp {
   setPath?(name: string, value: string): void;
   getPath?(name: string): string;
   getName?(): string;
-  commandLine?: { hasSwitch(name: string): boolean };
+  isPackaged?: boolean;
+  commandLine?: {
+    hasSwitch(name: string): boolean;
+    appendSwitch?(name: string): void;
+  };
 }
 
 export interface ElectronDevPathOverrideResult {
@@ -139,15 +144,14 @@ function regularElectronProfilePaths(app: ElectronDevPathOverrideApp): [string, 
         ['logs', path.join(userDataPath, 'logs')],
         ['crashDumps', path.join(userDataPath, 'crashes')],
       ]
-    : ['sessionData', 'logs', 'crashDumps'].map(
-        (name): [string, string] => [name, getPath(name)]
-      );
+    : ['sessionData', 'logs', 'crashDumps'].map((name): [string, string] => [name, getPath(name)]);
   return [
     ['userData', userDataPath],
     ...otherPaths,
-    ...getLegacyElectronUserDataCandidates(userDataPath).map(
-      (candidate): [string, string] => ['legacy userData', candidate]
-    ),
+    ...getLegacyElectronUserDataCandidates(userDataPath).map((candidate): [string, string] => [
+      'legacy userData',
+      candidate,
+    ]),
   ];
 }
 
@@ -202,7 +206,8 @@ export function applyElectronDevClaudeRootOverrideForWorker(
 
 export function applyElectronDevPathOverrides(
   app: ElectronDevPathOverrideApp,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform
 ): ElectronDevPathOverrideResult {
   const warnings: string[] = [];
   const claudeRoot = requireValidClaudeRoot(env);
@@ -272,6 +277,18 @@ export function applyElectronDevPathOverrides(
       app.setPath(name, directory);
     }
     setAppDataBasePath(userDataDir);
+    // Sandbox-only opt-in: an isolated macOS profile has no login keychain, so the
+    // first Keychain use shows a blocking dialog. With Chromium's mock keychain the
+    // OS store is not a secure backend: ApiKeyService reports it as insecure and
+    // stores keys with its AES fallback, which uses a publicly known key, on disk
+    // in the isolated profile. Never enabled for packaged apps or without the env.
+    if (
+      env[AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV] === '1' &&
+      app.isPackaged === false &&
+      platform === 'darwin'
+    ) {
+      app.commandLine?.appendSwitch?.('use-mock-keychain');
+    }
   }
 
   const appliedClaudeRoot = claudeRoot;

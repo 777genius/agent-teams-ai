@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "Brakuje konfiguracji OpenCode V2 lub jest uszkodzona, więc zespoły nie mogą się uruchomić. W sekcji OpenCode kliknij „Finish OpenCode V2 setup” lub „Reinstall V2 support”, a następnie uruchom ponownie aplikację. Twoje zespoły nie zostały naruszone.",
+      "accountSettingsChanged": "Twoje konta dostawców zmieniły się po skonfigurowaniu tych zespołów, więc nie mogą się uruchomić. Zaloguj się ponownie na konta używane wcześniej, a następnie uruchom ponownie aplikację. Twoje zespoły nie zostały naruszone.",
+      "missingComponents": "Brakuje niektórych plików aplikacji, więc zespoły nie mogą się uruchomić. Pobierz i zainstaluj najnowszą wersję aplikacji. Twoje zespoły nie zostały naruszone.",
+      "preparationFailed": "Nie udało się uruchomić zespołów. Uruchom ponownie aplikację, aby spróbować jeszcze raz. Twoje zespoły nie zostały naruszone.",
+      "downloadApp": "Pobierz najnowszą wersję",
+      "restartApp": "Uruchom ponownie aplikację",
+      "restarting": "Ponowne uruchamianie…",
+      "restartFailed": "Nie udało się ponownie uruchomić aplikacji. Zamknij ją i otwórz ponownie."
+    },
     "actions": {
       "alreadyLoggedIn": "Już zalogowano?",
       "becomeSponsor": "Zostań sponsorem",
@@ -294,7 +304,7 @@
       "label": "Źródło użycia",
       "all": "Wszystkie",
       "other": "Inne",
-      "getTokHistory": "Historia GetTok może się zmienić po opóźnionym rozliczeniu. Dostępny limit subskrypcji jest widoczny na karcie GetTok."
+      "getTokHistory": "Historia Agent Teams AI może się zmienić po opóźnionym rozliczeniu. Dostępny limit subskrypcji jest widoczny na karcie Agent Teams AI."
     },
     "title": "Użycie",
     "gateway": {

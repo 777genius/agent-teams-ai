@@ -48,6 +48,7 @@ function createLane(
 
 function createRun(input: Partial<TestRun> = {}): TestRun {
   return {
+    runId: 'root-run',
     teamName: 'team-a',
     cancelRequested: false,
     processKilled: false,

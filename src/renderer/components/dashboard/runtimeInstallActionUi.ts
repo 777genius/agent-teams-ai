@@ -4,6 +4,7 @@ import {
   isOpenCodeProviderOAuthBridgeOutdated,
   isOpenCodeRuntimeUsable,
   isOpenCodeSupportInstallProgress,
+  isOpenCodeV1CliMissing,
 } from '@features/runtime-provider-management/renderer';
 import {
   formatRuntimeVersionTransition,
@@ -34,7 +35,8 @@ export function shouldShowOpenCodeInstallAction(
   return (
     !showSkeleton &&
     canManagedInstallChangeOpenCodeRuntime(status) &&
-    (status.updateAvailable === true ||
+    (isOpenCodeV1CliMissing(status) ||
+      status.updateAvailable === true ||
       isOpenCodeFreeTierVersionOutdated(status.version) ||
       (!providerReady && !isOpenCodeRuntimeUsable(status)) ||
       isOpenCodeProviderOAuthBridgeOutdated(status))
@@ -51,6 +53,21 @@ export function isRuntimeInstalling(
     status?.state === 'downloading' ||
     status?.state === 'installing'
   );
+}
+
+/**
+ * Background status refreshes keep a confirmed ready runtime actionable; only an
+ * install in flight, an installing state or an unconfirmed status blocks it.
+ */
+export function isOpenCodeRuntimeActionBusy(
+  status: OpenCodeRuntimeStatus | null,
+  loading: boolean,
+  installInFlight: boolean
+): boolean {
+  if (installInFlight || isRuntimeInstalling(status, false)) return true;
+  const confirmedReady =
+    status?.state === 'ready' && status.installed && Boolean(status.sourceRevision);
+  return loading && !confirmedReady;
 }
 
 export function getRuntimeInstallLabel(
@@ -73,7 +90,10 @@ export function getRuntimeInstallLabel(
     return supportPrefix + t('cliStatus.runtimeInstall.installing');
   if (status?.state === 'checking') return supportPrefix + t('cliStatus.runtimeInstall.checking');
   if (status?.state === 'failed') return t('cliStatus.runtimeInstall.retryInstall');
-  if (status && !status.installed && 'compatibleV2Version' in status)
+  if (
+    status &&
+    ((!status.installed && 'compatibleV2Version' in status) || isOpenCodeV1CliMissing(status))
+  )
     return `${t('cliStatus.runtimeInstall.install')} OpenCode V1`;
   if (status?.updateAvailable && status.latestVersion) {
     return status.version

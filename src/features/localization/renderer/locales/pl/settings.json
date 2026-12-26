@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "Korzystaj z subskrypcji Agent Teams AI",
+    "connected": "Połączono z Agent Teams AI",
+    "remainingAllowance": "Pozostało {{remaining}} {{unit}}",
+    "signIn": "Zaloguj się",
+    "unlimitedAllowance": "{{unit}} bez limitu"
+  },
   "tabs": {
     "advanced": {
       "description": "Opcje dla zaawansowanych użytkowników: eksport/import konfiguracji, przywracanie domyślnych i edycja surowej konfiguracji.",

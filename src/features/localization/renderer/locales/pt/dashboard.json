@@ -1,5 +1,15 @@
 {
   "cliStatus": {
+    "hostSetup": {
+      "opencodeSupportMissing": "A configuração do OpenCode V2 está ausente ou danificada, então as equipes não podem iniciar. Na seção OpenCode, clique em \"Finish OpenCode V2 setup\" ou \"Reinstall V2 support\" e reinicie o app. Suas equipes não foram afetadas.",
+      "accountSettingsChanged": "Suas contas de provedores mudaram depois que estas equipes foram configuradas, então elas não podem iniciar. Entre novamente com as contas usadas antes e reinicie o app. Suas equipes não foram afetadas.",
+      "missingComponents": "Faltam alguns arquivos do app, então as equipes não podem iniciar. Baixe e instale a versão mais recente do app. Suas equipes não foram afetadas.",
+      "preparationFailed": "As equipes não conseguiram iniciar. Reinicie o app para tentar novamente. Suas equipes não foram afetadas.",
+      "downloadApp": "Baixar a versão mais recente",
+      "restartApp": "Reiniciar o app",
+      "restarting": "Reiniciando…",
+      "restartFailed": "Não foi possível reiniciar o app. Feche-o e abra-o novamente."
+    },
     "actions": {
       "alreadyLoggedIn": "Já está ligado?",
       "becomeSponsor": "Torne-se um patrocinador",
@@ -294,7 +304,7 @@
       "label": "Origem do uso",
       "all": "Todos",
       "other": "Outros",
-      "getTokHistory": "O histórico do GetTok pode mudar após uma liquidação tardia. A cota disponível da assinatura é exibida no cartão GetTok."
+      "getTokHistory": "O histórico do Agent Teams AI pode mudar após uma liquidação tardia. A cota disponível da assinatura é exibida no cartão Agent Teams AI."
     },
     "title": "Uso",
     "gateway": {

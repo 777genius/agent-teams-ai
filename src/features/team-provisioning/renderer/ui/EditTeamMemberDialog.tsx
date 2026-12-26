@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { HostTeamOperationError } from '@features/agent-backend/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { ProjectContextRecoveryNotice } from '@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice';
+import { describeHostTeamOperationError } from '@renderer/components/team/dialogs/hostTeamOperationErrorMessage';
 import { formatTeamModelSummary } from '@renderer/components/team/dialogs/teamModelSummary';
 import {
   createMemberDraftsFromInputs,
@@ -143,18 +146,31 @@ export const EditTeamMemberDialog = ({
       (!!savedModel?.trim() && (baseline.model ?? '') !== savedModel) ||
       (baseline.effort ?? null) !== (savedEffort ?? null) ||
       (baseline.selectedFastMode ?? null) !== (savedFastMode ?? null));
+  const isHostTeam = isHostTeamSelectionKey(teamName);
   const impact = deriveMemberSettingsSaveImpact({
     member: baseline,
     proposedProviderId: settings.providerId,
+    proposedModel: settings.model,
     isTeamAlive,
     leadProviderId,
     isMixedTeam,
+    isHostTeam,
   });
   const hasChanges = hasEditableMemberSettingsValueChanges(initialSettings, settings);
   const hasInvalidRole = !isLead && settings.role ? isForbiddenTeamRole(settings.role) : false;
+  const relaunchWarning = isHostTeam
+    ? t(isLead ? 'editTeam.leadTeamRelaunchWarning' : 'editTeam.memberTeamRelaunchWarning')
+    : t('editTeam.notices.unsupportedMixedPrimaryMutation', { names: baseline.name });
   const restartWarning = isLead
     ? t('editTeam.leadRestartWarning')
     : t('editTeam.memberRestartWarning');
+  const saveWarning = impact === 'relaunch' ? relaunchWarning : restartWarning;
+  // One notice: the current task, when there is one, only prefixes the same text.
+  const taskPrefix =
+    isTeamAlive && member.currentTaskId
+      ? `${t('detail.actions.task')}: ${member.currentTaskId}. `
+      : '';
+  const warningText = impact !== 'offline' || taskPrefix ? `${taskPrefix}${saveWarning}` : null;
 
   useEffect(() => {
     if (acceptRefreshedTarget && !saving) {
@@ -206,13 +222,16 @@ export const EditTeamMemberDialog = ({
           ? { targetKind: 'lead', leadRuntime: { model: settings.model, effort: settings.effort } }
           : { targetKind: 'member', settings }),
       });
-    } catch {
+    } catch (saveError) {
       try {
         await onRefresh();
       } catch {
         // Preserve the mutation failure while still attempting current-truth refresh.
       }
-      setError(t('editTeam.errors.saveFailed'));
+      // A definite refusal is over: the same edit later is a new command against the current team.
+      if (saveError instanceof HostTeamOperationError && saveError.outcome === 'rejected')
+        resetIdentity();
+      setError(describeHostTeamOperationError(t, saveError) ?? t('editTeam.errors.saveFailed'));
       return;
     }
     setProjectContextRefused(
@@ -289,7 +308,7 @@ export const EditTeamMemberDialog = ({
     }
     if (result.effect === 'lead_restart_rolled_back') {
       resetIdentity();
-      setError(t('editTeam.errors.saveFailed'));
+      setError(t('editTeam.hostErrors.leadRestartRolledBack'));
       return;
     }
     resetIdentity();
@@ -358,18 +377,7 @@ export const EditTeamMemberDialog = ({
           inheritedModel={leadModel}
           inheritedEffort={leadEffort}
         />
-        {impact !== 'offline' ? (
-          <p className="text-xs text-amber-300">
-            {impact === 'relaunch'
-              ? t('editTeam.notices.unsupportedMixedPrimaryMutation', { names: baseline.name })
-              : restartWarning}
-          </p>
-        ) : null}
-        {isTeamAlive && member.currentTaskId ? (
-          <p className="text-xs text-amber-300">
-            {`${t('detail.actions.task')}: ${member.currentTaskId}. ${restartWarning}`}
-          </p>
-        ) : null}
+        {warningText ? <p className="text-xs text-amber-300">{warningText}</p> : null}
         {error || !targetAvailable ? (
           <p role="alert" className="text-xs text-red-300">
             {error ?? t('editTeam.errors.settingsChanged')}

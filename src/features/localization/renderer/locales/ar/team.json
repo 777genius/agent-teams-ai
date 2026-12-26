@@ -83,6 +83,7 @@
         "action": "تجاهل الرسائل في قائمة الانتظار",
         "alreadyDelivered": "لم يتم تجاهل أي شيء: فقد سُلّمت هذه الرسائل بالفعل إلى \"{{member}}\".",
         "cancelLabel": "إلغاء",
+        "changed": "تغيّرت قائمة الانتظار قبل أن يمكن تجاهل الرسائل. أغلق هذه النافذة وتحقق من القائمة ثم حاول مرة أخرى.",
         "confirmLabel": "تجاهل",
         "count": "{{count}} في الانتظار",
         "count_few": "{{count}} في الانتظار",
@@ -99,6 +100,7 @@
         "okLabel": "موافق",
         "remaining": "تم تجاهل {{discarded}}. ولا يزال في الانتظار: {{remaining}}.",
         "resultTitle": "الرسائل في قائمة الانتظار",
+        "taskNote": "يتم أيضاً تجاهل إشعارات إسناد المهام المنتظرة في القائمة؛ أما المهام نفسها فتبقى على اللوحة.",
         "title": "تجاهل الرسائل في قائمة الانتظار",
         "tooltip": "تجاهل رسائل هذا العضو في قائمة الانتظار"
       }
@@ -124,7 +126,8 @@
       "finishSetup": "إكمال إعداد الفريق",
       "creating": "خلق...",
       "openExisting": "الفريق القائم",
-      "skipPreflightAndCreate": "الأشعة المسبقة وخلق"
+      "skipPreflightAndCreate": "الأشعة المسبقة وخلق",
+      "queued": "جارٍ التحقق من الإعداد، ثم الإنشاء..."
     },
     "conflict": {
       "description": "تشغيل فريقين في الدليل نفسه خطر - قد يتضاربون في تحرير نفس الملفات. النظر في استخدام دليل مختلف أو a git worktree للعزلة.",
@@ -139,7 +142,8 @@
       "nameExists": "اسم الفريق موجود بالفعل",
       "nameLaunching": "فريق بهذا الاسم يُطلق حالياً",
       "createConfigFailed": "فشل في إنشاء فريق",
-      "loadProjectsFailed": "عدم تحميل المشاريع"
+      "loadProjectsFailed": "عدم تحميل المشاريع",
+      "contextChanged": "لقد بدّلت مساحة العمل أثناء إنشاء الفريق. عُد إليها وتحقق من قائمة الفرق قبل المحاولة مرة أخرى."
     },
     "fields": {
       "color": "Color (optional)",
@@ -187,6 +191,8 @@
     "prepare": {
       "unsupportedPreload": "والنسخة الحالية من النسخ المسبقة لا تدعم الفريق: تنقيح المشاريع. أعيدي تطبيق الدي في",
       "selectWorkingDirectory": "اختيار دليل عمل للتحقق من بيئة الإطلاق.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "Some selected providers need attention.",
       "readyWithNotes": "جميع المُقدّمين المُختارين مُستعدّين، مع ملاحظات.",
       "ready": "جميع الموردين المختارين جاهزون",
@@ -234,17 +240,24 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "تم حفظ الفريق",
+      "message": "تم حفظ الفريق، لكن لم يتم تأكيد تشغيله. افتح الفريق للتحقق من حالته وشغّله إذا لزم الأمر.",
+      "open": "فتح الفريق"
+    }
   },
   "editTeam": {
     "actions": {
       "cancel": "إلغاء",
-      "save": "أنقذ"
+      "save": "أنقذ",
+      "savingProgress": "جارٍ الحفظ {{current}} من {{total}}..."
     },
     "addMemberLockReason": "استخدمي جهاز الاتصال المخصص لإضافة أعضاء جدد بينما الفريق على الهواء",
     "description": "تغيير اسم الفريق ووصفه ولونه",
     "errors": {
       "changesSavedRefreshFailed": "وأُنقذت تغييرات الأفرقة، لكنها لم تُنعش آخر وجهات النظر: {{message}}",
+      "liveRelaunchRequired": "تغيير {{names}} يتطلب إعادة تشغيل الفريق بالكامل. أوقف الفريق ثم احفظ مرة أخرى.",
       "liveRenameBlocked": "لا يمكن إعادة تسمية أعضاء الفريق الحاليين بينما الفريق على الهواء أعيدت تسميته: {{names}}",
       "memberNameEmpty": "اسم العضو لا يمكن أن يكون فارغا",
       "memberNameInvalid": "يجب أن يبدأ اسم العضو بالألبانوميريك، ويستخدم فقط [A-zA-Z0-9.]",
@@ -264,12 +277,38 @@
       "unsupportedMixedPrimaryMutation": "ولم يتم حتى الآن تقديم الدعم إلى زملاء الأفرقة المملوكين الأساسيين في الأفرقة المشتركة المفتوحة. أوقفوا الفريق، حرروا القائمة ثم أعيدوا إطلاقها Affected: {{names}}",
       "refusedProjectCopy": "هذه نسخة مشروع من فريق. غيّر إعداداتها في الفريق نفسه.",
       "refusedProjectUnreconciled": "أحد مشاريع هذا الفريق ما زال قيد التحضير، أو انقطع آخر تشغيل له. شغّل الفريق في ذلك المشروع مرة أخرى، ثم عدّله.",
-      "refusedTeamUnreadable": "تعذّرت قراءة الإعدادات المحفوظة لهذا الفريق، لذلك لم يتغير شيء."
+      "refusedTeamUnreadable": "تعذّرت قراءة الإعدادات المحفوظة لهذا الفريق، لذلك لم يتغير شيء.",
+      "savedSettingsUnavailable": "تعذّر تحميل الإعدادات المحفوظة لهذا الفريق. أغلق هذه النافذة وافتحها مرة أخرى."
     },
     "fields": {
       "colorOptional": "Color (optional)",
       "description": "الوصف",
       "name": "الاسم"
+    },
+    "leadRestartWarning": "سيؤدي الحفظ إلى إعادة تشغيل القائد لتطبيق النموذج أو مستوى الجهد الجديد. ستستمر عمليات أعضاء الفريق في العمل. إذا أُغلق التطبيق قبل أن يصبح القائد جاهزًا، فستبقى الإعدادات السابقة.",
+    "leadTeamRelaunchWarning": "سيؤدي الحفظ إلى إيقاف الفريق بالكامل وإعادة تشغيله لتطبيق النموذج أو مستوى الجهد الجديد للقائد. سيبدأ كل وكيل محادثة جديدة. ستبقى المهام والرسائل على اللوحة محفوظة.",
+    "memberTeamRelaunchWarning": "سيؤدي الحفظ إلى إيقاف الفريق بالكامل وإعادة تشغيله لتطبيق الإعدادات الجديدة لهذا العضو. سيبدأ كل وكيل محادثة جديدة. ستبقى المهام والرسائل على اللوحة محفوظة.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "القائد يعمل الآن. حاول مرة أخرى عندما يصبح متفرغًا.",
+      "leadRestartRolledBack": "لم يبدأ القائد بالإعدادات الجديدة، لذلك تم الاحتفاظ بالإعدادات السابقة. إذا كان القائد متوقفًا، فشغّله مرة أخرى.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "stopRequired": "لا يمكن للفريق قبول هذا التغيير أثناء تشغيله. أوقف الفريق وأجرِ التغيير ثم شغّله مرة أخرى.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
     },
     "memberRestartWarning": "الادخار سوف يعيد هذا الفريق إلى عمله ليقوم بدوره، وسير عمله، وعزلته عن العمل، ومقدمه، أو نموذجه، أو جهده، أو MCP تغيرات الدخول",
     "displayedRuntimeHint": "في بطاقة العضو: {{runtime}}. تختلف الإعدادات المحفوظة.",
@@ -358,7 +397,11 @@
     },
     "addMembers": {
       "title": "الأعضاء",
-      "description": "إضافة أعضاء جدد إلى {{teamName}}"
+      "description": "إضافة أعضاء جدد إلى {{teamName}}",
+      "errorEmpty": "أضف عضوًا واحدًا على الأقل",
+      "submitOne": "العضو",
+      "submitMany": "إضافة {{count}} أعضاء",
+      "progress": "جارٍ الإضافة {{current}} من {{count}}..."
     },
     "placeholders": {
       "name": "اسم العضو",
@@ -386,7 +429,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "تغيّرت بيانات الفريق أثناء التحميل. حاول مرة أخرى."
     }
   },
   "detail": {
@@ -433,6 +477,12 @@
     "stopUnknown": {
       "title": "تعذر تأكيد الإيقاف",
       "message": "لم يتم تلقي استجابة من بيئة التشغيل. حدّث حالة الفريق قبل إعادة المحاولة."
+    },
+    "hostUnavailable": {
+      "title": "توقفت خدمة الفرق في الخلفية",
+      "message": "اضغط «إعادة التشغيل» لاستعادتها. لن تستأنف الفرق عملها تلقائيًا: شغّلها مرة أخرى بعد إعادة التشغيل. قد يكون الوكلاء الذين بدأوا سابقًا ما زالوا ينهون عملهم.",
+      "restart": "إعادة التشغيل",
+      "restartFailed": "تعذّرت إعادة تشغيل خدمة الخلفية. حاول مرة أخرى أو أعد تشغيل التطبيق."
     },
     "invalidTab": "(ب)",
     "kanbanSafeData": "فشلت في تحميل (كانبان) بالكامل تعطيل البيانات الآمنة",
@@ -737,7 +787,8 @@
         "medium": "الثقة المتوسطة",
         "low": "انعدام الثقة",
         "bestEffort": "أفضل جهد"
-      }
+      },
+      "changesMayBeIncomplete": "قد تكون التغييرات غير مكتملة"
     },
     "shortcuts": {
       "title": "مختصرات لوحة المفاتيح",
@@ -903,6 +954,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "استعراض {{provider}} لا يلغي تمويل Agent Teams AI. أكّد تغيير المزوّد.",
+    "getTokOrdinaryActivate": "استخدام {{provider}}",
     "codexCatalogFallbackMessage": "يتم عرض قائمة احتياطية بالنماذج. قد لا تظهر النماذج الخاصة بحسابك أو النماذج التي تم إصدارها حديثًا.",
     "codexCatalogFallbackTitle": "نماذج Codex المباشرة غير متاحة",
     "badges": {
@@ -1004,6 +1057,7 @@
     "placeholders": {
       "customModelId": "مفتوحة/مبتدئ"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "مجلس النواب المفتوح",
       "builtinFree": "مجانية مبنية",
@@ -1031,7 +1085,11 @@
     "multimodelOff": "مضاعف",
     "unavailableInRuntime": "غير متاح في الوقت الحالي",
     "defaultWithResolved": "الافتراضي - {{model}}",
-    "explicitChoice": "اختيار صريح - {{model}}"
+    "explicitChoice": "اختيار صريح - {{model}}",
+    "getTokFundingCheckRequired": "يجب التحقق من تمويل المشارك قبل اختيار نموذج. حدّث وأعد المحاولة.",
+    "getTokFundingChangeBlocked": "يجب التحقق من التمويل عبر اشتراك Agent Teams AI قبل تغيير هذا المشارك. حدّث وأعد المحاولة.",
+    "getTokNameRequired": "سمِّ الفريق والمشارك قبل اختيار نموذج.",
+    "getTokRecoveryNeeded": "يحتاج إعداد النموذج في اشتراك Agent Teams AI إلى استعادة. حدّث تمويل المشارك أولًا."
   },
   "taskDetail": {
     "actions": {
@@ -1455,7 +1513,9 @@
       "relaunching": "إعادة إطلاق...",
       "saveChanges": "إنقاذ التغييرات",
       "saving": "إنقاذ...",
-      "skipPreflightAndLaunch": "تخطي الفحص المسبق والتشغيل"
+      "skipPreflightAndLaunch": "تخطي الفحص المسبق والتشغيل",
+      "queuedLaunch": "جارٍ التحقق من الإعداد، ثم التشغيل...",
+      "queuedRelaunch": "جارٍ التحقق من الإعداد، ثم إعادة التشغيل..."
     },
     "workspaceTrust": {
       "description": "قد تعمل أوامر المشروع وخوادم MCP عند بدء الفريق."
@@ -1515,6 +1575,7 @@
       "labelPlaceholder": "على سبيل المثال، استعراض الشفرة اليومي، اختبارات ليلية...",
       "maxBudgetUsd": "Max budget (USD)",
       "maxTurns": "(ماكس)",
+      "executionLimitsNote": "تنطبق هذه الحدود فقط على عمليات التشغيل المستقلة لمرة واحدة. ولا تنطبق على المهام المسندة إلى فريق يعمل بالفعل.",
       "noLimit": "لا حدود",
       "noMatches": "لا فرق تطابق بحثك",
       "noTeams": "لا فرق متاحة إنشاء فريق أولا.",
@@ -1548,20 +1609,51 @@
       "loadProjectsFailed": "عدم تحميل المشاريع",
       "saveScheduleFailed": "فشل في حفظ الجدول الزمني",
       "relaunchFailed": "فشل في إعادة إطلاق الفريق",
-      "launchFailed": "فشل في فريق الإطلاق"
+      "launchFailed": "فشل في فريق الإطلاق",
+      "launchUnconfirmed": "تم حفظ الفريق، لكن لم يتم تأكيد تشغيله. افتح الفريق وتحقق من حالته قبل تشغيله مرة أخرى.",
+      "savedSettingsUnavailable": "تعذّر تحميل الإعدادات المحفوظة لهذا الفريق. أغلق هذه النافذة وافتح التشغيل مرة أخرى.",
+      "stoppedTeamUnavailable": "تعذّر تحميل هذا الفريق. حاول اختياره مرة أخرى.",
+      "openTeam": "فتح الفريق"
     },
     "validation": {
       "openCodeLeadModelRequired": "-الخيار المفتوح يتطلب نموذجاً مختاراً",
       "openCodeTeammateRequired": "القيادة المفتوحة تتطلب على الأقل زميل واحد من الفريق المفتوح العضوية",
       "selectWorkingDirectory": "دليل عمل مختار",
+      "workingDirectoryRequired": "اختر مجلد المشروع لتشغيل الفريق فيه.",
       "fixMemberNames": "أسماء الأعضاء الستة قبل الإطلاق",
-      "memberNamesUnique": "يجب أن تكون أسماء الأعضاء فريدة قبل الإطلاق"
+      "memberNamesUnique": "يجب أن تكون أسماء الأعضاء فريدة قبل الإطلاق",
+      "projectFolderMissing": "مجلد المشروع المحدد لم يعد موجودًا.",
+      "projectFolderUnavailable": "مجلد المشروع غير متاح."
     },
     "optionalSettings": {
       "relaunchTitle": "إعادة التشغيل",
       "title": "حالات الإطلاق الاختياري",
       "relaunchDescription": "Review the roster and lead runtime before restarting the team.",
       "description": "حافظ على تدفق الإطلاق وركز على مسار المشروع ووسع هذا فقط عندما تريد السيطرة الإضافية"
+    },
+    "hostResume": {
+      "waiting": "لا يزال أحد الأعضاء يتوقف. اضغط تشغيل وسيستمر الفريق فور توقفه.",
+      "stuck": "لم يكتمل الإيقاف. أعد محاولة الإيقاف أو ابدأ من جديد.",
+      "unavailable": "لا توجد محادثة سابقة للفريق. سيبدأ الفريق من جديد.",
+      "edited": "لقد غيّرت الإعدادات، لذلك سيبدأ الفريق من جديد، دون محادثته السابقة.",
+      "membersFailed": "تعذّر تشغيل بعض أعضاء الفريق. راجع تشخيص تشغيل الفريق.",
+      "stillStarting": "لا يزال الفريق قيد التشغيل. شغّله مرة أخرى للتحقق من حالته.",
+      "continuing": "سنتابع المحادثة السابقة.",
+      "startFresh": "ابدأ من جديد",
+      "queued": "ننتظر الإيقاف ثم نتابع",
+      "retryStop": "إعادة محاولة الإيقاف",
+      "waitingEdited": "لا يزال أحد الأعضاء يتوقف. لقد غيّرت الإعدادات، لذا بعد توقفه سيبدأ الفريق من جديد دون محادثته السابقة.",
+      "waitingFresh": "لا يزال أحد الأعضاء يتوقف. اضغط تشغيل وسيبدأ الفريق من جديد فور توقفه.",
+      "queuedFresh": "ننتظر الإيقاف ثم نبدأ من جديد",
+      "queueDropped": "لم يبدأ شيء: تغيّر التشغيل من متابعة المحادثة إلى بداية جديدة. راجع الملاحظة أعلاه ثم شغّل مجددًا.",
+      "changed": "لم يبدأ شيء لأن حالة التشغيل تغيّرت. راجع الملاحظة أعلاه وأعد التشغيل.",
+      "inProgress": "التشغيل قيد التنفيذ بالفعل. انتظر انتهاءه أو ألغِه.",
+      "memberHold": "لم يبدأ {{member}}: الفريق مشغول بعملية أخرى. انتظر قليلًا ثم شغّل من جديد.",
+      "memberConflict": "لم يبدأ {{member}}: تغيّرت حالته المحفوظة في هذه الأثناء. شغّل من جديد.",
+      "memberRefused": "لم يبدأ {{member}}: رفضت خدمة الفريق استعادته. شغّل من جديد.",
+      "memberTimeout": "لم يبدأ {{member}}: لم تستجب خدمة الفريق في الوقت المناسب. شغّل من جديد للتحقق من الفريق.",
+      "interrupted": "انقطع التشغيل السابق ولم يُحرَّر الفريق بعد. لم يبدأ أي شيء. أوقف الفريق ثم شغّل من جديد.",
+      "refused": "تعذّرت استعادة المحادثة السابقة. شغّل من جديد لبدء الفريق بدونها."
     }
   },
   "teamImport": {
@@ -1695,6 +1787,26 @@
       "title": "تعذر حذف الفريق",
       "fallbackMessage": "وقع خطأ غير متوقع",
       "confirmLabel": "حسنا"
+    },
+    "aggregate": {
+      "title": "لم يتم تحميل كل شيء",
+      "teamsDescription": "تعذّر تحميل بعض الفرق، لذا قد تكون القائمة والأرقام غير مكتملة. انقر على تحديث للمحاولة مرة أخرى.",
+      "tasksDescription": "تعذّر تحميل بعض المهام، لذا قد تكون القائمة والأرقام غير مكتملة. انقر على تحديث للمحاولة مرة أخرى.",
+      "staleDescription": "تعذّر التحديث. أنت ترى آخر بيانات تم تحميلها، وقد تكون قديمة. انقر على تحديث للمحاولة مرة أخرى.",
+      "unavailableTeams": "لم يتم تحميل هذه الفرق:",
+      "loadedCount": "تم تحميل {{count}}",
+      "loadedTasks": "المهام المحمّلة",
+      "unknown": "غير معروف",
+      "unknownTasks": "لم يتم تحميل المهام",
+      "emptyTeams": "لا توجد فرق محمّلة تطابق هذا العرض.",
+      "emptyTasks": "لا توجد مهام محمّلة تطابق هذا العرض.",
+      "openTeam": "فتح {{name}}",
+      "refresh": "تحديث"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -1962,7 +2074,11 @@
       "removedCount": "Removed ({{count}})",
       "removedModelLockReason": "ويُحتفظ بالأعضاء الذين يُنقلون من أجل تاريخ الحذف الناعم. أعدهم إلى أماكن التحرير",
       "memberNamesUnique": "أسماء الأعضاء يجب أن تكون فريدة",
-      "worktreeDescription": "محدد: worktrees منفصلة لجميع الزملاء. جزئي: للزملاء المحددين فقط. غير محدد: مساحة عمل المشروع المشتركة. يؤدي إيقاف هذا الخيار إلى إبقاء worktrees الحالية على القرص."
+      "worktreeDescription": "محدد: worktrees منفصلة لجميع الزملاء. جزئي: للزملاء المحددين فقط. غير محدد: مساحة عمل المشروع المشتركة. يؤدي إيقاف هذا الخيار إلى إبقاء worktrees الحالية على القرص.",
+      "nameTaken": "هذا الاسم مستخدم بالفعل من قبل عضو حالي.",
+      "nameReserved": "الاسم \"{{name}}\" محجوز.",
+      "nameDuplicate": "هذا الاسم مكرر في القائمة.",
+      "nameRemoved": "تم حذف العضو. استعده من قائمة الأعضاء المحذوفين."
     },
     "stats": {
       "computing": "إحصائيات الكمبيوتر...",
@@ -1981,7 +2097,11 @@
       "footer_one": "{{count}} الدورة المحوسبة {{computedAgo}}",
       "footer_few": "{{count}} الدورات المحوسبة {{computedAgo}}",
       "footer_many": "{{count}} الدورات المحوسبة {{computedAgo}}",
-      "footer_other": "{{count}} الدورات المحوسبة {{computedAgo}}"
+      "footer_other": "{{count}} الدورات المحوسبة {{computedAgo}}",
+      "tokensIn": "رموز الإدخال",
+      "tokensOut": "رموز الإخراج",
+      "cost": "التكلفة",
+      "messages": "الرسائل"
     },
     "logs": {
       "searching": "سجلات البحث...",
@@ -2150,7 +2270,9 @@
     "status": {
       "active": "النشاط",
       "paused": "مدفوع",
-      "disabled": "المعوقين"
+      "disabled": "المعوقين",
+      "hostUnsupported": "جدولة Host غير متاحة",
+      "saved": "محفوظ"
     },
     "runStatus": {
       "pending": "تنتهي",
@@ -2186,7 +2308,9 @@
     "removeFilter": "تصفية",
     "filterBySession": "عرض هذه الدورة",
     "openSession": "الدورة المفتوحة",
-    "title": "الدورات"
+    "title": "الدورات",
+    "previous": "السابق",
+    "next": "التالي"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2354,6 +2478,17 @@
         "teammatesStillJoining_many": "{{count}} زملاء الفريق مازالوا ينضمون",
         "teammatesStillJoining_other": "{{count}} زملاء الفريق مازالوا ينضمون",
         "teammatesConfirmedRatio": "{{count}}/{{total}} زملاء الفريق أكدوا"
+      },
+      "progress": {
+        "starting": "جارٍ تشغيل عمليات الوكلاء...",
+        "awaitingReadiness": "في انتظار جاهزية الأعضاء واستلامهم سياق الفريق.",
+        "awaitingDecision": "في انتظار إذن لأداة أو إجابة منك.",
+        "ready": "الفريق جاهز.",
+        "failed": "تعذّر تشغيل بعض أعضاء الفريق.",
+        "partialFailure": "تعذّر تشغيل بعض الأعضاء، ولا يزال الآخرون قيد التشغيل.",
+        "stopped": "تم إيقاف تشغيل الفريق.",
+        "partialStop": "تم إيقاف بعض أعضاء الفريق.",
+        "unobservable": "تعذّر تحديد حالة بعض أعضاء الفريق."
       },
       "ready": {
         "leadOnline": "الرصاص على الإنترنت",
@@ -2597,7 +2732,8 @@
     "openInBrowser": "مفتوح في بروزر",
     "open": "مفتوح",
     "pid": "PID{{pid}}",
-    "title": "CLI العمليات"
+    "title": "CLI العمليات",
+    "checkingStop": "جارٍ التحقق من الإيقاف..."
   },
   "taskActivity": {
     "loadingDetails": "تفاصيل النشاط",
@@ -2683,6 +2819,7 @@
     "actions": {
       "openDashboard": "أفتح لوحة",
       "openTeam": "الفريق المفتوح",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "إلغاء"
     },
     "membersJson": {
@@ -3315,10 +3452,107 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "لم يتم تشغيل هذا الفريق في أي مشروع بعد. اختر مشروعًا لتشغيله فيه.",
+    "chooseProject": "اختيار مشروع",
     "incomplete": "لم يكتمل تشغيل الفريق في المشروع «{{project}}». أعد محاولة التشغيل.",
     "unknown": "لم يُؤكد توقف التشغيل السابق في المشروع «{{project}}». تحقق من حالته قبل تشغيله مجددًا.",
     "retryLaunch": "إعادة محاولة التشغيل",
     "recoveryProject": "تحقق من التشغيل غير المكتمل في المشروع «{{project}}» قبل تعديل هذا الفريق.",
-    "openProject": "فتح المشروع"
+    "openProject": "فتح المشروع",
+    "runningElsewhere": "هذا الفريق يعمل في المشروع «{{project}}»."
+  },
+  "queuedSubmit": {
+    "draftChanged": "لقد غيّرت النموذج، لذا أوقفنا الانتظار. انقر مرة أخرى عندما تكون جاهزًا.",
+    "timeout": "استغرق التحقق من الإعداد وقتًا طويلًا، لذا أوقفنا الانتظار. انقر مرة أخرى لإعادة المحاولة."
+  },
+  "hostActivity": {
+    "partial": "جزء من السجل غير متاح",
+    "changed": "تغيّر السجل. حدّث الصفحة لعرض الأحدث.",
+    "unavailable": "هذا النشاط لم يعد متاحًا."
+  },
+  "autonomousGoal": {
+    "title": "المتابعة حتى الانتهاء",
+    "toggle": "الهدف",
+    "toggleOn": "الهدف · مفعّل",
+    "description": "مواصلة العمل على هذا الطلب حتى يكتمل أو يحتاج إلى ردك أو يصل إلى حد.",
+    "limitsInvalid": "اختر من 1 إلى {{maxHours}} ساعة ومن 1 إلى {{maxAttempts}} محاولة تلقائية.",
+    "sharedNote": "الحدود مشتركة بين الفريق بأكمله. أبقِ التطبيق قيد التشغيل. لا تزال أذونات الأدوات والمزوّدين سارية.",
+    "fields": {
+      "hours": "الساعات",
+      "attempts": "المحاولات التلقائية",
+      "hoursFromNow": "ساعات من الآن",
+      "totalAttempts": "إجمالي المحاولات التلقائية"
+    },
+    "state": {
+      "active": "العمل مستمر",
+      "finalizing": "جارٍ التحقق من النتيجة",
+      "publishing": "جارٍ نشر النتيجة",
+      "stopped": "توقفت المتابعة",
+      "completed": "اكتمل",
+      "timeUp": "تم بلوغ الحد الزمني",
+      "attemptsUsedUp": "نفدت المحاولات التلقائية"
+    },
+    "attempts": "المحاولات التلقائية: {{used}}/{{limit}}",
+    "until": "حتى {{time}}",
+    "reason": {
+      "deadlineReached": "تم بلوغ الحد الزمني. مدّده للمتابعة، أو أغلق هذا الهدف.",
+      "attemptLimitReached": "استُخدمت كل المحاولات التلقائية. ارفع الحد للمتابعة، أو أغلق هذا الهدف.",
+      "stoppedByUser": "أوقفت العمل التلقائي. استأنفه، أو أغلق الهدف لبدء هدف جديد.",
+      "runtimeStopped": "توقف الفريق. شغّل الفريق مرة أخرى للاستئناف، أو أغلق هذا الهدف.",
+      "verificationChanged": "تغيّر العمل أثناء الفحوصات النهائية. يعيد الفريق التحقق منه.",
+      "verificationWaiting": "في انتظار فحص مطلوب قبل قبول النتيجة.",
+      "waitingForInputSettlement": "في انتظار انتهاء العمل الجاري قبل قبول النتيجة.",
+      "other": "يحتاج الفريق إلى انتباهك قبل المتابعة. راجع رسائل الفريق لمعرفة التفاصيل."
+    },
+    "updating": "جارٍ التحديث…",
+    "actions": {
+      "stop": "إيقاف المتابعة",
+      "resume": "استئناف المتابعة",
+      "close": "إغلاق",
+      "extend": "رفع الحدود",
+      "applyExtension": "تطبيق",
+      "checkOriginal": "التحقق من الطلب الأصلي",
+      "refreshStatus": "تحديث الحالة"
+    },
+    "extendHint": "حدّد موعدًا نهائيًا أبعد وحدًا إجماليًا أكبر للمحاولات. تبقى المحاولات المستخدمة محسوبة.",
+    "extendNoChange": "اختر ساعات أو محاولات أكثر من الحدود الحالية للتطبيق.",
+    "errors": {
+      "refreshFailed": "تعذّر تحديث حالة الفريق. حاول مرة أخرى.",
+      "appliedRefreshFailed": "تم تطبيق التغيير، لكن تعذّر تحديث حالة الفريق.",
+      "refused": "تعذّر تطبيق التغيير. حدّث الحالة قبل المحاولة مرة أخرى.",
+      "unconfirmed": "التغيير غير مؤكد. تحقّق من الطلب الأصلي قبل إجراء تغيير آخر.",
+      "closeWaiting": "ينتظر الإغلاق انتهاء الطلب الأصلي. إذا كان الفريق متوقفًا ولم يصل إليه الطلب بعد، فشغّل الفريق ليتم تسليمه، ثم تحقّق مرة أخرى."
+    },
+    "restriction": {
+      "restoreOriginal": "استعد الهدف الأصلي دون تعديل للتحقق من تسليمه.",
+      "chooseMode": "اختر Do أو Delegate للمتابعة حتى الانتهاء.",
+      "objectiveExists": "لدى هذا الفريق هدف بالفعل. أغلقه أولًا، أو أوقف هذا الخيار.",
+      "needsLead": "يلزم فريق قيد التشغيل ورسالة مباشرة إلى قائده."
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "تمت مقاطعة نقل الفريق إلى Host",
+    "retryMessage": "توقف نقل هذا الفريق إلى Host قبل اكتماله. هل تريد المحاولة مرة أخرى؟ تبقى ملفات الفريق دون تغيير.",
+    "retryConfirm": "إعادة المحاولة",
+    "retryCancel": "إغلاق",
+    "outcomeUnknown": "تعذر التأكد مما إذا كان الفريق قد نُقل إلى Host. لم يتم تشغيل أي شيء. افتح نافذة الإطلاق مرة أخرى للتحقق.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "لا يمكن نقل هذا الفريق إلى Host بعد: قد يكون تشغيله السابق لا يزال نشطًا، أو قد تكون نافذة أخرى من Agent Teams مفتوحة، أو تعذر التحقق من العمليات قيد التشغيل. انتظر حتى ينتهي الفريق وأغلق نوافذ التطبيق الأخرى، ثم أطلقه مرة أخرى.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
+    "held": {
+      "unsupported": "لا يمكن نقل هذا الفريق إلى Host لأن بعض بياناته غير مدعومة بعد. تبقى ملفات الفريق دون تغيير.",
+      "invalid": "لا يمكن نقل هذا الفريق إلى Host لأن بعض ملفاته تالفة أو غير مكتملة. تبقى ملفات الفريق دون تغيير.",
+      "sourceChanged": "تغيرت ملفات الفريق أثناء نقله إلى Host. افتح نافذة الإطلاق مرة أخرى لإعادة المحاولة.",
+      "ownerActive": "لا يزال Host ينهي عملية أخرى لهذا الفريق. انتظر قليلًا، ثم افتح نافذة الإطلاق مرة أخرى.",
+      "commandUnknown": "لم يتمكن Host من العثور على عملية النقل السابقة لهذا الفريق. افتح نافذة الإطلاق مرة أخرى للتحقق من حالته.",
+      "sourceUnreadable": "تعذرت قراءة ملفات الفريق. تأكد من إمكانية الوصول إليها، ثم افتح نافذة الإطلاق مرة أخرى.",
+      "paused": "نقل هذا الفريق إلى Host متوقف مؤقتًا. افتح نافذة الإطلاق مرة أخرى للتحقق من حالته.",
+      "unknown": "حدث خطأ أثناء نقل هذا الفريق إلى Host. تبقى ملفات الفريق دون تغيير. افتح نافذة الإطلاق مرة أخرى لإعادة المحاولة."
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

@@ -32,6 +32,93 @@ export function classifyFailure(error: unknown): string {
   }
   return 'unclassified';
 }
+export type FullInitialLaunchStep = 'create' | 'ready' | 'snapshot' | 'assertions';
+
+/** Observe existing failure inputs only; never export raw progress or stack text. */
+export function initialLaunchFailureMetadata(
+  step: FullInitialLaunchStep | null,
+  progress: unknown,
+  error: unknown
+) {
+  let state: string | null = null;
+  let failure: string | null = null;
+  let frame: { owner: string; line: number; column: number } | null = null;
+  try {
+    const latest = record(progress);
+    const observedState: unknown = Object.getOwnPropertyDescriptor(latest, 'state')?.value;
+    const observedError: unknown = Object.getOwnPropertyDescriptor(latest, 'error')?.value;
+    if (
+      typeof observedState === 'string' &&
+      [
+        'validating',
+        'spawning',
+        'configuring',
+        'assembling',
+        'finalizing',
+        'verifying',
+        'ready',
+        'disconnected',
+        'failed',
+        'cancelled',
+      ].includes(observedState)
+    )
+      state = observedState;
+    if (typeof observedError === 'string' && observedError.length <= 16 * 1024)
+      failure = classifyFailure(observedError);
+  } catch {
+    /* Observation cannot replace the original failure. */
+  }
+  try {
+    const stack = error instanceof Error ? error.stack : undefined;
+    if (typeof stack === 'string' && stack.length <= 16 * 1024) {
+      // The wrapper's closed frame projection sees only the sanitized rethrow.
+      // Keep its bounded V8-frame shape here, before that rethrow, for these owners.
+      const sources = [
+        'test/main/services/team/OpenCodeFullTeamCollaboration.live.test.ts',
+        'test/main/services/team/openCodeLiveTestHarness.ts',
+        'test/main/services/team/openCodeMixedTeamHarness.ts',
+        'src/main/services/team/TeamProvisioningService.ts',
+        'src/main/services/team/provisioning/TeamProvisioningRequestAdmission.ts',
+        'src/main/services/team/provisioning/TeamProvisioningCreateLaunchOrchestration.ts',
+        'src/main/services/team/provisioning/TeamProvisioningOpenCodeRuntimeAdapterPreparation.ts',
+        'src/main/services/team/provisioning/TeamProvisioningOpenCodeRuntimeAdapterTeamFlow.ts',
+        'src/main/services/team/provisioning/TeamProvisioningOpenCodeRuntimeAdapterLaunch.ts',
+        'src/main/services/team/runtime/OpenCodeTeamRuntimeAdapter.ts',
+        'src/main/services/team/opencode/bridge/OpenCodeReadinessBridge.ts',
+        'src/main/services/team/opencode/bridge/OpenCodeBridgeCommandClient.ts',
+      ];
+      for (const line of stack.split('\n').slice(1, 40)) {
+        if (!/^\s+at /u.test(line)) continue;
+        const text = line.trimStart().slice(3).replaceAll('\\', '/');
+        const boundary = text.lastIndexOf(' (');
+        const location =
+          boundary >= 0 && text.endsWith(')')
+            ? text.slice(boundary + 2, -1)
+            : text.replace(/^async /u, '');
+        const match = /^(.+):([1-9]\d{0,5}):([1-9]\d{0,5})$/u.exec(location);
+        if (!match) continue;
+        const source = sources.find((item) => match[1] === item || match[1]?.endsWith('/' + item));
+        if (!source) continue;
+        frame = {
+          owner: path.posix.basename(source),
+          line: Number(match[2]),
+          column: Number(match[3]),
+        };
+        break;
+      }
+    }
+  } catch {
+    /* A stack getter or malformed error cannot change cleanup/rethrow. */
+  }
+  return {
+    step:
+      step !== null && ['create', 'ready', 'snapshot', 'assertions'].includes(step) ? step : null,
+    state,
+    failure,
+    frame,
+  };
+}
+
 export function transcriptMetadata(transcript: unknown) {
   const root = record(transcript);
   const data = record(root.data);

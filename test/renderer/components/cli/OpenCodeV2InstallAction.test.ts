@@ -53,7 +53,23 @@ describe('OpenCode V2 installation offer', () => {
     }
   );
 
-  it('explains optional maintenance and requires confirmation before support-only repair', async () => {
+  it.each([undefined, { generation: 'v1', kind: 'missing' } as const])(
+    'does not call V2 unavailable for a captured V1 engine without a CLI version (%o)',
+    (cliMaintenance) => {
+      expect(
+        render({
+          installed: true,
+          source: 'captured-host',
+          nativeGeneration: 'v1',
+          sourceRevision: 'TEST original source',
+          state: 'ready',
+          ...(cliMaintenance ? { cliMaintenance } : {}),
+        })
+      ).toBe('');
+    }
+  );
+
+  it.each([false, true])('requires confirmation before support-only repair (maintenance=%s)', async (maintenance) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.append(host);
@@ -66,6 +82,35 @@ describe('OpenCode V2 installation offer', () => {
             status: {
               installed: true,
               version: '2.1.4',
+              engineVersion: '2.1.4',
+              source: 'captured-host',
+              state: 'ready',
+              v2Support: 'ready',
+            },
+            busy: false,
+            onInstall,
+          })
+        )
+      );
+      expect(host.querySelector('button')).toBeNull();
+      expect(onInstall).not.toHaveBeenCalled();
+      await act(async () =>
+        root.render(
+          createElement(OpenCodeV2InstallAction, {
+            status: maintenance ? {
+              installed: true,
+              version: '2.1.4',
+              engineVersion: '2.1.4',
+              sourceRevision: 'TEST original source',
+              source: 'captured-host',
+              state: 'ready',
+              v2Support: 'ready',
+              cliMaintenance: { generation: 'v2', kind: 'installed', cliVersion: '2.0.21',
+                engineVersion: '2.1.4', support: 'ready' },
+            } : {
+              installed: true,
+              version: '2.0.21',
+              engineVersion: '2.1.4',
               source: 'override',
               state: 'ready',
               v2Support: 'ready',
@@ -102,9 +147,81 @@ describe('OpenCode V2 installation offer', () => {
     }
   });
 
-  it('leaves a fresh V2 installation to the primary install action', () => {
-    expect(
-      render({ installed: false, source: 'missing', state: 'idle', compatibleV2Version: '2.1.4' })
-    ).toBe('');
+  it('uses the existing download and support-only actions for original V2 maintenance', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const onInstall = vi.fn();
+    const status: OpenCodeRuntimeStatus = {
+      installed: true, version: '2.1.4', engineVersion: '2.1.4', source: 'captured-host',
+      sourceRevision: 'TEST original source', state: 'ready', v2Support: 'ready',
+    };
+    try {
+      for (const [index, support] of [false, true].entries()) {
+        const selected: OpenCodeRuntimeStatus = {
+          ...status,
+          cliMaintenance: support
+            ? { generation: 'v2', kind: 'installed', cliVersion: '2.0.21', engineVersion: '2.1.4', support: 'required' }
+            : { generation: 'v2', kind: 'missing', engineVersion: '2.1.4' },
+        };
+        await act(async () => root.render(
+          createElement(OpenCodeV2InstallAction, {
+            status: { ...selected, compatibleV2Version: '2.1.4' }, busy: false, onInstall,
+          })
+        ));
+        const button = host.querySelector<HTMLButtonElement>('button');
+        expect(button?.textContent).toContain(support
+          ? 'cliStatus.runtimeInstall.v2SupportInstall' : 'cliStatus.runtimeInstall.install');
+        expect(onInstall).toHaveBeenCalledTimes(index);
+        await act(async () => button?.click());
+        expect(onInstall).toHaveBeenCalledTimes(index + 1);
+        expect(onInstall).toHaveBeenLastCalledWith(support
+          ? { generation: 'v2', supportOnly: true } : { generation: 'v2' });
+        expect(render(selected, true)).toBe('');
+        expect(render({ ...selected, state: 'checking' })).toBe('');
+        expect(render({ ...selected, state: 'failed' })).toBe('');
+        expect(render({ ...selected, version: '1.19.4' })).toBe('');
+        expect(render({ ...selected, engineVersion: '2.9.9' })).toBe('');
+      }
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('offers an explicit fresh V2 choice only without a captured native selection', async () => {
+    const status: OpenCodeRuntimeStatus = {
+      installed: false, source: 'missing', state: 'idle', compatibleV2Version: '2.1.4',
+    };
+    for (const retained of [
+      { ...status, sourceRevision: 'TEST original source' },
+      { ...status, engineVersion: '2.1.4' },
+      { ...status, compatibleV2Version: undefined },
+    ]) expect(render(retained)).toBe('');
+    expect(render(status, true)).toBe('');
+    expect(render({ ...status, state: 'checking' })).toBe('');
+
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const onInstall = vi.fn();
+    try {
+      await act(async () => root.render(
+        createElement(OpenCodeV2InstallAction, { status, busy: false, onInstall })
+      ));
+      const button = host.querySelector<HTMLButtonElement>('button');
+      expect(button?.textContent).toContain('cliStatus.runtimeInstall.install V2 2.1.4');
+      expect(button?.disabled).toBe(false);
+      expect(onInstall).not.toHaveBeenCalled();
+      await act(async () => button?.click());
+      expect(onInstall).toHaveBeenCalledExactlyOnceWith({ generation: 'v2' });
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
   });
 });

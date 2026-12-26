@@ -293,6 +293,9 @@ export function getLaunchJoinMilestonesFromMembers({
   );
   const teammates = members.filter((member) => !member.removedAt && !isLeadMember(member));
   const activeTeammateNames = teammates.map((member) => member.name);
+  // Stopped by the user: such a teammate neither joins nor keeps the others from having joined.
+  const isStopped = (name: string): boolean =>
+    memberSpawnSnapshot?.statuses?.[name]?.launchState === 'stopped';
   const snapshotExpectedNames = memberSpawnSnapshot?.expectedMembers ?? [];
   const snapshotStatusNames = Object.keys(memberSpawnSnapshot?.statuses ?? {});
   const teammateNames =
@@ -303,7 +306,8 @@ export function getLaunchJoinMilestonesFromMembers({
           (memberName) =>
             memberName.trim().length > 0 &&
             !isLeadMember({ name: memberName }) &&
-            !removedTeammateNameSet.has(memberName)
+            !removedTeammateNameSet.has(memberName) &&
+            !isStopped(memberName)
         )
       : activeTeammateNames;
   const expectedTeammateCount = teammateNames.length;

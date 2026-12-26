@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
@@ -18,8 +18,25 @@ import {
   CLAUDE_TEAM_ANTHROPIC_AUTH_MODE_ENV,
 } from '../../runtime/anthropicTeamApiKeyHelper';
 import { resolveAnthropicRuntimeBackendFromEnv } from '../../runtime/providerRuntimeEnv';
+import { getConfiguredCliFlavor } from '../cliFlavor';
 
 import type { TeamProviderId } from '@shared/types';
+
+export function buildMissingCliError(): Error {
+  if (getConfiguredCliFlavor() === 'agent_teams_orchestrator') {
+    return new Error(
+      'Multimodel runtime not found. The packaged app must include resources/runtime/claude-multimodel, or development must provide CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH.'
+    );
+  }
+  return new Error('Claude CLI not found; install it or provide a valid path');
+}
+
+export async function ensureCwdExists(cwd: string): Promise<void> {
+  const entry = await stat(cwd).catch(() => null);
+  if (!entry?.isDirectory()) {
+    throw new Error(`Project path is not available for teammate restart: ${cwd}`);
+  }
+}
 
 export function applyDirectMemberRuntimeEnv(
   env: NodeJS.ProcessEnv,

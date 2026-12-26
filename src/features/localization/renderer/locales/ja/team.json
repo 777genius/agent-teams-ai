@@ -83,6 +83,7 @@
         "action": "キューにあるメッセージを破棄",
         "alreadyDelivered": "破棄されたものはありません。これらのメッセージはすでに「{{member}}」へ配信済みです。",
         "cancelLabel": "キャンセル",
+        "changed": "メッセージを破棄する前にキューが変更されました。閉じてキューを確認し、もう一度お試しください。",
         "confirmLabel": "破棄",
         "count": "キュー {{count}} 件",
         "count_few": "キュー {{count}} 件",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} 件を破棄しました。キューに残り: {{remaining}} 件。",
         "resultTitle": "キューのメッセージ",
+        "taskNote": "キューで待機中のタスク割り当て通知も破棄されます。タスク自体はボードに残ります。",
         "title": "キューのメッセージを破棄",
         "tooltip": "このメンバーのキューにあるメッセージを破棄"
       }
@@ -124,7 +126,8 @@
       "finishSetup": "チームのセットアップを完了",
       "creating": "作成...",
       "openExisting": "既存のチームを開く",
-      "skipPreflightAndCreate": "プレフライトをスキップし、作成する"
+      "skipPreflightAndCreate": "プレフライトをスキップし、作成する",
+      "queued": "設定を確認しています。完了後に作成します..."
     },
     "conflict": {
       "description": "同じディレクトリで2つのチームを実行することは危険です - 彼らは同じファイルを編集する可能性があります。 別のディレクトリや、分離のための git のワークツリーの使用を検討してください。",
@@ -139,7 +142,8 @@
       "nameExists": "チーム名が既に存在している",
       "nameLaunching": "現在、この名前を持つチームを立ち上げています。",
       "createConfigFailed": "チーム構成を作成する失敗",
-      "loadProjectsFailed": "プロジェクトをロードできなかった"
+      "loadProjectsFailed": "プロジェクトをロードできなかった",
+      "contextChanged": "チームの作成中にワークスペースを切り替えました。元のワークスペースに戻り、チーム一覧を確認してから再試行してください。"
     },
     "fields": {
       "color": "色(任意)",
@@ -187,6 +191,8 @@
     "prepare": {
       "unsupportedPreload": "現在のプリロードバージョンは、チーム:prepareProvisioning をサポートしていません。 dev アプリを再起動します。",
       "selectWorkingDirectory": "起動環境を検証するために、作業ディレクトリを選択します。",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "一部のプロバイダーには、注意が必要です。",
       "readyWithNotes": "選択したすべてのプロバイダは、メモで準備が整っています。",
       "ready": "選択したプロバイダはすべて準備完了です。",
@@ -234,17 +240,24 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "チームを保存しました",
+      "message": "チームは保存されましたが、起動を確認できませんでした。チームを開いて状態を確認し、必要に応じて起動してください。",
+      "open": "チームを開く"
+    }
   },
   "editTeam": {
     "actions": {
       "cancel": "キャンセル",
-      "save": "保存する"
+      "save": "保存する",
+      "savingProgress": "保存中 {{current}}/{{total}}..."
     },
     "addMemberLockReason": "チームがライブしている間、専用のメンバーの追加ダイアログを使用して、新しいチームメイトを追加します。",
     "description": "チーム名、説明、色を変更する",
     "errors": {
       "changesSavedRefreshFailed": "チームの変更は保存されましたが、最新のビューを更新できませんでした: {{message}}",
+      "liveRelaunchRequired": "{{names}} を変更するには、チーム全体の再起動が必要です。チームを停止してからもう一度保存してください。",
       "liveRenameBlocked": "チームメイトがライブ中に名前を変更することはできません。 名称: {{names}}",
       "memberNameEmpty": "会員名を空にすることはできません",
       "memberNameInvalid": "会員名は英数字で始まり、[a-zA-Z0-9. -]、最大128文字を使用する必要があります。",
@@ -264,12 +277,38 @@
       "unsupportedMixedPrimaryMutation": "混合されたOpenCodeチームで、プライマリ所有のチームメイトへのライブ編集はまだサポートされていません。 チームを停止し、ロスターを編集し、その後、再起動します。 影響される: {{names}}",
       "refusedProjectCopy": "これはチームのプロジェクト用コピーです。設定はチーム本体で変更してください。",
       "refusedProjectUnreconciled": "このチームのプロジェクトがまだ準備中か、前回の起動が中断されました。そのプロジェクトでチームをもう一度起動してから編集してください。",
-      "refusedTeamUnreadable": "このチームの保存済み設定を読み取れないため、何も変更されていません。"
+      "refusedTeamUnreadable": "このチームの保存済み設定を読み取れないため、何も変更されていません。",
+      "savedSettingsUnavailable": "このチームの保存済み設定を読み込めませんでした。このウィンドウを閉じて、もう一度開いてください。"
     },
     "fields": {
       "colorOptional": "色(任意)",
       "description": "コンテンツ",
       "name": "お名前 (必須)"
+    },
+    "leadRestartWarning": "保存すると、新しいモデルまたは effort を適用するためにリードが再起動します。メンバーのプロセスは引き続き実行されます。リードの準備が整う前にアプリが終了した場合は、以前の設定が維持されます。",
+    "leadTeamRelaunchWarning": "保存すると、リードの新しいモデルまたは effort を適用するため、チーム全体が停止して再起動します。すべてのエージェントが新しい会話を開始します。ボード上のタスクとメッセージは保持されます。",
+    "memberTeamRelaunchWarning": "保存すると、このメンバーの新しい設定 を適用するため、チーム全体が停止して再起動します。すべてのエージェントが新しい会話を開始します。ボード上のタスクとメッセージは保持されます。",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "リードは現在作業中です。手が空いてからもう一度お試しください。",
+      "leadRestartRolledBack": "リードが新しい設定で起動しなかったため、以前の設定を維持しました。リードが停止している場合は、もう一度起動してください。",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "stopRequired": "チームの実行中はこの変更を適用できません。チームを停止して変更し、もう一度起動してください。",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
     },
     "memberRestartWarning": "このチームメイトを保存して、ロール、ワークフロー、ワークツリーの分離、プロバイダー、モデル、努力、またはMCPアクセスの変更を適用します。",
     "displayedRuntimeHint": "メンバーカード: {{runtime}}。保存済みの設定とは異なります。",
@@ -358,7 +397,11 @@
     },
     "addMembers": {
       "title": "メンバーの追加",
-      "description": "{{teamName}}に新しいメンバーを追加"
+      "description": "{{teamName}}に新しいメンバーを追加",
+      "errorEmpty": "メンバーを1人以上追加してください",
+      "submitOne": "メンバーの追加",
+      "submitMany": "{{count}} 人のメンバーを追加",
+      "progress": "追加中 {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "メンバー名",
@@ -386,7 +429,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "読み込み中にチームのデータが変更されました。もう一度お試しください。"
     }
   },
   "detail": {
@@ -433,6 +477,12 @@
     "stopUnknown": {
       "title": "停止を確認できません",
       "message": "ランタイムから応答がありませんでした。再試行する前にチームの状態を更新してください。"
+    },
+    "hostUnavailable": {
+      "title": "チームのバックグラウンドサービスが停止しました",
+      "message": "「再起動」を押すと復旧します。チームは自動では再開しません。再起動後にもう一度起動してください。以前に起動したエージェントがまだ作業を終えている途中の場合があります。",
+      "restart": "再起動",
+      "restartFailed": "バックグラウンドサービスを再起動できませんでした。もう一度お試しいただくか、アプリを再起動してください。"
     },
     "invalidTab": "無効なチームタブ",
     "kanbanSafeData": "完全にカンバンをロードできなかった。 安全なデータの表示。",
@@ -737,7 +787,8 @@
         "medium": "媒体の信任",
         "low": "低い自信",
         "bestEffort": "最高の努力"
-      }
+      },
+      "changesMayBeIncomplete": "変更が不完全な可能性があります"
     },
     "shortcuts": {
       "title": "キーボードショートカット",
@@ -903,6 +954,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "{{provider}} を表示しても Agent Teams AI による費用負担は解除されません。プロバイダーの切り替えを確認してください。",
+    "getTokOrdinaryActivate": "{{provider}} を使用",
     "codexCatalogFallbackMessage": "代替のモデル一覧を表示しています。アカウント固有のモデルや新しくリリースされたモデルが含まれていない可能性があります。",
     "codexCatalogFallbackTitle": "Codex のライブモデルを利用できません",
     "badges": {
@@ -1004,6 +1057,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20bの特長"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode の設定",
       "builtinFree": "無料ビルトイン",
@@ -1031,7 +1085,11 @@
     "multimodelOff": "マルチモデルオフ",
     "unavailableInRuntime": "現在のランタイムで利用不可",
     "defaultWithResolved": "デフォルト - {{model}}",
-    "explicitChoice": "明示的な選択 - {{model}}"
+    "explicitChoice": "明示的な選択 - {{model}}",
+    "getTokFundingCheckRequired": "モデルを選ぶ前に参加者の資金を確認する必要があります。更新して再試行してください。",
+    "getTokFundingChangeBlocked": "この参加者を変更する前に Agent Teams AI サブスクリプションの資金を確認する必要があります。更新して再試行してください。",
+    "getTokNameRequired": "モデルを選ぶ前にチームと参加者に名前を付けてください。",
+    "getTokRecoveryNeeded": "Agent Teams AI サブスクリプションのモデル設定を復旧する必要があります。まず参加者の資金を更新してください。"
   },
   "taskDetail": {
     "actions": {
@@ -1455,7 +1513,9 @@
       "relaunching": "リリース",
       "saveChanges": "変更を保存",
       "saving": "保存...",
-      "skipPreflightAndLaunch": "事前チェックをスキップして起動"
+      "skipPreflightAndLaunch": "事前チェックをスキップして起動",
+      "queuedLaunch": "設定を確認しています。完了後に起動します...",
+      "queuedRelaunch": "設定を確認しています。完了後に再起動します..."
     },
     "workspaceTrust": {
       "description": "チームの開始時に、プロジェクトのコマンドやMCPサーバーが実行される場合があります。"
@@ -1515,6 +1575,7 @@
       "labelPlaceholder": "例:毎日コードレビュー、夜テスト...",
       "maxBudgetUsd": "最高の予算(USD)",
       "maxTurns": "最高の回転",
+      "executionLimitsNote": "これらの上限は単独の一回限りの実行にのみ適用されます。実行中のチームに割り当てたタスクには適用されません。",
       "noLimit": "制限なし",
       "noMatches": "チームが検索にマッチしません。",
       "noTeams": "チームなし チームを最初に作成します。",
@@ -1548,20 +1609,51 @@
       "loadProjectsFailed": "プロジェクトをロードできなかった",
       "saveScheduleFailed": "スケジュールを保存できなかった",
       "relaunchFailed": "チームを再起動できなかった",
-      "launchFailed": "チームを立ち上げる失敗"
+      "launchFailed": "チームを立ち上げる失敗",
+      "launchUnconfirmed": "チームは保存されましたが、起動を確認できませんでした。再度起動する前に、チームを開いて状態を確認してください。",
+      "savedSettingsUnavailable": "このチームの保存済み設定を読み込めませんでした。このウィンドウを閉じて、起動画面をもう一度開いてください。",
+      "stoppedTeamUnavailable": "このチームを読み込めませんでした。もう一度選択してください。",
+      "openTeam": "チームを開く"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode リードは、選択したモデルが必要です。",
       "openCodeTeammateRequired": "OpenCode リードは、少なくとも 1 つの OpenCode チームメイトが必要です。",
       "selectWorkingDirectory": "作業ディレクトリ(cwd)を選択します。",
+      "workingDirectoryRequired": "チームを起動するプロジェクトフォルダを選択してください。",
       "fixMemberNames": "起動前のメンバー名を修正",
-      "memberNamesUnique": "会員名は、起動前にユニークでなければなりません"
+      "memberNamesUnique": "会員名は、起動前にユニークでなければなりません",
+      "projectFolderMissing": "選択したプロジェクトフォルダは存在しません。",
+      "projectFolderUnavailable": "プロジェクトフォルダを利用できません。"
     },
     "optionalSettings": {
       "relaunchTitle": "再起動の設定",
       "title": "オプション起動設定",
       "relaunchDescription": "チームを再起動する前に、ロスターとリードランタイムを確認します。",
       "description": "プロジェクトパスに焦点を絞った起動フローを保持し、余分な制御が必要な場合にのみこれを拡張します。"
+    },
+    "hostResume": {
+      "waiting": "メンバーがまだ停止中です。今すぐ起動すると、停止が完了し次第チームが再開します。",
+      "stuck": "停止が完了しませんでした。停止を再試行するか、まっさらな状態で開始してください。",
+      "unavailable": "チームの以前の会話はありません。チームは新しく開始します。",
+      "edited": "設定を変更したため、チームは以前の会話なしで新しく開始します。",
+      "membersFailed": "一部のチームメンバーを起動できませんでした。チーム起動の診断を確認してください。",
+      "stillStarting": "チームはまだ起動中です。状態を確認するには、もう一度起動してください。",
+      "continuing": "以前の会話を続けます。",
+      "startFresh": "まっさらな状態で開始",
+      "queued": "停止を待って続行します",
+      "retryStop": "停止を再試行",
+      "waitingEdited": "メンバーがまだ停止中です。設定を変更したため、停止後は以前の会話なしでチームが新しく開始されます。",
+      "waitingFresh": "メンバーがまだ停止中です。今すぐ起動すると、停止が完了し次第チームがまっさらな状態で開始します。",
+      "queuedFresh": "停止を待ってまっさらな状態で開始します",
+      "queueDropped": "何も開始されていません。起動が会話の継続からまっさらな開始に変わりました。上の注記を確認して、もう一度起動してください。",
+      "changed": "起動の状態が変わったため、何も開始されませんでした。上の注記を確認して、もう一度起動してください。",
+      "inProgress": "起動はすでに進行中です。完了を待つか、キャンセルしてください。",
+      "memberHold": "{{member}} は起動しませんでした。チームが別の処理を実行中です。少し待ってからもう一度起動してください。",
+      "memberConflict": "{{member}} は起動しませんでした。その間に保存済みの状態が変わりました。もう一度起動してください。",
+      "memberRefused": "{{member}} は起動しませんでした。チームサービスが復元を拒否しました。もう一度起動してください。",
+      "memberTimeout": "{{member}} は起動しませんでした。チームサービスから時間内に応答がありませんでした。もう一度起動してチームを確認してください。",
+      "interrupted": "前回の起動が中断され、チームはまだ解放されていません。何も起動していません。チームを停止してから、もう一度起動してください。",
+      "refused": "以前の会話を復元できませんでした。会話なしでチームを開始するには、もう一度起動してください。"
     }
   },
   "teamImport": {
@@ -1695,6 +1787,26 @@
       "title": "チームを削除できませんでした",
       "fallbackMessage": "予期しないエラーが発生しました",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "すべてを読み込めませんでした",
+      "teamsDescription": "一部のチームを読み込めなかったため、一覧や数が不完全な場合があります。もう一度試すには「更新」をクリックしてください。",
+      "tasksDescription": "一部のタスクを読み込めなかったため、一覧や数が不完全な場合があります。もう一度試すには「更新」をクリックしてください。",
+      "staleDescription": "更新できませんでした。最後に読み込んだデータを表示しているため、古い可能性があります。もう一度試すには「更新」をクリックしてください。",
+      "unavailableTeams": "読み込めなかったチーム:",
+      "loadedCount": "{{count}} 件読み込み済み",
+      "loadedTasks": "読み込み済みのタスク",
+      "unknown": "不明",
+      "unknownTasks": "タスクを読み込めません",
+      "emptyTeams": "この表示に一致する読み込み済みのチームはありません。",
+      "emptyTasks": "この表示に一致する読み込み済みのタスクはありません。",
+      "openTeam": "{{name}} を開く",
+      "refresh": "更新"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -1962,7 +2074,11 @@
       "removedCount": "削除({{count}})",
       "removedModelLockReason": "削除されたメンバーは、ソフト削除履歴を保持します。 設定を編集するために復元します。",
       "memberNamesUnique": "会員名はユニークでなければなりません",
-      "worktreeDescription": "オン: すべてのチームメイトに個別の worktree を使用します。一部選択: 選択したチームメイトのみに使用します。オフ: 共有プロジェクトワークスペースを使用します。オフにしても既存の worktree はディスクに保持されます。"
+      "worktreeDescription": "オン: すべてのチームメイトに個別の worktree を使用します。一部選択: 選択したチームメイトのみに使用します。オフ: 共有プロジェクトワークスペースを使用します。オフにしても既存の worktree はディスクに保持されます。",
+      "nameTaken": "この名前は現在のメンバーがすでに使用しています。",
+      "nameReserved": "「{{name}}」は予約されている名前です。",
+      "nameDuplicate": "この名前が一覧に複数あります。",
+      "nameRemoved": "このメンバーは削除されています。削除済みメンバーの一覧から復元してください。"
     },
     "stats": {
       "computing": "計算の統計...",
@@ -1981,7 +2097,11 @@
       "footer_one": "{{count}} セッション・{{computedAgo}}",
       "footer_few": "{{count}} セッション・{{computedAgo}}",
       "footer_many": "{{count}} セッション・{{computedAgo}}",
-      "footer_other": "{{count}} セッション・{{computedAgo}}"
+      "footer_other": "{{count}} セッション・{{computedAgo}}",
+      "tokensIn": "入力トークン",
+      "tokensOut": "出力トークン",
+      "cost": "コスト",
+      "messages": "メッセージ"
     },
     "logs": {
       "searching": "ログを検索する...",
@@ -2150,7 +2270,9 @@
     "status": {
       "active": "アクティブ",
       "paused": "パユース",
-      "disabled": "バリアフリー"
+      "disabled": "バリアフリー",
+      "hostUnsupported": "Host のスケジュール機能は利用できません",
+      "saved": "保存済み"
     },
     "runStatus": {
       "pending": "ペンディング",
@@ -2186,7 +2308,9 @@
     "removeFilter": "フィルターの削除",
     "filterBySession": "このセッションでフィルタリング",
     "openSession": "オープンセッション",
-    "title": "セッション"
+    "title": "セッション",
+    "previous": "前へ",
+    "next": "次へ"
   },
   "provisioning": {
     "pid": "PID {{pid}}の特長",
@@ -2354,6 +2478,17 @@
         "teammatesStillJoining_many": "{{count}} チームメイトはまだ参加",
         "teammatesStillJoining_other": "{{count}} チームメイトはまだ参加",
         "teammatesConfirmedRatio": "{{count}}/{{total}} チームメイトの確認"
+      },
+      "progress": {
+        "starting": "エージェントのプロセスを起動しています...",
+        "awaitingReadiness": "メンバーの準備完了とチームのコンテキストの受信を待っています。",
+        "awaitingDecision": "ツールの許可または回答を待っています。",
+        "ready": "チームの準備ができました。",
+        "failed": "一部のチームメンバーを起動できませんでした。",
+        "partialFailure": "一部のメンバーを起動できませんでした。他のメンバーは起動中です。",
+        "stopped": "チームの起動を停止しました。",
+        "partialStop": "一部のチームメンバーを停止しました。",
+        "unobservable": "一部のチームメンバーの状態を確認できませんでした。"
       },
       "ready": {
         "leadOnline": "オンラインでリード",
@@ -2597,7 +2732,8 @@
     "openInBrowser": "ブラウザで開く",
     "open": "アクセス",
     "pid": "PID{{pid}}の特長",
-    "title": "CLIの特長 プロセス"
+    "title": "CLIの特長 プロセス",
+    "checkingStop": "停止を確認中..."
   },
   "taskActivity": {
     "loadingDetails": "アクティビティの詳細を読み込む...",
@@ -2683,6 +2819,7 @@
     "actions": {
       "openDashboard": "ダッシュボードを開く",
       "openTeam": "オープンチーム",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "キャンセル"
     },
     "membersJson": {
@@ -3315,10 +3452,107 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "このチームはまだどのプロジェクトでも起動されていません。起動するプロジェクトを選択してください。",
+    "chooseProject": "プロジェクトを選択",
     "incomplete": "プロジェクト「{{project}}」でチームの起動が完了しませんでした。もう一度起動してください。",
     "unknown": "プロジェクト「{{project}}」で前回の実行が停止したことを確認できません。再起動する前に状態を確認してください。",
     "retryLaunch": "起動を再試行",
     "recoveryProject": "このチームを編集する前に、プロジェクト「{{project}}」の未完了の起動を確認してください。",
-    "openProject": "プロジェクトを開く"
+    "openProject": "プロジェクトを開く",
+    "runningElsewhere": "このチームはプロジェクト「{{project}}」で実行中です。"
+  },
+  "queuedSubmit": {
+    "draftChanged": "フォームが変更されたため、待機を中止しました。準備ができたらもう一度クリックしてください。",
+    "timeout": "設定の確認に時間がかかりすぎたため、待機を中止しました。もう一度クリックして再試行してください。"
+  },
+  "hostActivity": {
+    "partial": "履歴の一部を利用できません",
+    "changed": "履歴が変更されました。最新の内容を表示するには更新してください。",
+    "unavailable": "このアクティビティは利用できなくなりました。"
+  },
+  "autonomousGoal": {
+    "title": "完了まで続ける",
+    "toggle": "目標",
+    "toggleOn": "目標 · オン",
+    "description": "このリクエストが完了するか、あなたの入力が必要になるか、上限に達するまで作業を続けます。",
+    "limitsInvalid": "1〜{{maxHours}} 時間、1〜{{maxAttempts}} 回の自動試行を選んでください。",
+    "sharedNote": "上限はチーム全体で共有されます。アプリを開いたままにしてください。ツールとプロバイダーの権限は引き続き適用されます。",
+    "fields": {
+      "hours": "時間",
+      "attempts": "自動試行",
+      "hoursFromNow": "今からの時間",
+      "totalAttempts": "自動試行の合計"
+    },
+    "state": {
+      "active": "作業を継続中",
+      "finalizing": "結果を確認中",
+      "publishing": "結果を公開中",
+      "stopped": "継続を停止しました",
+      "completed": "完了",
+      "timeUp": "時間の上限に達しました",
+      "attemptsUsedUp": "自動試行を使い切りました"
+    },
+    "attempts": "自動試行: {{used}}/{{limit}}",
+    "until": "{{time}} まで",
+    "reason": {
+      "deadlineReached": "時間の上限に達しました。続けるには延長するか、この目標を閉じてください。",
+      "attemptLimitReached": "自動試行をすべて使いました。続けるには上限を増やすか、この目標を閉じてください。",
+      "stoppedByUser": "自動作業を停止しました。再開するか、新しい目標を始めるためにこの目標を閉じてください。",
+      "runtimeStopped": "チームが停止しました。再開するにはチームを再起動するか、この目標を閉じてください。",
+      "verificationChanged": "最終確認中に作業が変更されました。チームが再確認しています。",
+      "verificationWaiting": "結果を受け入れる前に、必要な確認を待っています。",
+      "waitingForInputSettlement": "結果を受け入れる前に、実行中の作業の完了を待っています。",
+      "other": "続行する前にチームへの対応が必要です。詳細はチームのメッセージを確認してください。"
+    },
+    "updating": "更新中…",
+    "actions": {
+      "stop": "継続を停止",
+      "resume": "継続を再開",
+      "close": "閉じる",
+      "extend": "上限を延長",
+      "applyExtension": "適用",
+      "checkOriginal": "元のリクエストを確認",
+      "refreshStatus": "状態を更新"
+    },
+    "extendHint": "より遅い期限と、より大きい試行回数の合計上限を設定します。使用済みの試行はそのまま残ります。",
+    "extendNoChange": "適用するには、現在の上限より多い時間または試行回数を選んでください。",
+    "errors": {
+      "refreshFailed": "チームの状態を更新できませんでした。もう一度お試しください。",
+      "appliedRefreshFailed": "変更は適用されましたが、チームの状態を更新できませんでした。",
+      "refused": "変更を適用できませんでした。状態を更新してからもう一度お試しください。",
+      "unconfirmed": "変更は確認されていません。別の変更を行う前に、元のリクエストを確認してください。",
+      "closeWaiting": "閉じる操作は元のリクエストの完了を待っています。チームが停止していてリクエストがまだ届いていない場合は、配信できるようにチームを起動してから、もう一度確認してください。"
+    },
+    "restriction": {
+      "restoreOriginal": "配信を確認するには、変更していない元の目標を復元してください。",
+      "chooseMode": "完了まで続けるには Do または Delegate を選んでください。",
+      "objectiveExists": "このチームにはすでに目標があります。先にそれを閉じるか、このオプションをオフにしてください。",
+      "needsLead": "実行中のチームと、そのリードへのダイレクトメッセージが必要です。"
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "チームの Host への移行が中断されました",
+    "retryMessage": "このチームの Host への移行は完了前に停止しました。もう一度試しますか？チームのファイルは変更されません。",
+    "retryConfirm": "もう一度試す",
+    "retryCancel": "閉じる",
+    "outcomeUnknown": "チームが Host に移行されたかどうかを確認できませんでした。何も起動されていません。確認するには「起動」をもう一度開いてください。",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "このチームはまだ Host に移行できません。前回の実行がまだ動作中か、別の Agent Teams ウィンドウが開いているか、実行中のプロセスを確認できませんでした。チームの処理が終わるのを待ち、ほかのアプリウィンドウを閉じてから、もう一度起動してください。",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
+    "held": {
+      "unsupported": "一部のデータがまだサポートされていないため、このチームを Host に移行できません。チームのファイルは変更されません。",
+      "invalid": "一部のファイルが破損しているか不完全なため、このチームを Host に移行できません。チームのファイルは変更されません。",
+      "sourceChanged": "Host への移行中にチームのファイルが変更されました。再試行するには「起動」をもう一度開いてください。",
+      "ownerActive": "Host はこのチームの別の操作をまだ完了していません。少し待ってから「起動」をもう一度開いてください。",
+      "commandUnknown": "Host はこのチームの以前の移行を見つけられませんでした。状態を確認するには「起動」をもう一度開いてください。",
+      "sourceUnreadable": "チームのファイルを読み取れませんでした。アクセスできることを確認してから「起動」をもう一度開いてください。",
+      "paused": "このチームの Host への移行は一時停止中です。状態を確認するには「起動」をもう一度開いてください。",
+      "unknown": "このチームを Host に移行する際に問題が発生しました。チームのファイルは変更されません。再試行するには「起動」をもう一度開いてください。"
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

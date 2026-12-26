@@ -1,3 +1,7 @@
+import {
+  createMemberDraftsFromInputs,
+  filterEditableMemberInputs,
+} from '@renderer/components/team/members/membersEditorUtils';
 import { isTeamEffortLevel } from '@shared/utils/effortLevels';
 import { migrateProviderBackendId } from '@shared/utils/providerBackend';
 import { getConfiguredTeamMember as getEditTeamConfiguredMember } from '@shared/utils/teamMemberConfiguredSettings';
@@ -16,18 +20,35 @@ import type {
 
 export { getEditTeamConfiguredMember };
 
+export function membersToDrafts(members: ResolvedTeamMember[]) {
+  return createMemberDraftsFromInputs(
+    filterEditableMemberInputs(members).map(getEditTeamConfiguredMember)
+  );
+}
+
+export function deriveTeammateWorktreeDefault(members: readonly ResolvedTeamMember[]): boolean {
+  const activeTeammates = filterEditableMemberInputs(members).filter((member) => !member.removedAt);
+  return (
+    activeTeammates.length > 0 && activeTeammates.every((member) => member.isolation === 'worktree')
+  );
+}
+
 function normalizeRestartSensitiveMemberContract(member: {
   role?: string;
   workflow?: string;
   isolation?: string;
   providerId?: string;
+  providerBackendId?: string;
   model?: string;
   effort?: string;
+  fastMode?: string;
   mcpPolicy?: unknown;
 }): {
   role?: string;
   workflow?: string;
   providerId?: TeamProviderId;
+  providerBackendId?: TeamProviderBackendId;
+  fastMode?: TeamFastMode;
   model?: string;
   effort?: EffortLevel;
   isolation?: 'worktree';
@@ -40,15 +61,32 @@ function normalizeRestartSensitiveMemberContract(member: {
   const effort = isTeamEffortLevel(member.effort) ? member.effort : undefined;
   const isolation = member.isolation === 'worktree' ? 'worktree' : undefined;
   const mcpPolicy = normalizeTeamMemberMcpPolicy(member.mcpPolicy);
-  return { role, workflow, providerId, model, effort, isolation, mcpPolicy };
+  const providerBackendId = migrateProviderBackendId(providerId, member.providerBackendId);
+  const fastMode =
+    member.fastMode === 'inherit' || member.fastMode === 'on' || member.fastMode === 'off'
+      ? member.fastMode
+      : undefined;
+  return {
+    role,
+    workflow,
+    providerId,
+    providerBackendId,
+    model,
+    effort,
+    fastMode,
+    isolation,
+    mcpPolicy,
+  };
 }
 
 export function getMemberRuntimeContractKey(member: {
   role?: string;
   workflow?: string;
   providerId?: string;
+  providerBackendId?: string;
   model?: string;
   effort?: string;
+  fastMode?: string;
   isolation?: string;
   mcpPolicy?: unknown;
 }): string {
@@ -86,6 +124,8 @@ export function getMembersRequiringRuntimeRestart(params: {
       previousRuntime.providerId !== nextRuntime.providerId ||
       previousRuntime.model !== nextRuntime.model ||
       previousRuntime.effort !== nextRuntime.effort ||
+      previousRuntime.fastMode !== nextRuntime.fastMode ||
+      previousRuntime.providerBackendId !== nextRuntime.providerBackendId ||
       previousRuntime.isolation !== nextRuntime.isolation ||
       JSON.stringify(previousRuntime.mcpPolicy) !== JSON.stringify(nextRuntime.mcpPolicy)
     ) {
@@ -172,11 +212,6 @@ function normalizeEditableMemberSnapshot(member: {
     name,
     role: member.role?.trim() || undefined,
     workflow: member.workflow?.trim() || undefined,
-    providerBackendId: migrateProviderBackendId(runtime.providerId, member.providerBackendId),
-    fastMode:
-      member.fastMode === 'inherit' || member.fastMode === 'on' || member.fastMode === 'off'
-        ? member.fastMode
-        : undefined,
     ...runtime,
   };
 }
@@ -200,20 +235,26 @@ export function buildEditTeamMemberRosterSnapshot(
   return JSON.stringify(normalizedMembers);
 }
 
-export function buildEditTeamSourceSnapshot(params: {
-  name: string;
-  description: string;
-  color: string;
-  members: readonly ResolvedTeamMember[];
-}): string {
-  const members = JSON.parse(buildEditTeamMemberRosterSnapshot(params.members)) as unknown;
-
+function serializeEditTeamSourceSnapshot(
+  params: { name: string; description: string; color: string },
+  memberRosterSnapshot: string
+): string {
+  const members = JSON.parse(memberRosterSnapshot) as unknown;
   return JSON.stringify({
     name: params.name.trim(),
     description: params.description.trim(),
     color: params.color.trim(),
     members,
   });
+}
+
+export function buildEditTeamSourceSnapshot(params: {
+  name: string;
+  description: string;
+  color: string;
+  members: readonly ResolvedTeamMember[];
+}): string {
+  return serializeEditTeamSourceSnapshot(params, buildEditTeamMemberRosterSnapshot(params.members));
 }
 
 export function applyRemovedMembersToSnapshot(
@@ -228,4 +269,30 @@ export function applyRemovedMembersToSnapshot(
   return members.map((member) =>
     removedKeys.has(member.name.trim().toLowerCase()) ? { ...member, removedAt } : member
   );
+}
+
+/** Capture the same configured member projection as the accepted Edit write. */
+export function buildEditTeamSubmittedSourceSnapshot(params: {
+  name: string;
+  description: string;
+  color: string;
+  members: readonly TeamProvisioningMemberInput[];
+}): string {
+  return serializeEditTeamSourceSnapshot(params, buildEditTeamMemberRosterSnapshot(params.members));
+}
+
+/** Teammates of a live mixed OpenCode team whose change or removal needs a full relaunch. */
+export function getUnsupportedLiveMixedPrimaryMutationNames(params: {
+  membersToRestart: readonly string[];
+  liveRemovedExistingMembers: readonly string[];
+  builtMembersByName: ReadonlyMap<string, TeamProvisioningMemberInput>;
+  currentMembersByName: ReadonlyMap<string, ResolvedTeamMember>;
+}): string[] {
+  const changed = params.membersToRestart.filter(
+    (name) => params.builtMembersByName.get(name.trim().toLowerCase())?.providerId !== 'opencode'
+  );
+  const removed = params.liveRemovedExistingMembers.filter(
+    (name) => params.currentMembersByName.get(name.trim().toLowerCase())?.providerId !== 'opencode'
+  );
+  return Array.from(new Set([...changed, ...removed]));
 }

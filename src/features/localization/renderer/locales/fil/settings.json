@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "Gamitin ang iyong Agent Teams AI subscription",
+    "connected": "Nakakonekta sa Agent Teams AI",
+    "remainingAllowance": "{{remaining}} {{unit}} ang natitira",
+    "signIn": "Mag-sign in",
+    "unlimitedAllowance": "Walang limitasyong {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "Mga opsyon para sa power-user: i-export/i-import ang config, i-reset ang mga default, at raw na pag-edit ng configuration.",

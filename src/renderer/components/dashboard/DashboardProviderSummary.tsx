@@ -81,11 +81,11 @@ export const DashboardProviderSummary = ({
           </p>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => openTab({ type: 'token-usage', label: 'Usage' })}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-white/5"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-white/5"
         >
           <Gauge className="size-3.5" />
           Usage
@@ -93,7 +93,7 @@ export const DashboardProviderSummary = ({
         <button
           type="button"
           onClick={() => openSettingsTab('providers')}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-white/5"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-white/5"
           data-testid="dashboard-manage-providers"
         >
           <Settings2 className="size-3.5" />

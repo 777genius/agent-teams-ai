@@ -3,10 +3,11 @@
  *
  * Encryption strategy (in priority order):
  * 1. Electron safeStorage (OS keychain: macOS Keychain / Windows DPAPI / Linux gnome-libsecret/kwallet)
- * 2. AES-256-GCM with machine-derived key (Linux fallback when no keyring is available)
+ * 2. AES-256-GCM with machine-derived key (Linux fallback when no keyring is available).
+ *    The key comes from hostname/username/CPU, so this is weak obfuscation, not a secret.
  *
  * File permissions: 0o600 (owner read/write only) on Unix systems.
- * Storage file: ~/.claude/api-keys.json
+ * Storage file: ~/.claude/api-keys.json (sandbox mock keychain runs: <userData>/api-keys/api-keys.json)
  */
 
 import crypto from 'node:crypto';
@@ -15,10 +16,16 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import {
+  assertClaudeConnectionFile,
+  captureClaudeConnectionFile,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 import { withFileLock } from '@main/services/team/fileLock';
-import { atomicWriteAsync } from '@main/utils/atomicWrite';
+import { atomicWriteAsync, syncDirectoryDurably } from '@main/utils/atomicWrite';
+import { syncFile } from '@main/utils/durableFileSync';
+import { AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV } from '@main/utils/electronDevPathOverrides';
 import { createLogger } from '@shared/utils/logger';
-import { safeStorage } from 'electron';
+import { app, safeStorage } from 'electron';
 
 import type { AtomicWriteOptions } from '@main/utils/atomicWrite';
 import type {
@@ -33,6 +40,11 @@ const ENV_KEY_RE = /^[A-Z_][A-Z0-9_]{0,100}$/i;
 
 /** How the value was encrypted on disk */
 type EncryptionMethod = 'safeStorage' | 'aes-local' | 'base64';
+
+interface ApiKeyStoragePolicy {
+  requireSecureBackend?: boolean;
+  sharedDurableStore?: boolean;
+}
 
 interface StoredApiKey {
   id: string;
@@ -55,26 +67,48 @@ const PBKDF2_ITERATIONS = 100_000;
 const PBKDF2_KEY_BYTES = 32;
 const PBKDF2_SALT = 'claude-apikey-storage-v1';
 
+/**
+ * True only for the sandbox mock keychain enabled by electronDevPathOverrides: the same
+ * opt-in env and unpackaged app, so a manual CLI switch never changes the backend.
+ */
+function isMockKeychain(): boolean {
+  try {
+    return (
+      process.env[AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV] === '1' &&
+      app.isPackaged === false &&
+      app.commandLine.hasSwitch('use-mock-keychain')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export class ApiKeyService {
-  private readonly filePath: string;
   private cache: StoredApiKey[] | null = null;
-  private initialRead: Promise<StoredApiKey[]> | undefined;
   private mutations = Promise.resolve();
   private aesKey: Buffer | null = null;
   private readonly reportedDecryptFailures = new Set<string>();
 
   constructor(
-    claudeDir?: string,
-    private readonly policy: { requireSecureBackend?: boolean } = {}
-  ) {
-    const baseDir = claudeDir ?? path.join(os.homedir(), '.claude');
-    this.filePath = path.join(baseDir, 'api-keys.json');
+    private readonly claudeDir?: string,
+    private readonly policy: ApiKeyStoragePolicy = {}
+  ) {}
+
+  // Resolved lazily: constructing the service must not touch Electron `app`.
+  private get filePath(): string {
+    // The sandbox mock keychain must never put keys into the real ~/.claude.
+    const baseDir =
+      this.claudeDir ??
+      (isMockKeychain()
+        ? path.join(app.getPath('userData'), 'api-keys')
+        : path.join(os.homedir(), '.claude'));
+    return path.join(baseDir, 'api-keys.json');
   }
 
   // ── Public API ──────────────────────────────────────────────────────────
 
   async list(): Promise<ApiKeyEntry[]> {
-    const keys = await this.readStoreFresh();
+    const keys = await this.readStore();
     return keys.map((k) => ({
       id: k.id,
       name: k.name,
@@ -86,8 +120,17 @@ export class ApiKeyService {
     }));
   }
 
-  async save(request: ApiKeySaveRequest): Promise<ApiKeyEntry> {
-    return this.serialize(() => this.withFreshStore((keys) => this.saveSnapshot(request, keys)));
+  /** Main-only marker lookup; duplicate records remain visible without decrypting values. */
+  async findIdsByEnvVarName(envVarName: string): Promise<string[]> {
+    const keys = await this.readStore();
+    return keys.filter((key) => key.envVarName === envVarName).map((key) => key.id);
+  }
+
+  /** Main-only policy can strengthen this operation without changing the shared vault. */
+  async save(request: ApiKeySaveRequest, policy: ApiKeyStoragePolicy = {}): Promise<ApiKeyEntry> {
+    return this.serialize(async () =>
+      this.saveSnapshot(request, [...(await this.readMutationStore(policy))], policy)
+    );
   }
 
   /** Main-only replacement of a feature's singleton credential, in one atomic snapshot. */
@@ -95,25 +138,25 @@ export class ApiKeyService {
     request: Omit<ApiKeySaveRequest, 'id'>,
     signal?: AbortSignal
   ): Promise<ApiKeyEntry> {
-    return this.serialize(() =>
-      this.withFreshStore((previous) => {
-        signal?.throwIfAborted();
-        const first = previous.find((key) => key.envVarName === request.envVarName);
-        const keys = previous.filter(
-          (key) => key.envVarName !== request.envVarName || key.id === first?.id
-        );
-        return this.saveSnapshot({ ...request, id: first?.id }, keys, {
-          signal,
-          durability: 'strict',
-        });
-      })
-    );
+    return this.serialize(async () => {
+      signal?.throwIfAborted();
+      const previous = await this.readMutationStore();
+      signal?.throwIfAborted();
+      const first = previous.find((key) => key.envVarName === request.envVarName);
+      const keys = previous.filter(
+        (key) => key.envVarName !== request.envVarName || key.id === first?.id
+      );
+      return this.saveSnapshot({ ...request, id: first?.id }, keys, {
+        signal,
+        durability: 'strict',
+      });
+    });
   }
 
   private async saveSnapshot(
     request: ApiKeySaveRequest,
     keys: StoredApiKey[],
-    options: Pick<AtomicWriteOptions, 'signal' | 'durability'> = {}
+    options: Pick<AtomicWriteOptions, 'signal' | 'durability'> & ApiKeyStoragePolicy = {}
   ): Promise<ApiKeyEntry> {
     if (!request.name?.trim()) throw new Error('Key name is required');
     if (!request.envVarName?.trim()) throw new Error('Environment variable name is required');
@@ -128,7 +171,7 @@ export class ApiKeyService {
     }
 
     const now = new Date().toISOString();
-    const { method, value } = this.encrypt(request.value);
+    const { method, value } = this.encrypt(request.value, options.requireSecureBackend);
 
     if (request.id) {
       const idx = keys.findIndex((k) => k.id === request.id);
@@ -157,7 +200,7 @@ export class ApiKeyService {
       });
     }
 
-    await this.writeStore(keys, options);
+    await this.writeStore(keys, { signal: options.signal, durability: options.durability });
     const saved = keys[request.id ? keys.findIndex((k) => k.id === request.id) : keys.length - 1];
     return {
       id: saved.id,
@@ -171,17 +214,27 @@ export class ApiKeyService {
   }
 
   async delete(id: string): Promise<void> {
-    return this.serialize(() =>
-      this.withFreshStore(async (keys) => {
-        const filtered = keys.filter((k) => k.id !== id);
-        if (filtered.length === keys.length) throw new Error(`API key not found: ${id}`);
-        await this.writeStore(filtered);
-      })
-    );
+    return this.serialize(async () => {
+      const keys = await this.readMutationStore();
+      const filtered = keys.filter((k) => k.id !== id);
+      if (filtered.length === keys.length) throw new Error(`API key not found: ${id}`);
+      await this.writeStore(filtered);
+    });
+  }
+
+  /** Remove feature-owned markers in one snapshot, including duplicates and already-absent keys. */
+  async deleteByEnvVarNames(envVarNames: readonly string[]): Promise<void> {
+    if (!envVarNames.length) return;
+    const markers = new Set(envVarNames);
+    return this.serialize(async () => {
+      const keys = await this.readMutationStore();
+      const filtered = keys.filter((key) => !markers.has(key.envVarName));
+      if (filtered.length !== keys.length) await this.writeStore(filtered);
+    });
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.mutations.then(operation);
+    const result = this.mutations.then(() => this.withSharedStoreLock(operation));
     this.mutations = result.then(
       () => undefined,
       () => undefined
@@ -191,7 +244,7 @@ export class ApiKeyService {
 
   async lookup(envVarNames: string[], projectPath?: string): Promise<ApiKeyLookupResult[]> {
     if (!envVarNames.length) return [];
-    const keys = await this.readStoreFresh();
+    const keys = await this.readStore();
     return Array.from(new Set(envVarNames)).flatMap((envVarName) => {
       const preferred = this.pickPreferredKey(
         keys.filter((key) => key.envVarName === envVarName),
@@ -214,7 +267,7 @@ export class ApiKeyService {
     envVarName: string,
     projectPath?: string
   ): Promise<ApiKeyLookupResult | null> {
-    const keys = await this.readStoreFresh();
+    const keys = await this.readStore();
     const preferred = this.pickPreferredKey(
       keys.filter((key) => key.envVarName === envVarName),
       projectPath
@@ -230,8 +283,42 @@ export class ApiKeyService {
     };
   }
 
+  /** Main-only exact snapshot. This service alone selects, decrypts and owns persisted credentials. */
+  async capturePreferredOriginal(
+    envVarName: string,
+    projectPath?: string,
+    originalId?: string | null
+  ) {
+    const original = captureClaudeConnectionFile(this.filePath);
+    return this.withSharedStoreLock(async () => {
+      const keys = await this.loadStore(false, true);
+      assertClaudeConnectionFile(original);
+      const selected =
+        originalId === undefined
+          ? this.pickPreferredKey(
+              keys.filter((key) => key.envVarName === envVarName),
+              projectPath
+            )
+          : originalId === null
+            ? null
+            : keys.find((key) => key.id === originalId);
+      if (
+        originalId &&
+        (!selected ||
+          selected.envVarName !== envVarName ||
+          (selected.scope === 'project' && selected.projectPath !== projectPath))
+      )
+        throw new Error('Captured credential unavailable');
+      const value = selected
+        ? this.decryptStored(selected, this.policy.requireSecureBackend)
+        : null;
+      assertClaudeConnectionFile(original);
+      return Object.freeze({ id: selected?.id ?? null, value, file: Object.freeze(original) });
+    });
+  }
+
   async hasPreferred(envVarName: string, projectPath?: string): Promise<boolean> {
-    const keys = await this.readStoreFresh();
+    const keys = await this.readStore();
     const preferred = this.pickPreferredKey(
       keys.filter((key) => key.envVarName === envVarName),
       projectPath
@@ -244,11 +331,11 @@ export class ApiKeyService {
    * Main-only exact read for feature-owned credentials.
    * Returns null when the record is gone; throws when it cannot be decrypted.
    */
-  async readValueById(id: string): Promise<string | null> {
-    const keys = await this.readStoreFresh();
+  async readValueById(id: string, policy: ApiKeyStoragePolicy = {}): Promise<string | null> {
+    const keys = await this.readStore(policy);
     const stored = keys.find((key) => key.id === id);
     if (!stored) return null;
-    return this.decryptStored(stored);
+    return this.decryptStored(stored, policy.requireSecureBackend);
   }
 
   async getStorageStatus(): Promise<ApiKeyStorageStatus> {
@@ -278,6 +365,7 @@ export class ApiKeyService {
    * backend (hardcoded password), so we must check the actual backend name.
    */
   private isSecureBackend(): boolean {
+    if (isMockKeychain()) return false;
     try {
       if (!safeStorage.isEncryptionAvailable()) return false;
       if (process.platform === 'linux') {
@@ -291,6 +379,7 @@ export class ApiKeyService {
   }
 
   private getBackendName(): string {
+    if (isMockKeychain()) return 'mock keychain (sandbox, AES fallback)';
     if (process.platform === 'darwin') return 'macOS Keychain';
     if (process.platform === 'win32') return 'Windows DPAPI';
     try {
@@ -300,14 +389,17 @@ export class ApiKeyService {
     }
   }
 
-  private encrypt(value: string): { method: EncryptionMethod; value: string } {
+  private encrypt(
+    value: string,
+    requireSecureBackend = false
+  ): { method: EncryptionMethod; value: string } {
     // Try OS keychain first
     if (this.isSecureBackend()) {
       try {
         const buf = safeStorage.encryptString(value);
         return { method: 'safeStorage', value: buf.toString('base64') };
       } catch (err) {
-        if (this.policy.requireSecureBackend)
+        if (this.policy.requireSecureBackend || requireSecureBackend)
           throw new Error(
             'Secure system credential storage failed. Unlock your keychain and try again.'
           );
@@ -315,7 +407,7 @@ export class ApiKeyService {
       }
     }
 
-    if (this.policy.requireSecureBackend)
+    if (this.policy.requireSecureBackend || requireSecureBackend)
       throw new Error(
         'Secure system credential storage is unavailable. Unlock your keychain and try again.'
       );
@@ -332,9 +424,12 @@ export class ApiKeyService {
     }
   }
 
-  private decryptStored(stored: StoredApiKey): string {
+  private decryptStored(stored: StoredApiKey, requireSecureBackend = false): string {
     const method = this.resolveMethod(stored);
-    if (this.policy.requireSecureBackend && (method !== 'safeStorage' || !this.isSecureBackend()))
+    if (
+      (this.policy.requireSecureBackend || requireSecureBackend) &&
+      (method !== 'safeStorage' || !this.isSecureBackend())
+    )
       throw new Error(
         'Secure system credential storage is unavailable. Unlock your keychain and sign in again.'
       );
@@ -470,38 +565,37 @@ export class ApiKeyService {
 
   // ── Storage I/O ─────────────────────────────────────────────────────────
 
-  /** Read a fresh snapshot while excluding writers in other Desktop processes. */
-  private async readStoreFresh(): Promise<StoredApiKey[]> {
-    return this.withFreshStore(async (keys) => keys, !this.policy.requireSecureBackend);
+  private async withSharedStoreLock<T>(operation: () => Promise<T>): Promise<T> {
+    const directory = path.dirname(this.filePath);
+    await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+    // The shared GetTok vault may itself be a newly-created child directory
+    // under userData. Sync its parent before any credential receipt is committed.
+    if (this.policy.sharedDurableStore) await syncDirectoryDurably(path.dirname(directory));
+    return withFileLock(this.filePath, operation, { preventLiveOwnerTakeover: true });
   }
 
-  /** Every cross-process read-modify-write uses the same lock and disk snapshot. */
-  private async withFreshStore<T>(
-    operation: (keys: StoredApiKey[]) => Promise<T> | T,
-    allowReadFallback = false
-  ): Promise<T> {
-    return withFileLock(
-      this.filePath,
-      async () => {
-        this.cache = null;
-        this.initialRead = undefined;
-        const keys = [...(await this.readStore(allowReadFallback))];
-        return operation(keys);
-      },
-      { preventLiveOwnerTakeover: true }
+  /** Shared mutations already own the file lock; never re-enter it. */
+  private readMutationStore(policy: ApiKeyStoragePolicy = {}): Promise<StoredApiKey[]> {
+    return this.loadStore(false, this.policy.requireSecureBackend || policy.requireSecureBackend);
+  }
+
+  private readStore(policy: ApiKeyStoragePolicy = {}): Promise<StoredApiKey[]> {
+    return this.withSharedStoreLock(() =>
+      this.loadStore(
+        !(
+          this.policy.requireSecureBackend ||
+          this.policy.sharedDurableStore ||
+          policy.requireSecureBackend
+        ),
+        this.policy.requireSecureBackend || policy.requireSecureBackend
+      )
     );
   }
 
-  private readStore(allowReadFallback: boolean): Promise<StoredApiKey[]> {
-    if (this.cache) return Promise.resolve(this.cache);
-    this.initialRead ??= this.loadStore(allowReadFallback).catch((error: unknown) => {
-      this.initialRead = undefined;
-      throw error;
-    });
-    return this.initialRead;
-  }
-
-  private async loadStore(allowReadFallback: boolean): Promise<StoredApiKey[]> {
+  private async loadStore(
+    allowReadFallback = false,
+    preserveLegacyRecords = false
+  ): Promise<StoredApiKey[]> {
     try {
       const raw = await fs.readFile(this.filePath, 'utf-8');
       const data: unknown = JSON.parse(raw);
@@ -511,8 +605,17 @@ export class ApiKeyService {
       // Fix file permissions if insecure
       await this.ensureFilePermissions();
 
-      // Migrate legacy entries (base64 → current method)
-      const migrated = this.migrateKeys(keys);
+      // The dedicated shared vault has no legacy migration contract. Never
+      // republish a credential snapshot as a side effect of reading it.
+      if (this.policy.sharedDurableStore) {
+        await syncFile(this.filePath, true);
+        await syncDirectoryDurably(path.dirname(this.filePath));
+        return keys;
+      }
+
+      // A strict feature operation requires explicit key re-entry; reading its
+      // snapshot must not silently rewrite a legacy record through the shared fallback.
+      const migrated = !preserveLegacyRecords && this.migrateKeys(keys);
       if (migrated) {
         await this.writeStore(keys);
       }
@@ -520,8 +623,9 @@ export class ApiKeyService {
       this.cache = keys;
     } catch (error) {
       const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
-      // A read-only fallback must never become the basis of a replacement snapshot.
+      // A read-only fallback must never become a replacement snapshot for a mutation.
       if (!allowReadFallback && !missing) throw error;
+      if (this.policy.sharedDurableStore) return [];
       this.cache = [];
     }
     return this.cache;
@@ -565,6 +669,7 @@ export class ApiKeyService {
       directoryMode: 0o700,
       syncDirectory: true,
       ...options,
+      ...(this.policy.sharedDurableStore ? { durability: 'strict' } : {}),
     });
 
     if (process.platform !== 'win32') {
@@ -575,7 +680,7 @@ export class ApiKeyService {
       }
     }
 
-    this.cache = keys;
+    if (!this.policy.sharedDurableStore) this.cache = keys;
   }
 
   /** Ensure the storage file has owner-only permissions */

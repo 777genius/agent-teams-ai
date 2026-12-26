@@ -119,6 +119,7 @@ describe('original OpenCode transcript identity', () => {
       });
       const facade = new TeamProvisioningPersistenceReconcileFacade({
         launchStateStoreBoundary: boundary,
+        getRun: () => run,
         readLaunchState: async () => disk,
         readMembersMeta: async () => [],
         overlayPrimaryBootstrapTruthIntoRunStatusesFromBootstrapState: async () => undefined,

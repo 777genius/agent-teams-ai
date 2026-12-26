@@ -83,6 +83,7 @@
         "action": "قطار میں موجود پیغامات مسترد کریں",
         "alreadyDelivered": "کچھ بھی حذف نہیں ہوا: یہ پیغامات پہلے ہی \"{{member}}\" کو پہنچا دیے گئے تھے۔",
         "cancelLabel": "منسوخ کریں",
+        "changed": "پیغامات ہٹانے سے پہلے قطار بدل گئی۔ اسے بند کریں، قطار دیکھیں اور دوبارہ کوشش کریں۔",
         "confirmLabel": "مسترد کریں",
         "count": "{{count}} قطار میں",
         "count_few": "{{count}} قطار میں",
@@ -99,6 +100,7 @@
         "okLabel": "ٹھیک ہے",
         "remaining": "{{discarded}} مسترد ہوئے۔ اب بھی قطار میں: {{remaining}}۔",
         "resultTitle": "قطار کے پیغامات",
+        "taskNote": "قطار میں منتظر ٹاسک تفویض کی اطلاعات بھی ہٹا دی جاتی ہیں؛ ٹاسک خود بورڈ پر رہتے ہیں۔",
         "title": "قطار کے پیغامات مسترد کریں",
         "tooltip": "اس رکن کے قطار میں موجود پیغامات مسترد کریں"
       }
@@ -124,7 +126,8 @@
       "finishSetup": "ٹیم کا سیٹ اپ مکمل کریں",
       "creating": "بنائیں...",
       "openExisting": "کھلا ہوا ٹیم",
-      "skipPreflightAndCreate": "اسکیپ پریپٹ اور تخلیق"
+      "skipPreflightAndCreate": "اسکیپ پریپٹ اور تخلیق",
+      "queued": "سیٹ اپ چیک ہو رہا ہے، پھر بنایا جائے گا..."
     },
     "conflict": {
       "description": "ایک ہی ادارے میں دو ٹیموں کو چلانے سے نقصان ہوتا ہے ۔ اِس سلسلے میں ایک مثال پر غور کریں ۔",
@@ -139,7 +142,8 @@
       "nameExists": "ٹیم کا نام پہلے ہی موجود ہے",
       "nameLaunching": "اس نام کے ساتھ ایک ٹیم فی الحال نامزد ہے",
       "createConfigFailed": "ٹیم بنانے میں ناکامی",
-      "loadProjectsFailed": "منصوبوں کو اٹھانے میں ناکامی"
+      "loadProjectsFailed": "منصوبوں کو اٹھانے میں ناکامی",
+      "contextChanged": "ٹیم بنتے وقت آپ نے ورک اسپیس بدل دی۔ واپس جائیں اور دوبارہ کوشش سے پہلے ٹیموں کی فہرست دیکھیں۔"
     },
     "fields": {
       "color": "رنگ",
@@ -187,6 +191,8 @@
     "prepare": {
       "unsupportedPreload": "حالیہ پری ذمہ داری کا ورژن ٹیم کی حمایت نہیں کرتا:پراپری تقسیم۔ ڈی وی ایپ کو ختم کریں.",
       "selectWorkingDirectory": "لانچ ماحول کو تبدیل کرنے کے لئے ایک ورک ڈائریکٹر منتخب کریں.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "بعض منتخب‌شُدہ لوگوں کو توجہ کی ضرورت ہوتی ہے ۔",
       "readyWithNotes": "تمام منتخب فراہم کاروں کو نوٹس کے ساتھ تیار کیا جاتا ہے۔",
       "ready": "تمام منتخب فراہم کنندہ تیار ہیں۔",
@@ -234,17 +240,24 @@
     "defaultWorkflows": {
       "reviewer": "Projede tamamlanan her gorevi incele. Kod degisikliklerini oku, dogruluk, stil ve olasi sorunlari kontrol et. Gorevi onayla veya net geri bildirimle degisiklik iste."
     },
-    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat."
+    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat.",
+    "partial": {
+      "title": "ٹیم محفوظ ہو گئی",
+      "message": "ٹیم محفوظ ہو گئی، لیکن اس کے شروع ہونے کی تصدیق نہیں ہوئی۔ اسٹیٹس دیکھنے کے لیے ٹیم کھولیں اور ضرورت ہو تو اسے لانچ کریں۔",
+      "open": "ٹیم کھولیں"
+    }
   },
   "editTeam": {
     "actions": {
       "cancel": "منسوخ",
-      "save": "محفوظ کریں"
+      "save": "محفوظ کریں",
+      "savingProgress": "محفوظ ہو رہا ہے {{current}} از {{total}}..."
     },
     "addMemberLockReason": "نئی ٹیموں میں شامل ہونے کے لئے مخصوص ای‌میل کے رن استعمال کریں ۔",
     "description": "ٹیم کا نام تبدیل کریں، تفصیل اور رنگ",
     "errors": {
       "changesSavedRefreshFailed": "ٹیم کی تبدیلیاں بچ گئیں لیکن تازہ نظر تازہ کرنے میں ناکام رہے: {{message}}",
+      "liveRelaunchRequired": "{{names}} کو تبدیل کرنے کے لیے پوری ٹیم کو دوبارہ شروع کرنا ہوگا۔ ٹیم کو روکیں اور دوبارہ محفوظ کریں۔",
       "liveRenameBlocked": "ٹیموں کو ٹیموں کا نام تبدیل نہیں کیا جا سکتا جبکہ ٹیم زندہ ہے۔ نام بدل دیا گیا: {{names}}",
       "memberNameEmpty": "ممبر نام خالی نہیں کیا جا سکتا",
       "memberNameInvalid": "Member name must start with alphanumeric, use only [a-zA-Z0-9._-], max 128 chars",
@@ -264,12 +277,38 @@
       "unsupportedMixedPrimaryMutation": "مخلوط اوپن کووڈ ٹیموں میں بنیادی ملکیتی ٹیموں میں لائیو ایڈمنٹن کی اب تک حمایت نہیں کی گئی ہے۔ ٹیم کو بند کرو، راسٹر کی تدوین کریں، پھر دوبارہ لانچ. اثر: {{names}}",
       "refusedProjectCopy": "یہ کسی ٹیم کی پروجیکٹ کاپی ہے۔ اس کی ترتیبات خود ٹیم میں تبدیل کریں۔",
       "refusedProjectUnreconciled": "اس ٹیم کا ایک پروجیکٹ ابھی تیار ہو رہا ہے، یا اس کا آخری آغاز رک گیا تھا۔ اس پروجیکٹ میں ٹیم کو دوبارہ شروع کریں، پھر ترمیم کریں۔",
-      "refusedTeamUnreadable": "اس ٹیم کی محفوظ ترتیبات پڑھی نہیں جا سکیں، اس لیے کچھ تبدیل نہیں ہوا۔"
+      "refusedTeamUnreadable": "اس ٹیم کی محفوظ ترتیبات پڑھی نہیں جا سکیں، اس لیے کچھ تبدیل نہیں ہوا۔",
+      "savedSettingsUnavailable": "اس ٹیم کی محفوظ کردہ سیٹنگز لوڈ نہیں ہو سکیں۔ یہ ونڈو بند کر کے دوبارہ کھولیں۔"
     },
     "fields": {
       "colorOptional": "رنگ",
       "description": "تفصیل",
       "name": "نام"
+    },
+    "leadRestartWarning": "محفوظ کرنے پر نیا ماڈل یا effort لاگو کرنے کے لیے لیڈ دوبارہ شروع ہوگا۔ اراکین کے پراسیس چلتے رہیں گے۔ اگر لیڈ کے تیار ہونے سے پہلے ایپ بند ہو جائے تو پچھلی ترتیبات برقرار رہیں گی۔",
+    "leadTeamRelaunchWarning": "محفوظ کرنے پر لیڈ کا نیا ماڈل یا effort لاگو کرنے کے لیے پوری ٹیم رک کر دوبارہ شروع ہوگی۔ ہر ایجنٹ نئی گفتگو شروع کرے گا۔ بورڈ پر موجود کام اور پیغامات برقرار رہیں گے۔",
+    "memberTeamRelaunchWarning": "محفوظ کرنے پر اس رکن کی نئی ترتیبات لاگو کرنے کے لیے پوری ٹیم رک کر دوبارہ شروع ہوگی۔ ہر ایجنٹ نئی گفتگو شروع کرے گا۔ بورڈ پر موجود کام اور پیغامات برقرار رہیں گے۔",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "لیڈ ابھی کام کر رہا ہے۔ اس کے فارغ ہونے پر دوبارہ کوشش کریں۔",
+      "leadRestartRolledBack": "لیڈ نئی ترتیبات کے ساتھ شروع نہیں ہوا، اس لیے پچھلی ترتیبات برقرار رکھی گئیں۔ اگر لیڈ رکا ہوا ہے تو اسے دوبارہ شروع کریں۔",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "stopRequired": "ٹیم چلتے وقت یہ تبدیلی قبول نہیں کر سکتی۔ ٹیم کو روکیں، تبدیلی کریں اور دوبارہ چلائیں۔",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
     },
     "memberRestartWarning": "محفوظ کرنے سے اس ٹیم کا دوبارہ اطلاق ہو جائے گا کہ وہ کردار، کارکردگی، کاملیت علیحدگی، فراہم کرنے والا، ماڈل، کوشش یا کام کرے۔ MCP رسائی تبدیل.",
     "displayedRuntimeHint": "رکن کے کارڈ میں: {{runtime}}۔ محفوظ کردہ ترتیبات مختلف ہیں۔",
@@ -358,7 +397,11 @@
     },
     "addMembers": {
       "title": "ارکان شامل کریں",
-      "description": "نئے اعضاء شامل کریں {{teamName}}"
+      "description": "نئے اعضاء شامل کریں {{teamName}}",
+      "errorEmpty": "کم از کم ایک رکن شامل کریں",
+      "submitOne": "ممبر شامل کریں",
+      "submitMany": "{{count}} ارکان شامل کریں",
+      "progress": "شامل ہو رہا ہے {{current}} از {{count}}..."
     },
     "placeholders": {
       "name": "ممبر-نام",
@@ -386,7 +429,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "لوڈ ہوتے وقت ٹیم کا ڈیٹا بدل گیا۔ دوبارہ کوشش کریں۔"
     }
   },
   "detail": {
@@ -433,6 +477,12 @@
     "stopUnknown": {
       "title": "بند ہونے کی تصدیق نہیں ہو سکی",
       "message": "رن ٹائم سے جواب موصول نہیں ہوا۔ دوبارہ کوشش سے پہلے ٹیم کی حالت ریفریش کریں۔"
+    },
+    "hostUnavailable": {
+      "title": "ٹیموں کی پس منظر سروس رک گئی",
+      "message": "اسے واپس لانے کے لیے «دوبارہ شروع کریں» دبائیں۔ ٹیمیں خود سے دوبارہ کام شروع نہیں کرتیں: دوبارہ شروع کرنے کے بعد انہیں پھر سے چلائیں۔ پہلے شروع کیے گئے ایجنٹ ابھی اپنا کام مکمل کر رہے ہو سکتے ہیں۔",
+      "restart": "دوبارہ شروع کریں",
+      "restartFailed": "پس منظر سروس دوبارہ شروع نہیں ہو سکی۔ دوبارہ کوشش کریں یا ایپ دوبارہ شروع کریں۔"
     },
     "invalidTab": "ٹیموں کے درمیان",
     "kanbanSafeData": "قنبانی کو مکمل بوجھ اٹھانے میں ناکام رہا۔ محفوظ اعداد و شمار ظاہر کرنا۔",
@@ -737,7 +787,8 @@
         "medium": "میانمار اعتماد",
         "low": "کم اعتماد",
         "bestEffort": "بہترین کوشش"
-      }
+      },
+      "changesMayBeIncomplete": "تبدیلیاں نامکمل ہو سکتی ہیں"
     },
     "shortcuts": {
       "title": "جلدازجلد",
@@ -903,6 +954,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "{{provider}} دیکھنے سے Agent Teams AI کی فنڈنگ ختم نہیں ہوتی۔ فراہم کنندہ بدلنے کی تصدیق کریں۔",
+    "getTokOrdinaryActivate": "{{provider}} استعمال کریں",
     "codexCatalogFallbackMessage": "متبادل ماڈلز کی فہرست دکھائی جا رہی ہے۔ آپ کے اکاؤنٹ کے مخصوص اور حال ہی میں جاری کردہ ماڈلز موجود نہ ہوں۔",
     "codexCatalogFallbackTitle": "لائیو Codex ماڈلز دستیاب نہیں ہیں",
     "badges": {
@@ -1004,6 +1057,7 @@
     "placeholders": {
       "customModelId": "کھلے/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "کھولیں",
       "builtinFree": "مفت تعمیر کیا گیا",
@@ -1031,7 +1085,11 @@
     "multimodelOff": "معطل",
     "unavailableInRuntime": "موجودہ دور میں غیر متصل",
     "defaultWithResolved": "ڈیفالٹ - {{model}}",
-    "explicitChoice": "واضح انتخاب - {{model}}"
+    "explicitChoice": "واضح انتخاب - {{model}}",
+    "getTokFundingCheckRequired": "ماڈل منتخب کرنے سے پہلے شریک کی فنڈنگ کی جانچ ضروری ہے۔ ریفریش کریں اور دوبارہ کوشش کریں۔",
+    "getTokFundingChangeBlocked": "اس شریک کو تبدیل کرنے سے پہلے Agent Teams AI سبسکرپشن کی فنڈنگ کی جانچ ضروری ہے۔ ریفریش کریں اور دوبارہ کوشش کریں۔",
+    "getTokNameRequired": "ماڈل منتخب کرنے سے پہلے ٹیم اور شریک کا نام رکھیں۔",
+    "getTokRecoveryNeeded": "Agent Teams AI سبسکرپشن کے ماڈل سیٹ اپ کی بحالی ضروری ہے۔ پہلے شریک کی فنڈنگ ریفریش کریں۔"
   },
   "taskDetail": {
     "actions": {
@@ -1455,7 +1513,9 @@
       "relaunching": "دوبارہ شروع...",
       "saveChanges": "تبدیلیاں محفوظ کریں",
       "saving": "محفوظ کیا گیا...",
-      "skipPreflightAndLaunch": "ابتدائی جانچ چھوڑ کر شروع کریں"
+      "skipPreflightAndLaunch": "ابتدائی جانچ چھوڑ کر شروع کریں",
+      "queuedLaunch": "سیٹ اپ چیک ہو رہا ہے، پھر لانچ کیا جائے گا...",
+      "queuedRelaunch": "سیٹ اپ چیک ہو رہا ہے، پھر دوبارہ لانچ کیا جائے گا..."
     },
     "workspaceTrust": {
       "description": "ٹیم شروع ہونے پر پروجیکٹ کی کمانڈز اور MCP سرورز چل سکتے ہیں۔"
@@ -1515,6 +1575,7 @@
       "labelPlaceholder": "جیسے، ڈیلی کوڈ جائزہ، نائٹلی امتحانات...",
       "maxBudgetUsd": "میکس بجٹ (USD)",
       "maxTurns": "میکس مل جاتا ہے",
+      "executionLimitsNote": "یہ حدود صرف آزادانہ ایک بار چلانے پر لاگو ہوتی ہیں۔ پہلے سے چلتی ہوئی ٹیم کو تفویض کردہ کاموں پر لاگو نہیں ہوتیں۔",
       "noLimit": "کوئی حد",
       "noMatches": "کوئی ٹیم آپ کی تلاش سے میچ نہیں کرتی۔",
       "noTeams": "کوئی ٹیم دستیاب نہیں۔ پہلے ٹیم بنائیں",
@@ -1548,20 +1609,51 @@
       "loadProjectsFailed": "منصوبوں کو اٹھانے میں ناکامی",
       "saveScheduleFailed": "شیڈول محفوظ کرنے میں ناکامی",
       "relaunchFailed": "اسکور ٹیم دوبارہ شروع کرنے میں ناکامی",
-      "launchFailed": "ٹیم لانچ کرنے میں ناکامی"
+      "launchFailed": "ٹیم لانچ کرنے میں ناکامی",
+      "launchUnconfirmed": "ٹیم محفوظ ہو گئی، لیکن اس کے شروع ہونے کی تصدیق نہیں ہوئی۔ دوبارہ لانچ کرنے سے پہلے ٹیم کھول کر اس کا اسٹیٹس دیکھیں۔",
+      "savedSettingsUnavailable": "اس ٹیم کی محفوظ کردہ سیٹنگز لوڈ نہیں ہو سکیں۔ یہ ونڈو بند کریں اور لانچ دوبارہ کھولیں۔",
+      "stoppedTeamUnavailable": "یہ ٹیم لوڈ نہیں ہو سکی۔ اسے دوبارہ منتخب کرنے کی کوشش کریں۔",
+      "openTeam": "ٹیم کھولیں"
     },
     "validation": {
       "openCodeLeadModelRequired": "اوپن کوڈ کی لیڈرشپ ایک منتخب ماڈل کی ضرورت ہوتی ہے۔",
       "openCodeTeammateRequired": "اوپن کوڈ کی قیادت کم از کم ایک اوپن کووڈ ٹیم ساتھی کی ضرورت ہوتی ہے۔",
       "selectWorkingDirectory": "ورک منیجر منتخب کریں",
+      "workingDirectoryRequired": "ٹیم چلانے کے لیے پروجیکٹ فولڈر منتخب کریں۔",
       "fixMemberNames": "لانچ سے پہلےx ممبر نام",
-      "memberNamesUnique": "ممبر نام لانچ سے پہلے منفرد ہونا ضروری ہے"
+      "memberNamesUnique": "ممبر نام لانچ سے پہلے منفرد ہونا ضروری ہے",
+      "projectFolderMissing": "منتخب کردہ پروجیکٹ فولڈر اب موجود نہیں۔",
+      "projectFolderUnavailable": "پروجیکٹ فولڈر دستیاب نہیں۔"
     },
     "optionalSettings": {
       "relaunchTitle": "دوبارہ شروع کی ترتیبات",
       "title": "غیر متصل لانچ ترتیبات",
       "relaunchDescription": "ٹیم کو دوبارہ شروع کرنے سے پہلے راشٹر کا جائزہ لیں اور ٹیم کی قیادت میں وقت کا جائزہ لیں۔",
       "description": "لانچ بہاؤ کو منصوبے کے راستے پر مرکوز رکھیں اور صرف اس وقت توسیع کریں جب آپ اضافی کنٹرول چاہتے ہیں۔"
+    },
+    "hostResume": {
+      "waiting": "ایک رکن ابھی رک رہا ہے۔ ابھی لانچ کریں، رکتے ہی ٹیم جاری رہے گی۔",
+      "stuck": "روکنا مکمل نہیں ہوا۔ دوبارہ روکنے کی کوشش کریں یا نئے سرے سے شروع کریں۔",
+      "unavailable": "ٹیم کی کوئی پچھلی گفتگو نہیں ہے۔ ٹیم نئے سرے سے شروع ہوگی۔",
+      "edited": "آپ نے ترتیبات بدل دی ہیں، اس لیے ٹیم اپنی پچھلی گفتگو کے بغیر نئے سرے سے شروع ہوگی۔",
+      "membersFailed": "ٹیم کے کچھ ارکان شروع نہیں ہو سکے۔ ٹیم لانچ کی تشخیص دیکھیں۔",
+      "stillStarting": "ٹیم ابھی شروع ہو رہی ہے۔ اس کی حالت جانچنے کے لیے دوبارہ لانچ کریں۔",
+      "continuing": "پچھلی گفتگو جاری رہے گی۔",
+      "startFresh": "نئے سرے سے شروع کریں",
+      "queued": "رکنے کا انتظار، پھر جاری",
+      "retryStop": "روکنے کی دوبارہ کوشش",
+      "waitingEdited": "ایک رکن ابھی رک رہا ہے۔ آپ نے ترتیبات بدلی ہیں، اس لیے رکنے کے بعد ٹیم پچھلی گفتگو کے بغیر نئے سرے سے شروع ہوگی۔",
+      "waitingFresh": "ایک رکن ابھی رک رہا ہے۔ ابھی لانچ کریں، رکتے ہی ٹیم نئے سرے سے شروع ہوگی۔",
+      "queuedFresh": "رکنے کا انتظار، پھر نئے سرے سے",
+      "queueDropped": "کچھ شروع نہیں ہوا: لانچ گفتگو جاری رکھنے سے نئے سرے سے شروع کرنے میں بدل گیا۔ اوپر کا نوٹ دیکھیں اور دوبارہ لانچ کریں۔",
+      "changed": "کچھ شروع نہیں ہوا کیونکہ لانچ کی حالت بدل گئی۔ اوپر کا نوٹ دیکھیں اور دوبارہ لانچ کریں۔",
+      "inProgress": "لانچ پہلے سے جاری ہے۔ اس کے مکمل ہونے کا انتظار کریں یا اسے منسوخ کریں۔",
+      "memberHold": "{{member}} شروع نہیں ہوا: ٹیم کسی دوسرے کام میں مصروف ہے۔ کچھ دیر انتظار کریں اور دوبارہ لانچ کریں۔",
+      "memberConflict": "{{member}} شروع نہیں ہوا: اس دوران محفوظ حالت بدل گئی۔ دوبارہ لانچ کریں۔",
+      "memberRefused": "{{member}} شروع نہیں ہوا: ٹیم سروس نے بحالی سے انکار کر دیا۔ دوبارہ لانچ کریں۔",
+      "memberTimeout": "{{member}} شروع نہیں ہوا: ٹیم سروس نے وقت پر جواب نہیں دیا۔ ٹیم کی جانچ کے لیے دوبارہ لانچ کریں۔",
+      "interrupted": "پچھلا لانچ درمیان میں رک گیا اور ٹیم ابھی آزاد نہیں ہوئی۔ کچھ شروع نہیں ہوا۔ ٹیم کو روکیں، پھر دوبارہ لانچ کریں۔",
+      "refused": "پچھلی گفتگو بحال نہیں ہو سکی۔ اس کے بغیر ٹیم شروع کرنے کے لیے دوبارہ لانچ کریں۔"
     }
   },
   "teamImport": {
@@ -1695,6 +1787,26 @@
       "title": "ٹیم کو حذف کرنے میں ناکامی",
       "fallbackMessage": "ایک غیر متوقع خرابی پیش آئی",
       "confirmLabel": "ٹھیک"
+    },
+    "aggregate": {
+      "title": "سب کچھ لوڈ نہیں ہوا",
+      "teamsDescription": "کچھ ٹیمیں لوڈ نہیں ہو سکیں، اس لیے فہرست اور نمبر نامکمل ہو سکتے ہیں۔ دوبارہ کوشش کرنے کے لیے تازہ کریں پر کلک کریں۔",
+      "tasksDescription": "کچھ ٹاسک لوڈ نہیں ہو سکے، اس لیے فہرست اور نمبر نامکمل ہو سکتے ہیں۔ دوبارہ کوشش کرنے کے لیے تازہ کریں پر کلک کریں۔",
+      "staleDescription": "تازہ کریں نہیں ہو سکا۔ آپ آخری لوڈ شدہ ڈیٹا دیکھ رہے ہیں جو پرانا ہو سکتا ہے۔ دوبارہ کوشش کرنے کے لیے تازہ کریں پر کلک کریں۔",
+      "unavailableTeams": "یہ ٹیمیں لوڈ نہیں ہوئیں:",
+      "loadedCount": "{{count}} لوڈ ہوئے",
+      "loadedTasks": "لوڈ شدہ ٹاسک",
+      "unknown": "نامعلوم",
+      "unknownTasks": "ٹاسک لوڈ نہیں ہوئے",
+      "emptyTeams": "اس منظر سے مطابقت رکھنے والی کوئی لوڈ شدہ ٹیم نہیں۔",
+      "emptyTasks": "اس منظر سے مطابقت رکھنے والا کوئی لوڈ شدہ ٹاسک نہیں۔",
+      "openTeam": "{{name}} کھولیں",
+      "refresh": "تازہ کریں"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -1962,7 +2074,11 @@
       "removedCount": "Removed ({{count}})",
       "removedModelLockReason": "خارج شدہ ارکان کو نرم حذف تاریخ کے لیے رکھا جاتا ہے۔ انہیں ترتیبات بدلنے کی کوشش کریں ۔",
       "memberNamesUnique": "ممبر ناموں کو منفرد ہونا چاہئے",
-      "worktreeDescription": "منتخب: تمام ٹیم ممبرز کے لیے علیحدہ worktrees۔ جزوی: صرف منتخب ٹیم ممبرز کے لیے۔ غیر منتخب: پروجیکٹ کی مشترکہ ورک اسپیس۔ اسے بند کرنے سے موجودہ worktrees ڈسک پر برقرار رہیں گے۔"
+      "worktreeDescription": "منتخب: تمام ٹیم ممبرز کے لیے علیحدہ worktrees۔ جزوی: صرف منتخب ٹیم ممبرز کے لیے۔ غیر منتخب: پروجیکٹ کی مشترکہ ورک اسپیس۔ اسے بند کرنے سے موجودہ worktrees ڈسک پر برقرار رہیں گے۔",
+      "nameTaken": "یہ نام پہلے ہی موجودہ رکن کے پاس ہے۔",
+      "nameReserved": "نام \"{{name}}\" محفوظ ہے۔",
+      "nameDuplicate": "یہ نام فہرست میں ایک سے زیادہ بار ہے۔",
+      "nameRemoved": "رکن کو ہٹا دیا گیا ہے۔ اسے ہٹائے گئے ارکان کی فہرست سے بحال کریں۔"
     },
     "stats": {
       "computing": ". . .",
@@ -1981,7 +2097,11 @@
       "footer_one": "{{count}} سیشن CDMA نصب کریں {{computedAgo}}",
       "footer_few": "{{count}} اجلاس  انتقال {{computedAgo}}",
       "footer_many": "{{count}} اجلاس  انتقال {{computedAgo}}",
-      "footer_other": "{{count}} اجلاس  انتقال {{computedAgo}}"
+      "footer_other": "{{count}} اجلاس  انتقال {{computedAgo}}",
+      "tokensIn": "ان پٹ ٹوکنز",
+      "tokensOut": "آؤٹ پٹ ٹوکنز",
+      "cost": "لاگت",
+      "messages": "پیغامات"
     },
     "logs": {
       "searching": "لاگس تلاش کرو...",
@@ -2150,7 +2270,9 @@
     "status": {
       "active": "فعال",
       "paused": "رکاوٹ",
-      "disabled": "بند"
+      "disabled": "بند",
+      "hostUnsupported": "Host شیڈولنگ دستیاب نہیں",
+      "saved": "محفوظ شدہ"
     },
     "runStatus": {
       "pending": "پَک",
@@ -2186,7 +2308,9 @@
     "removeFilter": "مواجہ لوڈ کریں",
     "filterBySession": "اس سیشن سے شروع کریں",
     "openSession": "سیشن کھولیں",
-    "title": "جمع"
+    "title": "جمع",
+    "previous": "پچھلا",
+    "next": "اگلا"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2354,6 +2478,17 @@
         "teammatesStillJoining_many": "{{count}} ٹیمیں اب بھی شامل ہیں",
         "teammatesStillJoining_other": "{{count}} ٹیمیں اب بھی شامل ہیں",
         "teammatesConfirmedRatio": "{{count}}/{{total}} فریقین نے تصدیق کی"
+      },
+      "progress": {
+        "starting": "ایجنٹ کے عمل شروع ہو رہے ہیں...",
+        "awaitingReadiness": "اراکین کے تیار ہونے اور ٹیم کا سیاق ملنے کا انتظار ہے۔",
+        "awaitingDecision": "ٹول کی اجازت یا آپ کے جواب کا انتظار ہے۔",
+        "ready": "ٹیم تیار ہے۔",
+        "failed": "ٹیم کے کچھ اراکین شروع نہیں ہوئے۔",
+        "partialFailure": "کچھ اراکین شروع نہیں ہوئے؛ باقی ابھی شروع ہو رہے ہیں۔",
+        "stopped": "ٹیم کا آغاز روک دیا گیا۔",
+        "partialStop": "ٹیم کے کچھ اراکین کو روک دیا گیا۔",
+        "unobservable": "ٹیم کے کچھ اراکین کی حالت معلوم نہیں ہو سکی۔"
       },
       "ready": {
         "leadOnline": "قیادت آن لائن",
@@ -2597,7 +2732,8 @@
     "openInBrowser": "براؤزر میں کھولیں",
     "open": "کھولیں",
     "pid": "PID{{pid}}",
-    "title": "CLI جمع"
+    "title": "CLI جمع",
+    "checkingStop": "روکنے کی جانچ ہو رہی ہے..."
   },
   "taskActivity": {
     "loadingDetails": "تفصیلات لوڈ کریں...",
@@ -2683,6 +2819,7 @@
     "actions": {
       "openDashboard": "ڈاک بورڈ کھولیں",
       "openTeam": "کھولیں",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "منسوخ"
     },
     "membersJson": {
@@ -3315,10 +3452,107 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "یہ ٹیم ابھی تک کسی پروجیکٹ میں شروع نہیں کی گئی۔ اسے وہاں شروع کرنے کے لیے ایک پروجیکٹ منتخب کریں۔",
+    "chooseProject": "پروجیکٹ منتخب کریں",
     "incomplete": "پروجیکٹ ”{{project}}“ میں ٹیم کا آغاز مکمل نہیں ہوا۔ دوبارہ شروع کریں۔",
     "unknown": "پروجیکٹ ”{{project}}“ میں پچھلے رن کے رکنے کی تصدیق نہیں ہوئی۔ دوبارہ شروع کرنے سے پہلے اس کی حالت دیکھیں۔",
     "retryLaunch": "دوبارہ شروع کریں",
     "recoveryProject": "اس ٹیم میں ترمیم کرنے سے پہلے پروجیکٹ ”{{project}}“ میں نامکمل آغاز دیکھیں۔",
-    "openProject": "پروجیکٹ کھولیں"
+    "openProject": "پروجیکٹ کھولیں",
+    "runningElsewhere": "یہ ٹیم پروجیکٹ «{{project}}» میں چل رہی ہے۔"
+  },
+  "queuedSubmit": {
+    "draftChanged": "آپ نے فارم بدل دیا، اس لیے انتظار روک دیا گیا۔ تیار ہوں تو دوبارہ کلک کریں۔",
+    "timeout": "سیٹ اپ چیک میں بہت زیادہ وقت لگا، اس لیے انتظار روک دیا گیا۔ دوبارہ کوشش کے لیے پھر کلک کریں۔"
+  },
+  "hostActivity": {
+    "partial": "تاریخ کا کچھ حصہ دستیاب نہیں ہے",
+    "changed": "تاریخ بدل گئی ہے۔ تازہ ترین دیکھنے کے لیے ریفریش کریں۔",
+    "unavailable": "یہ سرگرمی اب دستیاب نہیں ہے۔"
+  },
+  "autonomousGoal": {
+    "title": "مکمل ہونے تک جاری رکھیں",
+    "toggle": "ہدف",
+    "toggleOn": "ہدف · آن",
+    "description": "اس درخواست پر کام جاری رکھیں جب تک یہ مکمل نہ ہو، آپ کے جواب کی ضرورت نہ ہو، یا حد تک نہ پہنچ جائے۔",
+    "limitsInvalid": "1 سے {{maxHours}} گھنٹے اور 1 سے {{maxAttempts}} خودکار کوششیں منتخب کریں۔",
+    "sharedNote": "حدیں پوری ٹیم کے لیے مشترک ہیں۔ ایپ چلتی رہنے دیں۔ ٹولز اور فراہم کنندگان کی اجازتیں بدستور لاگو رہتی ہیں۔",
+    "fields": {
+      "hours": "گھنٹے",
+      "attempts": "خودکار کوششیں",
+      "hoursFromNow": "ابھی سے گھنٹے",
+      "totalAttempts": "کل خودکار کوششیں"
+    },
+    "state": {
+      "active": "کام جاری ہے",
+      "finalizing": "نتیجہ جانچا جا رہا ہے",
+      "publishing": "نتیجہ شائع کیا جا رہا ہے",
+      "stopped": "جاری رکھنا روک دیا گیا",
+      "completed": "مکمل",
+      "timeUp": "وقت کی حد پوری ہو گئی",
+      "attemptsUsedUp": "خودکار کوششیں ختم ہو گئیں"
+    },
+    "attempts": "خودکار کوششیں: {{used}}/{{limit}}",
+    "until": "{{time}} تک",
+    "reason": {
+      "deadlineReached": "وقت کی حد پوری ہو گئی۔ جاری رکھنے کے لیے اسے بڑھائیں، یا یہ ہدف بند کریں۔",
+      "attemptLimitReached": "تمام خودکار کوششیں استعمال ہو گئیں۔ جاری رکھنے کے لیے حد بڑھائیں، یا یہ ہدف بند کریں۔",
+      "stoppedByUser": "آپ نے خودکار کام روک دیا۔ اسے دوبارہ شروع کریں، یا نیا ہدف شروع کرنے کے لیے یہ ہدف بند کریں۔",
+      "runtimeStopped": "ٹیم روک دی گئی۔ دوبارہ شروع کرنے کے لیے ٹیم کو پھر چلائیں، یا یہ ہدف بند کریں۔",
+      "verificationChanged": "آخری جانچ کے دوران کام بدل گیا۔ ٹیم اسے دوبارہ جانچ رہی ہے۔",
+      "verificationWaiting": "نتیجہ قبول کرنے سے پہلے ایک ضروری جانچ کا انتظار ہے۔",
+      "waitingForInputSettlement": "نتیجہ قبول کرنے سے پہلے جاری کام ختم ہونے کا انتظار ہے۔",
+      "other": "جاری رکھنے سے پہلے ٹیم کو توجہ درکار ہے۔ تفصیل کے لیے ٹیم کے پیغامات دیکھیں۔"
+    },
+    "updating": "اپ ڈیٹ ہو رہا ہے…",
+    "actions": {
+      "stop": "جاری رکھنا روکیں",
+      "resume": "دوبارہ جاری رکھیں",
+      "close": "بند کریں",
+      "extend": "حدیں بڑھائیں",
+      "applyExtension": "لاگو کریں",
+      "checkOriginal": "اصل درخواست جانچیں",
+      "refreshStatus": "حالت تازہ کریں"
+    },
+    "extendHint": "بعد کی آخری تاریخ اور کوششوں کی بڑی کل حد مقرر کریں۔ استعمال شدہ کوششیں برقرار رہتی ہیں۔",
+    "extendNoChange": "لاگو کرنے کے لیے موجودہ حدوں سے زیادہ گھنٹے یا کوششیں منتخب کریں۔",
+    "errors": {
+      "refreshFailed": "ٹیم کی حالت تازہ نہیں ہو سکی۔ دوبارہ کوشش کریں۔",
+      "appliedRefreshFailed": "تبدیلی لاگو ہو گئی، لیکن ٹیم کی حالت تازہ نہیں ہو سکی۔",
+      "refused": "تبدیلی لاگو نہیں ہو سکی۔ دوبارہ کوشش سے پہلے حالت تازہ کریں۔",
+      "unconfirmed": "تبدیلی کی تصدیق نہیں ہوئی۔ کوئی اور تبدیلی کرنے سے پہلے اصل درخواست جانچیں۔",
+      "closeWaiting": "بند کرنا اصل درخواست کے ختم ہونے کا انتظار کر رہا ہے۔ اگر ٹیم رکی ہوئی ہے اور درخواست ابھی اس تک نہیں پہنچی، تو ٹیم شروع کریں تاکہ یہ پہنچ سکے، پھر دوبارہ جانچیں۔"
+    },
+    "restriction": {
+      "restoreOriginal": "ترسیل جانچنے کے لیے بغیر تبدیلی کے اصل ہدف بحال کریں۔",
+      "chooseMode": "مکمل ہونے تک جاری رکھنے کے لیے Do یا Delegate منتخب کریں۔",
+      "objectiveExists": "اس ٹیم کا پہلے سے ایک ہدف ہے۔ پہلے اسے بند کریں، یا یہ آپشن بند کریں۔",
+      "needsLead": "اس کے لیے چلتی ہوئی ٹیم اور اس کے لیڈ کو براہ راست پیغام ضروری ہے۔"
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "ٹیم کو Host پر منتقل کرنے کا عمل رک گیا",
+    "retryMessage": "اس ٹیم کو Host پر منتقل کرنے کا عمل مکمل ہونے سے پہلے رک گیا۔ دوبارہ کوشش کریں؟ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔",
+    "retryConfirm": "دوبارہ کوشش کریں",
+    "retryCancel": "بند کریں",
+    "outcomeUnknown": "تصدیق نہیں ہو سکی کہ ٹیم Host پر منتقل ہوئی یا نہیں۔ کچھ بھی لانچ نہیں کیا گیا۔ جانچنے کے لیے لانچ دوبارہ کھولیں۔",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "اس ٹیم کو ابھی Host پر منتقل نہیں کیا جا سکتا: ہو سکتا ہے اس کا پچھلا رن ابھی فعال ہو، Agent Teams کی کوئی اور ونڈو کھلی ہو، یا چلنے والے پروسیس جانچے نہ جا سکے ہوں۔ ٹیم کے مکمل ہونے کا انتظار کریں، ایپ کی دوسری ونڈوز بند کریں، پھر اسے دوبارہ لانچ کریں۔",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
+    "held": {
+      "unsupported": "اس ٹیم کو Host پر منتقل نہیں کیا جا سکتا کیونکہ اس کا کچھ ڈیٹا ابھی سپورٹ نہیں ہوتا۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔",
+      "invalid": "اس ٹیم کو Host پر منتقل نہیں کیا جا سکتا کیونکہ اس کی کچھ فائلیں خراب یا نامکمل ہیں۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔",
+      "sourceChanged": "Host پر منتقلی کے دوران ٹیم کی فائلیں تبدیل ہو گئیں۔ دوبارہ کوشش کرنے کے لیے لانچ دوبارہ کھولیں۔",
+      "ownerActive": "Host ابھی اس ٹیم کا کوئی اور عمل مکمل کر رہا ہے۔ تھوڑا انتظار کریں، پھر لانچ دوبارہ کھولیں۔",
+      "commandUnknown": "Host کو اس ٹیم کی پچھلی منتقلی نہیں ملی۔ اس کی حالت جانچنے کے لیے لانچ دوبارہ کھولیں۔",
+      "sourceUnreadable": "ٹیم کی فائلیں پڑھی نہیں جا سکیں۔ یقینی بنائیں کہ وہ قابل رسائی ہیں، پھر لانچ دوبارہ کھولیں۔",
+      "paused": "اس ٹیم کو Host پر منتقل کرنے کا عمل موقوف ہے۔ اس کی حالت جانچنے کے لیے لانچ دوبارہ کھولیں۔",
+      "unknown": "اس ٹیم کو Host پر منتقل کرتے وقت کچھ غلط ہو گیا۔ ٹیم کی فائلیں تبدیل نہیں ہوتیں۔ دوبارہ کوشش کرنے کے لیے لانچ دوبارہ کھولیں۔"
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

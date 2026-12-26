@@ -1,0 +1,48 @@
+{
+  "sourceBase": "0ab3f0afaef9b1030cacba8a2ee2a552f428dab8",
+  "sourceRepository": "https://github.com/agent-teams-ai/old-provider-implementations",
+  "sourceBranch": "review/opencode-catalog-activation-20261123",
+  "patches": [
+    {
+      "file": "producer-reason.patch",
+      "sha256": "b587a7d0deacac3faffce6dd5a2e6cb0ac7d9fa9dfa976347f81a45a831cca80"
+    },
+    {
+      "file": "assistant-predicate-producer.patch",
+      "sha256": "5ae0bf9f2f0da9b4fa60d4d9c757c03ecdd81176c33da63db1320c858d0a868a"
+    },
+    {
+      "file": "provider-v1-payment-refusal.patch",
+      "sha256": "f54d412969bcd3817989f70a75af58e9aff015f4616a2f24c61b0cad9c7401fd"
+    },
+    {
+      "file": "provider-v1-socket-read.patch",
+      "sha256": "9485b0a1237e6a8de27b7f6222d45cd6ac53376e79cb847961e06639ea9f0ede"
+    }
+  ],
+  "artifactSha256": "b87cb705a216566cadcd55fdb63d6678c73c4d833856a2f1dfdbd829a576c905",
+  "qualification": "pnpm check passed on Node 24.21.0/pnpm 11.18.0: both builds and typechecks, 627 source tests, contracts packed-consumer 1/1 and provider packed-consumer 1/1. A subsequent provider packed-consumer pass retained this exact installed normal-packed artifact. Real OpenCode 1.19.5 socket-drop repro passed with one target prompt POST, one dropped message GET, a ten-second pending approval and the actual file result; fixture model inference. Full joined Desktop qualification is separate.",
+  "normalPack": true,
+  "packedJsPatched": false,
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "11.18.0"
+  },
+  "sourceManifestSha256": "eba93af05820de37583c20a55333ea7ece1b80c0f07c5a36af6bd5a23fb3ff82",
+  "packages": {
+    "provider-implementations": {
+      "file": "agent-teams-provider-implementations-0.0.0.tgz",
+      "sha256": "b87cb705a216566cadcd55fdb63d6678c73c4d833856a2f1dfdbd829a576c905",
+      "bytes": 193366
+    }
+  },
+  "payloadDelta": [
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/http-request.d.ts",
+    "package/dist/features/provider-session-implementation/adapters/opencode-protocol/http-request.js"
+  ],
+  "sourceReplay": {
+    "matchedTrackedFiles": 276,
+    "mismatches": []
+  },
+  "observedAt": "2026-12-13T19:35:34.630200+00:00"
+}

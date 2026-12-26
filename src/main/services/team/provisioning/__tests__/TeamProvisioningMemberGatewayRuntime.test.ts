@@ -18,6 +18,7 @@ import {
   resolveOpenCodeGatewayMemberModels,
 } from '../TeamProvisioningMemberGatewayRuntime';
 
+import type { GatewayMemberBindingDto } from '@features/gateway-provider/contracts';
 import type { ResolvedMemberGatewayConnection } from '@features/gateway-provider/main';
 
 function connection(
@@ -42,6 +43,7 @@ function seamsWithConnection(
   resolved: ResolvedMemberGatewayConnection | null
 ): MemberGatewayRuntimeSeams {
   return {
+    listMemberBindings: vi.fn(async () => []),
     resolveMemberConnection: vi.fn(async () => resolved),
     configureOpenCodeLocalProvider: vi.fn(async () => ({
       providerId: 'gateway-team-a-builder-0123456789ab',
@@ -121,6 +123,28 @@ describe('OpenCode lead gateway preparation', () => {
       providerId: toOpenCodeGatewayProviderId(resolved),
       modelRoute: route,
     });
+    const binding: GatewayMemberBindingDto = {
+      teamName: 'team-a',
+      memberName: 'team-lead',
+      profileId: 'profile-1',
+      profileDisplayName: 'GetTok',
+      gatewayUsageRef: resolved.gatewayUsageRef,
+      boundAt: '2026-12-06T00:00:00.000Z',
+      credentialStatus: 'ready',
+      managedDraftChange: 'replacement',
+      managedModelRoute: route,
+      managed: {
+        kind: 'gettok',
+        accountId: '1',
+        grantId: 'TEST-grant',
+        bindingId: 'TEST-binding',
+        keyId: 'TEST-key',
+        revision: 1,
+        runtimeId: 'opencode',
+        modelId: 'model-new',
+      },
+    };
+    vi.mocked(seams.listMemberBindings).mockResolvedValue([binding]);
     const result = await resolveOpenCodeGatewayLeadModel(
       { teamName: 'team-a', providerId: 'opencode', model: route },
       seams
@@ -479,6 +503,120 @@ describe('native GetTok recipient runtime', () => {
     runtimeId: 'opencode' as const,
     modelId: 'gpt-5',
   };
+  it.each(['ordinary/gpt-5', 'gateway-alpha-builder-0123456789ab/gpt-5'])(
+    'keeps a bound teammate on its explicit unowned route %s without managed admission',
+    async (model) => {
+      const resolved = connection({
+        managed,
+        fundingSource: 'gettok',
+        spec: { ...connection().spec, model: managed.modelId },
+      });
+      const seams = seamsWithConnection(resolved);
+      seams.hasOpenCodeGatewayProvider = vi.fn(async () => false);
+      vi.mocked(seams.listMemberBindings).mockResolvedValue([
+        {
+          teamName: 'team-a',
+          memberName: 'builder',
+          gatewayUsageRef: resolved.gatewayUsageRef,
+          managed,
+          managedModelRoute: `${toOpenCodeGatewayProviderId(resolved)}/gpt-5`,
+        },
+      ]);
+
+      await expect(
+        resolveMemberGatewayRuntimeArgs({
+          seams,
+          teamName: 'team-a',
+          memberName: 'builder',
+          providerId: 'opencode',
+          model,
+        })
+      ).resolves.toBeNull();
+      expect(seams.resolveMemberConnection).not.toHaveBeenCalled();
+      expect(seams.configureOpenCodeLocalProvider).not.toHaveBeenCalled();
+      expect(seams.markRuntimeArtifactActive).not.toHaveBeenCalled();
+    }
+  );
+
+  it('preserves an explicit ordinary OpenCode lead route when a GetTok binding remains', async () => {
+    const seams = seamsWithConnection(
+      connection({
+        memberName: 'team-lead',
+        managed,
+        fundingSource: 'gettok',
+        spec: { ...connection().spec, model: 'gpt-5' },
+      })
+    );
+
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        {
+          teamName: 'team-a',
+          providerId: 'opencode',
+          model: 'gateway-alpha-team-lead-0123456789ab/gpt-5',
+        },
+        seams
+      )
+    ).resolves.toBeUndefined();
+
+    expect(seams.resolveMemberConnection).not.toHaveBeenCalled();
+    expect(seams.configureOpenCodeLocalProvider).not.toHaveBeenCalled();
+  });
+
+  it('accepts an inherited raw managed model ID containing a slash without claiming ordinary routes', async () => {
+    const modelId = 'native/only';
+    const leadManaged = { ...managed, modelId };
+    const route = 'gateway-team-a-lead-0123456789ab/native/only';
+    const seams = seamsWithConnection(
+      connection({
+        memberName: 'team-lead',
+        managed: leadManaged,
+        fundingSource: 'gettok',
+        spec: { ...connection().spec, model: modelId },
+      })
+    );
+    seams.listMemberBindings = vi.fn(async () => [
+      {
+        teamName: 'team-a',
+        memberName: 'team-lead',
+        profileId: 'profile-1',
+        profileDisplayName: 'GetTok',
+        gatewayUsageRef: 'usage-ref-1',
+        boundAt: '2026-12-01T00:00:00Z',
+        credentialStatus: 'ready' as const,
+        managed: leadManaged,
+        managedModelRoute: route,
+      },
+    ]);
+    seams.configureOpenCodeLocalProvider = vi.fn(async () => ({
+      providerId: 'gateway-team-a-lead-0123456789ab',
+      modelRoute: route,
+    }));
+
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        { teamName: 'team-a', providerId: 'opencode', model: 'ordinary/native/only' },
+        seams
+      )
+    ).resolves.toBeUndefined();
+    expect(seams.resolveMemberConnection).not.toHaveBeenCalled();
+    expect(seams.configureOpenCodeLocalProvider).not.toHaveBeenCalled();
+
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        { teamName: 'team-a', providerId: 'opencode', model: modelId },
+        seams
+      )
+    ).resolves.toBe(route);
+    expect(seams.resolveMemberConnection).toHaveBeenCalledExactlyOnceWith(
+      'team-a',
+      'team-lead',
+      modelId,
+      { managedOnly: true }
+    );
+    expect(seams.configureOpenCodeLocalProvider).toHaveBeenCalledOnce();
+  });
+
   it('uses the lead own credential in the real OpenCode artifact owner', async () => {
     const seams = seamsWithConnection(
       connection({

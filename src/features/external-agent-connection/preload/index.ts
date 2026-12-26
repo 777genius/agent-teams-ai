@@ -6,6 +6,7 @@ import type {
   ExternalAgentConnectionApi,
   ExternalAgentRunAvailability,
   ExternalAgentRunSnapshot,
+  McpRegistrationCredential,
 } from '../contracts';
 import type { IpcRenderer } from 'electron';
 
@@ -17,6 +18,11 @@ export function createExternalAgentConnectionBridge(
       ipcRenderer.invoke(EXTERNAL_AGENT_CONNECTION_CHANNELS.getInfo) as Promise<ConnectionInfoV1>,
     retryConnection: () =>
       ipcRenderer.invoke(EXTERNAL_AGENT_CONNECTION_CHANNELS.retry) as Promise<ConnectionInfoV1>,
+    getMcpRegistration: (expected) =>
+      ipcRenderer.invoke(
+        EXTERNAL_AGENT_CONNECTION_CHANNELS.registration,
+        expected
+      ) as Promise<McpRegistrationCredential>,
     getPendingConfirmation: () =>
       ipcRenderer.invoke(
         EXTERNAL_AGENT_CONNECTION_CHANNELS.getConfirmation
@@ -27,8 +33,10 @@ export function createExternalAgentConnectionBridge(
         id
       ) as Promise<void>,
     onConfirmation: (listener) => {
-      const handler = (_event: Electron.IpcRendererEvent, payload: ExternalAgentConfirmation | null) =>
-        listener(payload);
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        payload: ExternalAgentConfirmation | null
+      ) => listener(payload);
       ipcRenderer.on(EXTERNAL_AGENT_CONNECTION_CHANNELS.confirmation, handler);
       return () => {
         ipcRenderer.removeListener(EXTERNAL_AGENT_CONNECTION_CHANNELS.confirmation, handler);

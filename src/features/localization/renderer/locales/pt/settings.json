@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "Use sua assinatura do Agent Teams AI",
+    "connected": "Conectado ao Agent Teams AI",
+    "remainingAllowance": "Restam {{remaining}} {{unit}}",
+    "signIn": "Entrar",
+    "unlimitedAllowance": "{{unit}} sem limite"
+  },
   "tabs": {
     "advanced": {
       "description": "Opções do usuário de energia: configuração de exportação/importação, redefinir padrões e edição de configuração bruta.",

@@ -11,7 +11,7 @@ const empty: GetTokSnapshot = {
   models: [],
   refreshing: false,
   stale: true,
-  message: 'GetTok is available in the desktop app',
+  message: 'Agent Teams AI subscription is available in the desktop app',
 };
 let snapshot = empty;
 let unsubscribe: (() => void) | undefined;
@@ -49,7 +49,7 @@ function subscribe(listener: () => void) {
           ...snapshot,
           stale: true,
           refreshing: false,
-          message: 'Could not read GetTok status',
+          message: 'Could not read Agent Teams AI subscription status',
         });
       });
   }

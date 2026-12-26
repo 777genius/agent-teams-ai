@@ -220,7 +220,7 @@ No prerequisites - the app can detect installed Claude Code, Codex, and OpenCode
 
 <p>
   <a href="https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_041&ref=865fd99429754d27b1721c91236ded6d"><img src="https://i.imgur.com/AJN5mpd.png" alt="Sponsor: OpenDesign - low cost models" /></a>
-  
+
   <a href="#partnerships"><img src="docs/assets/sponsor-become.png" alt="Become a sponsor - partner with or sponsor Agent Teams" width="26%" /></a>
 </p>
 
@@ -487,11 +487,19 @@ pnpm dev
 
 `pnpm dev` starts the desktop Electron app. Do not start a browser/web dev server for normal development; that path is limited and is not the supported way to run agent teams locally.
 
-To run the desktop app against a local orchestrator checkout during development, point it at the
-source launcher:
+Normal desktop development prepares the Host and its pinned Node without bootstrapping the legacy
+orchestrator. Claude uses the user's installed CLI when available, otherwise the native CLI included
+with the Agent SDK; no separate Claude installation is required. Missing app components leave team
+launch unavailable with recovery instructions instead of silently selecting Legacy.
+
+The legacy fork orchestrator runs only with an explicit `AGENT_TEAMS_BACKEND=legacy` selection;
+without it, every team launches through the Host and the app never starts the fork. To diagnose
+the legacy path against a local orchestrator checkout, select it and point it at the source
+launcher:
 
 ```bash
-CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH=/absolute/path/to/agent_teams_orchestrator/cli-source \
+AGENT_TEAMS_BACKEND=legacy \
+  CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH=/absolute/path/to/agent_teams_orchestrator/cli-source \
   pnpm dev
 ```
 

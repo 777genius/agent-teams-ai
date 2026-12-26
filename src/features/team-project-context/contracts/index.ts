@@ -9,8 +9,19 @@ export type { TeamProjectContextMode } from '@shared/types/team';
 export type TeamProjectContextView =
   | { mode: 'shared'; state: 'ready'; executionTeamName: string }
   | { mode: 'per_project'; state: 'redirect'; logicalTeamName: string; projectPath: string }
-  | { mode: 'per_project'; state: 'needs_project'; recoveryProjectPath?: string }
-  | { mode: 'per_project'; state: 'empty' }
+  | {
+      mode: 'per_project';
+      state: 'needs_project';
+      recoveryProjectPath?: string;
+      /** Newest project with a ready history; the renderer opens it when nothing is selected. */
+      lastProjectPath?: string;
+    }
+  | {
+      mode: 'per_project';
+      state: 'empty';
+      /** Another project where the team has a history (a ready one first). */
+      otherProjectPath?: string;
+    }
   | {
       mode: 'per_project';
       state: 'pending';

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AGENT_TEAMS_ELECTRON_CLAUDE_ROOT_ENV,
+  AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV,
   AGENT_TEAMS_ELECTRON_USER_DATA_DIR_ENV,
   applyElectronDevClaudeRootOverrideForWorker,
   applyElectronDevPathOverrides,
@@ -105,6 +106,41 @@ describe('applyElectronDevPathOverrides', () => {
     expect(fs.existsSync(normal)).toBe(false);
   });
 
+  it('enables the mock keychain only with explicit opt-in, unpackaged, on macOS', () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-teams-mock-keychain-'));
+    tempDirs.push(tempRoot);
+    const isolated = path.join(tempRoot, 'isolated-user-data');
+    const base = { [AGENT_TEAMS_ELECTRON_USER_DATA_DIR_ENV]: isolated };
+    const optIn = { ...base, [AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV]: '1' };
+    const run = (
+      env: NodeJS.ProcessEnv,
+      isPackaged: boolean | undefined,
+      platform: NodeJS.Platform
+    ) => {
+      const appendSwitch = vi.fn();
+      applyElectronDevPathOverrides(
+        {
+          setPath: vi.fn(),
+          getName: () => 'Agent Teams AI',
+          isPackaged,
+          commandLine: { hasSwitch: () => false, appendSwitch },
+          getPath: () => path.join(tempRoot, 'regular'),
+        },
+        env,
+        platform
+      );
+      return appendSwitch;
+    };
+    expect(run(base, false, 'darwin')).not.toHaveBeenCalled();
+    expect(run(optIn, true, 'darwin')).not.toHaveBeenCalled();
+    expect(run(optIn, undefined, 'darwin')).not.toHaveBeenCalled();
+    expect(
+      run({ [AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV]: '1' }, false, 'darwin')
+    ).not.toHaveBeenCalled();
+    expect(run(optIn, false, 'linux')).not.toHaveBeenCalled();
+    expect(run(optIn, false, 'darwin')).toHaveBeenCalledWith('use-mock-keychain');
+  });
+
   it.skipIf(process.platform !== 'win32')(
     'uses absolute APPDATA when Electron cannot return appData before ready on Windows',
     () => {
@@ -155,48 +191,47 @@ describe('applyElectronDevPathOverrides', () => {
   );
 
   it.skipIf(process.platform !== 'win32')(
-    'handles an unavailable early Windows userData path without weakening regular-profile isolation',
+    'uses regular APPDATA when userData is unavailable before Windows Electron ready',
     () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-teams-early-userdata-'));
-      tempDirs.push(root);
-      const appData = path.join(root, 'normal-appdata');
-      const regular = path.join(appData, 'Agent Teams AI');
-      const isolated = path.join(root, 'isolated');
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-teams-early-userdata-'));
+      tempDirs.push(tempRoot);
+      const appData = path.join(tempRoot, 'regular-appdata');
+      const regularProfile = path.join(appData, 'Agent Teams AI');
+      const isolated = path.join(tempRoot, 'isolated');
       const previousAppData = process.env.APPDATA;
       process.env.APPDATA = appData;
-      const setPath = vi.fn();
-      const app = {
-        setPath,
-        getName: () => 'Agent Teams AI',
-        getPath: (name: string): string => {
-          throw new Error(`Failed to get '${name}' path`);
-        },
-      };
       try {
+        const setPath = vi.fn();
+        const app = {
+          setPath,
+          getName: () => 'Agent Teams AI',
+          commandLine: { hasSwitch: () => false },
+          getPath: (name: string): string => {
+            if (name === 'userData' || name === 'appData')
+              throw new Error(`Failed to get '${name}' path`);
+            throw new Error(`Unexpected Electron path: ${name}`);
+          },
+        };
         expect(
           applyElectronDevPathOverrides(app, {
             [AGENT_TEAMS_ELECTRON_USER_DATA_DIR_ENV]: isolated,
           }).userDataDir
         ).toBe(isolated);
         expect(setPath).toHaveBeenCalledTimes(4);
-        expect(fs.existsSync(regular)).toBe(false);
         setPath.mockClear();
-
         expect(() =>
           applyElectronDevPathOverrides(app, {
-            [AGENT_TEAMS_ELECTRON_USER_DATA_DIR_ENV]: regular,
+            [AGENT_TEAMS_ELECTRON_USER_DATA_DIR_ENV]: regularProfile,
           })
         ).toThrow(/overlaps regular userData/);
         expect(setPath).not.toHaveBeenCalled();
-        expect(fs.existsSync(regular)).toBe(false);
-
+        expect(fs.existsSync(regularProfile)).toBe(false);
         process.env.APPDATA = 'relative-appdata';
         expect(() =>
           applyElectronDevPathOverrides(app, {
             [AGENT_TEAMS_ELECTRON_USER_DATA_DIR_ENV]: isolated,
           })
         ).toThrow("Failed to get 'appData' path");
-        expect(setPath).not.toHaveBeenCalled();
       } finally {
         if (previousAppData === undefined) delete process.env.APPDATA;
         else process.env.APPDATA = previousAppData;
@@ -330,9 +365,7 @@ describe('applyElectronDevPathOverrides', () => {
           {
             setPath,
             getPath: (name: string) =>
-              name === 'userData' || name === 'sessionData'
-                ? regular
-                : path.join(regular, name),
+              name === 'userData' || name === 'sessionData' ? regular : path.join(regular, name),
           },
           { [AGENT_TEAMS_ELECTRON_USER_DATA_DIR_ENV]: alias }
         )

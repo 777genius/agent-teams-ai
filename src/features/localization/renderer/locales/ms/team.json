@@ -83,6 +83,7 @@
         "action": "Buang mesej dalam baris gilir",
         "alreadyDelivered": "Tiada apa-apa dibuang: mesej itu sudah dihantar kepada \"{{member}}\".",
         "cancelLabel": "Batal",
+        "changed": "Baris gilir berubah sebelum mesej dapat dibuang. Tutup ini, semak baris gilir, kemudian cuba lagi.",
         "confirmLabel": "Buang",
         "count": "{{count}} dalam baris gilir",
         "count_few": "{{count}} dalam baris gilir",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "{{discarded}} dibuang. Masih dalam baris gilir: {{remaining}}.",
         "resultTitle": "Mesej dalam baris gilir",
+        "taskNote": "Notis tugasan tugas yang menunggu dalam baris gilir turut dibuang; tugas itu sendiri kekal pada papan.",
         "title": "Buang mesej dalam baris gilir",
         "tooltip": "Buang mesej dalam baris gilir ahli ini"
       }
@@ -124,7 +126,8 @@
       "finishSetup": "Selesaikan persediaan pasukan",
       "creating": "Mencipta...",
       "openExisting": "Buka Pasukan Sedia Ada",
-      "skipPreflightAndCreate": "Langkau pra-terbang dan cipta"
+      "skipPreflightAndCreate": "Langkau pra-terbang dan cipta",
+      "queued": "Menyemak tetapan, kemudian mencipta..."
     },
     "conflict": {
       "description": "Menjalankan dua pasukan dalam direktori yang sama adalah berisiko - ia mungkin bercanggah menyunting fail yang sama. Pertimbangkan untuk menggunakan direktori berbeza atau worktree git untuk pengasingan.",
@@ -139,7 +142,8 @@
       "nameExists": "Nama pasukan sudah wujud",
       "nameLaunching": "Pasukan dengan nama ini sedang dilancarkan",
       "createConfigFailed": "Gagal mencipta konfigurasi pasukan",
-      "loadProjectsFailed": "Gagal memuatkan projek"
+      "loadProjectsFailed": "Gagal memuatkan projek",
+      "contextChanged": "Anda menukar ruang kerja semasa pasukan sedang dicipta. Kembali ke sana dan semak senarai pasukan sebelum mencuba lagi."
     },
     "fields": {
       "color": "Warna (pilihan)",
@@ -187,6 +191,8 @@
     "prepare": {
       "unsupportedPreload": "Versi preload semasa tidak menyokong team:prepareProvisioning. Mulakan semula aplikasi dev.",
       "selectWorkingDirectory": "Pilih direktori kerja untuk mengesahkan persekitaran pelancaran.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "Sesetengah pembekal yang dipilih memerlukan perhatian.",
       "readyWithNotes": "Semua pembekal yang dipilih sedia, dengan nota.",
       "ready": "Semua pembekal yang dipilih sedia.",
@@ -234,17 +240,24 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Pasukan disimpan",
+      "message": "Pasukan telah disimpan, tetapi pelancarannya tidak disahkan. Buka pasukan untuk menyemak statusnya dan lancarkan jika perlu.",
+      "open": "Buka pasukan"
+    }
   },
   "editTeam": {
     "actions": {
       "cancel": "Batal",
-      "save": "Simpan"
+      "save": "Simpan",
+      "savingProgress": "Menyimpan {{current}} daripada {{total}}..."
     },
     "addMemberLockReason": "Gunakan dialog Tambah ahli khusus untuk menambah rakan pasukan baharu semasa pasukan langsung.",
     "description": "Tukar nama, penerangan dan warna pasukan",
     "errors": {
       "changesSavedRefreshFailed": "Perubahan pasukan disimpan, tetapi gagal menyegarkan paparan terkini: {{message}}",
+      "liveRelaunchRequired": "Menukar {{names}} memerlukan pelancaran semula seluruh pasukan. Hentikan pasukan dan simpan semula.",
       "liveRenameBlocked": "Rakan pasukan sedia ada tidak boleh dinamakan semula semasa pasukan langsung. dinamakan semula: {{names}}",
       "memberNameEmpty": "Nama ahli tidak boleh kosong",
       "memberNameInvalid": "Nama ahli mesti bermula dengan alfanumerik, gunakan hanya [a-zA-Z0-9._-], maksimum 128 aksara",
@@ -264,12 +277,38 @@
       "unsupportedMixedPrimaryMutation": "Suntingan langsung kepada rakan pasukan milik primari dalam pasukan OpenCode campuran belum disokong. Hentikan pasukan, sunting senarai, kemudian lancarkan semula. Terjejas: {{names}}",
       "refusedProjectCopy": "Ini ialah salinan projek bagi sebuah pasukan. Tukar tetapannya dalam pasukan itu sendiri.",
       "refusedProjectUnreconciled": "Satu projek pasukan ini masih disediakan, atau pelancaran terakhirnya terganggu. Lancarkan pasukan dalam projek itu sekali lagi, kemudian sunting.",
-      "refusedTeamUnreadable": "Tetapan tersimpan pasukan ini tidak dapat dibaca, jadi tiada apa-apa yang diubah."
+      "refusedTeamUnreadable": "Tetapan tersimpan pasukan ini tidak dapat dibaca, jadi tiada apa-apa yang diubah.",
+      "savedSettingsUnavailable": "Tetapan tersimpan pasukan ini tidak dapat dimuatkan. Tutup tetingkap ini dan bukanya semula."
     },
     "fields": {
       "colorOptional": "Warna (pilihan)",
       "description": "Penerangan",
       "name": "Nama"
+    },
+    "leadRestartWarning": "Menyimpan akan memulakan semula ketua untuk menggunakan model atau effort baharu. Proses ahli pasukan akan terus berjalan. Jika aplikasi ditutup sebelum ketua bersedia, tetapan terdahulu dikekalkan.",
+    "leadTeamRelaunchWarning": "Menyimpan akan menghentikan dan melancarkan semula seluruh pasukan untuk menggunakan model atau effort baharu ketua. Setiap ejen memulakan perbualan baharu. Tugasan dan mesej pada papan dikekalkan.",
+    "memberTeamRelaunchWarning": "Menyimpan akan menghentikan dan melancarkan semula seluruh pasukan untuk menggunakan tetapan baharu ahli ini. Setiap ejen memulakan perbualan baharu. Tugasan dan mesej pada papan dikekalkan.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Ketua sedang bekerja. Cuba lagi apabila ketua sudah lapang.",
+      "leadRestartRolledBack": "Ketua tidak bermula dengan tetapan baharu, jadi tetapan terdahulu dikekalkan. Jika ketua terhenti, mulakan semula.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Pasukan tidak boleh menerima perubahan ini semasa sedang berjalan. Hentikan pasukan, buat perubahan, kemudian jalankan semula.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
     },
     "memberRestartWarning": "Menyimpan akan memulakan semula rakan pasukan ini untuk menerapkan perubahan peranan, aliran kerja, pengasingan worktree, pembekal, model, usaha, atau akses MCP.",
     "displayedRuntimeHint": "Pada kad ahli: {{runtime}}. Tetapan yang disimpan berbeza.",
@@ -358,7 +397,11 @@
     },
     "addMembers": {
       "title": "Tambah Ahli",
-      "description": "Tambah ahli baharu ke {{teamName}}"
+      "description": "Tambah ahli baharu ke {{teamName}}",
+      "errorEmpty": "Tambah sekurang-kurangnya seorang ahli",
+      "submitOne": "Tambah ahli",
+      "submitMany": "Tambah {{count}} ahli",
+      "progress": "Menambah {{current}} daripada {{count}}..."
     },
     "placeholders": {
       "name": "member-name",
@@ -386,7 +429,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "Data pasukan berubah semasa dimuatkan. Cuba lagi."
     }
   },
   "detail": {
@@ -433,6 +477,12 @@
     "stopUnknown": {
       "title": "Penghentian tidak dapat disahkan",
       "message": "Respons runtime tidak diterima. Muat semula status pasukan sebelum mencuba lagi."
+    },
+    "hostUnavailable": {
+      "title": "Perkhidmatan pasukan latar belakang telah berhenti",
+      "message": "Tekan “Mula semula” untuk memulihkannya. Pasukan tidak akan menyambung sendiri: lancarkan semula selepas dimulakan semula. Ejen yang dimulakan lebih awal mungkin masih menyelesaikan kerja mereka.",
+      "restart": "Mula semula",
+      "restartFailed": "Perkhidmatan latar belakang tidak dapat dimulakan semula. Cuba lagi atau mulakan semula aplikasi."
     },
     "invalidTab": "Tab pasukan tidak sah",
     "kanbanSafeData": "Gagal memuatkan kanban sepenuhnya. Memaparkan data selamat.",
@@ -737,7 +787,8 @@
         "medium": "Keyakinan sederhana",
         "low": "Keyakinan rendah",
         "bestEffort": "Usaha terbaik"
-      }
+      },
+      "changesMayBeIncomplete": "Perubahan mungkin tidak lengkap"
     },
     "shortcuts": {
       "title": "Pintasan Papan Kekunci",
@@ -903,6 +954,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Melihat {{provider}} tidak membuang pembiayaan Agent Teams AI. Sahkan pertukaran penyedia.",
+    "getTokOrdinaryActivate": "Gunakan {{provider}}",
     "codexCatalogFallbackMessage": "Senarai model sandaran sedang dipaparkan. Model khusus akaun dan model yang baru dikeluarkan mungkin tiada.",
     "codexCatalogFallbackTitle": "Model Codex langsung tidak tersedia",
     "badges": {
@@ -1004,6 +1057,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "Konfigurasi OpenCode",
       "builtinFree": "Percuma terbina dalam",
@@ -1031,7 +1085,11 @@
     "multimodelOff": "Multimodel mati",
     "unavailableInRuntime": "Tidak tersedia dalam runtime semasa",
     "defaultWithResolved": "Lalai - {{model}}",
-    "explicitChoice": "Pilihan khusus - {{model}}"
+    "explicitChoice": "Pilihan khusus - {{model}}",
+    "getTokFundingCheckRequired": "Pembiayaan peserta mesti disemak sebelum memilih model. Muat semula dan cuba lagi.",
+    "getTokFundingChangeBlocked": "Pembiayaan langganan Agent Teams AI mesti disemak sebelum menukar peserta ini. Muat semula dan cuba lagi.",
+    "getTokNameRequired": "Namakan pasukan dan peserta sebelum memilih model.",
+    "getTokRecoveryNeeded": "Persediaan model langganan Agent Teams AI perlu dipulihkan. Muat semula pembiayaan peserta dahulu."
   },
   "taskDetail": {
     "actions": {
@@ -1455,7 +1513,9 @@
       "relaunching": "Melancarkan semula...",
       "saveChanges": "Simpan Perubahan",
       "saving": "Menyimpan...",
-      "skipPreflightAndLaunch": "Langkau semakan awal dan lancarkan"
+      "skipPreflightAndLaunch": "Langkau semakan awal dan lancarkan",
+      "queuedLaunch": "Menyemak tetapan, kemudian melancarkan...",
+      "queuedRelaunch": "Menyemak tetapan, kemudian melancarkan semula..."
     },
     "workspaceTrust": {
       "description": "Arahan projek dan pelayan MCP mungkin berjalan apabila pasukan bermula."
@@ -1515,6 +1575,7 @@
       "labelPlaceholder": "cth., Semakan kod harian, Ujian malam...",
       "maxBudgetUsd": "Belanjawan maksimum (USD)",
       "maxTurns": "Giliran maksimum",
+      "executionLimitsNote": "Had ini hanya terpakai pada pelaksanaan kendiri sekali sahaja. Had ini tidak terpakai pada tugasan yang diberikan kepada pasukan yang sedang berjalan.",
       "noLimit": "Tiada had",
       "noMatches": "Tiada pasukan sepadan dengan carian anda.",
       "noTeams": "Tiada pasukan tersedia. Cipta pasukan dahulu.",
@@ -1548,20 +1609,51 @@
       "loadProjectsFailed": "Gagal memuatkan projek",
       "saveScheduleFailed": "Gagal menyimpan jadual",
       "relaunchFailed": "Gagal melancarkan semula pasukan",
-      "launchFailed": "Gagal melancarkan pasukan"
+      "launchFailed": "Gagal melancarkan pasukan",
+      "launchUnconfirmed": "Pasukan telah disimpan, tetapi pelancarannya tidak disahkan. Buka pasukan dan semak statusnya sebelum melancarkannya semula.",
+      "savedSettingsUnavailable": "Tetapan tersimpan pasukan ini tidak dapat dimuatkan. Tutup tetingkap ini dan buka Lancar semula.",
+      "stoppedTeamUnavailable": "Pasukan ini tidak dapat dimuatkan. Cuba pilih sekali lagi.",
+      "openTeam": "Buka pasukan"
     },
     "validation": {
       "openCodeLeadModelRequired": "Ketua OpenCode memerlukan model yang dipilih.",
       "openCodeTeammateRequired": "Ketua OpenCode memerlukan sekurang-kurangnya satu rakan pasukan OpenCode.",
       "selectWorkingDirectory": "Pilih direktori kerja (cwd)",
+      "workingDirectoryRequired": "Pilih folder projek untuk melancarkan pasukan.",
       "fixMemberNames": "Betulkan nama ahli sebelum pelancaran",
-      "memberNamesUnique": "Nama ahli mesti unik sebelum pelancaran"
+      "memberNamesUnique": "Nama ahli mesti unik sebelum pelancaran",
+      "projectFolderMissing": "Folder projek yang dipilih sudah tidak wujud.",
+      "projectFolderUnavailable": "Folder projek tidak tersedia."
     },
     "optionalSettings": {
       "relaunchTitle": "Tetapan pelancaran semula",
       "title": "Tetapan pelancaran pilihan",
       "relaunchDescription": "Semak senarai dan runtime ketua sebelum memulakan semula pasukan.",
       "description": "Kekalkan aliran pelancaran fokus pada laluan projek dan kembangkan ini hanya apabila anda mahukan kawalan tambahan."
+    },
+    "hostResume": {
+      "waiting": "Seorang ahli masih sedang berhenti. Lancarkan sekarang, pasukan akan bersambung sebaik ia berhenti.",
+      "stuck": "Penghentian tidak selesai. Cuba hentikan semula, atau mula dari awal.",
+      "unavailable": "Tiada perbualan pasukan sebelumnya. Pasukan akan bermula semula.",
+      "edited": "Anda telah menukar tetapan, jadi pasukan akan bermula semula, tanpa perbualan sebelumnya.",
+      "membersFailed": "Sesetengah ahli pasukan gagal bermula. Semak diagnostik pelancaran pasukan.",
+      "stillStarting": "Pasukan masih bermula. Lancarkan semula untuk menyemak statusnya.",
+      "continuing": "Perbualan sebelumnya akan diteruskan.",
+      "startFresh": "Mula dari awal",
+      "queued": "Menunggu berhenti, kemudian sambung",
+      "retryStop": "Cuba henti semula",
+      "waitingEdited": "Seorang ahli masih sedang berhenti. Anda menukar tetapan, jadi selepas berhenti pasukan akan bermula semula tanpa perbualan sebelumnya.",
+      "waitingFresh": "Seorang ahli masih sedang berhenti. Lancarkan sekarang, pasukan akan bermula semula sebaik ia berhenti.",
+      "queuedFresh": "Menunggu berhenti, kemudian mula semula",
+      "queueDropped": "Tiada apa dimulakan: pelancaran bertukar daripada menyambung perbualan kepada permulaan baharu. Baca nota di atas dan lancarkan semula.",
+      "changed": "Tiada apa-apa dimulakan kerana keadaan pelancaran berubah. Semak nota di atas dan lancarkan semula.",
+      "inProgress": "Pelancaran sudah berjalan. Tunggu sehingga selesai atau batalkannya.",
+      "memberHold": "{{member}} tidak dimulakan: pasukan sedang sibuk dengan operasi lain. Tunggu sebentar dan lancarkan semula.",
+      "memberConflict": "{{member}} tidak dimulakan: keadaan tersimpannya telah berubah. Lancarkan semula.",
+      "memberRefused": "{{member}} tidak dimulakan: perkhidmatan pasukan enggan memulihkannya. Lancarkan semula.",
+      "memberTimeout": "{{member}} tidak dimulakan: perkhidmatan pasukan tidak menjawab tepat pada masanya. Lancarkan semula untuk menyemak pasukan.",
+      "interrupted": "Pelancaran sebelumnya terganggu dan pasukan belum dilepaskan. Tiada apa-apa dimulakan. Hentikan pasukan, kemudian lancarkan semula.",
+      "refused": "Perbualan sebelumnya tidak dapat dipulihkan. Lancarkan semula untuk memulakan pasukan tanpanya."
     }
   },
   "teamImport": {
@@ -1695,6 +1787,26 @@
       "title": "Gagal memadam pasukan",
       "fallbackMessage": "Ralat tidak dijangka berlaku",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Tidak semuanya dimuatkan",
+      "teamsDescription": "Sesetengah pasukan tidak dapat dimuatkan, jadi senarai dan nombor mungkin tidak lengkap. Klik Segar semula untuk cuba lagi.",
+      "tasksDescription": "Sesetengah tugasan tidak dapat dimuatkan, jadi senarai dan nombor mungkin tidak lengkap. Klik Segar semula untuk cuba lagi.",
+      "staleDescription": "Gagal memuat semula. Anda melihat data terakhir yang dimuatkan, yang mungkin sudah lapuk. Klik Segar semula untuk cuba lagi.",
+      "unavailableTeams": "Pasukan ini tidak dimuatkan:",
+      "loadedCount": "{{count}} dimuatkan",
+      "loadedTasks": "Tugasan yang dimuatkan",
+      "unknown": "Tidak diketahui",
+      "unknownTasks": "Tugasan tidak dimuatkan",
+      "emptyTeams": "Tiada pasukan yang dimuatkan sepadan dengan paparan ini.",
+      "emptyTasks": "Tiada tugasan yang dimuatkan sepadan dengan paparan ini.",
+      "openTeam": "Buka {{name}}",
+      "refresh": "Segar semula"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -1962,7 +2074,11 @@
       "removedCount": "Dibuang ({{count}})",
       "removedModelLockReason": "Ahli yang dibuang dikekalkan untuk sejarah padam lembut. Pulihkan mereka untuk menyunting tetapan.",
       "memberNamesUnique": "Nama ahli mesti unik",
-      "worktreeDescription": "Ditandakan: worktree berasingan untuk semua rakan pasukan. Sebahagian: hanya untuk rakan pasukan yang dipilih. Tidak ditandakan: ruang kerja projek yang dikongsi. Mematikan pilihan ini akan mengekalkan worktree sedia ada pada cakera."
+      "worktreeDescription": "Ditandakan: worktree berasingan untuk semua rakan pasukan. Sebahagian: hanya untuk rakan pasukan yang dipilih. Tidak ditandakan: ruang kerja projek yang dikongsi. Mematikan pilihan ini akan mengekalkan worktree sedia ada pada cakera.",
+      "nameTaken": "Nama ini sudah digunakan oleh ahli semasa.",
+      "nameReserved": "Nama \"{{name}}\" ditempah.",
+      "nameDuplicate": "Nama ini muncul lebih daripada sekali dalam senarai.",
+      "nameRemoved": "Ahli ini telah dibuang. Pulihkan daripada senarai ahli yang dibuang."
     },
     "stats": {
       "computing": "Mengira statistik...",
@@ -1981,7 +2097,11 @@
       "footer_one": "{{count}} sesi · dikira {{computedAgo}}",
       "footer_few": "{{count}} sesi · dikira {{computedAgo}}",
       "footer_many": "{{count}} sesi · dikira {{computedAgo}}",
-      "footer_other": "{{count}} sesi · dikira {{computedAgo}}"
+      "footer_other": "{{count}} sesi · dikira {{computedAgo}}",
+      "tokensIn": "Token masuk",
+      "tokensOut": "Token keluar",
+      "cost": "Kos",
+      "messages": "Mesej"
     },
     "logs": {
       "searching": "Mencari log...",
@@ -2150,7 +2270,9 @@
     "status": {
       "active": "Aktif",
       "paused": "Dijeda",
-      "disabled": "Dilumpuhkan"
+      "disabled": "Dilumpuhkan",
+      "hostUnsupported": "Penjadualan Host tidak tersedia",
+      "saved": "Disimpan"
     },
     "runStatus": {
       "pending": "Tertangguh",
@@ -2186,7 +2308,9 @@
     "removeFilter": "Buang penapis",
     "filterBySession": "Tapis mengikut sesi ini",
     "openSession": "Buka sesi",
-    "title": "Sesi"
+    "title": "Sesi",
+    "previous": "Sebelumnya",
+    "next": "Seterusnya"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2354,6 +2478,17 @@
         "teammatesStillJoining_many": "{{count}} rakan pasukan masih menyertai",
         "teammatesStillJoining_other": "{{count}} rakan pasukan masih menyertai",
         "teammatesConfirmedRatio": "{{count}}/{{total}} rakan pasukan disahkan"
+      },
+      "progress": {
+        "starting": "Memulakan proses ejen...",
+        "awaitingReadiness": "Menunggu ahli bersedia dan menerima konteks pasukan.",
+        "awaitingDecision": "Menunggu kebenaran alat atau jawapan anda.",
+        "ready": "Pasukan sudah bersedia.",
+        "failed": "Sesetengah ahli pasukan gagal dimulakan.",
+        "partialFailure": "Sesetengah ahli gagal dimulakan; ahli lain masih dimulakan.",
+        "stopped": "Pelancaran pasukan dihentikan.",
+        "partialStop": "Sesetengah ahli pasukan dihentikan.",
+        "unobservable": "Status sesetengah ahli pasukan tidak dapat ditentukan."
       },
       "ready": {
         "leadOnline": "Ketua dalam talian",
@@ -2597,7 +2732,8 @@
     "openInBrowser": "Buka dalam pelayar",
     "open": "Buka",
     "pid": "PID{{pid}}",
-    "title": "Proses CLI"
+    "title": "Proses CLI",
+    "checkingStop": "Menyemak penghentian..."
   },
   "taskActivity": {
     "loadingDetails": "Memuatkan butiran aktiviti...",
@@ -2683,6 +2819,7 @@
     "actions": {
       "openDashboard": "Buka Papan Pemuka",
       "openTeam": "Buka pasukan",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Batal"
     },
     "membersJson": {
@@ -3315,10 +3452,107 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Pasukan ini belum dilancarkan dalam mana-mana projek. Pilih projek untuk melancarkannya di sana.",
+    "chooseProject": "Pilih projek",
     "incomplete": "Pelancaran pasukan dalam projek “{{project}}” tidak selesai. Cuba lancarkan semula.",
     "unknown": "Proses sebelumnya dalam projek “{{project}}” belum disahkan berhenti. Semak statusnya sebelum melancarkan semula.",
     "retryLaunch": "Cuba lancarkan semula",
     "recoveryProject": "Semak pelancaran yang belum selesai dalam projek “{{project}}” sebelum menyunting pasukan ini.",
-    "openProject": "Buka projek"
+    "openProject": "Buka projek",
+    "runningElsewhere": "Pasukan ini sedang berjalan dalam projek “{{project}}”."
+  },
+  "queuedSubmit": {
+    "draftChanged": "Anda menukar borang, jadi kami berhenti menunggu. Klik sekali lagi apabila anda bersedia.",
+    "timeout": "Semakan tetapan mengambil masa terlalu lama, jadi kami berhenti menunggu. Klik sekali lagi untuk mencuba semula."
+  },
+  "hostActivity": {
+    "partial": "Sebahagian sejarah tidak tersedia",
+    "changed": "Sejarah telah berubah. Muat semula untuk melihat yang terkini.",
+    "unavailable": "Aktiviti ini tidak lagi tersedia."
+  },
+  "autonomousGoal": {
+    "title": "Teruskan sehingga selesai",
+    "toggle": "Matlamat",
+    "toggleOn": "Matlamat · Hidup",
+    "description": "Terus bekerja pada permintaan ini sehingga ia selesai, memerlukan input anda, atau mencapai had.",
+    "limitsInvalid": "Pilih 1–{{maxHours}} jam dan 1–{{maxAttempts}} cubaan automatik.",
+    "sharedNote": "Had dikongsi oleh seluruh pasukan. Biarkan apl terus berjalan. Kebenaran alat dan pembekal masih terpakai.",
+    "fields": {
+      "hours": "Jam",
+      "attempts": "Cubaan automatik",
+      "hoursFromNow": "Jam dari sekarang",
+      "totalAttempts": "Jumlah cubaan automatik"
+    },
+    "state": {
+      "active": "Kerja diteruskan",
+      "finalizing": "Menyemak hasil",
+      "publishing": "Menerbitkan hasil",
+      "stopped": "Penerusan dihentikan",
+      "completed": "Selesai",
+      "timeUp": "Had masa dicapai",
+      "attemptsUsedUp": "Cubaan automatik telah habis"
+    },
+    "attempts": "Cubaan automatik: {{used}}/{{limit}}",
+    "until": "Sehingga {{time}}",
+    "reason": {
+      "deadlineReached": "Had masa telah dicapai. Lanjutkan had untuk meneruskan, atau tutup objektif ini.",
+      "attemptLimitReached": "Semua cubaan automatik telah digunakan. Naikkan had untuk meneruskan, atau tutup objektif ini.",
+      "stoppedByUser": "Anda telah menghentikan kerja automatik. Sambung semula, atau tutup objektif ini untuk memulakan yang baharu.",
+      "runtimeStopped": "Pasukan telah dihentikan. Mulakan pasukan semula untuk menyambung, atau tutup objektif ini.",
+      "verificationChanged": "Kerja berubah semasa semakan akhir. Pasukan sedang menyemaknya semula.",
+      "verificationWaiting": "Menunggu semakan wajib sebelum menerima hasil.",
+      "waitingForInputSettlement": "Menunggu kerja yang sedang berjalan selesai sebelum menerima hasil.",
+      "other": "Pasukan memerlukan perhatian sebelum boleh meneruskan. Lihat mesej pasukan untuk butiran."
+    },
+    "updating": "Mengemas kini…",
+    "actions": {
+      "stop": "Hentikan penerusan",
+      "resume": "Sambung penerusan",
+      "close": "Tutup",
+      "extend": "Naikkan had",
+      "applyExtension": "Guna",
+      "checkOriginal": "Semak permintaan asal",
+      "refreshStatus": "Muat semula status"
+    },
+    "extendHint": "Tetapkan tarikh akhir yang lebih lewat dan had jumlah cubaan yang lebih besar. Cubaan yang digunakan dikekalkan.",
+    "extendNoChange": "Pilih lebih banyak jam atau cubaan daripada had semasa untuk menggunakannya.",
+    "errors": {
+      "refreshFailed": "Status pasukan tidak dapat dimuat semula. Cuba lagi.",
+      "appliedRefreshFailed": "Perubahan telah digunakan, tetapi status pasukan tidak dapat dimuat semula.",
+      "refused": "Perubahan tidak dapat digunakan. Muat semula status sebelum mencuba lagi.",
+      "unconfirmed": "Perubahan belum disahkan. Semak permintaan asal sebelum membuat perubahan lain.",
+      "closeWaiting": "Penutupan sedang menunggu permintaan asal selesai. Jika pasukan dihentikan dan permintaan belum sampai kepadanya, mulakan pasukan supaya ia dapat dihantar, kemudian semak semula."
+    },
+    "restriction": {
+      "restoreOriginal": "Pulihkan objektif asal yang tidak diubah untuk menyemak penghantarannya.",
+      "chooseMode": "Pilih Do atau Delegate untuk meneruskan sehingga selesai.",
+      "objectiveExists": "Pasukan ini sudah mempunyai objektif. Tutupnya dahulu, atau matikan pilihan ini.",
+      "needsLead": "Memerlukan pasukan yang sedang berjalan dan mesej terus kepada ketuanya."
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "Pemindahan pasukan ke Host terganggu",
+    "retryMessage": "Pemindahan pasukan ini ke Host berhenti sebelum selesai. Cuba lagi? Fail pasukan kekal tidak berubah.",
+    "retryConfirm": "Cuba lagi",
+    "retryCancel": "Tutup",
+    "outcomeUnknown": "Tidak dapat mengesahkan sama ada pasukan telah dipindahkan ke Host. Tiada apa-apa yang dilancarkan. Buka Lancarkan sekali lagi untuk menyemak.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Pasukan ini belum boleh dipindahkan ke Host: larian sebelumnya mungkin masih aktif, tetingkap Agent Teams lain mungkin terbuka, atau proses yang sedang berjalan tidak dapat disemak. Tunggu sehingga pasukan selesai, tutup tetingkap aplikasi lain, kemudian lancarkan semula.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
+    "held": {
+      "unsupported": "Pasukan ini tidak boleh dipindahkan ke Host kerana sebahagian datanya belum disokong. Fail pasukan kekal tidak berubah.",
+      "invalid": "Pasukan ini tidak boleh dipindahkan ke Host kerana sesetengah failnya rosak atau tidak lengkap. Fail pasukan kekal tidak berubah.",
+      "sourceChanged": "Fail pasukan berubah semasa dipindahkan ke Host. Buka Lancarkan sekali lagi untuk mencuba semula.",
+      "ownerActive": "Host masih menyelesaikan operasi lain untuk pasukan ini. Tunggu sebentar, kemudian buka Lancarkan sekali lagi.",
+      "commandUnknown": "Host tidak menemui pemindahan pasukan ini sebelum ini. Buka Lancarkan sekali lagi untuk menyemak keadaannya.",
+      "sourceUnreadable": "Fail pasukan tidak dapat dibaca. Pastikan fail boleh diakses, kemudian buka Lancarkan sekali lagi.",
+      "paused": "Pemindahan pasukan ini ke Host dijeda. Buka Lancarkan sekali lagi untuk menyemak keadaannya.",
+      "unknown": "Berlaku masalah semasa memindahkan pasukan ini ke Host. Fail pasukan kekal tidak berubah. Buka Lancarkan sekali lagi untuk mencuba semula."
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

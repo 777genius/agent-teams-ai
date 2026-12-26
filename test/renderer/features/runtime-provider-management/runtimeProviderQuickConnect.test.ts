@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  canManagedInstallChangeOpenCodeRuntime,
   isOpenCodeProviderOAuthBridgeOutdated,
   resolveOpenCodeQuickConnectGate,
   resolveOpenCodeQuickConnectRuntimeRevision,
@@ -155,6 +156,16 @@ const openCodeProvider = {
   canLoginFromUi: false,
   capabilities: { teamLaunch: true, oneShot: true, extensions: {} },
 } as unknown as CliProviderStatus;
+
+it('a captured Host engine is read-only to the CLI installer and retains exact V2 availability', () => {
+  const status: OpenCodeRuntimeStatus = {
+    installed: true, source: 'captured-host', state: 'ready', version: '2.1.4', v2Support: 'ready',
+  };
+  expect(canManagedInstallChangeOpenCodeRuntime(status)).toBe(false);
+  expect(resolveOpenCodeQuickConnectGate({ runtimeStatus: status, runtimeStatusLoading: false,
+    provider: null, cliStatusLoading: false })).toBe('ready');
+  expect(canManagedInstallChangeOpenCodeRuntime({ ...status, source: 'path' })).toBe(true);
+});
 
 describe('RuntimeProviderQuickConnect', () => {
   let host: HTMLDivElement;
@@ -789,6 +800,47 @@ describe('RuntimeProviderQuickConnect', () => {
     expect(retry?.disabled).toBe(false);
     await act(async () => retry?.click());
     expect(onInstallOpenCode).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Refresh available while the captured Host requires a normal restart', async () => {
+    const onRefreshOpenCode = vi.fn();
+    mocks.directory = {
+      entries: [],
+      loaded: false,
+      loading: false,
+      authoritativeLoaded: false,
+      authoritativePending: false,
+      error: null,
+      refresh: vi.fn(),
+    };
+    await act(async () => {
+      root.render(
+        React.createElement(RuntimeProviderQuickConnect, {
+          enabled: true,
+          cliStatusLoading: false,
+          providers: [],
+          openCodeRuntimeStatus: runtimeStatus({
+            installed: true,
+            source: 'override',
+            state: 'failed',
+            version: '1.19.4',
+            error: 'OpenCode is installed locally. Restart the app to make it available for teams.',
+          }),
+          openCodeRuntimeStatusLoading: false,
+          onInstallOpenCode: vi.fn(),
+          onRefreshOpenCode,
+          onOpenCodeProviderAction: vi.fn(),
+          onBrowseProviders: vi.fn(),
+        })
+      );
+    });
+    const refresh = host.querySelector<HTMLButtonElement>(
+      '[data-testid="provider-quick-opencode-refresh"]'
+    );
+    expect(refresh?.disabled).toBe(false);
+    expect(mocks.quickConnectOptions?.enabled).toBe(false);
+    await act(async () => refresh?.click());
+    expect(onRefreshOpenCode).toHaveBeenCalledTimes(1);
   });
 
   it.each(['unknown', 'support required', 'support failed'] as const)(

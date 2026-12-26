@@ -83,6 +83,7 @@
         "action": "ทิ้งข้อความที่รอส่ง",
         "alreadyDelivered": "ไม่มีอะไรถูกทิ้ง: ข้อความเหล่านั้นถูกส่งถึง \"{{member}}\" ไปแล้ว",
         "cancelLabel": "ยกเลิก",
+        "changed": "คิวเปลี่ยนไปก่อนที่จะยกเลิกข้อความได้ ปิดหน้านี้ ตรวจสอบคิว แล้วลองอีกครั้ง",
         "confirmLabel": "ทิ้ง",
         "count": "รอส่ง {{count}}",
         "count_few": "รอส่ง {{count}}",
@@ -99,6 +100,7 @@
         "okLabel": "ตกลง",
         "remaining": "ทิ้งแล้ว {{discarded}} รายการ ยังรอส่ง: {{remaining}}",
         "resultTitle": "ข้อความที่รอส่ง",
+        "taskNote": "การแจ้งมอบหมายงานที่รออยู่ในคิวจะถูกยกเลิกด้วย ส่วนงานเองยังคงอยู่บนบอร์ด",
         "title": "ทิ้งข้อความที่รอส่ง",
         "tooltip": "ทิ้งข้อความที่รอส่งของสมาชิกคนนี้"
       }
@@ -124,7 +126,8 @@
       "finishSetup": "ตั้งค่าทีมให้เสร็จสิ้น",
       "creating": "กำลังสร้าง...",
       "openExisting": "เปิดทีมที่มีอยู่",
-      "skipPreflightAndCreate": "ข้ามการตรวจสอบก่อนเริ่มและสร้าง"
+      "skipPreflightAndCreate": "ข้ามการตรวจสอบก่อนเริ่มและสร้าง",
+      "queued": "กำลังตรวจสอบการตั้งค่า แล้วจะสร้าง..."
     },
     "conflict": {
       "description": "การรันสองทีมในไดเรกทอรีเดียวกันมีความเสี่ยง - อาจขัดแย้งกันในการแก้ไขไฟล์เดียวกัน ลองพิจารณาใช้ไดเรกทอรีอื่นหรือ git worktree เพื่อแยกการทำงาน",
@@ -139,7 +142,8 @@
       "nameExists": "มีชื่อทีมนี้อยู่แล้ว",
       "nameLaunching": "ทีมที่ใช้ชื่อนี้กำลังเริ่มอยู่",
       "createConfigFailed": "สร้างการตั้งค่าทีมไม่สำเร็จ",
-      "loadProjectsFailed": "โหลดโปรเจกต์ไม่สำเร็จ"
+      "loadProjectsFailed": "โหลดโปรเจกต์ไม่สำเร็จ",
+      "contextChanged": "คุณสลับพื้นที่ทำงานระหว่างที่กำลังสร้างทีม กลับไปที่พื้นที่ทำงานเดิมและตรวจสอบรายการทีมก่อนลองอีกครั้ง"
     },
     "fields": {
       "color": "สี (ไม่บังคับ)",
@@ -187,6 +191,8 @@
     "prepare": {
       "unsupportedPreload": "เวอร์ชัน preload ปัจจุบันไม่รองรับ team:prepareProvisioning รีสตาร์ทแอป dev",
       "selectWorkingDirectory": "เลือกไดเรกทอรีทำงานเพื่อตรวจสอบความถูกต้องของสภาพแวดล้อมการเริ่ม",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "ผู้ให้บริการบางรายที่เลือกต้องการความสนใจ",
       "readyWithNotes": "ผู้ให้บริการที่เลือกทั้งหมดพร้อมแล้ว พร้อมหมายเหตุ",
       "ready": "ผู้ให้บริการที่เลือกทั้งหมดพร้อมแล้ว",
@@ -234,17 +240,24 @@
     "defaultWorkflows": {
       "reviewer": "Projede tamamlanan her gorevi incele. Kod degisikliklerini oku, dogruluk, stil ve olasi sorunlari kontrol et. Gorevi onayla veya net geri bildirimle degisiklik iste."
     },
-    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat."
+    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat.",
+    "partial": {
+      "title": "บันทึกทีมแล้ว",
+      "message": "บันทึกทีมแล้ว แต่ยังยืนยันการเริ่มทำงานไม่ได้ เปิดทีมเพื่อตรวจสอบสถานะและเปิดใช้งานหากจำเป็น",
+      "open": "เปิดทีม"
+    }
   },
   "editTeam": {
     "actions": {
       "cancel": "ยกเลิก",
-      "save": "บันทึก"
+      "save": "บันทึก",
+      "savingProgress": "กำลังบันทึก {{current}} จาก {{total}}..."
     },
     "addMemberLockReason": "ใช้กล่องโต้ตอบเพิ่มสมาชิกเฉพาะเพื่อเพิ่มเพื่อนร่วมทีมใหม่ขณะที่ทีมกำลังทำงานสด",
     "description": "เปลี่ยนชื่อทีม คำอธิบาย และสี",
     "errors": {
       "changesSavedRefreshFailed": "บันทึกการเปลี่ยนแปลงทีมแล้ว แต่รีเฟรชมุมมองล่าสุดไม่สำเร็จ: {{message}}",
+      "liveRelaunchRequired": "การเปลี่ยน {{names}} ต้องเริ่มทีมใหม่ทั้งทีม หยุดทีมแล้วบันทึกอีกครั้ง",
       "liveRenameBlocked": "ไม่สามารถเปลี่ยนชื่อเพื่อนร่วมทีมที่มีอยู่ขณะทีมทำงานสดได้ ที่เปลี่ยนชื่อ: {{names}}",
       "memberNameEmpty": "ชื่อสมาชิกต้องไม่ว่างเปล่า",
       "memberNameInvalid": "ชื่อสมาชิกต้องขึ้นต้นด้วยตัวอักษรหรือตัวเลข ใช้ได้เฉพาะ [a-zA-Z0-9._-] สูงสุด 128 อักขระ",
@@ -264,12 +277,38 @@
       "unsupportedMixedPrimaryMutation": "ยังไม่รองรับการแก้ไขสดสำหรับเพื่อนร่วมทีมที่หลักเป็นเจ้าของในทีม OpenCode แบบผสม หยุดทีม แก้ไขรายชื่อ แล้วเริ่มใหม่ ที่ได้รับผลกระทบ: {{names}}",
       "refusedProjectCopy": "นี่คือสำเนาโปรเจกต์ของทีม ให้เปลี่ยนการตั้งค่าที่ตัวทีมเอง",
       "refusedProjectUnreconciled": "โปรเจกต์หนึ่งของทีมนี้ยังอยู่ระหว่างเตรียม หรือการเริ่มครั้งล่าสุดถูกขัดจังหวะ ให้เปิดทีมในโปรเจกต์นั้นอีกครั้ง แล้วจึงแก้ไข",
-      "refusedTeamUnreadable": "ไม่สามารถอ่านการตั้งค่าที่บันทึกไว้ของทีมนี้ได้ จึงไม่มีการเปลี่ยนแปลงใด ๆ"
+      "refusedTeamUnreadable": "ไม่สามารถอ่านการตั้งค่าที่บันทึกไว้ของทีมนี้ได้ จึงไม่มีการเปลี่ยนแปลงใด ๆ",
+      "savedSettingsUnavailable": "โหลดการตั้งค่าที่บันทึกไว้ของทีมนี้ไม่ได้ ปิดหน้าต่างนี้แล้วเปิดใหม่"
     },
     "fields": {
       "colorOptional": "สี (ไม่บังคับ)",
       "description": "คำอธิบาย",
       "name": "ชื่อ"
+    },
+    "leadRestartWarning": "การบันทึกจะเริ่มหัวหน้าทีมใหม่เพื่อใช้โมเดลหรือ effort ใหม่ โปรเซสของสมาชิกจะทำงานต่อไป หากแอปปิดก่อนที่หัวหน้าทีมจะพร้อม การตั้งค่าเดิมจะยังคงอยู่",
+    "leadTeamRelaunchWarning": "การบันทึกจะหยุดและเปิดทั้งทีมใหม่เพื่อใช้โมเดลหรือ effort ใหม่ของหัวหน้าทีม เอเจนต์ทุกตัวจะเริ่มบทสนทนาใหม่ งานและข้อความบนบอร์ดจะยังคงอยู่",
+    "memberTeamRelaunchWarning": "การบันทึกจะหยุดและเปิดทั้งทีมใหม่เพื่อใช้การตั้งค่าใหม่ของสมาชิกคนนี้ เอเจนต์ทุกตัวจะเริ่มบทสนทนาใหม่ งานและข้อความบนบอร์ดจะยังคงอยู่",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "หัวหน้าทีมกำลังทำงานอยู่ ลองอีกครั้งเมื่อว่าง",
+      "leadRestartRolledBack": "หัวหน้าทีมไม่สามารถเริ่มด้วยการตั้งค่าใหม่ จึงคงการตั้งค่าเดิมไว้ หากหัวหน้าทีมหยุดอยู่ ให้เริ่มใหม่อีกครั้ง",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "stopRequired": "ทีมไม่สามารถรับการเปลี่ยนแปลงนี้ได้ขณะกำลังทำงาน หยุดทีม ทำการเปลี่ยนแปลง แล้วเริ่มใหม่อีกครั้ง",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
     },
     "memberRestartWarning": "การบันทึกจะรีสตาร์ทเพื่อนร่วมทีมคนนี้เพื่อใช้การเปลี่ยนแปลงบทบาท เวิร์กโฟลว์ การแยก worktree ผู้ให้บริการ โมเดล ระดับความพยายาม หรือการเข้าถึง MCP",
     "displayedRuntimeHint": "ในการ์ดสมาชิก: {{runtime}} การตั้งค่าที่บันทึกไว้แตกต่างกัน",
@@ -358,7 +397,11 @@
     },
     "addMembers": {
       "title": "เพิ่มสมาชิก",
-      "description": "เพิ่มสมาชิกใหม่ไปยัง {{teamName}}"
+      "description": "เพิ่มสมาชิกใหม่ไปยัง {{teamName}}",
+      "errorEmpty": "เพิ่มสมาชิกอย่างน้อยหนึ่งคน",
+      "submitOne": "เพิ่มสมาชิก",
+      "submitMany": "เพิ่มสมาชิก {{count}} คน",
+      "progress": "กำลังเพิ่ม {{current}} จาก {{count}}..."
     },
     "placeholders": {
       "name": "member-name",
@@ -386,7 +429,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "ข้อมูลทีมเปลี่ยนแปลงระหว่างโหลด ลองอีกครั้ง"
     }
   },
   "detail": {
@@ -433,6 +477,12 @@
     "stopUnknown": {
       "title": "ไม่สามารถยืนยันการหยุดได้",
       "message": "ไม่ได้รับการตอบกลับจากรันไทม์ โปรดรีเฟรชสถานะทีมก่อนลองอีกครั้ง"
+    },
+    "hostUnavailable": {
+      "title": "บริการทีมเบื้องหลังหยุดทำงาน",
+      "message": "กด “เริ่มใหม่” เพื่อให้กลับมาทำงาน ทีมจะไม่ทำงานต่อเอง: เปิดทีมอีกครั้งหลังจากเริ่มใหม่ เอเจนต์ที่เริ่มไว้ก่อนหน้านี้อาจยังทำงานของตนให้เสร็จอยู่",
+      "restart": "เริ่มใหม่",
+      "restartFailed": "ไม่สามารถเริ่มบริการเบื้องหลังใหม่ได้ ลองอีกครั้งหรือเริ่มแอปใหม่"
     },
     "invalidTab": "แท็บทีมไม่ถูกต้อง",
     "kanbanSafeData": "โหลด Kanban ได้ไม่ครบถ้วน กำลังแสดงข้อมูลที่ปลอดภัย",
@@ -737,7 +787,8 @@
         "medium": "ความเชื่อมั่นปานกลาง",
         "low": "ความเชื่อมั่นต่ำ",
         "bestEffort": "ทำเต็มที่"
-      }
+      },
+      "changesMayBeIncomplete": "การเปลี่ยนแปลงอาจไม่ครบถ้วน"
     },
     "shortcuts": {
       "title": "แป้นพิมพ์ลัด",
@@ -903,6 +954,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "การดู {{provider}} จะไม่ยกเลิกการชำระค่าใช้จ่ายผ่าน Agent Teams AI โปรดยืนยันการเปลี่ยนผู้ให้บริการ",
+    "getTokOrdinaryActivate": "ใช้ {{provider}}",
     "codexCatalogFallbackMessage": "กำลังแสดงรายการโมเดลสำรอง โมเดลเฉพาะบัญชีและโมเดลที่เพิ่งเปิดตัวอาจไม่อยู่ในรายการ",
     "codexCatalogFallbackTitle": "โมเดล Codex แบบสดไม่พร้อมใช้งาน",
     "badges": {
@@ -1004,6 +1057,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "การตั้งค่า OpenCode",
       "builtinFree": "ในตัวฟรี",
@@ -1031,7 +1085,11 @@
     "multimodelOff": "ปิด Multimodel",
     "unavailableInRuntime": "ไม่พร้อมใช้งานในรันไทม์ปัจจุบัน",
     "defaultWithResolved": "ค่าเริ่มต้น - {{model}}",
-    "explicitChoice": "ตัวเลือกที่ระบุ - {{model}}"
+    "explicitChoice": "ตัวเลือกที่ระบุ - {{model}}",
+    "getTokFundingCheckRequired": "ต้องตรวจสอบเงินทุนของผู้เข้าร่วมก่อนเลือกโมเดล รีเฟรชแล้วลองอีกครั้ง",
+    "getTokFundingChangeBlocked": "ต้องตรวจสอบเงินทุนจากการสมัครใช้ Agent Teams AI ก่อนเปลี่ยนผู้เข้าร่วมนี้ รีเฟรชแล้วลองอีกครั้ง",
+    "getTokNameRequired": "ตั้งชื่อทีมและผู้เข้าร่วมก่อนเลือกโมเดล",
+    "getTokRecoveryNeeded": "ต้องกู้คืนการตั้งค่าโมเดลของการสมัครใช้ Agent Teams AI รีเฟรชเงินทุนของผู้เข้าร่วมก่อน"
   },
   "taskDetail": {
     "actions": {
@@ -1455,7 +1513,9 @@
       "relaunching": "กำลังเริ่มใหม่...",
       "saveChanges": "บันทึกการเปลี่ยนแปลง",
       "saving": "กำลังบันทึก...",
-      "skipPreflightAndLaunch": "ข้ามการตรวจสอบล่วงหน้าและเริ่มต้น"
+      "skipPreflightAndLaunch": "ข้ามการตรวจสอบล่วงหน้าและเริ่มต้น",
+      "queuedLaunch": "กำลังตรวจสอบการตั้งค่า แล้วจะเปิดใช้งาน...",
+      "queuedRelaunch": "กำลังตรวจสอบการตั้งค่า แล้วจะเปิดใช้งานใหม่..."
     },
     "workspaceTrust": {
       "description": "คำสั่งของโปรเจกต์และเซิร์ฟเวอร์ MCP อาจทำงานเมื่อทีมเริ่มต้น"
@@ -1515,6 +1575,7 @@
       "labelPlaceholder": "เช่น รีวิวโค้ดรายวัน, ทดสอบกลางคืน...",
       "maxBudgetUsd": "งบประมาณสูงสุด (USD)",
       "maxTurns": "เทิร์นสูงสุด",
+      "executionLimitsNote": "ขีดจำกัดเหล่านี้ใช้เฉพาะกับการเรียกใช้งานแบบอิสระครั้งเดียวเท่านั้น และไม่ใช้กับงานที่มอบหมายให้ทีมที่กำลังทำงานอยู่",
       "noLimit": "ไม่จำกัด",
       "noMatches": "ไม่มีทีมที่ตรงกับการค้นหาของคุณ",
       "noTeams": "ไม่มีทีมให้ใช้งาน สร้างทีมก่อน",
@@ -1548,20 +1609,51 @@
       "loadProjectsFailed": "โหลดโปรเจกต์ไม่สำเร็จ",
       "saveScheduleFailed": "บันทึกกำหนดการไม่สำเร็จ",
       "relaunchFailed": "เริ่มทีมใหม่ไม่สำเร็จ",
-      "launchFailed": "เริ่มทีมไม่สำเร็จ"
+      "launchFailed": "เริ่มทีมไม่สำเร็จ",
+      "launchUnconfirmed": "บันทึกทีมแล้ว แต่ยังยืนยันการเริ่มทำงานไม่ได้ เปิดทีมและตรวจสอบสถานะก่อนเปิดใช้งานอีกครั้ง",
+      "savedSettingsUnavailable": "โหลดการตั้งค่าที่บันทึกไว้ของทีมนี้ไม่ได้ ปิดหน้าต่างนี้แล้วเปิดหน้าเปิดใช้งานใหม่",
+      "stoppedTeamUnavailable": "โหลดทีมนี้ไม่ได้ ลองเลือกอีกครั้ง",
+      "openTeam": "เปิดทีม"
     },
     "validation": {
       "openCodeLeadModelRequired": "หัวหน้า OpenCode ต้องเลือกโมเดล",
       "openCodeTeammateRequired": "หัวหน้า OpenCode ต้องมีเพื่อนร่วมทีม OpenCode อย่างน้อยหนึ่งคน",
       "selectWorkingDirectory": "เลือกไดเรกทอรีทำงาน (cwd)",
+      "workingDirectoryRequired": "เลือกโฟลเดอร์โปรเจกต์เพื่อเริ่มทีม",
       "fixMemberNames": "แก้ไขชื่อสมาชิกก่อนเริ่ม",
-      "memberNamesUnique": "ชื่อสมาชิกต้องไม่ซ้ำกันก่อนเริ่ม"
+      "memberNamesUnique": "ชื่อสมาชิกต้องไม่ซ้ำกันก่อนเริ่ม",
+      "projectFolderMissing": "โฟลเดอร์โปรเจกต์ที่เลือกไม่มีอยู่แล้ว",
+      "projectFolderUnavailable": "ไม่สามารถใช้โฟลเดอร์โปรเจกต์ได้"
     },
     "optionalSettings": {
       "relaunchTitle": "การตั้งค่าการเริ่มใหม่",
       "title": "การตั้งค่าการเริ่มเพิ่มเติม",
       "relaunchDescription": "ตรวจสอบรายชื่อและรันไทม์ของหัวหน้าก่อนรีสตาร์ททีม",
       "description": "เก็บโฟลว์การเริ่มให้เน้นที่เส้นทางโปรเจกต์ และขยายส่วนนี้เฉพาะเมื่อคุณต้องการควบคุมเพิ่มเติม"
+    },
+    "hostResume": {
+      "waiting": "สมาชิกคนหนึ่งยังหยุดไม่เสร็จ กดเปิดใช้งานได้เลย ทีมจะทำงานต่อทันทีที่หยุดเสร็จ",
+      "stuck": "การหยุดยังไม่เสร็จ ลองหยุดอีกครั้ง หรือเริ่มใหม่ตั้งแต่ต้น",
+      "unavailable": "ไม่มีบทสนทนาก่อนหน้าของทีม ทีมจะเริ่มใหม่",
+      "edited": "คุณเปลี่ยนการตั้งค่า ทีมจึงจะเริ่มใหม่โดยไม่มีบทสนทนาก่อนหน้า",
+      "membersFailed": "สมาชิกบางคนในทีมเริ่มทำงานไม่สำเร็จ ตรวจสอบการวินิจฉัยการเปิดใช้ทีม",
+      "stillStarting": "ทีมยังเริ่มทำงานอยู่ เปิดใช้อีกครั้งเพื่อตรวจสอบสถานะ",
+      "continuing": "จะสานต่อการสนทนาครั้งก่อน",
+      "startFresh": "เริ่มใหม่ตั้งแต่ต้น",
+      "queued": "รอการหยุดแล้วทำต่อ",
+      "retryStop": "ลองหยุดอีกครั้ง",
+      "waitingEdited": "สมาชิกคนหนึ่งยังหยุดไม่เสร็จ คุณเปลี่ยนการตั้งค่า เมื่อหยุดแล้วทีมจะเริ่มใหม่โดยไม่มีบทสนทนาเดิม",
+      "waitingFresh": "สมาชิกคนหนึ่งยังหยุดไม่เสร็จ กดเปิดใช้งานได้เลย ทีมจะเริ่มใหม่ทันทีที่หยุดเสร็จ",
+      "queuedFresh": "รอการหยุดแล้วเริ่มใหม่",
+      "queueDropped": "ยังไม่มีอะไรเริ่มทำงาน: การเปิดใช้งานเปลี่ยนจากการสานต่อบทสนทนาเป็นเริ่มใหม่ โปรดอ่านหมายเหตุด้านบนแล้วเปิดใช้งานอีกครั้ง",
+      "changed": "ไม่มีอะไรเริ่มทำงานเพราะสถานะการเปิดใช้งานเปลี่ยนไป ดูหมายเหตุด้านบนแล้วเปิดใช้งานอีกครั้ง",
+      "inProgress": "กำลังเปิดใช้งานอยู่แล้ว รอให้เสร็จหรือยกเลิก",
+      "memberHold": "{{member}} ไม่ได้เริ่มทำงาน: ทีมกำลังดำเนินการอื่นอยู่ โปรดรอสักครู่แล้วเริ่มใหม่",
+      "memberConflict": "{{member}} ไม่ได้เริ่มทำงาน: สถานะที่บันทึกไว้เปลี่ยนไประหว่างนั้น โปรดเริ่มใหม่",
+      "memberRefused": "{{member}} ไม่ได้เริ่มทำงาน: บริการของทีมปฏิเสธการกู้คืน โปรดเริ่มใหม่",
+      "memberTimeout": "{{member}} ไม่ได้เริ่มทำงาน: บริการของทีมไม่ตอบกลับทันเวลา โปรดเริ่มใหม่เพื่อตรวจสอบทีม",
+      "interrupted": "การเริ่มครั้งก่อนถูกขัดจังหวะและทีมยังไม่ถูกปล่อย ยังไม่มีอะไรเริ่มทำงาน โปรดหยุดทีมแล้วเริ่มใหม่",
+      "refused": "ไม่สามารถกู้คืนการสนทนาก่อนหน้าได้ โปรดเริ่มใหม่เพื่อเริ่มทีมโดยไม่ใช้การสนทนานั้น"
     }
   },
   "teamImport": {
@@ -1695,6 +1787,26 @@
       "title": "ลบทีมไม่สำเร็จ",
       "fallbackMessage": "เกิดข้อผิดพลาดที่ไม่คาดคิด",
       "confirmLabel": "ตกลง"
+    },
+    "aggregate": {
+      "title": "โหลดไม่ครบทั้งหมด",
+      "teamsDescription": "บางทีมโหลดไม่ได้ รายการและตัวเลขจึงอาจไม่ครบ คลิกรีเฟรชเพื่อลองอีกครั้ง",
+      "tasksDescription": "บางงานโหลดไม่ได้ รายการและตัวเลขจึงอาจไม่ครบ คลิกรีเฟรชเพื่อลองอีกครั้ง",
+      "staleDescription": "รีเฟรชไม่สำเร็จ คุณกำลังเห็นข้อมูลที่โหลดล่าสุดซึ่งอาจไม่เป็นปัจจุบัน คลิกรีเฟรชเพื่อลองอีกครั้ง",
+      "unavailableTeams": "ทีมเหล่านี้โหลดไม่ได้:",
+      "loadedCount": "โหลดแล้ว {{count}}",
+      "loadedTasks": "งานที่โหลดแล้ว",
+      "unknown": "ไม่ทราบ",
+      "unknownTasks": "โหลดงานไม่ได้",
+      "emptyTeams": "ไม่มีทีมที่โหลดแล้วตรงกับมุมมองนี้",
+      "emptyTasks": "ไม่มีงานที่โหลดแล้วตรงกับมุมมองนี้",
+      "openTeam": "เปิด {{name}}",
+      "refresh": "รีเฟรช"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -1962,7 +2074,11 @@
       "removedCount": "ลบแล้ว ({{count}})",
       "removedModelLockReason": "สมาชิกที่ถูกลบจะถูกเก็บไว้สำหรับประวัติการลบแบบนุ่มนวล กู้คืนเพื่อแก้ไขการตั้งค่า",
       "memberNamesUnique": "ชื่อสมาชิกต้องไม่ซ้ำกัน",
-      "worktreeDescription": "เลือก: ใช้ worktree แยกสำหรับเพื่อนร่วมทีมทุกคน เลือกบางส่วน: ใช้เฉพาะเพื่อนร่วมทีมที่เลือก ไม่เลือก: ใช้พื้นที่ทำงานร่วมของโปรเจกต์ การปิดตัวเลือกนี้จะยังเก็บ worktree ที่มีอยู่ไว้บนดิสก์"
+      "worktreeDescription": "เลือก: ใช้ worktree แยกสำหรับเพื่อนร่วมทีมทุกคน เลือกบางส่วน: ใช้เฉพาะเพื่อนร่วมทีมที่เลือก ไม่เลือก: ใช้พื้นที่ทำงานร่วมของโปรเจกต์ การปิดตัวเลือกนี้จะยังเก็บ worktree ที่มีอยู่ไว้บนดิสก์",
+      "nameTaken": "ชื่อนี้ถูกใช้โดยสมาชิกปัจจุบันแล้ว",
+      "nameReserved": "ชื่อ \"{{name}}\" ถูกสงวนไว้",
+      "nameDuplicate": "ชื่อนี้ปรากฏในรายการมากกว่าหนึ่งครั้ง",
+      "nameRemoved": "สมาชิกถูกนำออกแล้ว กู้คืนได้จากรายการสมาชิกที่ถูกนำออก"
     },
     "stats": {
       "computing": "กำลังคำนวณสถิติ...",
@@ -1981,7 +2097,11 @@
       "footer_one": "{{count}} เซสชัน · คำนวณ {{computedAgo}}",
       "footer_few": "{{count}} เซสชัน · คำนวณ {{computedAgo}}",
       "footer_many": "{{count}} เซสชัน · คำนวณ {{computedAgo}}",
-      "footer_other": "{{count}} เซสชัน · คำนวณ {{computedAgo}}"
+      "footer_other": "{{count}} เซสชัน · คำนวณ {{computedAgo}}",
+      "tokensIn": "โทเค็นขาเข้า",
+      "tokensOut": "โทเค็นขาออก",
+      "cost": "ต้นทุน",
+      "messages": "ข้อความ"
     },
     "logs": {
       "searching": "กำลังค้นหาบันทึก...",
@@ -2150,7 +2270,9 @@
     "status": {
       "active": "ใช้งานอยู่",
       "paused": "หยุดชั่วคราว",
-      "disabled": "ปิดใช้งาน"
+      "disabled": "ปิดใช้งาน",
+      "hostUnsupported": "ไม่สามารถตั้งเวลาสำหรับ Host ได้",
+      "saved": "บันทึกแล้ว"
     },
     "runStatus": {
       "pending": "รอดำเนินการ",
@@ -2186,7 +2308,9 @@
     "removeFilter": "ลบตัวกรอง",
     "filterBySession": "กรองตามเซสชันนี้",
     "openSession": "เปิดเซสชัน",
-    "title": "เซสชัน"
+    "title": "เซสชัน",
+    "previous": "ก่อนหน้า",
+    "next": "ถัดไป"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2354,6 +2478,17 @@
         "teammatesStillJoining_many": "เพื่อนร่วมทีม {{count}} คนยังกำลังเข้าร่วม",
         "teammatesStillJoining_other": "เพื่อนร่วมทีม {{count}} คนยังกำลังเข้าร่วม",
         "teammatesConfirmedRatio": "ยืนยันเพื่อนร่วมทีม {{count}}/{{total}} คนแล้ว"
+      },
+      "progress": {
+        "starting": "กำลังเริ่มโปรเซสของเอเจนต์...",
+        "awaitingReadiness": "กำลังรอให้สมาชิกพร้อมและได้รับบริบทของทีม",
+        "awaitingDecision": "กำลังรอการอนุญาตใช้เครื่องมือหรือคำตอบของคุณ",
+        "ready": "ทีมพร้อมแล้ว",
+        "failed": "สมาชิกบางคนในทีมเริ่มทำงานไม่สำเร็จ",
+        "partialFailure": "สมาชิกบางคนเริ่มทำงานไม่สำเร็จ ส่วนคนอื่นยังกำลังเริ่ม",
+        "stopped": "หยุดการเริ่มทีมแล้ว",
+        "partialStop": "สมาชิกบางคนในทีมถูกหยุด",
+        "unobservable": "ไม่สามารถระบุสถานะของสมาชิกบางคนในทีมได้"
       },
       "ready": {
         "leadOnline": "หัวหน้าออนไลน์",
@@ -2597,7 +2732,8 @@
     "openInBrowser": "เปิดในเบราว์เซอร์",
     "open": "เปิด",
     "pid": "PID{{pid}}",
-    "title": "กระบวนการ CLI"
+    "title": "กระบวนการ CLI",
+    "checkingStop": "กำลังตรวจสอบการหยุด..."
   },
   "taskActivity": {
     "loadingDetails": "กำลังโหลดรายละเอียดกิจกรรม...",
@@ -2683,6 +2819,7 @@
     "actions": {
       "openDashboard": "เปิดแดชบอร์ด",
       "openTeam": "เปิดทีม",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "ยกเลิก"
     },
     "membersJson": {
@@ -3315,10 +3452,107 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "ทีมนี้ยังไม่เคยเปิดใช้งานในโปรเจกต์ใดเลย เลือกโปรเจกต์เพื่อเปิดใช้งานที่นั่น",
+    "chooseProject": "เลือกโปรเจกต์",
     "incomplete": "การเริ่มทีมในโปรเจกต์ “{{project}}” ยังไม่เสร็จสิ้น โปรดลองเริ่มใหม่",
     "unknown": "ยังยืนยันไม่ได้ว่าการทำงานก่อนหน้าในโปรเจกต์ “{{project}}” หยุดแล้ว ตรวจสอบสถานะก่อนเริ่มใหม่",
     "retryLaunch": "ลองเริ่มใหม่",
     "recoveryProject": "ตรวจสอบการเริ่มที่ยังไม่เสร็จในโปรเจกต์ “{{project}}” ก่อนแก้ไขทีมนี้",
-    "openProject": "เปิดโปรเจกต์"
+    "openProject": "เปิดโปรเจกต์",
+    "runningElsewhere": "ทีมนี้กำลังทำงานในโปรเจกต์ “{{project}}”"
+  },
+  "queuedSubmit": {
+    "draftChanged": "คุณเปลี่ยนแบบฟอร์ม จึงหยุดรอแล้ว คลิกอีกครั้งเมื่อพร้อม",
+    "timeout": "การตรวจสอบการตั้งค่าใช้เวลานานเกินไป จึงหยุดรอแล้ว คลิกอีกครั้งเพื่อลองใหม่"
+  },
+  "hostActivity": {
+    "partial": "ประวัติบางส่วนไม่พร้อมใช้งาน",
+    "changed": "ประวัติเปลี่ยนแปลงแล้ว รีเฟรชเพื่อดูข้อมูลล่าสุด",
+    "unavailable": "กิจกรรมนี้ไม่พร้อมใช้งานแล้ว"
+  },
+  "autonomousGoal": {
+    "title": "ทำต่อจนเสร็จ",
+    "toggle": "เป้าหมาย",
+    "toggleOn": "เป้าหมาย · เปิด",
+    "description": "ทำงานกับคำขอนี้ต่อไปจนกว่าจะเสร็จ ต้องการคำตอบจากคุณ หรือถึงขีดจำกัด",
+    "limitsInvalid": "เลือก 1–{{maxHours}} ชั่วโมง และ 1–{{maxAttempts}} ครั้งสำหรับการลองอัตโนมัติ",
+    "sharedNote": "ขีดจำกัดใช้ร่วมกันทั้งทีม เปิดแอปไว้ตลอด สิทธิ์ของเครื่องมือและผู้ให้บริการยังคงมีผล",
+    "fields": {
+      "hours": "ชั่วโมง",
+      "attempts": "การลองอัตโนมัติ",
+      "hoursFromNow": "ชั่วโมงนับจากนี้",
+      "totalAttempts": "การลองอัตโนมัติทั้งหมด"
+    },
+    "state": {
+      "active": "กำลังทำงานต่อ",
+      "finalizing": "กำลังตรวจสอบผลลัพธ์",
+      "publishing": "กำลังเผยแพร่ผลลัพธ์",
+      "stopped": "หยุดการทำต่อแล้ว",
+      "completed": "เสร็จแล้ว",
+      "timeUp": "ถึงขีดจำกัดเวลาแล้ว",
+      "attemptsUsedUp": "ใช้การลองอัตโนมัติหมดแล้ว"
+    },
+    "attempts": "การลองอัตโนมัติ: {{used}}/{{limit}}",
+    "until": "จนถึง {{time}}",
+    "reason": {
+      "deadlineReached": "ถึงขีดจำกัดเวลาแล้ว ขยายเวลาเพื่อทำต่อ หรือปิดเป้าหมายนี้",
+      "attemptLimitReached": "ใช้การลองอัตโนมัติครบแล้ว เพิ่มขีดจำกัดเพื่อทำต่อ หรือปิดเป้าหมายนี้",
+      "stoppedByUser": "คุณหยุดงานอัตโนมัติแล้ว ทำต่อได้ หรือปิดเป้าหมายนี้เพื่อเริ่มเป้าหมายใหม่",
+      "runtimeStopped": "ทีมหยุดทำงานแล้ว เริ่มทีมใหม่เพื่อทำต่อ หรือปิดเป้าหมายนี้",
+      "verificationChanged": "งานเปลี่ยนไประหว่างการตรวจสอบขั้นสุดท้าย ทีมกำลังตรวจสอบอีกครั้ง",
+      "verificationWaiting": "กำลังรอการตรวจสอบที่จำเป็นก่อนยอมรับผลลัพธ์",
+      "waitingForInputSettlement": "กำลังรอให้งานที่ทำอยู่เสร็จก่อนยอมรับผลลัพธ์",
+      "other": "ทีมต้องการการดูแลก่อนจะทำต่อได้ ดูรายละเอียดในข้อความของทีม"
+    },
+    "updating": "กำลังอัปเดต…",
+    "actions": {
+      "stop": "หยุดการทำต่อ",
+      "resume": "ทำต่ออีกครั้ง",
+      "close": "ปิด",
+      "extend": "เพิ่มขีดจำกัด",
+      "applyExtension": "ใช้",
+      "checkOriginal": "ตรวจสอบคำขอเดิม",
+      "refreshStatus": "รีเฟรชสถานะ"
+    },
+    "extendHint": "ตั้งกำหนดเวลาที่ช้าลงและขีดจำกัดจำนวนครั้งรวมที่มากขึ้น จำนวนครั้งที่ใช้ไปแล้วยังคงอยู่",
+    "extendNoChange": "เลือกชั่วโมงหรือจำนวนครั้งให้มากกว่าขีดจำกัดปัจจุบันเพื่อใช้",
+    "errors": {
+      "refreshFailed": "รีเฟรชสถานะทีมไม่ได้ ลองอีกครั้ง",
+      "appliedRefreshFailed": "ใช้การเปลี่ยนแปลงแล้ว แต่รีเฟรชสถานะทีมไม่ได้",
+      "refused": "ใช้การเปลี่ยนแปลงไม่ได้ รีเฟรชสถานะก่อนลองอีกครั้ง",
+      "unconfirmed": "การเปลี่ยนแปลงยังไม่ได้รับการยืนยัน ตรวจสอบคำขอเดิมก่อนเปลี่ยนแปลงอย่างอื่น",
+      "closeWaiting": "การปิดกำลังรอให้คำขอเดิมเสร็จ หากทีมหยุดอยู่และคำขอยังไปไม่ถึงทีม ให้เริ่มทีมเพื่อให้ส่งคำขอได้ แล้วตรวจสอบอีกครั้ง"
+    },
+    "restriction": {
+      "restoreOriginal": "กู้คืนเป้าหมายเดิมที่ยังไม่แก้ไขเพื่อตรวจสอบการส่ง",
+      "chooseMode": "เลือก Do หรือ Delegate เพื่อทำต่อจนเสร็จ",
+      "objectiveExists": "ทีมนี้มีเป้าหมายอยู่แล้ว ปิดเป้าหมายนั้นก่อน หรือปิดตัวเลือกนี้",
+      "needsLead": "ต้องมีทีมที่กำลังทำงานและข้อความส่งตรงถึงหัวหน้าทีม"
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "การย้ายทีมไปยัง Host ถูกขัดจังหวะ",
+    "retryMessage": "การย้ายทีมนี้ไปยัง Host หยุดก่อนที่จะเสร็จสิ้น ลองอีกครั้งไหม ไฟล์ของทีมยังคงไม่เปลี่ยนแปลง",
+    "retryConfirm": "ลองอีกครั้ง",
+    "retryCancel": "ปิด",
+    "outcomeUnknown": "ไม่สามารถยืนยันได้ว่าทีมถูกย้ายไปยัง Host แล้วหรือไม่ ยังไม่มีการเริ่มสิ่งใด เปิดหน้าเริ่มอีกครั้งเพื่อตรวจสอบ",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "ยังย้ายทีมนี้ไปยัง Host ไม่ได้ การทำงานครั้งก่อนอาจยังทำงานอยู่ อาจมีหน้าต่าง Agent Teams อื่นเปิดอยู่ หรือไม่สามารถตรวจสอบกระบวนการที่กำลังทำงานได้ รอให้ทีมทำงานเสร็จ ปิดหน้าต่างแอปอื่น แล้วเริ่มทีมอีกครั้ง",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
+    "held": {
+      "unsupported": "ไม่สามารถย้ายทีมนี้ไปยัง Host ได้ เนื่องจากข้อมูลบางส่วนยังไม่รองรับ ไฟล์ของทีมยังคงไม่เปลี่ยนแปลง",
+      "invalid": "ไม่สามารถย้ายทีมนี้ไปยัง Host ได้ เนื่องจากไฟล์บางไฟล์เสียหายหรือไม่สมบูรณ์ ไฟล์ของทีมยังคงไม่เปลี่ยนแปลง",
+      "sourceChanged": "ไฟล์ของทีมเปลี่ยนแปลงระหว่างการย้ายไปยัง Host เปิดหน้าเริ่มอีกครั้งเพื่อลองใหม่",
+      "ownerActive": "Host ยังทำงานอื่นของทีมนี้ไม่เสร็จ รอสักครู่ แล้วเปิดหน้าเริ่มอีกครั้ง",
+      "commandUnknown": "Host ไม่พบการย้ายทีมนี้ครั้งก่อน เปิดหน้าเริ่มอีกครั้งเพื่อตรวจสอบสถานะ",
+      "sourceUnreadable": "ไม่สามารถอ่านไฟล์ของทีมได้ ตรวจสอบให้แน่ใจว่าเข้าถึงไฟล์ได้ แล้วเปิดหน้าเริ่มอีกครั้ง",
+      "paused": "การย้ายทีมนี้ไปยัง Host ถูกหยุดชั่วคราว เปิดหน้าเริ่มอีกครั้งเพื่อตรวจสอบสถานะ",
+      "unknown": "เกิดปัญหาขณะย้ายทีมนี้ไปยัง Host ไฟล์ของทีมยังคงไม่เปลี่ยนแปลง เปิดหน้าเริ่มอีกครั้งเพื่อลองใหม่"
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

@@ -39,10 +39,7 @@
     "../../scripts/e2e/gettok-native/**/*.mts",
     "../../scripts/e2e/pr-monitor-desktop.ts",
     "../../scripts/e2e/pr-monitor/**/*.ts",
-    "../../test/scripts/gettokNativeFailure.test.mts",
-    "../../test/scripts/gettokNativeLaunchDiagnostics.test.mts",
-    "../../test/scripts/gettokNativeLifecycle.test.mts",
-    "../../test/scripts/gettokNativeEvidence.test.mts"
+    "../../test/scripts/gettokNative*.test.mts"
   ],
   "exclude": ["../../node_modules", "../../dist", "../../dist-electron"]
 }

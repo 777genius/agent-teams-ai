@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "Agent Teams AI 구독 사용",
+    "connected": "Agent Teams AI에 연결됨",
+    "remainingAllowance": "{{remaining}} {{unit}} 남음",
+    "signIn": "로그인",
+    "unlimitedAllowance": "{{unit}} 무제한"
+  },
   "tabs": {
     "advanced": {
       "description": "Power-user 옵션: export/import config, reset default 및 raw configuration 편집.",

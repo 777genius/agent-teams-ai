@@ -126,9 +126,10 @@ export abstract class TeamProvisioningServiceFacadeDelegates extends TeamProvisi
 
   protected writeOpenCodeTeamConfig(
     launchRequest: Parameters<typeof writeOpenCodeTeamConfig>[0],
-    members: Parameters<typeof writeOpenCodeTeamConfig>[1]
+    members: Parameters<typeof writeOpenCodeTeamConfig>[1],
+    createdAt: number
   ): ReturnType<typeof writeOpenCodeTeamConfig> {
-    return writeOpenCodeTeamConfig(launchRequest, members);
+    return writeOpenCodeTeamConfig(launchRequest, members, createdAt);
   }
 
   protected async respondToTeammatePermission(
@@ -262,6 +263,11 @@ export abstract class TeamProvisioningServiceFacadeDelegates extends TeamProvisi
 
   protected resetTeamScopedTransientStateForNewRun(teamName: string): void {
     this.transientRunState.resetTeamScopedTransientStateForNewRun(teamName);
+  }
+
+  /** Existing operation fence, exposed only for the stopped source reader. */
+  withStoppedTeamImportFence<T>(teamName: string, read: () => Promise<T>): Promise<T> {
+    return this.transientRunState.withTeamLock(teamName.trim().toLowerCase(), read);
   }
 
   protected async withTeamLock<T>(teamName: string, fn: () => Promise<T>): Promise<T> {

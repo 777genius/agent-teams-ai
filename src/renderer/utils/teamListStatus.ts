@@ -1,3 +1,5 @@
+import { isHostTeamRunId } from '@features/agent-backend/contracts';
+
 import type { LeadActivityState, TeamProvisioningProgress, TeamSummary } from '@shared/types';
 
 export type TeamStatus =
@@ -5,6 +7,7 @@ export type TeamStatus =
   | 'idle'
   | 'provisioning'
   | 'offline'
+  | 'unknown'
   | 'partial_failure'
   | 'partial_skipped'
   | 'partial_pending';
@@ -43,7 +46,8 @@ export function resolveTeamStatus(
   aliveTeams: string[],
   currentProgress: TeamProvisioningProgress | null,
   leadActivityByTeam: Partial<Record<string, LeadActivityState>>,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  aliveKnown = true
 ): TeamStatus {
   if (currentProgress && ACTIVE_PROVISIONING_STATES.has(currentProgress.state)) {
     return 'provisioning';
@@ -61,7 +65,7 @@ export function resolveTeamStatus(
     return 'offline';
   }
 
-  if (aliveTeams.includes(teamName)) {
+  if (aliveKnown && aliveTeams.includes(teamName)) {
     return leadActivity === 'active' ? 'active' : 'idle';
   }
 
@@ -82,9 +86,35 @@ export function resolveTeamStatus(
     return leadActivity === 'active' ? 'active' : 'idle';
   }
 
-  return 'offline';
+  return aliveKnown ? 'offline' : 'unknown';
+}
+
+/**
+ * A Host team list carries no launch summary. The failed launch the renderer already holds says
+ * the same: how many members did not start.
+ */
+export function withHostLaunchFailure<T extends TeamSummary | null | undefined>(
+  team: T,
+  progress: TeamProvisioningProgress | null
+): T {
+  if (!team || progress?.state !== 'failed' || !isHostTeamRunId(progress.runId)) return team;
+  const members = progress.launchDiagnostics ?? [];
+  const missingMembers = members.flatMap((item) =>
+    item.code !== 'bootstrap_confirmed' && item.memberName ? [item.memberName] : []
+  );
+  return {
+    ...team,
+    partialLaunchFailure: true,
+    missingMembers,
+    expectedMemberCount: members.length,
+  };
 }
 
 export function isTeamListStatusRunning(status: TeamStatus): boolean {
-  return status !== 'offline' && status !== 'partial_failure' && status !== 'partial_pending';
+  return (
+    status !== 'unknown' &&
+    status !== 'offline' &&
+    status !== 'partial_failure' &&
+    status !== 'partial_pending'
+  );
 }

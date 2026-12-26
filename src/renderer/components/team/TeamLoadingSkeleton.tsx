@@ -25,10 +25,9 @@ import {
   getTeamLoadingMemberSkeletonCount,
   teamLoadingMemberSkeletonAccents,
 } from './teamLoadingMemberSkeleton';
-import { TeamProvisioningBanner } from './TeamProvisioningBanner';
 
 import type { TeamMessagesPanelMode } from '@renderer/types/teamMessagesPanelMode';
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 const TEAM_LOADING_KANBAN_COLUMNS = [
   {
@@ -221,6 +220,8 @@ type TeamContentLoadingSkeletonProps = Readonly<{
   showOfflineBanner?: boolean;
   contentRef?: Ref<HTMLDivElement>;
   provisioningBannerRef?: Ref<HTMLDivElement>;
+  /** The launch progress of the team, shown before its data is readable. */
+  provisioningBanner?: ReactNode;
 }>;
 
 const TeamContentLoadingSkeleton = ({
@@ -231,6 +232,7 @@ const TeamContentLoadingSkeleton = ({
   showOfflineBanner = false,
   contentRef,
   provisioningBannerRef,
+  provisioningBanner,
 }: TeamContentLoadingSkeletonProps): React.JSX.Element => {
   const { t } = useAppTranslation('team');
   const memberAccents = teamLoadingMemberSkeletonAccents(memberCount);
@@ -277,9 +279,7 @@ const TeamContentLoadingSkeleton = ({
 
       {showOfflineBanner ? <TeamLoadingOfflineBannerSkeleton /> : null}
 
-      <div ref={provisioningBannerRef}>
-        <TeamProvisioningBanner teamName={teamName} />
-      </div>
+      <div ref={provisioningBannerRef}>{provisioningBanner}</div>
 
       <section className="min-w-0 [&:not(:last-child)]:mb-[10px]">
         <TeamLoadingSectionHeader
@@ -416,6 +416,8 @@ export type TeamLoadingSkeletonProps = Readonly<{
   isLight: boolean;
   contentRef?: Ref<HTMLDivElement>;
   provisioningBannerRef?: Ref<HTMLDivElement>;
+  /** The launch progress of the team, shown before its data is readable. */
+  provisioningBanner?: ReactNode;
 }>;
 
 export const TeamLoadingSkeleton = ({
@@ -428,6 +430,7 @@ export const TeamLoadingSkeleton = ({
   isLight,
   contentRef,
   provisioningBannerRef,
+  provisioningBanner,
 }: TeamLoadingSkeletonProps): React.JSX.Element => {
   const memberCount = useStore((state) =>
     getTeamLoadingMemberSkeletonCount(state.teamByName[teamName])
@@ -455,6 +458,7 @@ export const TeamLoadingSkeleton = ({
           showOfflineBanner={showOfflineBanner}
           contentRef={contentRef}
           provisioningBannerRef={provisioningBannerRef}
+          provisioningBanner={provisioningBanner}
         />
       </div>
     </div>

@@ -83,6 +83,7 @@
         "action": "క్యూలోని సందేశాలను తొలగించు",
         "alreadyDelivered": "ఏదీ తొలగించబడలేదు: ఆ సందేశాలు ఇప్పటికే \"{{member}}\"కి అందించబడ్డాయి.",
         "cancelLabel": "రద్దు",
+        "changed": "సందేశాలను తొలగించే ముందే క్యూ మారింది. దీన్ని మూసి క్యూను చూసి మళ్లీ ప్రయత్నించండి.",
         "confirmLabel": "తొలగించు",
         "count": "క్యూలో {{count}}",
         "count_few": "క్యూలో {{count}}",
@@ -99,6 +100,7 @@
         "okLabel": "సరే",
         "remaining": "{{discarded}} తొలగించబడ్డాయి. ఇంకా క్యూలో: {{remaining}}.",
         "resultTitle": "క్యూలోని సందేశాలు",
+        "taskNote": "క్యూలో వేచి ఉన్న టాస్క్ కేటాయింపు నోటిఫికేషన్లు కూడా తొలగించబడతాయి; టాస్క్‌లు బోర్డులోనే ఉంటాయి.",
         "title": "క్యూలోని సందేశాలను తొలగించు",
         "tooltip": "ఈ సభ్యుని క్యూలోని సందేశాలను తొలగించు"
       }
@@ -124,7 +126,8 @@
       "finishSetup": "టీమ్ సెటప్‌ను పూర్తి చేయండి",
       "creating": "సృష్టిస్తోంది...",
       "openExisting": "ప్రస్తుత టీమ్‌ను తెరువు",
-      "skipPreflightAndCreate": "ప్రీఫ్లైట్ దాటవేసి సృష్టించు"
+      "skipPreflightAndCreate": "ప్రీఫ్లైట్ దాటవేసి సృష్టించు",
+      "queued": "సెటప్‌ను తనిఖీ చేస్తోంది, తర్వాత సృష్టిస్తుంది..."
     },
     "conflict": {
       "description": "ఒకే డైరెక్టరీలో రెండు టీమ్‌లను రన్ చేయడం ప్రమాదకరం - అవి ఒకే ఫైల్‌లను సవరించడంలో విభేదించవచ్చు. ఐసొలేషన్ కోసం వేరే డైరెక్టరీ లేదా git worktree ఉపయోగించడాన్ని పరిగణించండి.",
@@ -139,7 +142,8 @@
       "nameExists": "టీమ్ పేరు ఇప్పటికే ఉంది",
       "nameLaunching": "ఈ పేరుతో ఉన్న టీమ్ ప్రస్తుతం లాంచ్ అవుతోంది",
       "createConfigFailed": "టీమ్ కాన్ఫిగ్‌ను సృష్టించడం విఫలమైంది",
-      "loadProjectsFailed": "ప్రాజెక్ట్‌లను లోడ్ చేయడం విఫలమైంది"
+      "loadProjectsFailed": "ప్రాజెక్ట్‌లను లోడ్ చేయడం విఫలమైంది",
+      "contextChanged": "టీమ్ సృష్టించబడుతున్నప్పుడు మీరు వర్క్‌స్పేస్ మార్చారు. వెనక్కి వెళ్లి, మళ్లీ ప్రయత్నించే ముందు టీమ్ జాబితాను తనిఖీ చేయండి."
     },
     "fields": {
       "color": "రంగు (ఐచ్ఛికం)",
@@ -187,6 +191,8 @@
     "prepare": {
       "unsupportedPreload": "ప్రస్తుత ప్రీలోడ్ వెర్షన్ team:prepareProvisioning కు మద్దతు ఇవ్వదు. dev యాప్‌ను పునఃప్రారంభించండి.",
       "selectWorkingDirectory": "లాంచ్ ఎన్విరాన్‌మెంట్‌ను ధృవీకరించడానికి వర్కింగ్ డైరెక్టరీని ఎంచుకోండి.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "ఎంచుకున్న కొన్ని ప్రొవైడర్లకు శ్రద్ధ అవసరం.",
       "readyWithNotes": "ఎంచుకున్న అన్ని ప్రొవైడర్లు సిద్ధం, గమనికలతో.",
       "ready": "ఎంచుకున్న అన్ని ప్రొవైడర్లు సిద్ధం.",
@@ -234,17 +240,24 @@
     "defaultWorkflows": {
       "reviewer": "Projede tamamlanan her gorevi incele. Kod degisikliklerini oku, dogruluk, stil ve olasi sorunlari kontrol et. Gorevi onayla veya net geri bildirimle degisiklik iste."
     },
-    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat."
+    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat.",
+    "partial": {
+      "title": "టీమ్ సేవ్ అయింది",
+      "message": "టీమ్ సేవ్ అయింది, కానీ అది ప్రారంభమైందని నిర్ధారణ కాలేదు. స్థితిని చూడటానికి టీమ్‌ను తెరిచి, అవసరమైతే ప్రారంభించండి.",
+      "open": "టీమ్‌ను తెరవండి"
+    }
   },
   "editTeam": {
     "actions": {
       "cancel": "రద్దు చేయి",
-      "save": "సేవ్ చేయి"
+      "save": "సేవ్ చేయి",
+      "savingProgress": "సేవ్ చేస్తోంది {{current}}/{{total}}..."
     },
     "addMemberLockReason": "టీమ్ లైవ్‌లో ఉన్నప్పుడు కొత్త టీమ్‌మేట్‌లను జోడించడానికి ప్రత్యేక Add member డైలాగ్‌ను ఉపయోగించండి.",
     "description": "టీమ్ పేరు, వివరణ మరియు రంగును మార్చండి",
     "errors": {
       "changesSavedRefreshFailed": "టీమ్ మార్పులు సేవ్ చేయబడ్డాయి, కానీ తాజా వీక్షణను రిఫ్రెష్ చేయడం విఫలమైంది: {{message}}",
+      "liveRelaunchRequired": "{{names}} మార్చడానికి మొత్తం జట్టును మళ్లీ ప్రారంభించాలి. జట్టును ఆపి మళ్లీ సేవ్ చేయండి.",
       "liveRenameBlocked": "టీమ్ లైవ్‌లో ఉన్నప్పుడు ప్రస్తుత టీమ్‌మేట్‌ల పేరును మార్చలేరు. పేరు మార్చబడింది: {{names}}",
       "memberNameEmpty": "సభ్యుని పేరు ఖాళీగా ఉండకూడదు",
       "memberNameInvalid": "సభ్యుని పేరు తప్పనిసరిగా ఆల్ఫాన్యూమరిక్‌తో ప్రారంభం కావాలి, [a-zA-Z0-9._-] మాత్రమే ఉపయోగించండి, గరిష్టం 128 అక్షరాలు",
@@ -264,12 +277,38 @@
       "unsupportedMixedPrimaryMutation": "మిశ్రమ OpenCode టీమ్‌లలో ప్రైమరీ-యాజమాన్య టీమ్‌మేట్‌లకు లైవ్ సవరణలు ఇంకా మద్దతు లేదు. టీమ్‌ను ఆపండి, రోస్టర్‌ను సవరించండి, ఆపై మళ్లీ లాంచ్ చేయండి. ప్రభావితమైనవి: {{names}}",
       "refusedProjectCopy": "ఇది ఒక బృందం యొక్క ప్రాజెక్ట్ కాపీ. దాని సెట్టింగ్‌లను బృందంలోనే మార్చండి.",
       "refusedProjectUnreconciled": "ఈ బృందం యొక్క ఒక ప్రాజెక్ట్ ఇంకా సిద్ధమవుతోంది, లేదా దాని చివరి ప్రారంభం మధ్యలో ఆగిపోయింది. ఆ ప్రాజెక్ట్‌లో బృందాన్ని మళ్లీ ప్రారంభించి, ఆపై సవరించండి.",
-      "refusedTeamUnreadable": "ఈ బృందం సేవ్ చేసిన సెట్టింగ్‌లను చదవలేకపోయాము, కాబట్టి ఏదీ మార్చబడలేదు."
+      "refusedTeamUnreadable": "ఈ బృందం సేవ్ చేసిన సెట్టింగ్‌లను చదవలేకపోయాము, కాబట్టి ఏదీ మార్చబడలేదు.",
+      "savedSettingsUnavailable": "ఈ టీమ్ సేవ్ చేసిన సెట్టింగ్‌లను లోడ్ చేయలేకపోయాం. ఈ విండోను మూసి మళ్లీ తెరవండి."
     },
     "fields": {
       "colorOptional": "రంగు (ఐచ్ఛికం)",
       "description": "వివరణ",
       "name": "పేరు"
+    },
+    "leadRestartWarning": "సేవ్ చేస్తే కొత్త మోడల్ లేదా effort ను వర్తింపజేయడానికి లీడ్ మళ్లీ ప్రారంభమవుతుంది. సభ్యుల ప్రాసెస్‌లు నడుస్తూనే ఉంటాయి. లీడ్ సిద్ధమయ్యే ముందు యాప్ మూసుకుపోతే మునుపటి సెట్టింగ్‌లే ఉంటాయి.",
+    "leadTeamRelaunchWarning": "లీడ్ యొక్క కొత్త మోడల్ లేదా effort ను వర్తింపజేయడానికి, సేవ్ చేస్తే మొత్తం బృందం ఆగి మళ్లీ ప్రారంభమవుతుంది. ప్రతి ఏజెంట్ కొత్త సంభాషణను ప్రారంభిస్తుంది. బోర్డులోని పనులు, సందేశాలు అలాగే ఉంటాయి.",
+    "memberTeamRelaunchWarning": "ఈ సభ్యుడి కొత్త సెట్టింగ్‌లను వర్తింపజేయడానికి, సేవ్ చేస్తే మొత్తం బృందం ఆగి మళ్లీ ప్రారంభమవుతుంది. ప్రతి ఏజెంట్ కొత్త సంభాషణను ప్రారంభిస్తుంది. బోర్డులోని పనులు, సందేశాలు అలాగే ఉంటాయి.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "లీడ్ ప్రస్తుతం పని చేస్తోంది. ఖాళీ అయినప్పుడు మళ్లీ ప్రయత్నించండి.",
+      "leadRestartRolledBack": "లీడ్ కొత్త సెట్టింగ్‌లతో ప్రారంభం కాలేదు, కాబట్టి మునుపటి సెట్టింగ్‌లు ఉంచబడ్డాయి. లీడ్ ఆగి ఉంటే మళ్లీ ప్రారంభించండి.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "stopRequired": "టీమ్ నడుస్తున్నప్పుడు ఈ మార్పును స్వీకరించదు. టీమ్‌ను ఆపి, మార్పు చేసి, మళ్లీ ప్రారంభించండి.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
     },
     "memberRestartWarning": "సేవ్ చేయడం రోల్, వర్క్‌ఫ్లో, worktree ఐసొలేషన్, ప్రొవైడర్, మోడల్, ఎఫర్ట్ లేదా MCP యాక్సెస్ మార్పులను వర్తింపజేయడానికి ఈ టీమ్‌మేట్‌ను పునఃప్రారంభిస్తుంది.",
     "displayedRuntimeHint": "సభ్యుడి కార్డ్‌లో: {{runtime}}. సేవ్ చేసిన సెట్టింగ్‌లు భిన్నంగా ఉన్నాయి.",
@@ -358,7 +397,11 @@
     },
     "addMembers": {
       "title": "సభ్యులను జోడించు",
-      "description": "{{teamName}} కు కొత్త సభ్యులను జోడించండి"
+      "description": "{{teamName}} కు కొత్త సభ్యులను జోడించండి",
+      "errorEmpty": "కనీసం ఒక సభ్యుడిని జోడించండి",
+      "submitOne": "సభ్యుడిని జోడించు",
+      "submitMany": "{{count}} సభ్యులను జోడించండి",
+      "progress": "జోడిస్తోంది {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "member-name",
@@ -386,7 +429,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "లోడ్ అవుతున్నప్పుడు బృందం డేటా మారింది. మళ్లీ ప్రయత్నించండి."
     }
   },
   "detail": {
@@ -433,6 +477,12 @@
     "stopUnknown": {
       "title": "ఆపివేతను నిర్ధారించడం సాధ్యం కాలేదు",
       "message": "రన్‌టైమ్ నుంచి ప్రతిస్పందన అందలేదు. మళ్లీ ప్రయత్నించే ముందు టీమ్ స్థితిని రిఫ్రెష్ చేయండి."
+    },
+    "hostUnavailable": {
+      "title": "బృందాల నేపథ్య సేవ ఆగిపోయింది",
+      "message": "దాన్ని తిరిగి తీసుకురావడానికి “మళ్లీ ప్రారంభించు” నొక్కండి. బృందాలు వాటంతట అవే కొనసాగవు: మళ్లీ ప్రారంభించిన తర్వాత వాటిని మళ్లీ ప్రారంభించండి. ముందుగా ప్రారంభించిన ఏజెంట్లు ఇంకా తమ పనిని ముగిస్తూ ఉండవచ్చు.",
+      "restart": "మళ్లీ ప్రారంభించు",
+      "restartFailed": "నేపథ్య సేవను మళ్లీ ప్రారంభించలేకపోయాం. మళ్లీ ప్రయత్నించండి లేదా యాప్‌ను మళ్లీ ప్రారంభించండి."
     },
     "invalidTab": "చెల్లని టీమ్ ట్యాబ్",
     "kanbanSafeData": "kanban ను పూర్తిగా లోడ్ చేయడం విఫలమైంది. సురక్షిత డేటాను చూపిస్తోంది.",
@@ -737,7 +787,8 @@
         "medium": "మధ్యస్థ విశ్వాసం",
         "low": "తక్కువ విశ్వాసం",
         "bestEffort": "ఉత్తమ ప్రయత్నం"
-      }
+      },
+      "changesMayBeIncomplete": "మార్పులు అసంపూర్ణంగా ఉండవచ్చు"
     },
     "shortcuts": {
       "title": "కీబోర్డ్ షార్ట్‌కట్‌లు",
@@ -903,6 +954,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "{{provider}}ను చూడటం వల్ల Agent Teams AI నిధుల మద్దతు తొలగిపోదు. ప్రొవైడర్ మార్పును నిర్ధారించండి.",
+    "getTokOrdinaryActivate": "{{provider}}ను ఉపయోగించండి",
     "codexCatalogFallbackMessage": "ప్రత్యామ్నాయ మోడల్ జాబితా చూపబడుతోంది. మీ ఖాతాకు ప్రత్యేకమైనవి మరియు కొత్తగా విడుదలైన మోడల్‌లు ఇందులో లేకపోవచ్చు.",
     "codexCatalogFallbackTitle": "ప్రత్యక్ష Codex మోడల్‌లు అందుబాటులో లేవు",
     "badges": {
@@ -1004,6 +1057,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode కాన్ఫిగ్",
       "builtinFree": "ఉచిత అంతర్నిర్మిత",
@@ -1031,7 +1085,11 @@
     "multimodelOff": "Multimodel ఆఫ్",
     "unavailableInRuntime": "ప్రస్తుత రన్‌టైమ్‌లో అందుబాటులో లేదు",
     "defaultWithResolved": "డిఫాల్ట్ - {{model}}",
-    "explicitChoice": "స్పష్టమైన ఎంపిక - {{model}}"
+    "explicitChoice": "స్పష్టమైన ఎంపిక - {{model}}",
+    "getTokFundingCheckRequired": "మోడల్‌ను ఎంచుకునే ముందు పాల్గొనేవారి ఫండింగ్‌ను తనిఖీ చేయాలి. రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
+    "getTokFundingChangeBlocked": "ఈ పాల్గొనేవారిని మార్చే ముందు Agent Teams AI సబ్‌స్క్రిప్షన్ ఫండింగ్‌ను తనిఖీ చేయాలి. రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
+    "getTokNameRequired": "మోడల్‌ను ఎంచుకునే ముందు బృందానికి మరియు పాల్గొనేవారికి పేరు పెట్టండి.",
+    "getTokRecoveryNeeded": "Agent Teams AI సబ్‌స్క్రిప్షన్ మోడల్ సెటప్‌ను పునరుద్ధరించాలి. ముందుగా పాల్గొనేవారి ఫండింగ్‌ను రిఫ్రెష్ చేయండి."
   },
   "taskDetail": {
     "actions": {
@@ -1455,7 +1513,9 @@
       "relaunching": "మళ్లీ లాంచ్ చేస్తోంది...",
       "saveChanges": "మార్పులను సేవ్ చేయి",
       "saving": "సేవ్ చేస్తోంది...",
-      "skipPreflightAndLaunch": "ముందస్తు తనిఖీని దాటవేసి ప్రారంభించండి"
+      "skipPreflightAndLaunch": "ముందస్తు తనిఖీని దాటవేసి ప్రారంభించండి",
+      "queuedLaunch": "సెటప్‌ను తనిఖీ చేస్తోంది, తర్వాత ప్రారంభిస్తుంది...",
+      "queuedRelaunch": "సెటప్‌ను తనిఖీ చేస్తోంది, తర్వాత మళ్లీ ప్రారంభిస్తుంది..."
     },
     "workspaceTrust": {
       "description": "బృందం ప్రారంభమైనప్పుడు ప్రాజెక్ట్ కమాండ్‌లు మరియు MCP సర్వర్‌లు అమలు కావచ్చు."
@@ -1515,6 +1575,7 @@
       "labelPlaceholder": "ఉదా., రోజువారీ కోడ్ సమీక్ష, నైట్లీ టెస్ట్‌లు...",
       "maxBudgetUsd": "గరిష్ట బడ్జెట్ (USD)",
       "maxTurns": "గరిష్ట టర్న్‌లు",
+      "executionLimitsNote": "ఈ పరిమితులు స్వతంత్రంగా ఒక్కసారి నడిచే రన్‌లకు మాత్రమే వర్తిస్తాయి. ఇప్పటికే నడుస్తున్న బృందానికి కేటాయించిన పనులకు వర్తించవు.",
       "noLimit": "పరిమితి లేదు",
       "noMatches": "మీ శోధనకు ఏ టీమ్‌లు సరిపోలడం లేదు.",
       "noTeams": "టీమ్‌లు అందుబాటులో లేవు. మొదట ఒక టీమ్‌ను సృష్టించండి.",
@@ -1548,20 +1609,51 @@
       "loadProjectsFailed": "ప్రాజెక్ట్‌లను లోడ్ చేయడం విఫలమైంది",
       "saveScheduleFailed": "షెడ్యూల్‌ను సేవ్ చేయడం విఫలమైంది",
       "relaunchFailed": "టీమ్‌ను మళ్లీ లాంచ్ చేయడం విఫలమైంది",
-      "launchFailed": "టీమ్‌ను లాంచ్ చేయడం విఫలమైంది"
+      "launchFailed": "టీమ్‌ను లాంచ్ చేయడం విఫలమైంది",
+      "launchUnconfirmed": "టీమ్ సేవ్ అయింది, కానీ అది ప్రారంభమైందని నిర్ధారణ కాలేదు. మళ్లీ ప్రారంభించే ముందు టీమ్‌ను తెరిచి స్థితిని తనిఖీ చేయండి.",
+      "savedSettingsUnavailable": "ఈ టీమ్ సేవ్ చేసిన సెట్టింగ్‌లను లోడ్ చేయలేకపోయాం. ఈ విండోను మూసి, ప్రారంభించు‌ను మళ్లీ తెరవండి.",
+      "stoppedTeamUnavailable": "ఈ టీమ్‌ను లోడ్ చేయలేకపోయాం. మళ్లీ ఎంచుకుని చూడండి.",
+      "openTeam": "బృందాన్ని తెరవండి"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode లీడ్‌కు ఎంచుకున్న మోడల్ అవసరం.",
       "openCodeTeammateRequired": "OpenCode లీడ్‌కు కనీసం ఒక OpenCode టీమ్‌మేట్ అవసరం.",
       "selectWorkingDirectory": "వర్కింగ్ డైరెక్టరీని ఎంచుకోండి (cwd)",
+      "workingDirectoryRequired": "టీమ్‌ను ప్రారంభించడానికి ప్రాజెక్ట్ ఫోల్డర్‌ను ఎంచుకోండి.",
       "fixMemberNames": "లాంచ్‌కు ముందు సభ్యుల పేర్లను సరిచేయండి",
-      "memberNamesUnique": "లాంచ్‌కు ముందు సభ్యుల పేర్లు ప్రత్యేకంగా ఉండాలి"
+      "memberNamesUnique": "లాంచ్‌కు ముందు సభ్యుల పేర్లు ప్రత్యేకంగా ఉండాలి",
+      "projectFolderMissing": "ఎంచుకున్న ప్రాజెక్ట్ ఫోల్డర్ ఇక లేదు.",
+      "projectFolderUnavailable": "ప్రాజెక్ట్ ఫోల్డర్ అందుబాటులో లేదు."
     },
     "optionalSettings": {
       "relaunchTitle": "మళ్లీ లాంచ్ సెట్టింగ్‌లు",
       "title": "ఐచ్ఛిక లాంచ్ సెట్టింగ్‌లు",
       "relaunchDescription": "టీమ్‌ను పునఃప్రారంభించడానికి ముందు రోస్టర్ మరియు లీడ్ రన్‌టైమ్‌ను సమీక్షించండి.",
       "description": "లాంచ్ ఫ్లోను ప్రాజెక్ట్ మార్గంపై కేంద్రీకరించి ఉంచండి మరియు మీకు అదనపు నియంత్రణ కావలసినప్పుడు మాత్రమే దీన్ని విస్తరించండి."
+    },
+    "hostResume": {
+      "waiting": "ఒక సభ్యుడు ఇంకా ఆగుతున్నారు. ఇప్పుడే ప్రారంభించండి, ఆగిన వెంటనే బృందం కొనసాగుతుంది.",
+      "stuck": "ఆపడం పూర్తి కాలేదు. మళ్లీ ఆపడానికి ప్రయత్నించండి, లేదా కొత్తగా ప్రారంభించండి.",
+      "unavailable": "బృందం మునుపటి సంభాషణ లేదు. బృందం కొత్తగా ప్రారంభమవుతుంది.",
+      "edited": "మీరు సెట్టింగ్‌లను మార్చారు, కాబట్టి బృందం మునుపటి సంభాషణ లేకుండా కొత్తగా ప్రారంభమవుతుంది.",
+      "membersFailed": "కొంతమంది బృంద సభ్యులు ప్రారంభం కాలేదు. బృంద ప్రారంభ నిర్ధారణలను చూడండి.",
+      "stillStarting": "బృందం ఇంకా ప్రారంభమవుతోంది. దాని స్థితిని తనిఖీ చేయడానికి మళ్లీ ప్రారంభించండి.",
+      "continuing": "మునుపటి సంభాషణ కొనసాగుతుంది.",
+      "startFresh": "కొత్తగా ప్రారంభించండి",
+      "queued": "ఆగే వరకు వేచి, తర్వాత కొనసాగుతుంది",
+      "retryStop": "ఆపడాన్ని మళ్లీ ప్రయత్నించండి",
+      "waitingEdited": "ఒక సభ్యుడు ఇంకా ఆగుతున్నారు. మీరు సెట్టింగులు మార్చారు, కాబట్టి ఆగిన తర్వాత బృందం మునుపటి సంభాషణ లేకుండా కొత్తగా ప్రారంభమవుతుంది.",
+      "waitingFresh": "ఒక సభ్యుడు ఇంకా ఆగుతున్నారు. ఇప్పుడే ప్రారంభించండి, ఆగిన వెంటనే బృందం కొత్తగా ప్రారంభమవుతుంది.",
+      "queuedFresh": "ఆగే వరకు వేచి, తర్వాత కొత్తగా ప్రారంభం",
+      "queueDropped": "ఏదీ ప్రారంభం కాలేదు: ప్రారంభం సంభాషణను కొనసాగించడం నుండి కొత్తగా ప్రారంభించడంగా మారింది. పై గమనికను చూసి మళ్లీ ప్రారంభించండి.",
+      "changed": "లాంచ్ స్థితి మారినందున ఏదీ ప్రారంభం కాలేదు. పై గమనికను చూసి మళ్లీ లాంచ్ చేయండి.",
+      "inProgress": "లాంచ్ ఇప్పటికే జరుగుతోంది. అది ముగిసే వరకు వేచి ఉండండి లేదా రద్దు చేయండి.",
+      "memberHold": "{{member}} ప్రారంభం కాలేదు: బృందం మరో పనిలో ఉంది. కొద్దిసేపు వేచి ఉండి మళ్లీ ప్రారంభించండి.",
+      "memberConflict": "{{member}} ప్రారంభం కాలేదు: ఈలోగా సేవ్ చేసిన స్థితి మారింది. మళ్లీ ప్రారంభించండి.",
+      "memberRefused": "{{member}} ప్రారంభం కాలేదు: బృంద సేవ పునరుద్ధరణను తిరస్కరించింది. మళ్లీ ప్రారంభించండి.",
+      "memberTimeout": "{{member}} ప్రారంభం కాలేదు: బృంద సేవ సమయానికి స్పందించలేదు. బృందాన్ని తనిఖీ చేయడానికి మళ్లీ ప్రారంభించండి.",
+      "interrupted": "మునుపటి ప్రారంభం మధ్యలో ఆగిపోయింది, బృందం ఇంకా విడుదల కాలేదు. ఏదీ ప్రారంభం కాలేదు. బృందాన్ని ఆపి మళ్లీ ప్రారంభించండి.",
+      "refused": "మునుపటి సంభాషణను పునరుద్ధరించలేకపోయాం. అది లేకుండా బృందాన్ని ప్రారంభించడానికి మళ్లీ ప్రారంభించండి."
     }
   },
   "teamImport": {
@@ -1695,6 +1787,26 @@
       "title": "టీమ్‌ను తొలగించడం విఫలమైంది",
       "fallbackMessage": "ఊహించని లోపం సంభవించింది",
       "confirmLabel": "సరే"
+    },
+    "aggregate": {
+      "title": "అన్నీ లోడ్ కాలేదు",
+      "teamsDescription": "కొన్ని టీమ్‌లు లోడ్ కాలేదు, కాబట్టి జాబితా మరియు సంఖ్యలు అసంపూర్ణంగా ఉండవచ్చు. మళ్లీ ప్రయత్నించడానికి రిఫ్రెష్‌ను క్లిక్ చేయండి.",
+      "tasksDescription": "కొన్ని టాస్క్‌లు లోడ్ కాలేదు, కాబట్టి జాబితా మరియు సంఖ్యలు అసంపూర్ణంగా ఉండవచ్చు. మళ్లీ ప్రయత్నించడానికి రిఫ్రెష్‌ను క్లిక్ చేయండి.",
+      "staleDescription": "రిఫ్రెష్ చేయలేకపోయాం. మీరు చివరగా లోడ్ అయిన డేటాను చూస్తున్నారు, అది పాతది కావచ్చు. మళ్లీ ప్రయత్నించడానికి రిఫ్రెష్‌ను క్లిక్ చేయండి.",
+      "unavailableTeams": "ఈ టీమ్‌లు లోడ్ కాలేదు:",
+      "loadedCount": "{{count}} లోడ్ అయ్యాయి",
+      "loadedTasks": "లోడ్ అయిన టాస్క్‌లు",
+      "unknown": "తెలియదు",
+      "unknownTasks": "టాస్క్‌లు లోడ్ కాలేదు",
+      "emptyTeams": "ఈ వీక్షణకు సరిపోయే లోడ్ అయిన టీమ్ ఏదీ లేదు.",
+      "emptyTasks": "ఈ వీక్షణకు సరిపోయే లోడ్ అయిన టాస్క్ ఏదీ లేదు.",
+      "openTeam": "{{name}} తెరవండి",
+      "refresh": "రిఫ్రెష్ చేయి"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -1962,7 +2074,11 @@
       "removedCount": "తీసివేయబడింది ({{count}})",
       "removedModelLockReason": "తీసివేయబడిన సభ్యులు సాఫ్ట్ డిలీట్ చరిత్ర కోసం ఉంచబడ్డారు. సెట్టింగ్‌లను సవరించడానికి వాటిని పునరుద్ధరించండి.",
       "memberNamesUnique": "సభ్యుల పేర్లు ప్రత్యేకంగా ఉండాలి",
-      "worktreeDescription": "ఎంచుకున్నది: టీమ్ సభ్యులందరికీ ప్రత్యేక worktrees. మిశ్రమం: ఎంచుకున్న టీమ్ సభ్యులకు మాత్రమే. ఎంచుకోనిది: షేర్ చేసిన ప్రాజెక్ట్ వర్క్‌స్పేస్. దీన్ని ఆఫ్ చేసినా ఇప్పటికే ఉన్న worktrees డిస్క్‌లోనే ఉంటాయి."
+      "worktreeDescription": "ఎంచుకున్నది: టీమ్ సభ్యులందరికీ ప్రత్యేక worktrees. మిశ్రమం: ఎంచుకున్న టీమ్ సభ్యులకు మాత్రమే. ఎంచుకోనిది: షేర్ చేసిన ప్రాజెక్ట్ వర్క్‌స్పేస్. దీన్ని ఆఫ్ చేసినా ఇప్పటికే ఉన్న worktrees డిస్క్‌లోనే ఉంటాయి.",
+      "nameTaken": "ఈ పేరును ప్రస్తుత సభ్యుడు ఇప్పటికే ఉపయోగిస్తున్నారు.",
+      "nameReserved": "\"{{name}}\" అనే పేరు రిజర్వ్ చేయబడింది.",
+      "nameDuplicate": "ఈ పేరు జాబితాలో ఒకటి కంటే ఎక్కువసార్లు ఉంది.",
+      "nameRemoved": "సభ్యుడు తొలగించబడ్డారు. తొలగించిన సభ్యుల జాబితా నుండి వారిని పునరుద్ధరించండి."
     },
     "stats": {
       "computing": "గణాంకాలను లెక్కిస్తోంది...",
@@ -1981,7 +2097,11 @@
       "footer_one": "{{count}} సెషన్ · {{computedAgo}} లెక్కించబడింది",
       "footer_few": "{{count}} సెషన్‌లు · {{computedAgo}} లెక్కించబడింది",
       "footer_many": "{{count}} సెషన్‌లు · {{computedAgo}} లెక్కించబడింది",
-      "footer_other": "{{count}} సెషన్‌లు · {{computedAgo}} లెక్కించబడింది"
+      "footer_other": "{{count}} సెషన్‌లు · {{computedAgo}} లెక్కించబడింది",
+      "tokensIn": "ఇన్‌పుట్ టోకెన్లు",
+      "tokensOut": "అవుట్‌పుట్ టోకెన్లు",
+      "cost": "ఖర్చు",
+      "messages": "సందేశాలు"
     },
     "logs": {
       "searching": "లాగ్‌లను శోధిస్తోంది...",
@@ -2150,7 +2270,9 @@
     "status": {
       "active": "క్రియాశీలం",
       "paused": "పాజ్ చేయబడింది",
-      "disabled": "నిలిపివేయబడింది"
+      "disabled": "నిలిపివేయబడింది",
+      "hostUnsupported": "Host షెడ్యూలింగ్ అందుబాటులో లేదు",
+      "saved": "సేవ్ చేయబడింది"
     },
     "runStatus": {
       "pending": "పెండింగ్",
@@ -2186,7 +2308,9 @@
     "removeFilter": "ఫిల్టర్‌ను తీసివేయి",
     "filterBySession": "ఈ సెషన్ ద్వారా ఫిల్టర్ చేయి",
     "openSession": "సెషన్‌ను తెరువు",
-    "title": "సెషన్‌లు"
+    "title": "సెషన్‌లు",
+    "previous": "మునుపటి",
+    "next": "తదుపరి"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2354,6 +2478,17 @@
         "teammatesStillJoining_many": "{{count}} టీమ్‌మేట్‌లు ఇంకా చేరుతున్నారు",
         "teammatesStillJoining_other": "{{count}} టీమ్‌మేట్‌లు ఇంకా చేరుతున్నారు",
         "teammatesConfirmedRatio": "{{count}}/{{total}} టీమ్‌మేట్‌లు ధృవీకరించబడ్డాయి"
+      },
+      "progress": {
+        "starting": "ఏజెంట్ ప్రాసెస్‌లు ప్రారంభమవుతున్నాయి...",
+        "awaitingReadiness": "సభ్యులు సిద్ధమై బృందం సందర్భాన్ని అందుకోవడం కోసం వేచి ఉంది.",
+        "awaitingDecision": "టూల్ అనుమతి లేదా మీ సమాధానం కోసం వేచి ఉంది.",
+        "ready": "బృందం సిద్ధంగా ఉంది.",
+        "failed": "బృందంలోని కొందరు సభ్యులు ప్రారంభం కాలేదు.",
+        "partialFailure": "కొందరు సభ్యులు ప్రారంభం కాలేదు; మిగతావారు ఇంకా ప్రారంభమవుతున్నారు.",
+        "stopped": "బృందం ప్రారంభం ఆపబడింది.",
+        "partialStop": "బృందంలోని కొందరు సభ్యులు ఆపబడ్డారు.",
+        "unobservable": "బృందంలోని కొందరు సభ్యుల స్థితిని గుర్తించలేకపోయాము."
       },
       "ready": {
         "leadOnline": "లీడ్ ఆన్‌లైన్",
@@ -2597,7 +2732,8 @@
     "openInBrowser": "బ్రౌజర్‌లో తెరువు",
     "open": "తెరువు",
     "pid": "PID{{pid}}",
-    "title": "CLI ప్రాసెస్‌లు"
+    "title": "CLI ప్రాసెస్‌లు",
+    "checkingStop": "ఆపడాన్ని తనిఖీ చేస్తోంది..."
   },
   "taskActivity": {
     "loadingDetails": "కార్యకలాప వివరాలను లోడ్ చేస్తోంది...",
@@ -2683,6 +2819,7 @@
     "actions": {
       "openDashboard": "డాష్‌బోర్డ్ తెరువు",
       "openTeam": "టీమ్‌ను తెరువు",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "రద్దు చేయి"
     },
     "membersJson": {
@@ -3315,10 +3452,107 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "ఈ టీమ్ ఇంకా ఏ ప్రాజెక్ట్‌లోనూ ప్రారంభించబడలేదు. అక్కడ ప్రారంభించడానికి ఒక ప్రాజెక్ట్‌ను ఎంచుకోండి.",
+    "chooseProject": "ప్రాజెక్ట్‌ను ఎంచుకోండి",
     "incomplete": "“{{project}}” ప్రాజెక్ట్‌లో బృందం ప్రారంభం పూర్తి కాలేదు. మళ్లీ ప్రారంభించండి.",
     "unknown": "“{{project}}” ప్రాజెక్ట్‌లో మునుపటి రన్ ఆగినట్లు నిర్ధారణ కాలేదు. మళ్లీ ప్రారంభించే ముందు దాని స్థితిని తనిఖీ చేయండి.",
     "retryLaunch": "మళ్లీ ప్రారంభించండి",
     "recoveryProject": "ఈ బృందాన్ని సవరించే ముందు “{{project}}” ప్రాజెక్ట్‌లో అసంపూర్తి ప్రారంభాన్ని తనిఖీ చేయండి.",
-    "openProject": "ప్రాజెక్ట్‌ను తెరవండి"
+    "openProject": "ప్రాజెక్ట్‌ను తెరవండి",
+    "runningElsewhere": "ఈ బృందం «{{project}}» ప్రాజెక్ట్‌లో నడుస్తోంది."
+  },
+  "queuedSubmit": {
+    "draftChanged": "మీరు ఫారమ్‌ను మార్చారు, కాబట్టి వేచి ఉండటం ఆపేశాం. సిద్ధంగా ఉన్నప్పుడు మళ్లీ క్లిక్ చేయండి.",
+    "timeout": "సెటప్ తనిఖీకి చాలా సమయం పట్టింది, కాబట్టి వేచి ఉండటం ఆపేశాం. మళ్లీ ప్రయత్నించడానికి మళ్లీ క్లిక్ చేయండి."
+  },
+  "hostActivity": {
+    "partial": "చరిత్రలో కొంత భాగం అందుబాటులో లేదు",
+    "changed": "చరిత్ర మారింది. తాజాది చూడటానికి రిఫ్రెష్ చేయండి.",
+    "unavailable": "ఈ కార్యాచరణ ఇకపై అందుబాటులో లేదు."
+  },
+  "autonomousGoal": {
+    "title": "పూర్తయ్యే వరకు కొనసాగించు",
+    "toggle": "లక్ష్యం",
+    "toggleOn": "లక్ష్యం · ఆన్",
+    "description": "ఈ అభ్యర్థన పూర్తయ్యే వరకు, మీ సమాధానం అవసరమయ్యే వరకు లేదా పరిమితిని చేరే వరకు పని కొనసాగించండి.",
+    "limitsInvalid": "1–{{maxHours}} గంటలు మరియు 1–{{maxAttempts}} ఆటోమేటిక్ ప్రయత్నాలు ఎంచుకోండి.",
+    "sharedNote": "పరిమితులు మొత్తం బృందానికి ఉమ్మడిగా ఉంటాయి. యాప్‌ను నడుస్తూ ఉంచండి. టూల్ మరియు ప్రొవైడర్ అనుమతులు ఇప్పటికీ వర్తిస్తాయి.",
+    "fields": {
+      "hours": "గంటలు",
+      "attempts": "ఆటోమేటిక్ ప్రయత్నాలు",
+      "hoursFromNow": "ఇప్పటి నుండి గంటలు",
+      "totalAttempts": "మొత్తం ఆటోమేటిక్ ప్రయత్నాలు"
+    },
+    "state": {
+      "active": "పని కొనసాగుతోంది",
+      "finalizing": "ఫలితాన్ని తనిఖీ చేస్తోంది",
+      "publishing": "ఫలితాన్ని ప్రచురిస్తోంది",
+      "stopped": "కొనసాగింపు ఆపబడింది",
+      "completed": "పూర్తయింది",
+      "timeUp": "సమయ పరిమితి ముగిసింది",
+      "attemptsUsedUp": "ఆటోమేటిక్ ప్రయత్నాలు అయిపోయాయి"
+    },
+    "attempts": "ఆటోమేటిక్ ప్రయత్నాలు: {{used}}/{{limit}}",
+    "until": "{{time}} వరకు",
+    "reason": {
+      "deadlineReached": "సమయ పరిమితి ముగిసింది. కొనసాగించడానికి దాన్ని పొడిగించండి, లేదా ఈ లక్ష్యాన్ని మూసివేయండి.",
+      "attemptLimitReached": "అన్ని ఆటోమేటిక్ ప్రయత్నాలు ఉపయోగించబడ్డాయి. కొనసాగించడానికి పరిమితిని పెంచండి, లేదా ఈ లక్ష్యాన్ని మూసివేయండి.",
+      "stoppedByUser": "మీరు ఆటోమేటిక్ పనిని ఆపారు. మళ్లీ ప్రారంభించండి, లేదా కొత్త లక్ష్యం కోసం దీన్ని మూసివేయండి.",
+      "runtimeStopped": "బృందం ఆపబడింది. మళ్లీ ప్రారంభించడానికి బృందాన్ని మళ్లీ నడపండి, లేదా ఈ లక్ష్యాన్ని మూసివేయండి.",
+      "verificationChanged": "చివరి తనిఖీల సమయంలో పని మారింది. బృందం దాన్ని మళ్లీ తనిఖీ చేస్తోంది.",
+      "verificationWaiting": "ఫలితాన్ని అంగీకరించే ముందు అవసరమైన తనిఖీ కోసం వేచి ఉంది.",
+      "waitingForInputSettlement": "ఫలితాన్ని అంగీకరించే ముందు జరుగుతున్న పని పూర్తయ్యే వరకు వేచి ఉంది.",
+      "other": "కొనసాగించే ముందు బృందానికి శ్రద్ధ అవసరం. వివరాల కోసం బృంద సందేశాలను చూడండి."
+    },
+    "updating": "నవీకరిస్తోంది…",
+    "actions": {
+      "stop": "కొనసాగింపు ఆపు",
+      "resume": "మళ్లీ కొనసాగించు",
+      "close": "మూసివేయి",
+      "extend": "పరిమితులు పెంచు",
+      "applyExtension": "వర్తింపజేయి",
+      "checkOriginal": "అసలు అభ్యర్థనను తనిఖీ చేయి",
+      "refreshStatus": "స్థితిని రిఫ్రెష్ చేయి"
+    },
+    "extendHint": "తర్వాతి గడువు మరియు పెద్ద మొత్తం ప్రయత్న పరిమితిని సెట్ చేయండి. ఉపయోగించిన ప్రయత్నాలు అలాగే ఉంటాయి.",
+    "extendNoChange": "వర్తింపజేయడానికి ప్రస్తుత పరిమితుల కంటే ఎక్కువ గంటలు లేదా ప్రయత్నాలు ఎంచుకోండి.",
+    "errors": {
+      "refreshFailed": "బృంద స్థితిని రిఫ్రెష్ చేయలేకపోయాం. మళ్లీ ప్రయత్నించండి.",
+      "appliedRefreshFailed": "మార్పు వర్తించబడింది, కానీ బృంద స్థితిని రిఫ్రెష్ చేయలేకపోయాం.",
+      "refused": "మార్పును వర్తింపజేయలేకపోయాం. మళ్లీ ప్రయత్నించే ముందు స్థితిని రిఫ్రెష్ చేయండి.",
+      "unconfirmed": "మార్పు నిర్ధారించబడలేదు. మరో మార్పు చేసే ముందు అసలు అభ్యర్థనను తనిఖీ చేయండి.",
+      "closeWaiting": "మూసివేత అసలు అభ్యర్థన పూర్తయ్యే వరకు వేచి ఉంది. బృందం ఆపబడి ఉండి అభ్యర్థన ఇంకా దానికి చేరకపోతే, అది అందేలా బృందాన్ని ప్రారంభించి మళ్లీ తనిఖీ చేయండి."
+    },
+    "restriction": {
+      "restoreOriginal": "డెలివరీని తనిఖీ చేయడానికి మార్చని అసలు లక్ష్యాన్ని పునరుద్ధరించండి.",
+      "chooseMode": "పూర్తయ్యే వరకు కొనసాగించడానికి Do లేదా Delegate ఎంచుకోండి.",
+      "objectiveExists": "ఈ బృందానికి ఇప్పటికే ఒక లక్ష్యం ఉంది. ముందుగా దాన్ని మూసివేయండి, లేదా ఈ ఎంపికను ఆఫ్ చేయండి.",
+      "needsLead": "దీనికి నడుస్తున్న బృందం మరియు దాని లీడ్‌కు నేరుగా సందేశం అవసరం."
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "టీమ్‌ను Host కు తరలించడం అంతరాయం కలిగింది",
+    "retryMessage": "ఈ టీమ్‌ను Host కు తరలించడం పూర్తికాకముందే ఆగిపోయింది. మళ్లీ ప్రయత్నించాలా? టీమ్ ఫైల్‌లు మారకుండా ఉంటాయి.",
+    "retryConfirm": "మళ్లీ ప్రయత్నించు",
+    "retryCancel": "మూసివేయి",
+    "outcomeUnknown": "టీమ్ Host కు తరలించబడిందో లేదో నిర్ధారించలేకపోయాము. ఏదీ లాంచ్ కాలేదు. తనిఖీ చేయడానికి లాంచ్‌ను మళ్లీ తెరవండి.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "ఈ టీమ్‌ను ఇంకా Host కు తరలించలేము: దాని మునుపటి రన్ ఇంకా యాక్టివ్‌గా ఉండవచ్చు, మరో Agent Teams విండో తెరిచి ఉండవచ్చు, లేదా నడుస్తున్న ప్రాసెస్‌లను తనిఖీ చేయలేకపోయాము. టీమ్ పూర్తయ్యే వరకు వేచి ఉండి, ఇతర యాప్ విండోలను మూసివేసి, ఆపై దాన్ని మళ్లీ లాంచ్ చేయండి.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
+    "held": {
+      "unsupported": "ఈ టీమ్ డేటాలో కొంత ఇంకా మద్దతు లేనందున దీన్ని Host కు తరలించలేము. టీమ్ ఫైల్‌లు మారకుండా ఉంటాయి.",
+      "invalid": "ఈ టీమ్ ఫైల్‌లలో కొన్ని పాడైనందున లేదా అసంపూర్ణంగా ఉన్నందున దీన్ని Host కు తరలించలేము. టీమ్ ఫైల్‌లు మారకుండా ఉంటాయి.",
+      "sourceChanged": "Host కు తరలిస్తున్నప్పుడు టీమ్ ఫైల్‌లు మారాయి. మళ్లీ ప్రయత్నించడానికి లాంచ్‌ను మళ్లీ తెరవండి.",
+      "ownerActive": "Host ఇంకా ఈ టీమ్ కోసం మరో ఆపరేషన్‌ను పూర్తి చేస్తోంది. కాసేపు వేచి ఉండి, ఆపై లాంచ్‌ను మళ్లీ తెరవండి.",
+      "commandUnknown": "ఈ టీమ్ మునుపటి తరలింపును Host కనుగొనలేకపోయింది. దాని స్థితిని తనిఖీ చేయడానికి లాంచ్‌ను మళ్లీ తెరవండి.",
+      "sourceUnreadable": "టీమ్ ఫైల్‌లను చదవలేకపోయాము. అవి అందుబాటులో ఉన్నాయని నిర్ధారించుకుని, ఆపై లాంచ్‌ను మళ్లీ తెరవండి.",
+      "paused": "ఈ టీమ్‌ను Host కు తరలించడం పాజ్ చేయబడింది. దాని స్థితిని తనిఖీ చేయడానికి లాంచ్‌ను మళ్లీ తెరవండి.",
+      "unknown": "ఈ టీమ్‌ను Host కు తరలిస్తున్నప్పుడు ఏదో తప్పు జరిగింది. టీమ్ ఫైల్‌లు మారకుండా ఉంటాయి. మళ్లీ ప్రయత్నించడానికి లాంచ్‌ను మళ్లీ తెరవండి."
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

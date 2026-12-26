@@ -114,7 +114,7 @@ export const UnselectedTeamProvider = ({
         </SelectTrigger>
         <SelectContent>
           {onInspectGetTok && !anthropicOnly && multimodelEnabled && (
-            <SelectItem value="gettok">GetTok</SelectItem>
+            <SelectItem value="gettok">Agent Teams AI</SelectItem>
           )}
           <SelectItem value="anthropic">Claude</SelectItem>
           {!anthropicOnly && multimodelEnabled ? (

@@ -32,9 +32,7 @@ const NON_RUNNING_OPTIONS = new Set([
 
 function isInformationalGateOption(arg: string): boolean {
   const option = arg.split('=', 1)[0];
-  return (
-    NON_RUNNING_OPTIONS.has(option) || /^-V+$/.test(option) || arg === '--help-config'
-  );
+  return NON_RUNNING_OPTIONS.has(option) || /^-V+$/.test(option) || arg === '--help-config';
 }
 
 /** Consume only workspace selection, never a change of project directory. */
@@ -163,7 +161,9 @@ export function classifyGateCommand(tokens: readonly string[]): GateLabel | null
           args.shift();
         }
       } else if (
-        !/^--(?:config|root|dir|project|mode|environment|reporter|testNamePattern)=.+$/.test(command) &&
+        !/^--(?:config|root|dir|project|mode|environment|reporter|testNamePattern)=.+$/.test(
+          command
+        ) &&
         !/^--silent=(?:true|false|yes|no|passed-only)$/.test(command) &&
         !/^--coverage(?:\.enabled)?=(?:true|false)$/.test(command) &&
         !['--run', '--watch', '--no-watch', '--passWithNoTests'].includes(command)

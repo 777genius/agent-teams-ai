@@ -123,7 +123,8 @@ function readSnapshotRequest(query: unknown): TokenUsageSnapshotRequest | undefi
   const record =
     query !== null && typeof query === 'object' ? (query as Record<string, unknown>) : {};
   const request: TokenUsageSnapshotRequest = {};
-  request.sourceFilter = validateTokenUsageSourceFilter(record.sourceFilter);
+  const sourceFilter = validateTokenUsageSourceFilter(record.sourceFilter);
+  if (sourceFilter !== undefined && sourceFilter !== 'all') request.sourceFilter = sourceFilter;
   if (record.teamIds !== undefined) {
     const teamIds = Array.isArray(record.teamIds) ? record.teamIds : [record.teamIds];
     validateTeamIds(teamIds);
