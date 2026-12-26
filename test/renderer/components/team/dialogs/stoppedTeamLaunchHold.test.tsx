@@ -53,6 +53,8 @@ vi.mock('@renderer/store', () => ({
       selectedTeamError: null,
       fetchTeams: vi.fn(),
       openTeamTab: vi.fn(),
+      getAllPaneTabs: () => [],
+      closeTab: vi.fn(),
     }),
   },
 }));
