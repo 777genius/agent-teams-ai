@@ -12,7 +12,11 @@ import type {
 import type { WriteStallWatch } from './writeStall.js';
 import type { Writable } from 'node:stream';
 
-/** One in-flight write; bounded priority/data budgets never await a producer. */
+interface ResponseTicket {
+  wake: () => void;
+}
+
+/** One in-flight write; control/data budgets never await a producer; only completed responses wait FIFO for space. */
 export class HostOutput {
   private priority: { frame: Buffer; control: boolean }[] = [];
   private data: Buffer[] = [];
@@ -22,7 +26,7 @@ export class HostOutput {
   private writing = false;
   private stopped = false;
   private stall: WriteStallWatch | undefined;
-  private capacityWaiters: (() => void)[] = [];
+  private responseQueue: ResponseTicket[] = [];
 
   constructor(
     private readonly output: Writable,
@@ -55,7 +59,8 @@ export class HostOutput {
    * Response admission. A completed handler result waits for queue space instead of failing the
    * Host: a slow reader is still fail-closed by the write-stall watchdog, but a brief reader delay
    * must not turn several finite replies into `priority_overflow`. A reply that can never be
-   * encoded still fails closed immediately.
+   * encoded still fails closed immediately. Known limit: many in-flight large replies can hold work-lane
+   * slots while the reader is slow; callers then see a deadline refusal (fail-closed), not a Host close.
    */
   async sendResponse(message: RpcResponse, maxFrameBytes = this.limits.maxFrameBytes): Promise<boolean> {
     const frame = this.encode(message, maxFrameBytes);
@@ -63,12 +68,23 @@ export class HostOutput {
       this.failPriority(frame);
       return false;
     }
-    while (
-      !this.stopped &&
-      (this.priority.length >= this.limits.maxPriorityMessages ||
-        this.priorityBytes + frame.length > this.limits.maxPriorityBytes)
-    )
-      await new Promise<void>((resolve) => this.capacityWaiters.push(resolve));
+    const fits = (): boolean =>
+      this.priority.length < this.limits.maxPriorityMessages &&
+      this.priorityBytes + frame.length <= this.limits.maxPriorityBytes;
+    if (!this.stopped && (this.responseQueue.length > 0 || !fits())) {
+      // Strict FIFO: only the queue head is admitted, so a large reply is never starved by small ones.
+      const ticket: ResponseTicket = { wake: () => undefined };
+      this.responseQueue.push(ticket);
+      while (!this.stopped && (this.responseQueue[0] !== ticket || !fits()))
+        await new Promise<void>((resolve) => { ticket.wake = resolve; });
+      this.responseQueue = this.responseQueue.filter((entry) => entry !== ticket);
+      if (this.stopped) return false;
+      this.priority.push({ frame, control: true });
+      this.priorityBytes += frame.length;
+      this.pump();
+      this.responseQueue[0]?.wake();
+      return true;
+    }
     if (this.stopped) return false;
     this.priority.push({ frame, control: true });
     this.priorityBytes += frame.length;
@@ -128,13 +144,7 @@ export class HostOutput {
     this.priority = [];
     this.data = [];
     this.priorityBytes = this.dataBytes = this.dropped = 0;
-    this.wakeCapacityWaiters();
-  }
-
-  private wakeCapacityWaiters(): void {
-    const waiters = this.capacityWaiters;
-    this.capacityWaiters = [];
-    for (const wake of waiters) wake();
+    for (const ticket of this.responseQueue) ticket.wake();
   }
 
   private encode(
@@ -169,7 +179,7 @@ export class HostOutput {
     let frame: Buffer | undefined = this.priority.splice(control < 0 ? 0 : control, 1)[0]?.frame;
     if (frame) {
       this.priorityBytes -= frame.length;
-      this.wakeCapacityWaiters();
+      this.responseQueue[0]?.wake();
     } else if (this.dropped > 0) {
       frame = this.encode({
         jsonrpc: '2.0',
