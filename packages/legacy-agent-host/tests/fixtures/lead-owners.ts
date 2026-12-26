@@ -53,6 +53,7 @@ export function leadOwners(t: TestContext, leadId = 'lead-id') {
     lead,
     entries: () => [...owners!.entries.values()],
     runtime: () => owners!.runtime,
+    coordinator: () => owners as unknown as RuntimeTeamCoordinator,
     launch: () => owners!.launches.get(lead().profile.teamId)!,
     /** What this running team does with an edit, exactly as a per-project definition asks it. */
     admission: (payload: unknown) => owners!.operations.liveRosterAdmission(lead().binding.teamId, 'TEST-admission', payload, 100000),

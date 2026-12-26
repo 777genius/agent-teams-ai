@@ -600,7 +600,7 @@ export function liveRosterAdmission(
     });
     const membership = team.owner.nativeRoster.liveMembership();
     if (original.memberSettingsRelaunch?.targetKind === 'lead') {
-      membership.assertAdmissible(options.profile.principalId);
+      // The lead's own preview checks rights and unsettled membership; undelivered messages do not stop it.
       if (team.owner.nativeRoster.pendingLeadRuntime()) return 'hold';
       const live = selectedLiveLead(options, team, () => undefined);
       const admitted = live ? admitLeadSettingsRestart(options, team, live, original, Date.now() + input.remainingMs) : 'stop-required';

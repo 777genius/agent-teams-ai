@@ -119,7 +119,7 @@ export function createTeamDeliveryAuthority(options: {
   ): boolean {
     return options.store.fenced(() => {
       // A refusal here is final for a queued input, so a pause of its member must hold it instead.
-      if (action === 'dispatch' && memberPaused(raw.binding)) throw new RuntimeOwnerError('hold');
+      if (action === 'dispatch' && (memberPaused(raw.binding) || leadRestarting(raw.binding))) throw new RuntimeOwnerError('hold');
       try {
         if (
           (action === 'control' || action === 'read') &&
