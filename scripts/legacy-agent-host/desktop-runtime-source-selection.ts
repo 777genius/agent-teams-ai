@@ -706,7 +706,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
           assert.deepEqual(await sourceIndex(root), selectedB.index); assert.deepEqual(await support(selectedB.selected), beforeRepair);
           assert.equal(await fileDigest(selectedB.selected.candidate.nativeCli!.executable.path), digestB);
           assert.deepEqual((await managementRows(root)).find(row => row.commandId === selectedB.command!.commandId), selectedB.command);
-          assert.deepEqual(await memberBirth(selectedA.selected), teamA.native);
+          assert.deepEqual({ ...(await memberBirth(selectedA.selected)), state: 0 }, { ...teamA.native, state: 0 }); // scheduler state (R/S) is not identity
           phase.repair = { verified: true, newInstance: false, samePublication: true, support: beforeRepair, completed };
         }
         await showTeam(teamA.key);
@@ -723,7 +723,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(rows(continued.inputs)[0], aInputs[0]);
         assert.ok(text(record(rows(continued.inputs)[1]!.intent).content).includes(marker));
         assert.equal(originalLinuxProcessPresent(teamA.native), true);
-        assert.deepEqual(await memberBirth(selectedA.selected), teamA.native);
+        assert.deepEqual({ ...(await memberBirth(selectedA.selected)), state: 0 }, { ...teamA.native, state: 0 }); // scheduler state (R/S) is not identity
         assert.equal(model.observations.filter(value => value.marker === marker).length, 1);
         await ui.waitRead(`document.body.innerText.includes(${literal('REPLY_' + marker)})`,
           'same original A native continuation visible', 90_000);
