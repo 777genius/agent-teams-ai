@@ -19,8 +19,7 @@ import {
   type LocalModelReadinessAction,
   type PreparedModelReadinessReference,
 } from './prepareTeamModelReadiness.js';
-import { attachInitialRuntimeModelAdmission } from './PreparedModelReadinessSource.js';
-import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
+import { attachInitialRuntimeModelAdmission, type ReadinessManagement } from './PreparedModelReadinessSource.js';
 import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import { assertRuntimeWorktree } from './runtimeWorktreeCapture.js';
 import { captureRuntimeControlAuthority } from './runtimeControlAuthority.js';
