@@ -381,6 +381,13 @@ test('cold metadata preserves only the exact pending-open UNKNOWN witnessed by o
       { ...session, phase: 'closed', custody: 'released' },
     ])
   );
+  // The next Host may release it with the custody marker of a confirmed Quit: one step, open-refused.
+  const base = { ...session, activitySequence: 4 };
+  const sourceAt = { ...source, nativeQuitUiProof: { ...proof, afterQuit: { ...proof.afterQuit, session: base } } };
+  const released = { ...base, phase: 'closed', custody: 'released', diagnostic: 'open-refused', activitySequence: 5 };
+  assert.doesNotThrow(() => assertColdOpenCodeRuntimeRecords(sourceAt, {}, [released]));
+  for (const other of [{ ...released, activitySequence: 6 }, { ...released, inputs: [{ phase: 'claimed' }] }])
+    assert.throws(() => assertColdOpenCodeRuntimeRecords(sourceAt, {}, [other]));
   for (const changed of [
     { ...proof, scenario: 'active' },
     { ...proof, afterQuit: { ...proof.afterQuit, debtRetained: false } },

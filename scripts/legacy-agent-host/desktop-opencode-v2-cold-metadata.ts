@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileDigest } from './desktop-backend-fixture.ts';
+import { assertColdPendingOpenSession } from './desktop-cold-pending-open.ts';
 import { desktopJsLiteral } from './desktop-ui-controls.ts';
 import { processTable } from './desktop-backend-observations.ts';
 import { assertNativeReviewRuntimeRecords } from './desktop-native-review-runtime.ts';
@@ -238,7 +239,7 @@ export function assertColdOpenCodeRuntimeRecords(source: Row, profile: Row, sess
     const original = row(source.nativeQuitUiProof),
       after = row(original.afterQuit);
     assert.equal(original.status, 'PASS');
-    assert.deepEqual(session, after.session);
+    assertColdPendingOpenSession(session, row(after.session), 'cold read keeps or releases only the original pending open');
     assert.equal(session.sealed, true);
     assert.equal(session.nativeReady, false);
     if (after.runtimeOutcome === 'held-unknown') {
@@ -246,9 +247,10 @@ export function assertColdOpenCodeRuntimeRecords(source: Row, profile: Row, sess
       assert.equal(after.debtRetained, true);
       assert.equal(after.originalGroupAbsentBeforeHarnessCleanup, true);
       assert.equal(after.nativeChildrenAbsent, true);
-      assert.equal(session.phase, 'held');
-      assert.equal(session.custody, 'unknown');
-      assert.equal(session.diagnostic, 'open-unknown');
+      const retainedRecord = row(after.session);
+      assert.equal(retainedRecord.phase, 'held');
+      assert.equal(retainedRecord.custody, 'unknown');
+      assert.equal(retainedRecord.diagnostic, 'open-unknown');
       assert.deepEqual(session.inputs, []);
       assert.deepEqual(session.interactions, []);
       return;
