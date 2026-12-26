@@ -2,6 +2,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import englishCopy from "./locales/en.json";
 import vuetify from "vite-plugin-vuetify";
+import { guidePages } from "./data/guidePages";
 import { generateI18nRoutes, supportedLocales } from "./data/i18n";
 
 declare const process: {
@@ -129,6 +130,7 @@ export default defineNuxtConfig({
       ],
       routes: [
         ...generateI18nRoutes(),
+        ...guidePages.map((page) => page.path),
         "/privacy",
         "/sitemap.xml",
         "/robots.txt",
