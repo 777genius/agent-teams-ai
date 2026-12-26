@@ -649,13 +649,14 @@ stream_max_retries = 0
   for (const item of management) {
     for (const projectPath of item.provider === 'opencode'
       ? [null, ...projects.map(name => join(base.root, name))] : [null]) {
-      // Production writes one OpenCode management profile per account; a second one for the same
-      // account makes every OpenCode member capture ambiguous (held), so projects share it.
-      const shared = item.provider === 'opencode' && projectPath !== null;
-      const profileId = projectPath !== null && projectPath !== item.cwd && !shared
+      const profileId = projectPath !== null && projectPath !== item.cwd
         ? `${item.profileId}:${basename(projectPath)}` : item.profileId;
-      if (projectPath !== item.cwd && !shared)
-        profile.management!.push({ ...item, profileId, cwd: projectPath ?? item.cwd });
+      // A second project profile on the same accountBinding makes every OpenCode member capture
+      // ambiguous (held), so each extra project profile carries its own binding.
+      const accountBinding = profileId === item.profileId
+        ? item.accountBinding : `${item.accountBinding}:${basename(projectPath!)}`;
+      if (projectPath !== item.cwd)
+        profile.management!.push({ ...item, profileId, accountBinding, cwd: projectPath ?? item.cwd });
       descriptor.management.push({
         ...selected,
         runtimeId: item.provider,
