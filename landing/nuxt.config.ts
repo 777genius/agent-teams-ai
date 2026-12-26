@@ -79,10 +79,6 @@ export default defineNuxtConfig({
         { rel: "apple-touch-icon", sizes: "192x192", href: `${baseURL}logo-192.png` },
         { rel: "alternate", type: "text/plain", title: "llms.txt", href: `${baseURL}llms.txt` },
         { rel: "dns-prefetch", href: "https://api.github.com" },
-        { rel: "preconnect", href: "https://fonts.googleapis.com" },
-        { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" },
-        { rel: "preload", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap", as: "style" },
-        { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" }
       ]
     }
   },
@@ -93,7 +89,7 @@ export default defineNuxtConfig({
     "nuxt-icon",
     "@nuxt/eslint"
   ],
-  css: ["~/assets/styles/main.scss"],
+  css: ["@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono", "~/assets/styles/main.scss"],
   components: [
     {
       path: "~/components",
@@ -109,7 +105,12 @@ export default defineNuxtConfig({
     }
   },
   vite: {
-    plugins: [vuetify({ autoImport: true })]
+    plugins: [
+      vuetify({
+        autoImport: true,
+        styles: { configFile: resolve(repoRoot, "landing/assets/styles/vuetify-settings.scss") }
+      })
+    ]
   },
   nitro: {
     compressPublicAssets: true,

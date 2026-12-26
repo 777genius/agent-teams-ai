@@ -1,0 +1,6 @@
+// The landing uses almost no Vuetify helper classes or Material colors. Shipping them
+// added about 300 KB of CSS; the few helpers in use are defined in main.scss.
+@use "vuetify/settings" with (
+  $utilities: false,
+  $color-pack: false
+);

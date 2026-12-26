@@ -651,7 +651,7 @@ function slideNext() {
 .screenshots-lightbox__counter {
   font-size: 14px;
   color: rgba(255, 255, 255, 0.6);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--at-font-mono);
   letter-spacing: 0.05em;
 }
 
