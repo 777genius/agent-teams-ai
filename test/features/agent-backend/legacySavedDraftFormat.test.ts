@@ -212,7 +212,7 @@ describe('actual saved-draft product format', () => {
     }
   );
 
-  it('refuses malformed or foreign backup identity fields without rewriting saved records', async () => {
+  it('imports a configured Team with malformed or foreign backup identity fields without rewriting saved records', async () => {
     const f = await stoppedOpenCodeConfig();
     const variants = [
       ...['', ' ', ' padded', 'padded ', 'bad\0identity', null, false, 1, {}, [], 'x'.repeat(256 * 1024 + 1)]
@@ -222,7 +222,7 @@ describe('actual saved-draft product format', () => {
     for (const config of variants) {
       const bytes = JSON.stringify(config); writeFileSync(f.configPath, bytes);
       expect(isLegacySavedTeamProductRecords(f.teamName, { config, meta: f.meta, roster: f.roster })).toBe(false);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'source-unreadable' });
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceTeamName: f.teamName });
       expect(readFileSync(f.configPath, 'utf8')).toBe(bytes);
     }
   });
@@ -260,7 +260,7 @@ describe('actual saved-draft product format', () => {
     }
   );
 
-  it('refuses malformed, oversized and unknown maintenance product fields', async () => {
+  it('refuses a malformed used setting but imports malformed or unknown maintenance fields', async () => {
     const f = await maintainedOpenCodeConfig('post-launch');
     const variants = [
       ...[null, 1, {}, [], 'bad\0language', 'x'.repeat(256 * 1024 + 1)].map(language => ({ ...f.config, language })),
@@ -272,7 +272,9 @@ describe('actual saved-draft product format', () => {
     for (const config of variants) {
       const bytes = JSON.stringify(config); writeFileSync(f.configPath, bytes);
       expect(isLegacySavedTeamProductRecords(f.teamName, { config, meta: f.meta, roster: f.roster })).toBe(false);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'source-unreadable' });
+      const described = f.source.fenced(() => f.source.describe());
+      if ((config as Record<string, unknown>).language === f.config.language) await expect(described).resolves.toMatchObject({ sourceTeamName: f.teamName });
+      else await expect(described).rejects.toMatchObject({ reason: 'source-unreadable' });
       expect(readFileSync(f.configPath, 'utf8')).toBe(bytes);
     }
   });
@@ -308,7 +310,7 @@ describe('actual saved-draft product format', () => {
     }
   );
 
-  it('refuses active or malformed member flags, malformed color and unknown product keys', async () => {
+  it('imports a configured Team with any member flag, color or unknown key of an earlier version', async () => {
     const f = await stoppedOpenCodeConfig({ stopped: true });
     const variants = [
       ...[true, 'false', 0, null, [], {}].map(isActive => ({ ...f.config,
@@ -320,7 +322,7 @@ describe('actual saved-draft product format', () => {
     for (const config of variants) {
       const bytes = JSON.stringify(config); writeFileSync(f.configPath, bytes);
       expect(isLegacySavedTeamProductRecords(f.teamName, { config, meta: f.meta, roster: f.roster })).toBe(false);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'source-unreadable' });
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceTeamName: f.teamName });
       expect(readFileSync(f.configPath, 'utf8')).toBe(bytes);
     }
   });

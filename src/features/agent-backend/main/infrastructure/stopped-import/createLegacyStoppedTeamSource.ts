@@ -7,14 +7,19 @@ import { parseReviewFlowSettings } from '@features/review-flow';
 import { peekAutoResumeService } from '@main/services/team/AutoResumeService';
 import {
   classifyLegacySavedTeamNativeRecords,
+  hasLegacyConfigMembers,
   isCanonicalLegacySavedDraftLead,
   isLegacySavedTeamConfigName,
   isLegacySavedTeamProductRecords,
+  legacyConfigLeads,
 } from '@main/services/team/LegacySavedTeamNativeIdentity';
 import { findLiveLegacyTeamProcess } from '@main/services/team/provisioning/LegacyTeamLiveProcess';
+import { extractTeammateSpecsFromConfig } from '@main/services/team/provisioning/TeamProvisioningConfigMaterialization';
 import { resolveProjectPathFromConfig } from '@main/services/team/TeamConfigReader';
 import { withTeamLaunchStatePublicationLock } from '@main/services/team/TeamLaunchStateStore';
+import { isCanonicalSettingsLeadMember } from '@shared/utils/leadDetection';
 import { createLogger } from '@shared/utils/logger';
+import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
 import { rosterSettings } from '../../adapters/rosterValues';
 import { captureConfiguredHostTeamDraft } from '../../application/createConfiguredHostTeam';
@@ -117,7 +122,9 @@ const memberSettings = [
 ] as const;
 /** A draft saved without a project keeps cwd as ''; that means "choose at launch", not a roster value. */
 const withoutEmptyCwd = (value: Record<string, unknown>) =>
-  value.cwd === '' ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'cwd')) : value;
+  value.cwd === ''
+    ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'cwd'))
+    : value;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const hold = (
   reason: LegacyStoppedImportReason,
@@ -137,6 +144,31 @@ function pick(source: Record<string, unknown>, keys: readonly string[]) {
     keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]])
   );
 }
+/** Older configurations recorded a member's provider as `provider`; the legacy launch reads both. */
+function withLegacyProvider(member: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...member,
+    providerId: normalizeOptionalTeamProviderId(member.providerId ?? member.provider),
+  };
+}
+/** Names of secrets only: `token`, `OPENAI_API_KEY`, `clientSecret`, never any name with "key" in it. */
+const secretNames = [
+  /(?:^|[_-])(?:token|secret|password|passwd|authorization|credentials?)$/i,
+  /(?:^|[_-])(?:api|access|secret|private)[_-]?key$/i,
+  /(?:Api|Access|Secret|Private)Key$/,
+  /(?:Access|Refresh|Auth|Bearer)Token$/,
+  /(?:Secret|Password|Passwd|Authorization|Credentials?)$/,
+];
+/** The app's own launch proof (`bootstrapProofToken`), recorded for every bootstrapped member. */
+const productProofName = /proof[_-]?token$/i;
+const isSecretName = (key: string): boolean =>
+  secretNames.some((name) => name.test(key)) && !productProofName.test(key);
+/** Counters and flags (`inputTokens: 5`, `hasApiKey: true`) are not secrets; any text may be one. */
+function holdsText(value: unknown): boolean {
+  if (typeof value === 'string') return value.length > 0;
+  if (!value || typeof value !== 'object') return false;
+  return Object.values(value).some(holdsText);
+}
 function privateConfiguration(value: unknown, depth = 0): boolean {
   if (depth > 64) return true;
   if (Array.isArray(value)) return value.some((item) => privateConfiguration(item, depth + 1));
@@ -148,6 +180,7 @@ function privateConfiguration(value: unknown, depth = 0): boolean {
       ) &&
         item !== null &&
         item !== undefined) ||
+      (isSecretName(key) && holdsText(item)) ||
       privateConfiguration(item, depth + 1)
   );
 }
@@ -222,15 +255,23 @@ export function createLegacyStoppedTeamSource(
           value.name !== binding.teamName
             ? { displayName: value.name }
             : {}),
+          // The lead's own runtime is the only one an old configuration records.
+          ...pick(withLegacyProvider(legacyConfigLeads(value)[0]), [
+            'providerId',
+            'providerBackendId',
+            'model',
+            'effort',
+            'fastMode',
+          ]),
         }));
         boundary = 'members-meta-read';
         const roster = readOrFromConfig('members.meta.json', (value) => ({
           version: 1,
-          members: Array.isArray(value.members)
-            ? value.members.map((member) => {
-                const item = row(member);
-                return pick(item, ['name', 'agentType', ...memberSettings]);
-              })
+          // The teammates the legacy launch itself reads from the configuration.
+          members: hasLegacyConfigMembers(value)
+            ? extractTeammateSpecsFromConfig(JSON.stringify(value)).map((member) => ({
+                ...pick({ ...member }, ['name', ...memberSettings]),
+              }))
             : value.members,
         }));
         boundary = 'private-configuration';
@@ -242,16 +283,15 @@ export function createLegacyStoppedTeamSource(
           meta.version !== 1 ||
           roster.version !== 1 ||
           !Array.isArray(roster.members) ||
-          (config !== null && !Array.isArray(config.members))
+          (config !== null && !hasLegacyConfigMembers(config))
         )
           return hold('source-unreadable');
         boundary = 'lead-roster';
         const rosterMembers = roster.members.map(row);
         const members = rosterMembers.filter((member) => member.removedAt === undefined);
         // Actual save-only output has metadata/roster, but no CLI config or native lead.
-        const configMembers = config ? (config.members as unknown[]).map(row) : [];
         const leads = config
-          ? configMembers.filter((member) => member.agentType === 'team-lead')
+          ? legacyConfigLeads(config, rosterMembers).map(withLegacyProvider)
           : [{ name: 'team-lead', ...pick(meta, memberSettings) }];
         if (leads.length !== 1 || typeof leads[0].name !== 'string')
           return hold('source-unreadable');
@@ -290,7 +330,11 @@ export function createLegacyStoppedTeamSource(
           )
         )
           return hold('source-unreadable');
-        const nonLead = members.filter((member) => member.name !== leadName);
+        // The legacy launch never starts another lead record as a teammate.
+        const nonLead = members.filter(
+          (member) =>
+            member.name !== leadName && (config === null || !isCanonicalSettingsLeadMember(member))
+        );
         boundary = 'saved-settings';
         const draft = captureConfiguredHostTeamDraft(binding.contextId, {
           teamName: binding.teamName,
@@ -323,7 +367,11 @@ export function createLegacyStoppedTeamSource(
         });
         if (nativeIdentity === 'unknown') return hold('source-unreadable');
         boundary = 'product-records';
+        // Only a draft is held to the exact saved shape: nothing else shows that it never ran.
+        // A configured Team may carry fields of any earlier version, which the legacy launch
+        // ignores; its live-process check below decides.
         if (
+          config === null &&
           nativeIdentity === 'empty' &&
           !isLegacySavedTeamProductRecords(binding.teamName, { config, meta, roster })
         )
@@ -416,7 +464,10 @@ export function createLegacyStoppedTeamSource(
               name: leadName,
               role: 'lead',
               settings: rosterSettings(
-                normalizeLegacyRuntimeSettings(withoutEmptyCwd(pick(lead, memberSettings)), teamProvider),
+                normalizeLegacyRuntimeSettings(
+                  withoutEmptyCwd(pick(lead, memberSettings)),
+                  teamProvider
+                ),
                 true
               ),
             },

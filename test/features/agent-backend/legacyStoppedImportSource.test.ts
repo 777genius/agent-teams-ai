@@ -1043,16 +1043,160 @@ describe('actual legacy source owners and existing fences', () => {
       expect(snapshot.header.savedSettings.cwd).toBe('/TEST/lead-workspace');
     });
 
-    it('carries createdAt of a configuration without native identity and refuses one without it', async () => {
-      const withTime = configOnly({ cwd: '/TEST/lead-workspace' }, undefined, {
-        leadSessionId: undefined,
-        createdAt: 1_761_000_000_000,
+    it.each([{ createdAt: 1_761_000_000_000 }, {}])(
+      'imports a never launched configuration with the member fields the CLI writes %j',
+      async (time) => {
+        const f = configOnly(
+          { cwd: '/TEST/lead-workspace', subscriptions: [], tmuxPaneId: '', provider: 'anthropic' },
+          undefined,
+          { leadSessionId: undefined, ...time }
+        );
+        const { header } = await exportStoppedTeam(f.source);
+        expect(header.members.map((member) => member.name)).toEqual(['team-lead', 'alice']);
+        expect(header.savedSettings.providerId).toBe('anthropic');
+      }
+    );
+
+    const write = (f: ReturnType<typeof fixture>, config: Record<string, unknown>) =>
+      writeFileSync(join(f.team, 'config.json'), JSON.stringify({ name: f.teamName, ...config }));
+
+    it('reads members as the legacy launch does: old provider field, no removed, user or suffixed ones', async () => {
+      const f = configOnly({});
+      write(f, {
+        members: [
+          { name: 'team-lead', agentType: 'team-lead', provider: 'codex', model: 'TEST-lead-model' },
+          { name: 'alice', provider: 'opencode', model: 'TEST/alice-model' },
+          { name: 'alice-2', provider: 'opencode', model: 'TEST/alice-model' },
+          { name: 'bob', providerId: 'anthropic', provider: 'codex', model: 'TEST-bob-model' },
+          { name: 'carol', provider: 'codex', removedAt: 5 },
+          { name: 'user' },
+        ],
       });
-      await expect(exportStoppedTeam(withTime.source)).resolves.toBeDefined();
-      const withoutTime = configOnly({ cwd: '/TEST/lead-workspace' }, undefined, {
-        leadSessionId: undefined,
+      const { header } = await exportStoppedTeam(f.source);
+      expect(header.savedSettings).toMatchObject({ providerId: 'codex', model: 'TEST-lead-model' });
+      expect(
+        header.members.map(({ name, settings }) => [name, settings.providerId, settings.model])
+      ).toEqual([
+        ['team-lead', 'codex', 'TEST-lead-model'],
+        ['alice', 'opencode', 'TEST/alice-model'],
+        ['bob', 'anthropic', 'TEST-bob-model'],
+      ]);
+      expect(header.removedMembers).toBeUndefined();
+    });
+
+    it('takes the lead from leadAgentId and refuses two lead candidates', async () => {
+      const f = configOnly({});
+      const boss = { name: 'boss', agentType: 'general-purpose', agentId: 'boss@test-source' };
+      write(f, { leadAgentId: boss.agentId, members: [boss, { name: 'alice' }] });
+      const { header } = await exportStoppedTeam(f.source);
+      expect(header.members.map(({ name, role }) => [name, role])).toEqual([
+        ['boss', 'lead'],
+        ['alice', 'member'],
+      ]);
+      write(f, { members: [{ name: 'boss', agentType: 'lead' }, { name: 'team-lead' }] });
+      await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-unreadable' });
+    });
+
+    it('takes the lead from the roster metadata when the configuration names none', async () => {
+      const f = configOnly({});
+      const roster = (...members: Record<string, unknown>[]) =>
+        writeFileSync(join(f.team, 'members.meta.json'), JSON.stringify({ version: 1, members }));
+      const boss = { name: 'boss', agentType: 'team-lead', model: 'TEST-boss-model' };
+      const names = async () =>
+        (await exportStoppedTeam(f.source)).header.members.map(({ name, role }) => [name, role]);
+      write(f, {});
+      roster(boss, { name: 'alice' });
+      await expect(names()).resolves.toEqual([['boss', 'lead'], ['alice', 'member']]);
+      // The configuration's own lead wins, and the other lead record is never started as a member.
+      write(f, { members: [{ name: 'team-lead', agentType: 'team-lead' }] });
+      await expect(names()).resolves.toEqual([['team-lead', 'lead'], ['alice', 'member']]);
+      write(f, {});
+      roster(boss, { name: 'team-lead' });
+      await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-unreadable' });
+    });
+
+    it('refuses secrets under any key name and a live process without native identity', async () => {
+      const f = configOnly({});
+      const members = [{ name: 'team-lead', agentType: 'lead' }];
+      for (const secret of [
+        { OPENAI_API_KEY: 'TEST-DUMMY' },
+        { apiKey: 'TEST-DUMMY' },
+        { providerApiKey: 'TEST-DUMMY' },
+        { api_key: 'TEST-DUMMY' },
+        { refresh_token: 'TEST-DUMMY' },
+        { token: 'TEST-DUMMY' },
+        { github_token: { value: 'TEST-DUMMY' } },
+        { runtime: { clientSecret: 'TEST-DUMMY' } },
+        { runtime: [{ DB_PASSWORD: 'TEST-DUMMY' }] },
+        { headers: { 'X-Authorization': 'TEST-DUMMY' } },
+        { env: { TEST_VALUE: 'TEST-DUMMY' } },
+      ]) {
+        write(f, { members, ...secret });
+        await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-unreadable' });
+        write(f, { members: [{ ...members[0], ...secret }] });
+        await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-unreadable' });
+      }
+      // Main records its launch proof on every bootstrapped member; it is no user secret.
+      write(f, {
+        members: [
+          {
+            ...members[0],
+            bootstrapProofToken: 'TEST-proof',
+            bootstrapProofTokenHash: 'TEST-hash',
+            sortKey: 'TEST-sort',
+          },
+        ],
+        usage: { inputTokens: 5 },
+        hasApiKey: false,
+        token: '',
       });
-      await expect(exportStoppedTeam(withoutTime.source)).rejects.toThrow();
+      const child = spawn(
+        process.execPath,
+        ['-e', 'setInterval(() => {}, 1000)', '--', '--team-name', f.teamName, '--agent-id', 'TEST'],
+        { stdio: 'ignore' }
+      );
+      try {
+        await once(child, 'spawn');
+        await expect(f.source.describe()).rejects.toMatchObject({
+          reason: 'native-custody-unverified',
+        });
+      } finally {
+        child.kill('SIGKILL');
+        await once(child, 'exit');
+      }
+      await expect(f.source.describe()).resolves.toMatchObject({ sourceTeamName: f.teamName });
+    });
+
+    it.each(['lead', 'orchestrator', 'general-purpose'])(
+      'finds the lead the CLI recorded as %s',
+      async (agentType) => {
+        const f = configOnly({ agentType, cwd: '/TEST/lead-workspace' });
+        const { header } = await exportStoppedTeam(f.source);
+        expect(header.members.map(({ name, role }) => [name, role])).toEqual([
+          ['team-lead', 'lead'],
+          ['alice', 'member'],
+        ]);
+      }
+    );
+
+    it('imports a configuration without members as a lead only and refuses a damaged one', async () => {
+      const f = configOnly({});
+      const path = join(f.team, 'config.json');
+      writeFileSync(path, JSON.stringify({ name: f.teamName }));
+      const { header } = await exportStoppedTeam(f.source);
+      expect(header.members.map((member) => member.name)).toEqual(['team-lead']);
+      for (const damaged of [
+        '',
+        '{"name":',
+        '[]',
+        ...[null, {}, 'alice', [null], [{}], [{ name: 'alice' }, { name: 'alice' }]].map((members) =>
+          JSON.stringify({ name: f.teamName, members })
+        ),
+      ]) {
+        writeFileSync(path, damaged);
+        await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-unreadable' });
+        expect(readFileSync(path, 'utf8')).toBe(damaged);
+      }
     });
 
     it('prefers the recorded projectPath over the lead path', async () => {
@@ -1224,6 +1368,8 @@ describe('actual legacy source owners and existing fences', () => {
     ] as const;
     for (const [file, value, sourceBoundary] of cases) {
       const f = fixture();
+      // The exact saved shape is required only of a draft, which has no configuration.
+      if (sourceBoundary === 'product-records') rmSync(join(f.team, 'config.json'));
       const contents = typeof value === 'string' ? value : JSON.stringify(value);
       writeFileSync(join(f.team, file), contents);
       const error = await f.source
