@@ -30,7 +30,10 @@ import type { NativeScenario } from './scenario.ts';
 const panel = `${boardRoot()}?.querySelector('[aria-label="PR 4"]')`;
 
 /** The native board consumes raw inclusion proof, never a fixture-supplied shippedBy. */
-export async function qualifySharedShipping(s: NativeScenario): Promise<string[]> {
+export async function qualifySharedShipping(
+  s: NativeScenario,
+  options: { observeDeployments: boolean }
+): Promise<string[]> {
   const observations = [];
   for (const mode of [
     'unproven',
@@ -57,6 +60,24 @@ export async function qualifySharedShipping(s: NativeScenario): Promise<string[]
         (event) => typeof event.nodes === 'number' && event.nodes > 0 && event.nodes <= 4
       )
     );
+    assert(
+      proofs.every((event) => event.includeDeployments === options.observeDeployments),
+      'Shipping requested deployment evidence outside the current account capability'
+    );
+    if (!options.observeDeployments) {
+      assert(source.pullRequests.every((pr) => pr.ci?.deployments === undefined));
+      assert(source.shipping.runs.every((entry) => entry.deployments.length === 0));
+      for (const pr of [first, companion]) {
+        assert.deepEqual(pr.deploymentReports, []);
+        assert(!pr.spans.some((span) => span.kind === 'deploy'));
+        assert(!pr.markers.some((marker) => marker.kind === 'deployed'));
+      }
+      assert.equal(
+        await s.client().evaluate(`${panel}?.innerText.includes('Reported GitHub deployments')`),
+        false,
+        'Device Flow fabricated a GitHub deployment report'
+      );
+    }
     assert(
       calls.some(
         (event) =>
@@ -100,13 +121,14 @@ export async function qualifySharedShipping(s: NativeScenario): Promise<string[]
         assert.equal(repositoryBoardProductionCommit(source, ENVIRONMENT), commit);
         for (const pr of [first, companion]) {
           assert.equal(pr.shippedBy?.sha, commit);
-          assert(
-            pr.spans.some(
-              (span) =>
-                span.current === true && span.kind === 'deploy' && span.outcome === 'success'
-            ),
-            'Joined provider deployment was not rendered as its own stage'
-          );
+          if (options.observeDeployments)
+            assert(
+              pr.spans.some(
+                (span) =>
+                  span.current === true && span.kind === 'deploy' && span.outcome === 'success'
+              ),
+              'Joined provider deployment was not rendered as its own stage'
+            );
           assert.equal(pr.productionEvidence?.state, 'observed-live');
           if (mode === 'replacement')
             assert(
@@ -175,6 +197,7 @@ export async function qualifySharedShipping(s: NativeScenario): Promise<string[]
         repository: 'TEST/fixture',
         mergedCommits: [PRODUCTION_SHA, SHIPPING_PARENT_SHA],
         replacementCommit: SHIPPING_REPLACEMENT_SHA,
+        deploymentObservationsAvailable: options.observeDeployments,
         observations,
       },
       null,
@@ -187,6 +210,9 @@ export async function qualifySharedShipping(s: NativeScenario): Promise<string[]
     `${panel}?.innerText.includes('observed live') && !${panel}.innerText.includes('Deployed with')`
   );
   return [
-    'E13/F16: raw default-branch inventory, exact run/attempt/job/deployment joins and immutable ancestry prove two PRs shipped by one build; a newer run without inclusion stays unselected, the proven replacement preserves cancelled history, and both configured images follow the selected shared commit; the shipped-with link reaches the exact companion PR through the native host callback',
+    'E13/F16: raw default-branch inventory, exact run/attempt/job joins and immutable ancestry prove two PRs shipped by one build; a newer run without inclusion stays unselected, the proven replacement preserves cancelled history, and both configured images follow the selected shared commit; the shipped-with link reaches the exact companion PR through the native host callback',
+    options.observeDeployments
+      ? 'CLI shipping: joined GitHub deployment evidence appears as its own observed stage'
+      : 'Device shipping: ancestry, configured health and registry evidence remain available without requesting or fabricating GitHub deployment reports or stages',
   ];
 }

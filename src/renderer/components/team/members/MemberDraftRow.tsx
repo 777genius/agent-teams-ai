@@ -277,7 +277,7 @@ export const MemberDraftRow = ({
     (s) => s.name.toLowerCase() !== member.name.trim().toLowerCase()
   );
   const forceLeadModelSettings =
-    forceInheritedModelSettings && !gatewayBindings?.boundMemberNames.has(member.name.trim());
+    forceInheritedModelSettings && !gatewayBindings?.boundMemberNames.has(gatewayMemberName);
   const { inheritsLeadModel, effectiveProviderId, effectiveModel, defaultModelLabel } =
     useMemberDraftRowModel({
       member,
@@ -461,7 +461,7 @@ export const MemberDraftRow = ({
                         'h-8 w-full justify-start gap-1 overflow-hidden text-left',
                         modelTone.getModelTriggerToneClass(hasModelIssue, hasModelAdvisory)
                       )}
-                      aria-label={`${hasGetTokBinding ? 'GetTok · ' : ''}${modelButtonAriaLabel}`}
+                      aria-label={`${hasGetTokBinding ? 'Agent Teams AI · ' : ''}${modelButtonAriaLabel}`}
                       aria-describedby={modelButtonDescribedBy}
                       disabled={modelButtonDisabled}
                       onClick={() => setModelExpanded((prev) => !prev)}
@@ -478,7 +478,7 @@ export const MemberDraftRow = ({
                         />
                       )}
                       <span className="min-w-0 flex-1 truncate">
-                        {hasGetTokBinding ? 'GetTok · ' : ''}
+                        {hasGetTokBinding ? 'Agent Teams AI · ' : ''}
                         {modelButtonText}
                       </span>
                       {hasModelIssue ? (
@@ -747,7 +747,7 @@ export const MemberDraftRow = ({
                 }
                 getTokRecipient={
                   gatewayBindings
-                    ? { memberName: member.name, bindings: gatewayBindings }
+                    ? { memberName: gatewayMemberName, bindings: gatewayBindings }
                     : undefined
                 }
                 providerId={effectiveProviderId}

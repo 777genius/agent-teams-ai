@@ -18,6 +18,7 @@ import type {
   ConnectionInfoV1,
   ExternalAgentConnectionApi,
   ExternalAgentRunApi,
+  McpRegistrationCredential,
 } from '../contracts';
 
 interface Props {
@@ -30,12 +31,17 @@ interface Props {
   runApi?: ExternalAgentRunApi;
 }
 
-function createPrompt(task: string, connection: ConnectionInfoV1): string {
+function createPrompt(
+  task: string,
+  connection: ConnectionInfoV1,
+  registration?: McpRegistrationCredential
+): string {
   return buildExternalAgentPrompt({
     task,
     intent: 'manage',
     templates: TEAM_TEMPLATES,
     connection,
+    registration,
     includeCdp: connection.cdp.status === 'ready' && connection.capabilities.rendererControl,
   });
 }
@@ -125,7 +131,14 @@ export const ExternalAgentPromptDialog = ({
       ) {
         throw new Error(t('externalPrompt.contextChanged'));
       }
-      const prompt = createPrompt(task, live);
+      const registration =
+        live.mcp.authentication === 'bearer'
+          ? await api.getMcpRegistration?.(live.context)
+          : undefined;
+      if (!mounted.current) return;
+      if (live.mcp.authentication === 'bearer' && !registration)
+        throw new Error(t('externalPrompt.connectionRequired'));
+      const prompt = createPrompt(task, live, registration);
       if (currentTask.current !== task) return;
       const freshSignature = snapshotSignature(live);
       setPreviewBlocked(false);

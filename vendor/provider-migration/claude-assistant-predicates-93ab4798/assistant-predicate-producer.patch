@@ -1,0 +1,76 @@
+--- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/model-probe.ts
++++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/claude-sdk/model-probe.ts
+@@ -12,7 +12,9 @@
+   /** Caller rechecks the original authority immediately before the only SDK input. */
+   canSubmit: () => boolean;
+   /** Passive finite diagnostic only; never receives native payloads or changes the outcome. */
+-  observeRefusal?: (reason: 'eof' | 'initialization-invalid' | 'assistant-invalid' | 'result-invalid' | 'forbidden-event' | 'authority-lost') => void;
++  observeRefusal?: (reason: 'eof' | 'initialization-invalid' | 'assistant-invalid' | 'result-invalid' | 'forbidden-event' | 'authority-lost'
++    | 'assistant-before-init' | 'assistant-session' | 'assistant-parent' | 'assistant-model' | 'assistant-content' | 'assistant-content-block'
++    | 'assistant-api-authentication_failed' | 'assistant-api-billing_error' | 'assistant-api-rate_limit' | 'assistant-api-invalid_request' | 'assistant-api-server_error' | 'assistant-api-unknown') => void;
+ };
+ export type ClaudeModelProbeBoundary = {
+   query(input: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): AsyncIterable<unknown> & Pick<Query, 'supportedModels' | 'close'>;
+@@ -59,6 +61,31 @@
+   return oneMillion && Object.hasOwn(usage, suffixed) ? suffixed : undefined;
+ }
+
++/** Finite failed predicates only; no native identifiers, text or content. */
++function observeAssistantRefusal(value: Record<string, unknown>, expected: string, session: string,
++  initialized: boolean, refuse: (reason: Parameters<NonNullable<ClaudeModelProbeConfig['observeRefusal']>>[0]) => false): void {
++  const message = record(value.message);
++  if (!initialized) { refuse('assistant-before-init'); }
++  if (value.session_id !== session) { refuse('assistant-session'); }
++  if (value.parent_tool_use_id !== null) { refuse('assistant-parent'); }
++  if (value.error !== undefined || value.isApiErrorMessage === true) {
++    switch (value.error) {
++      case 'authentication_failed': refuse('assistant-api-authentication_failed'); break;
++      case 'billing_error': refuse('assistant-api-billing_error'); break;
++      case 'rate_limit': refuse('assistant-api-rate_limit'); break;
++      case 'invalid_request': refuse('assistant-api-invalid_request'); break;
++      case 'server_error': refuse('assistant-api-server_error'); break;
++      default: refuse('assistant-api-unknown');
++    }
++  }
++  if (message.model !== expected) { refuse('assistant-model'); }
++  if (!Array.isArray(message.content)) { refuse('assistant-content'); }
++  else if (message.content.some(item => {
++    const part = record(item);
++    return !(part.type === 'text' && typeof part.text === 'string') &&
++      part.type !== 'thinking' && part.type !== 'redacted_thinking';
++  })) { refuse('assistant-content-block'); }
++}
+ function successfulResult(value: Record<string, unknown>, expected: string, session: string, oneMillion: boolean): boolean {
+   const usage = record(value.modelUsage);
+   const key = usageKey(usage, expected, oneMillion);
+@@ -90,7 +117,10 @@
+       initialized = true;
+     } else if (value.type === 'assistant') {
+       const assistant = assistantText(value, expected, session);
+-      if (!initialized || assistant === undefined) { return refuse('assistant-invalid'); }
++      if (!initialized || assistant === undefined) {
++        observeAssistantRefusal(value, expected, session, initialized, refuse);
++        return refuse('assistant-invalid');
++      }
+       text ||= assistant;
+     } else if (value.type === 'result') {
+       return (initialized && text && successfulResult(value, expected, session, oneMillion)) || refuse('result-invalid');
+--- a/packages/provider-implementations/tests/features/provider-session-implementation/claude-sdk/model-probe.test.ts
++++ b/packages/provider-implementations/tests/features/provider-session-implementation/claude-sdk/model-probe.test.ts
+@@ -84,8 +84,15 @@
+   for (const [expected, messages] of cases) {
+     const f = new Fixture(), reasons: unknown[] = []; f.messages = messages;
+     assert.equal(await probeClaudeModel({ ...config(), observeRefusal: reason => { reasons.push(reason); } }, undefined, f.boundary), false);
+-    assert.deepEqual(reasons, [expected]); assert.equal(f.closed, 1); assert.equal(f.inputs.length, 1);
++    assert.deepEqual(reasons, expected === 'assistant-invalid' ? ['assistant-model', expected] : [expected]); assert.equal(f.closed, 1); assert.equal(f.inputs.length, 1);
+     assert.doesNotMatch(JSON.stringify(reasons), /TEST-private|session|modelUsage/);
++  }
++  for (const error of ['authentication_failed', 'billing_error', 'rate_limit', 'invalid_request', 'server_error', 'TEST-private-error']) {
++    const f = new Fixture(), reasons: string[] = [];
++    f.messages = session => { const rows = frames(session); rows[1] = { ...rows[1], error, message: { model: 'TEST-private-model', content: [{ type: 'text', text: 'TEST-private-error-body' }] } }; return rows; };
++    assert.equal(await probeClaudeModel({ ...config(), observeRefusal: reason => { reasons.push(reason); } }, undefined, f.boundary), false);
++    assert.deepEqual(reasons, [`assistant-api-${error === 'TEST-private-error' ? 'unknown' : error}`, 'assistant-model', 'assistant-invalid']);
++    assert.doesNotMatch(JSON.stringify(reasons), /TEST-private/); assert.equal(f.closed, 1); assert.equal(f.inputs.length, 1);
+   }
+   const lost = new Fixture(), reasons: string[] = []; let current = true;
+   lost.messages = session => { current = false; return frames(session); };

@@ -14,6 +14,8 @@ import { admitGenuineFreeModel, assertGenuineFreeAdmissionFresh, GENUINE_FREE_CA
   GENUINE_FREE_MODEL, genuineFreeProjectConfig, preflightGenuineFreeNative,
   validateGenuineFreeCatalog } from '../../scripts/lib/opencode-full-free-admission.mjs';
 
+const { AbortSignal, Response, URL, console, structuredClone } = globalThis;
+
 // FULL V2 cases come from the pinned runtime's qualification records, never literals here.
 const pinnedRecords = Object.entries(JSON.parse(fs.readFileSync(new URL('../../runtime.lock.json', import.meta.url), 'utf8')).opencodeV2.qualified)
   .filter(([key]) => /^(linux|darwin)-/.test(key));
@@ -286,7 +288,7 @@ test('genuine-free admission rejects absent, paid and unrecognized raw price dim
   }
 });
 
-test('genuine-free requires native pinned ELF, exact inventory and effective model/step restrictions', async () => {
+test('genuine-free requires native pinned ELF, exact inventory and effective model restrictions', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'free-native-TEST-'));
   const binary = path.join(root, 'synthetic-native');
   fs.writeFileSync(binary, Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
@@ -309,15 +311,17 @@ test('genuine-free requires native pinned ELF, exact inventory and effective mod
       await assert.rejects(run({ version }), /native-version/);
     await assert.rejects(run({ inventory: `${GENUINE_FREE_MODEL}\nopencode/paid-model\n` }), /native-inventory/);
     for (const mutate of [
+      config => { config.model = 'opencode/paid-model'; },
       config => { config.small_model = 'opencode/paid-model'; },
       config => { config.provider.opencode.options = { apiKey: 'synthetic-must-be-rejected' }; },
+      config => { config.provider.opencode.whitelist.push('paid-model'); },
       config => { config.enabled_providers.push('other'); },
-      config => { delete config.agent.teammate.steps; },
-      config => { config.agent.build.steps = 999; },
     ]) {
       const config = genuineFreeProjectConfig(); mutate(config);
-      await assert.rejects(run({ config }), /native-(config|agent-bounds)/);
+      await assert.rejects(run({ config }), /native-config/);
     }
+    // The runtime refuses launch readiness when a project agent block changes its managed agents.
+    assert.equal(Object.hasOwn(genuineFreeProjectConfig(), 'agent'), false);
     fs.mkdirSync(path.join(root, 'opencode'));
     fs.writeFileSync(path.join(root, 'opencode/auth.json'), '{}');
     await assert.rejects(run(), /auth-present/);
@@ -629,6 +633,7 @@ for (const kind of ['FULL', 'MIXED']) {
             GOOGLE_APPLICATION_CREDENTIALS: root, NODE_OPTIONS: '--require=/TEST/no-load',
             NODE_PATH: root, LD_PRELOAD: '/TEST/no-load', HTTP_PROXY: 'http://TEST.invalid',
             AGENT_TEAMS_VITEST_TEMP_CLEANUP_DONE: '1',
+            NoDefaultCurrentDirectoryInExePath: '1',
           })) {
             const candidate = { ...runEnv, [key]: injected };
             save({ version: 1, kind, env: candidate });
@@ -657,6 +662,12 @@ for (const kind of ['FULL', 'MIXED']) {
             VITEST_WORKER_ID: '1', VITEST_POOL_ID: '1',
           }, kind));
           assertRejected({ ...runEnv, VITEST_MODE: 'WATCH' });
+          assert.doesNotThrow(() => assertOwnedSmokeEnvironment({ ...runEnv,
+            NoDefaultCurrentDirectoryInExePath: '1',
+          }, kind));
+          for (const value of ['0', '2', 'true', '', '1\n', '1\r', 1])
+            assertRejected({ ...runEnv, NoDefaultCurrentDirectoryInExePath: value });
+          assertRejected({ ...runEnv, TEST_UNKNOWN_NUMERIC_ENV: '1' });
 
           // Even matching env AND self-authored project metadata cannot authorize arbitrary layout.
           const external = fs.mkdtempSync(path.join(root, 'external-TEST-'));
@@ -849,5 +860,267 @@ test('stages a declared model config after ownership and before passive prefligh
   } finally {
     cleanup(input);
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('FULL child failures expose only a closed captured location and preserve the original outcome', async () => {
+  const secret = 'TEST_PRIVATE_CHILD', owner = 'OpenCodeFullTeamCollaboration.live.test.ts';
+  const frame = { owner, line: 70, column: 6 };
+  const vitest = 'AssertionError: ' + secret + '\n ❯ ' + secret + '/test/main/services/team/' + owner + ':70:6\n';
+  const native = 'SyntaxError: ' + secret + '\n    at privateOwner (file:///TEST/' + secret + '/test/main/services/team/' + owner + ':70:6)\n';
+  const unknown = { reportedClass: 'unknown', frame: null };
+  const guard = 'Error: Live proof requires an intact wrapper-owned isolated environment\n ❯ assertOwnedSmokeEnvironment scripts/prove-opencode-full-team.mjs:227:11\n';
+  const observation = (stdout = 'non-string', stderr = 'scanned', observedMarker = 'none', additionalFrame = null,
+    observedGuardStages = []) => ({ streamScan: { stderr, stdout }, observedMarker, additionalFrame, observedGuardStages });
+  const guardExpected = { reportedClass: 'environment-guard',
+    frame: { owner: 'prove-opencode-full-team.mjs', line: 227, column: 11 },
+    environmentGuardObservation: observation() };
+  const guardPrefix = 'TEST_FULL_ENVIRONMENT_GUARD ';
+  const setupFrame = { owner: 'opencode-proof.setup.ts', line: 8, column: 7 };
+  const setup = '\n    at privateOwner (file:///TEST/' + secret + '/test/opencode-proof.setup.ts:8:7)\n';
+  const next = ' ❯ ' + secret + '/test/main/services/team/' + owner + ':70:6\n';
+  const stages = ['opt-ins', 'root-project-identity', 'manifest', 'isolated-paths',
+    'saved-env-equality', 'worker-bookkeeping',
+    'worker-bookkeeping-unknown-key', 'worker-bookkeeping-invalid-known-value'];
+  const cases = [
+    { stderr: '\u001b[31m' + vitest + '\u001b[39m', expected: { reportedClass: 'assertion', frame } },
+    { stdout: native, expected: { reportedClass: 'syntax', frame } },
+    { stderr: guard, expected: { ...guardExpected, environmentGuardStage: 'unknown' } },
+    ...stages.flatMap(stage => [
+      { stderr: guard + guardPrefix + stage + '\n', stdout: '',
+        expected: { ...guardExpected, environmentGuardStage: stage,
+          environmentGuardObservation: observation('scanned', 'scanned', 'single-valid', null, [stage]) } },
+      { stderr: guard, stdout: '\u001b[31m  ' + guardPrefix + stage + '\u001b[0m\n',
+        expected: { ...guardExpected, environmentGuardStage: stage,
+          environmentGuardObservation: observation('scanned', 'scanned', 'single-valid', null, [stage]) } },
+    ]),
+    ...[[guardPrefix + secret, 'single-invalid', 'scanned', []],
+      [guardPrefix + 'worker-bookkeeping\n' + guardPrefix + 'worker-bookkeeping', 'multiple', 'scanned', ['worker-bookkeeping']],
+      [guardPrefix + 'opt-ins\nTEST_FULL_ENVIRONMENT_GUARD', 'multiple', 'scanned', ['opt-ins']],
+      ['TEST_FULL_ENVIRONMENT_GUARD\n' + guardPrefix + 'opt-ins', 'multiple', 'scanned', ['opt-ins']],
+      [guardPrefix + 'manifest\n' + guardPrefix + 'isolated-paths', 'multiple', 'scanned', ['manifest', 'isolated-paths']],
+      [guardPrefix + 'opt-ins\n' + 'x'.repeat(65536), 'none', 'oversized', []],
+      [{ toString() { throw new Error(secret); } }, 'none', 'non-string', []],
+    ].map(([stdout, marker, scan, observedGuardStages]) => ({ stderr: guard, stdout,
+      expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation(scan, 'scanned', marker, null, observedGuardStages) } })),
+    { stderr: guard + guardPrefix + 'opt-ins', stdout: guardPrefix + 'opt-ins',
+      expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'scanned', 'multiple', null, ['opt-ins']) } },
+    { stderr: vitest, stdout: guardPrefix + 'opt-ins',
+      expected: { reportedClass: 'assertion', frame } },
+    ...[undefined, null, { toString() { throw new Error(secret); } }, secret,
+      native.replace('SyntaxError:', secret).replace(':70:6)', ':0:6)'),
+      native.replace('SyntaxError:', secret).replace(':70:6)', ':70:100000)'),
+      native.replace('SyntaxError:', secret).replace(owner, 'foreign.ts'),
+      native.replace('SyntaxError:', secret).replace(':70:6)', ':70:6'),
+      vitest.padEnd(65537), 'é'.repeat(32769),
+    ].map(stderr => ({ stderr, expected: unknown })),
+    { stderr: native.padEnd(65536), expected: { reportedClass: 'syntax', frame } },
+    { stderr: vitest, throwMarker: true, expected: { reportedClass: 'assertion', frame } },
+    { stderr: vitest, error: new Error(secret), expected: { reportedClass: 'assertion', frame } },
+    { stderr: vitest, status: null, expected: { reportedClass: 'assertion', frame } },
+    { stderr: guard + guardPrefix + 'opt-ins', stdout: 'x'.repeat(65536),
+      expected: { ...guardExpected, environmentGuardStage: 'opt-ins',
+        environmentGuardObservation: observation('scanned', 'scanned', 'single-valid', null, ['opt-ins']) } },
+    { stderr: guard + guardPrefix + 'opt-ins', stdout: 'x'.repeat(65537),
+      expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('oversized', 'scanned', 'single-valid', null, ['opt-ins']) } },
+    { stderr: 'x'.repeat(65537), stdout: guard + guardPrefix + 'manifest' + setup,
+      expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'oversized', 'single-valid', setupFrame, ['manifest']) } },
+    { stderr: { toString() { throw new Error(secret); } }, stdout: guard + guardPrefix + 'manifest',
+      expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'non-string', 'single-valid', null, ['manifest']) } },
+    { stderr: guard + setup, stdout: '', expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'scanned', 'none', setupFrame) } },
+    { stderr: guard, stdout: setup, expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'scanned', 'none', setupFrame) } },
+    { stderr: setup, stdout: guard, expected: { ...guardExpected, frame: setupFrame,
+        environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'scanned', 'none', guardExpected.frame) } },
+    { stderr: guard + guard + setup.replace('opencode-proof.setup.ts', 'foreign.ts') +
+        setup.replace(':8:7)', ':0:7)') + setup.replace(':8:7)', ':8:100000)') +
+        setup.replace(':8:7)', ':8:7') + setup + next,
+      stdout: next, expected: { ...guardExpected, environmentGuardStage: 'unknown',
+        environmentGuardObservation: observation('scanned', 'scanned', 'none', setupFrame) } },
+    { stderr: vitest + setup, stdout: guard, expected: { reportedClass: 'assertion', frame } },
+    { stderr: vitest, status: 0, expected: null },
+  ];
+  for (const entry of cases) {
+    const { root, env } = fixture(), logs = [];
+    let input, spawns = 0, preflights = 0;
+    const status = Object.hasOwn(entry, 'status') ? entry.status : 7;
+    try {
+      const run = runFullTeamSmoke({ sourceEnv: env, vitestEntryPath: path.join(root, 'vitest.mjs'),
+        log(line) { logs.push(line); if (entry.throwMarker && line.startsWith('TEST_FULL_CHILD_FAILURE ')) throw new Error(secret); },
+        preflight: value => { input = value; preflights++; return { ok: true }; },
+        spawn: (_command, _args, options) => {
+          spawns++; assert.equal(options.timeout, 40 * 60_000); assert.equal(options.maxBuffer, 8 * 1024 * 1024);
+          if (status === 0) fs.writeFileSync(path.join(options.env.OPENCODE_E2E_PROOF_DIRECTORY, 'proof.json'), JSON.stringify(passingProof()));
+          return { status, error: entry.error, stdout: entry.stdout, stderr: entry.stderr };
+        },
+      });
+      if (entry.error) await assert.rejects(run, /^Error: Live test process failed; inspect owned state$/);
+      else assert.equal(await run, status ?? 1);
+      assert.equal(spawns, 1); assert.equal(preflights, 1);
+      const markers = logs.filter(line => line.startsWith('TEST_FULL_CHILD_FAILURE '));
+      assert.equal(markers.length, entry.expected ? 1 : 0);
+      if (entry.expected) {
+        assert.deepEqual(JSON.parse(markers[0].slice('TEST_FULL_CHILD_FAILURE '.length)), { diagnosticOnly: true, ...entry.expected });
+        assert.ok(Buffer.byteLength(markers[0]) <= 1024);
+        assert.ok(fs.existsSync(input.env.OPENCODE_E2E_OWNED_ROOT));
+        for (const excluded of [secret, 'privateOwner', 'file://', '/test/']) assert.equal(markers[0].includes(excluded), false);
+      }
+    } finally { cleanup(input); fs.rmSync(root, { recursive: true, force: true }); }
+  }
+});
+
+test('FULL child failures retain unique finite guard observations without a single-stage claim', async () => {
+  const prefix = 'TEST_FULL_ENVIRONMENT_GUARD ', privateText = 'TEST_PRIVATE_GUARD_VALUE';
+  const guard = 'Error: Live proof requires an intact wrapper-owned isolated environment\n';
+  const stages = ['opt-ins', 'root-project-identity', 'manifest', 'isolated-paths',
+    'saved-env-equality', 'worker-bookkeeping',
+    'worker-bookkeeping-unknown-key', 'worker-bookkeeping-invalid-known-value'];
+  const locations = ['OpenCodeFullTeamCollaboration.live.test.ts', 'openCodeMixedTeamHarness.ts']
+    .map(owner => ' ❯ ' + privateText + '/test/main/services/team/' + owner + ':999999:99999\n').join('');
+  const cases = [
+    { stderr: guard + (prefix + 'worker-bookkeeping\n').repeat(2), stdout: '',
+      expected: ['worker-bookkeeping'], marker: 'multiple', stderrScan: 'scanned' },
+    { stderr: guard + locations + stages.map(stage => prefix + stage + '\n').join('').repeat(128),
+      stdout: prefix + 'opt-ins\n' + prefix + 'worker-bookkeeping', expected: stages,
+      marker: 'multiple', stderrScan: 'scanned' },
+    { stderr: guard + prefix + privateText + '\n' + prefix + 'opt-ins' + privateText,
+      stdout: prefix + 'manifest\nTEST_FULL_ENVIRONMENT_GUARD', expected: ['manifest'],
+      marker: 'multiple', stderrScan: 'scanned' },
+    { stderr: (guard + prefix + 'worker-bookkeeping').padEnd(65537),
+      stdout: guard + prefix + 'manifest', expected: ['manifest'],
+      marker: 'single-valid', stderrScan: 'oversized' },
+  ];
+  for (const entry of cases) {
+    const { root, env } = fixture(), logs = [];
+    let input, spawns = 0;
+    try {
+      assert.equal(await runFullTeamSmoke({ sourceEnv: env,
+        vitestEntryPath: path.join(root, 'vitest.mjs'), log: line => logs.push(line),
+        preflight: value => { input = value; return { ok: true }; },
+        spawn: () => { spawns++; return { status: 7, stdout: entry.stdout, stderr: entry.stderr }; },
+      }), 7);
+      assert.equal(spawns, 1);
+      const markers = logs.filter(line => line.startsWith('TEST_FULL_CHILD_FAILURE '));
+      assert.equal(markers.length, 1);
+      const receipt = JSON.parse(markers[0].slice('TEST_FULL_CHILD_FAILURE '.length));
+      assert.equal(receipt.reportedClass, 'environment-guard');
+      assert.equal(receipt.environmentGuardStage, 'unknown');
+      assert.equal(receipt.environmentGuardObservation.observedMarker, entry.marker);
+      assert.deepEqual(receipt.environmentGuardObservation.streamScan,
+        { stderr: entry.stderrScan, stdout: 'scanned' });
+      assert.deepEqual(receipt.environmentGuardObservation.observedGuardStages, entry.expected);
+      assert.ok(Buffer.byteLength(markers[0], 'utf8') <= 1024);
+      assert.equal(markers[0].includes(privateText), false);
+      assert.ok(fs.existsSync(input.env.OPENCODE_E2E_OWNED_ROOT));
+    } finally { cleanup(input); fs.rmSync(root, { recursive: true, force: true }); }
+  }
+});
+
+test('FULL guard stages stay private and preserve refusal when diagnostic output throws', async () => {
+  const { root, env } = fixture(), secret = 'TEST_PRIVATE_ENV_VALUE';
+  let input;
+  try {
+    await runFullTeamSmoke({ sourceEnv: env, vitestEntryPath: path.join(root, 'vitest.mjs'), log() {},
+      preflight(value) {
+        input = value;
+        const owned = value.env, output = [], previousEnv = process.env, previousError = console.error;
+        const manifest = path.join(owned.OPENCODE_E2E_OWNED_ROOT, '.opencode-proof-owned.json');
+        const original = fs.readFileSync(manifest, 'utf8');
+        let throwOutput = false;
+        const refusal = { message: 'Live proof requires an intact wrapper-owned isolated environment' };
+        const rejected = (candidate, stage, sinkFails = false, detail, site = 'unspecified') => {
+          output.length = 0; throwOutput = sinkFails;
+          try {
+            process.env = candidate;
+            assert.throws(() => assertOwnedSmokeEnvironment(process.env, 'FULL', site), refusal);
+          } finally { process.env = previousEnv; }
+          assert.deepEqual(output, ['TEST_FULL_ENVIRONMENT_GUARD ' + stage,
+            ...(detail && !sinkFails ? ['TEST_FULL_WORKER_REJECTION ' + detail] : [])]);
+          assert(!output.join('\n').includes(secret));
+          assert(!output.join('\n').includes('TEST_PRIVATE_KEY'));
+        };
+        try {
+          console.error = (line) => { output.push(line); if (throwOutput) throw new Error(secret); };
+          assert.throws(() => assertOwnedSmokeEnvironment({ ...owned, OPENCODE_E2E: '0' }, 'FULL'), refusal);
+          assert.deepEqual(output, [], 'synthetic environment objects do not emit child markers');
+          rejected({ ...owned, OPENCODE_E2E: '0' }, 'opt-ins');
+          rejected({ ...owned, OPENCODE_E2E_OWNED_PROJECT_PATH: root }, 'root-project-identity');
+          fs.writeFileSync(manifest, '{' + secret);
+          rejected({ ...owned }, 'manifest');
+          fs.writeFileSync(manifest, original);
+          rejected({ ...owned, HOME: root }, 'isolated-paths');
+          rejected({ ...owned, OPENCODE_E2E_MODEL: 'private/model' }, 'saved-env-equality');
+          rejected({ ...owned, TEST_PRIVATE_KEY: secret }, 'worker-bookkeeping-unknown-key', false,
+            'unspecified unknown-key other-string');
+          rejected({ ...owned, FORCE_TTY: 'true' }, 'worker-bookkeeping-invalid-known-value', false,
+            'before-each FORCE_TTY boolean-word', 'before-each');
+          rejected({ ...owned, FORCE_COLOR: '4' }, 'worker-bookkeeping-invalid-known-value', false,
+            'setup FORCE_COLOR digits', 'setup');
+          rejected({ ...owned, VITEST_MODE: '' }, 'worker-bookkeeping-invalid-known-value', false,
+            'test-entry VITEST_MODE empty', 'test-entry');
+          rejected({ ...owned, NODE_ENV: secret }, 'worker-bookkeeping-invalid-known-value', false,
+            'unspecified NODE_ENV other-string', secret);
+          rejected({ ...owned, SSR: {} }, 'worker-bookkeeping-invalid-known-value', false,
+            'unspecified SSR non-string');
+          rejected({ ...owned, TEST_PRIVATE_KEY: secret }, 'worker-bookkeeping-unknown-key', true);
+        } finally {
+          process.env = previousEnv; console.error = previousError;
+          fs.writeFileSync(manifest, original);
+        }
+        return { ok: false };
+      }, spawn: () => assert.fail('guard observation never starts a live child'),
+    });
+  } finally { cleanup(input); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+
+test('FULL worker refusal projection accepts only finite tuples and retains conflicting observations', async () => {
+  const secret = 'TEST_PRIVATE_WORKER_VALUE', prefix = 'TEST_FULL_WORKER_REJECTION ';
+  const guard = 'Error: Live proof requires an intact wrapper-owned isolated environment\n';
+  const detail = { site: 'before-each', key: 'FORCE_TTY', valueShape: 'boolean-word' };
+  const marker = prefix + 'before-each FORCE_TTY boolean-word\n';
+  const cases = [
+    { stderr: guard + marker, stdout: '', detail, conflicting: false },
+    { stderr: guard + marker.repeat(128), stdout: marker, detail, conflicting: false },
+    { stderr: guard + marker, stdout: prefix + 'test-entry unknown-key other-string', detail, conflicting: true },
+    { stderr: guard + prefix + 'setup unknown-key other-string', stdout: '',
+      detail: { site: 'setup', key: 'unknown-key', valueShape: 'other-string' }, conflicting: false },
+    { stderr: guard + prefix + 'setup ' + secret + ' other-string\n' +
+        prefix + secret + ' FORCE_TTY boolean-word\n' + prefix + 'setup FORCE_TTY ' + secret + '\n' +
+        prefix + 'setup FORCE_TTY boolean-word ' + secret + '\n' + prefix + 'setup  FORCE_TTY boolean-word', stdout: '' },
+    { stderr: (guard + marker).padEnd(65537), stdout: guard },
+    { stderr: guard, stdout: (marker + secret).padEnd(65537) },
+    { stderr: guard, stdout: { toString() { throw new Error(secret); } } },
+    { stderr: 'AssertionError: ' + secret + '\n' + marker, stdout: '' },
+  ];
+  for (const entry of cases) {
+    const { root, env } = fixture(), logs = [];
+    let input, spawns = 0;
+    try {
+      assert.equal(await runFullTeamSmoke({ sourceEnv: env,
+        vitestEntryPath: path.join(root, 'vitest.mjs'), log: line => logs.push(line),
+        preflight: value => { input = value; return { ok: true }; },
+        spawn: (_command, _args, options) => {
+          spawns++; assert.equal(options.timeout, 40 * 60_000); assert.equal(options.maxBuffer, 8 * 1024 * 1024);
+          return { status: 7, stdout: entry.stdout, stderr: entry.stderr };
+        },
+      }), 7);
+      assert.equal(spawns, 1);
+      const lines = logs.filter(line => line.startsWith('TEST_FULL_CHILD_FAILURE '));
+      assert.equal(lines.length, 1);
+      const result = JSON.parse(lines[0].slice('TEST_FULL_CHILD_FAILURE '.length));
+      assert.deepEqual(result.environmentGuardObservation?.workerRejection, entry.detail);
+      assert.equal(result.environmentGuardObservation?.workerRejectionConflicting, entry.conflicting);
+      assert.equal(lines[0].includes(secret), false);
+      assert.ok(Buffer.byteLength(lines[0], 'utf8') <= 1024);
+      assert.ok(fs.existsSync(input.env.OPENCODE_E2E_OWNED_ROOT));
+    } finally { cleanup(input); fs.rmSync(root, { recursive: true, force: true }); }
   }
 });

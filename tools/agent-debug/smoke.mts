@@ -66,6 +66,7 @@ const env: Record<string, string> = {
   ),
   ...isolated,
   SHELL: '/bin/sh',
+  AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN: '1',
   pnpm_config_verify_deps_before_run: 'false',
   CLAUDE_DEV_RUNTIME_DISABLE_GH: '1',
   CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: runtime,

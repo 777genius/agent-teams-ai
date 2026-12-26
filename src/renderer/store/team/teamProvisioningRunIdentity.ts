@@ -1,3 +1,5 @@
+import { isHostTeamRunId } from '@features/agent-backend/contracts';
+
 import {
   getProvisioningProgressError,
   isTerminalProvisioningState,
@@ -38,6 +40,17 @@ export function addIgnoredTeamRun(
         ? teamName
         : [...(typeof owners === 'string' ? [owners] : owners), teamName],
   };
+}
+
+/** Accepts one run of the team again; its other ignored runs stay ignored. */
+export function restoreIgnoredTeamRun(
+  ignored: IgnoredTeamRunOwners,
+  runId: string,
+  teamName: string
+): IgnoredTeamRunOwners {
+  if (!isTeamRunIgnored(ignored, runId, teamName)) return ignored;
+  const { [runId]: owners, ...others } = ignored;
+  return { ...others, ...removeIgnoredTeamRunOwner({ [runId]: owners }, teamName) };
 }
 
 export function removeIgnoredTeamRunOwner(
@@ -82,6 +95,9 @@ export function projectProvisioningRuntimeAdoption(
   teamName: string,
   runId: string | null | undefined
 ): Partial<ProvisioningState> {
+  // A Host runtime observation cannot approve a separate provisioning revision.
+  // Its original status read publishes that pin only after the captured proof arrives.
+  if (runId && isHostTeamRunId(runId)) return {};
   if (!runId || state.currentRuntimeRunIdByTeam[teamName] === runId) return {};
   const previousRunId = state.currentProvisioningRunIdByTeam[teamName];
   const progress = state.provisioningRuns[runId];

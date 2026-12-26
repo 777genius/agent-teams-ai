@@ -801,7 +801,7 @@ export class TeamConfigReader {
     const configPath = path.join(getTeamsBasePath(), teamName, 'config.json');
     const existingRead = TeamConfigReader.configReadInFlightByPath.get(configPath);
     if (existingRead) {
-      return this.resolveConfigRead(teamName, configPath, existingRead);
+      return this.resolveConfigRead(existingRead);
     }
 
     const generation = TeamConfigReader.getConfigGeneration(configPath);
@@ -816,7 +816,7 @@ export class TeamConfigReader {
     TeamConfigReader.configReadInFlightByPath.set(configPath, readPromise);
 
     try {
-      return await this.resolveConfigRead(teamName, configPath, readPromise);
+      return await this.resolveConfigRead(readPromise);
     } finally {
       if (TeamConfigReader.configReadInFlightByPath.get(configPath) === readPromise) {
         TeamConfigReader.configReadInFlightByPath.delete(configPath);
@@ -882,7 +882,7 @@ export class TeamConfigReader {
 
       const existingRead = TeamConfigReader.configReadInFlightByPath.get(configPath);
       if (existingRead) {
-        return this.resolveConfigRead(teamName, configPath, existingRead);
+        return this.resolveConfigRead(existingRead);
       }
 
       const generation = TeamConfigReader.getConfigGeneration(configPath);
@@ -896,7 +896,7 @@ export class TeamConfigReader {
       );
       TeamConfigReader.configReadInFlightByPath.set(configPath, readPromise);
       try {
-        return await this.resolveConfigRead(teamName, configPath, readPromise);
+        return await this.resolveConfigRead(readPromise);
       } finally {
         if (TeamConfigReader.configReadInFlightByPath.get(configPath) === readPromise) {
           TeamConfigReader.configReadInFlightByPath.delete(configPath);
@@ -908,8 +908,6 @@ export class TeamConfigReader {
   }
 
   private async resolveConfigRead(
-    teamName: string,
-    configPath: string,
     readPromise: Promise<TeamConfig | null>
   ): Promise<TeamConfig | null> {
     try {

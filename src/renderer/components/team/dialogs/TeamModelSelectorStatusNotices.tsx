@@ -5,6 +5,8 @@ import { Button } from '@renderer/components/ui/button';
 import { cn } from '@renderer/lib/utils';
 import { AlertTriangle, CheckCircle2, Info, RefreshCw } from 'lucide-react';
 
+import { ResponsiveModelGrid } from './ResponsiveModelGrid';
+
 export interface ProviderStatusPanelPresentation {
   tone: 'ready' | 'info' | 'warning';
   title: string;
@@ -111,3 +113,105 @@ export const OpenCodeCatalogRefreshErrorCard = ({
     </Button>
   </div>
 );
+
+export const OpenCodeProviderTabsLoadingSkeleton = (): React.JSX.Element => (
+  <div
+    data-testid="team-model-selector-opencode-source-loading-skeleton"
+    role="status"
+    aria-label="Checking connected OpenCode providers and loading their models"
+    className="px-2 py-2"
+  >
+    <div className="flex items-start gap-2 rounded-md bg-black/[0.025] px-2.5 py-2.5 dark:bg-white/[0.025]">
+      <RefreshCw
+        className="mt-0.5 size-3.5 shrink-0 animate-spin text-sky-700/80 dark:text-sky-300/80"
+        aria-hidden="true"
+      />
+      <div className="min-w-0">
+        <p className="text-[11px] font-medium text-[var(--color-text-secondary)]">
+          Checking connected providers
+        </p>
+        <p className="mt-0.5 text-[10px] leading-4 text-[var(--color-text-muted)]">
+          Models will appear automatically.
+        </p>
+      </div>
+    </div>
+    <div className="mt-2 space-y-1" aria-hidden="true">
+      {[78, 64].map((labelWidth) => (
+        <div key={labelWidth} className="flex h-8 items-center gap-2 px-2">
+          <div
+            className="skeleton-shimmer size-4 shrink-0 rounded"
+            style={{ backgroundColor: 'var(--skeleton-base)' }}
+          />
+          <div
+            className="skeleton-shimmer h-2.5 rounded-sm"
+            style={{
+              width: `${labelWidth}%`,
+              backgroundColor: 'var(--skeleton-base)',
+            }}
+          />
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+export const OpenCodeFilterLoadingSkeleton = (): React.JSX.Element => (
+  <div
+    data-testid="team-model-selector-opencode-filter-loading-skeleton"
+    aria-hidden="true"
+    className="flex items-center gap-2"
+  >
+    {[92, 116, 78].map((width) => (
+      <div
+        key={width}
+        className="skeleton-shimmer h-7 shrink-0 rounded-full border border-[var(--color-border-subtle)]"
+        style={{
+          width,
+          backgroundColor: 'var(--skeleton-base-dim)',
+        }}
+      />
+    ))}
+  </div>
+);
+
+export const OpenCodeModelCatalogLoadingSkeleton = (): React.JSX.Element => {
+  const { t } = useAppTranslation('team');
+  return (
+    <div
+      data-testid="team-model-selector-opencode-loading-skeleton"
+      role="status"
+      aria-live="polite"
+      className="rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-3"
+    >
+      <div className="mb-3 flex items-center gap-2">
+        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-blue-500 dark:bg-blue-400" />
+        <span className="text-[11px] font-medium text-[var(--color-text-secondary)]">
+          {t('modelSelector.openCode.loadingModels')}
+        </span>
+      </div>
+      <ResponsiveModelGrid className="grid gap-1.5">
+        {[0, 1, 2].map((index) => (
+          <div
+            key={index}
+            className="min-h-[44px] rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2"
+          >
+            <div
+              className="skeleton-shimmer mx-auto mb-1.5 h-3 rounded-sm"
+              style={{
+                width: index === 1 ? '64%' : '76%',
+                backgroundColor: 'var(--skeleton-base)',
+              }}
+            />
+            <div
+              className="skeleton-shimmer mx-auto h-2 rounded-sm"
+              style={{
+                width: index === 2 ? '44%' : '52%',
+                backgroundColor: 'var(--skeleton-base-dim)',
+              }}
+            />
+          </div>
+        ))}
+      </ResponsiveModelGrid>
+    </div>
+  );
+};

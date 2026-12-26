@@ -12,6 +12,7 @@ export interface GatewayUsageSourceInfo {
   firstUsageDay: string;
   hasActiveBinding: boolean;
   lastBoundAt: string;
+  lastIssuedBoundAt?: string;
   lastUnboundAt?: string;
   hasRuntimeArtifact: boolean;
   runtimeArtifactRetiredAt?: string;

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 
+import { useAppTranslation } from '@features/localization/renderer';
+import { AppLogo } from '@renderer/components/common/AppLogo';
 import { Button } from '@renderer/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip';
 import { LoaderCircle, RefreshCw } from 'lucide-react';
@@ -7,7 +9,7 @@ import { LoaderCircle, RefreshCw } from 'lucide-react';
 import { useGetTokConnection } from '../hooks/useGetTokConnection';
 import { getTokSubscriptionView } from '../view-models/getTokSubscriptionView';
 
-import type { GetTokSnapshot } from '../../contracts';
+import type { GetTokAllowanceWindow, GetTokSnapshot } from '../../contracts';
 
 type Props = Readonly<{
   snapshot: GetTokSnapshot;
@@ -21,24 +23,37 @@ type Props = Readonly<{
 }>;
 
 export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...actions }: Props) {
-  const view = getTokSubscriptionView(snapshot);
+  const { t, resolvedLanguage } = useAppTranslation('settings');
+  const formatAllowance = (window: GetTokAllowanceWindow) =>
+    window.unlimited
+      ? t('getTok.unlimitedAllowance', { unit: window.unit })
+      : t('getTok.remainingAllowance', {
+          remaining: window.remaining ?? 'unknown',
+          unit: window.unit,
+        });
+  const view = getTokSubscriptionView(snapshot, resolvedLanguage, formatAllowance);
   const [error, setError] = useState<string | null>(null);
   const perform = (action: () => Promise<void> | void) => {
     setError(null);
     void Promise.resolve()
       .then(action)
-      .catch(() => setError('Could not complete the GetTok action. Please try again.'));
+      .catch(() =>
+        setError('Could not complete the Agent Teams AI subscription action. Please try again.')
+      );
   };
   if (variant === 'compact') {
     if (!view.visible) return null;
     const circumference = 2 * Math.PI * 10;
     return (
       <Tooltip>
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {view.tooltip}
+        </span>
         <TooltipTrigger asChild>
           <button
             type="button"
             onClick={actions.onSettings}
-            aria-label={`GetTok subscription: ${view.tooltip}`}
+            aria-label={`Agent Teams AI subscription: ${view.tooltip}`}
             className="focus-visible:outline-ring relative rounded-md p-2 text-text-muted transition-colors hover:bg-surface-raised hover:text-text focus-visible:outline focus-visible:outline-2"
             data-testid="gettok-subscription-indicator"
           >
@@ -70,10 +85,11 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
                   transform="rotate(-90 12 12)"
                 />
               )}
-              <text x="12" y="16" textAnchor="middle" fontSize="11" fill="currentColor">
-                G
-              </text>
             </svg>
+            <AppLogo
+              size={12}
+              className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 ${view.stale ? 'opacity-50' : ''}`}
+            />
           </button>
         </TooltipTrigger>
         <TooltipContent side="bottom" className="max-w-sm whitespace-pre-line">
@@ -83,18 +99,42 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
     );
   }
   const connected = snapshot.phase === 'connected';
+  // One status line; the connected card adds the plan and its allowance below it.
+  const headline = connected
+    ? [
+        t('getTok.connected'),
+        snapshot.status?.subscription ? view.title : view.stale ? 'last known' : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : snapshot.phase === 'disconnected'
+      ? t('getTok.connect')
+      : view.detail;
   return (
     <section
-      aria-label="GetTok subscription"
-      className="rounded-lg border border-border bg-surface-raised p-4"
+      aria-label="Agent Teams AI subscription"
+      className="flex w-fit max-w-full items-center gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3"
       data-testid="gettok-subscription-card"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <AppLogo size={36} className="shrink-0" />
+      {/* Compact card: status text on the first row, actions on the second. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-0" aria-live="polite" aria-atomic="true">
-          <h3 className="truncate text-sm font-semibold">{view.title}</h3>
-          <p className="mt-1 text-sm text-text-secondary">{view.detail}</p>
+          <p className="text-sm font-medium text-text" data-testid="gettok-subscription-headline">
+            {headline}
+          </p>
+          {connected && (
+            <p
+              className="mt-1 text-sm text-text-secondary"
+              data-testid="gettok-subscription-detail"
+            >
+              {view.detail}
+            </p>
+          )}
           {snapshot.accountId && (
-            <p className="mt-1 text-xs text-text-muted">GetTok account {snapshot.accountId}</p>
+            <p className="mt-1 text-xs text-text-muted">
+              Agent Teams AI account {snapshot.accountId}
+            </p>
           )}
           {connected && snapshot.status?.subscription?.renewalStatus && (
             <p className="mt-1 text-xs text-text-muted">
@@ -110,6 +150,14 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
                 snapshot.status?.subscription?.status}
             </p>
           )}
+          {connected &&
+            snapshot.status?.windows
+              .filter((window) => window.kind !== 'paid_period')
+              .map((window) => (
+                <p key={window.kind} className="mt-2 text-xs text-text-muted">
+                  {window.kind === 'daily' ? 'Daily' : 'Weekly'}: {formatAllowance(window)}
+                </p>
+              ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {snapshot.phase === 'authorizing' ? (
@@ -135,7 +183,7 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
               disabled={snapshot.phase === 'unavailable' || snapshot.phase === 'revocation_pending'}
               onClick={() => perform(actions.onSignIn)}
             >
-              Sign in to GetTok
+              {t('getTok.signIn')}
             </Button>
           )}
           {snapshot.phase === 'revocation_pending' && (
@@ -144,7 +192,7 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
                 Sign in to finish disconnect
               </Button>
               <Button size="sm" variant="outline" onClick={() => perform(actions.onPortal)}>
-                Manage in GetTok
+                Manage in Agent Teams AI
               </Button>
             </>
           )}
@@ -152,7 +200,7 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
             <Button
               size="icon"
               variant="ghost"
-              aria-label="Refresh GetTok subscription"
+              aria-label="Refresh Agent Teams AI subscription"
               disabled={snapshot.refreshing}
               onClick={() => perform(actions.onRefresh)}
             >
@@ -160,28 +208,17 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
             </Button>
           )}
         </div>
+        {(snapshot.stale || snapshot.status?.freshness === 'partial') && snapshot.status && (
+          <p className="text-xs text-text-muted">
+            Last known status · updated {new Date(snapshot.status.observedAt).toLocaleString()}
+          </p>
+        )}
+        {(error || snapshot.message) && (
+          <p role="status" className="text-xs text-text-secondary">
+            {error ?? snapshot.message}
+          </p>
+        )}
       </div>
-      {connected &&
-        snapshot.status?.windows
-          .filter((window) => window.kind !== 'paid_period')
-          .map((window) => (
-            <p key={window.kind} className="mt-2 text-xs text-text-muted">
-              {window.kind === 'daily' ? 'Daily' : 'Weekly'}:{' '}
-              {window.unlimited
-                ? 'unlimited'
-                : `${window.remaining ?? 'unknown'} ${window.unit} remaining`}
-            </p>
-          ))}
-      {(snapshot.stale || snapshot.status?.freshness === 'partial') && snapshot.status && (
-        <p className="mt-2 text-xs text-text-muted">
-          Last known status · updated {new Date(snapshot.status.observedAt).toLocaleString()}
-        </p>
-      )}
-      {(error || snapshot.message) && (
-        <p role="status" className="mt-2 text-xs text-text-secondary">
-          {error ?? snapshot.message}
-        </p>
-      )}
     </section>
   );
 }

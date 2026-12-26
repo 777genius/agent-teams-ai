@@ -155,7 +155,7 @@ export function getDialogTeamModelValidationError(
       input.selectedProviderId !== 'opencode' ||
       (selectedModel !== input.getTokLeadModel && !matchesManagedRoute)
     ) {
-      return 'Select the GetTok model bound to this lead before launching.';
+      return 'Select the Agent Teams AI subscription model bound to this lead before launching.';
     }
   } else if (
     !input.gatewayBindingsPending &&

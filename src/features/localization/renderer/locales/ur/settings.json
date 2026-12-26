@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "اپنی Agent Teams AI سبسکرپشن استعمال کریں",
+    "connected": "Agent Teams AI سے منسلک",
+    "remainingAllowance": "{{remaining}} {{unit}} باقی",
+    "signIn": "سائن ان کریں",
+    "unlimitedAllowance": "لامحدود {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "طاقت ور اختیارات : برآمد کرنا/ایمپورٹ انفلیشن، ری سیٹ ڈیس اور اسکیٹ کی تدوین۔",

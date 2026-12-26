@@ -96,6 +96,7 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
     previousState: TokenUsageGatewaySourceStateDto | undefined,
     previousEvents: readonly TokenUsageEventDto[]
   ): Promise<SourceImportResult> {
+    const bindingReceipt = source.lastIssuedBoundAt ?? source.lastBoundAt;
     const now = this.deps.clock.now();
     const nowIso = now.toISOString();
     const today = utcDay(now);
@@ -232,6 +233,9 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
         degraded,
         degradedReason,
         lastSuccessfulAt: degraded ? previousState?.lastSuccessfulAt : nowIso,
+        lastSuccessfulBindingReceipt: degraded
+          ? previousState?.lastSuccessfulBindingReceipt
+          : bindingReceipt,
       },
     };
   }

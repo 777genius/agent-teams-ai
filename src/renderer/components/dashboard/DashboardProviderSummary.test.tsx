@@ -52,6 +52,14 @@ vi.mock('@features/localization/renderer', () => ({
 vi.mock('@features/runtime-provider-management/renderer', () => ({
   isOpenCodeRuntimeUsable: (runtime: typeof state.openCodeRuntimeStatus) =>
     runtime?.installed === true,
+  resolveOpenCodeQuickConnectRuntimeRevision: ({
+    runtimeStatus,
+  }: {
+    runtimeStatus: { version?: string | null; binaryPath?: string | null } | null;
+  }) =>
+    runtimeStatus
+      ? JSON.stringify(['ready', runtimeStatus.version ?? null, runtimeStatus.binaryPath ?? null])
+      : null,
   useRuntimeProviderDirectoryCache: () => state.directoryReads() ?? null,
   useRuntimeProviderConnectedCount: () => state.countEvidence,
   useOpenCodeDashboardConnectedCountProbe: state.connectedCountProbe,

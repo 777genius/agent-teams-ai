@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useOpenCodeDashboardConnectedCountProbe } from '../../../../src/features/runtime-provider-management/renderer/hooks/useOpenCodeDashboardConnectedCountProbe';
 import {
   getRuntimeProviderConnectedCountEvidence,
+  getRuntimeProviderDirectoryCacheSnapshot,
+  getRuntimeProviderDirectoryReadToken,
+  observeRuntimeProviderDirectoryRevision,
+  publishRuntimeProviderDirectoryCache,
   getRuntimeProviderConnectedCountObservation,
   invalidateRuntimeProviderDirectoryScopeReads,
   resetRuntimeProviderDirectoryCacheForTests,
@@ -248,6 +252,58 @@ describe('cold Dashboard OpenCode count-only probe', () => {
     await act(async () => resolveOld(response()));
     expect(getRuntimeProviderConnectedCountObservation(null)?.runtimeRevision)
       .toContain('1.18.32');
+  });
+
+  it('shares the captured source revision with the already loaded OpenCode directory', async () => {
+    const runtimeStatus: OpenCodeRuntimeStatus = {
+      installed: true, state: 'ready', source: 'captured-host',
+      sourceRevision: 'TEST-current-captured-source', nativeGeneration: 'v1',
+    };
+    const revision = JSON.stringify(['ready', null, null, 'TEST-current-captured-source', 'v1']);
+    const projectPath = '/test/captured-source-directory';
+    const directory = response().directory!;
+    observeRuntimeProviderDirectoryRevision(revision);
+    publishRuntimeProviderDirectoryCache({
+      projectPath, entries: directory.entries, fetchedAt: directory.fetchedAt,
+      authoritative: false, runtimeRevision: revision,
+    });
+    const original = getRuntimeProviderDirectoryCacheSnapshot(projectPath, revision);
+    const token = getRuntimeProviderDirectoryReadToken(projectPath);
+    await render({ projectPath, runtimeStatus });
+    expect(getRuntimeProviderDirectoryCacheSnapshot(projectPath)).toBe(original);
+    expect(getRuntimeProviderDirectoryReadToken(projectPath)).toBe(token);
+    expect(getRuntimeProviderConnectedCountObservation(projectPath)).toMatchObject({
+      connected: 1, runtimeRevision: revision,
+    });
+    expect(loadProviderDirectory).toHaveBeenCalledTimes(1);
+    expect(loadModels).not.toHaveBeenCalled();
+  });
+
+  it('rejects a pending old captured source after replacement with the same native version and path', async () => {
+    const sourceA: OpenCodeRuntimeStatus = {
+      installed: true, state: 'ready', source: 'captured-host',
+      sourceRevision: 'TEST-captured-source-A', nativeGeneration: 'v1',
+    };
+    const sourceB: OpenCodeRuntimeStatus = { ...sourceA, sourceRevision: 'TEST-captured-source-B' };
+    const projectPath = '/test/captured-source-replacement';
+    let resolveOld!: (value: RuntimeProviderManagementDirectoryResponse) => void;
+    loadProviderDirectory.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
+    loadProviderDirectory.mockResolvedValueOnce(response({ entries: 2 }));
+    await render({ projectPath, runtimeStatus: sourceA });
+    expect(loadProviderDirectory).toHaveBeenCalledTimes(1);
+    await render({ projectPath, runtimeStatus: sourceB });
+    const expected = {
+      connected: 2,
+      runtimeRevision: JSON.stringify(['ready', null, null, 'TEST-captured-source-B', 'v1']),
+    };
+    try {
+      expect(loadProviderDirectory).toHaveBeenCalledTimes(2);
+      expect(getRuntimeProviderConnectedCountObservation(projectPath)).toMatchObject(expected);
+    } finally {
+      await act(async () => resolveOld(response()));
+    }
+    expect(getRuntimeProviderConnectedCountObservation(projectPath)).toMatchObject(expected);
+    expect(loadModels).not.toHaveBeenCalled();
   });
 
   it('reuses a running count after hiding the pane rather than launching another subprocess', async () => {

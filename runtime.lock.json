@@ -44,22 +44,12 @@
       "below": "3.0.0"
     },
     "qualified": {
-      "darwin-arm64": [
-        "2.1.4"
-      ],
-      "darwin-x64": [
-        "2.1.4"
-      ],
+      "darwin-arm64": ["2.1.4"],
+      "darwin-x64": ["2.1.4"],
       "linux-arm64": [],
-      "linux-x64": [
-        "2.1.4"
-      ],
-      "win32-arm64": [
-        "2.1.4"
-      ],
-      "win32-x64": [
-        "2.1.4"
-      ]
+      "linux-x64": ["2.1.4"],
+      "win32-arm64": ["2.1.4"],
+      "win32-x64": ["2.1.4"]
     }
   },
   "opencodeV2Delivery": {
@@ -71,9 +61,7 @@
       "platform": "darwin",
       "arch": "arm64",
       "requiredBunVersion": "1.4.4",
-      "engineVersions": [
-        "2.1.4"
-      ],
+      "engineVersions": ["2.1.4"],
       "archive": {
         "file": "agent-teams-opencode-v2-support-darwin-arm64-v0.0.161.zip",
         "kind": "zip",
@@ -97,9 +85,7 @@
       "platform": "darwin",
       "arch": "x64",
       "requiredBunVersion": "1.4.4",
-      "engineVersions": [
-        "2.1.4"
-      ],
+      "engineVersions": ["2.1.4"],
       "archive": {
         "file": "agent-teams-opencode-v2-support-darwin-x64-v0.0.161.zip",
         "kind": "zip",
@@ -123,9 +109,7 @@
       "platform": "linux",
       "arch": "x64",
       "requiredBunVersion": "1.3.11",
-      "engineVersions": [
-        "2.1.4"
-      ],
+      "engineVersions": ["2.1.4"],
       "archive": {
         "file": "agent-teams-opencode-v2-support-linux-x64-v0.0.161.zip",
         "kind": "zip",
@@ -149,9 +133,7 @@
       "platform": "win32",
       "arch": "arm64",
       "requiredBunVersion": "1.4.3",
-      "engineVersions": [
-        "2.1.4"
-      ],
+      "engineVersions": ["2.1.4"],
       "archive": {
         "file": "agent-teams-opencode-v2-support-win32-arm64-v0.0.161.zip",
         "kind": "zip",
@@ -175,9 +157,7 @@
       "platform": "win32",
       "arch": "x64",
       "requiredBunVersion": "1.4.3",
-      "engineVersions": [
-        "2.1.4"
-      ],
+      "engineVersions": ["2.1.4"],
       "archive": {
         "file": "agent-teams-opencode-v2-support-win32-x64-v0.0.161.zip",
         "kind": "zip",
@@ -200,5 +180,82 @@
     "runtimeVersion": "0.0.162",
     "qualificationScope": "authless-local-provider-app-launch",
     "deliveryStatus": "candidate-not-delivered"
+  },
+  "opencodeV2Executors": {
+    "darwin-arm64": {
+      "baseArchiveSha256": "8c436b746dce35eb91e7125b3cc6e3fcbe1965008dded29d4655fb28c4382d7b",
+      "archive": {
+        "file": "bun-darwin-aarch64.zip",
+        "sha256": "c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510",
+        "bytes": 40323673,
+        "entries": 2,
+        "expandedBytes": 88660864
+      },
+      "binary": {
+        "path": "bun-darwin-aarch64/bun",
+        "sha256": "0a2237cdcfa0d16ef501d9acca9f0026309ef348bea7393a64e8d1e3609565cc",
+        "bytes": 88660864
+      }
+    },
+    "darwin-x64": {
+      "baseArchiveSha256": "9d1788cd5d1bf36e442629071e2f8baf188cbe7db38edfe63cea941978189037",
+      "archive": {
+        "file": "bun-darwin-x64.zip",
+        "sha256": "50a3491f73abc2fe81673171a85762d3bc2cc1680ccecadd983de99adf77977e",
+        "bytes": 43442571,
+        "entries": 2,
+        "expandedBytes": 98168288
+      },
+      "binary": {
+        "path": "bun-darwin-x64/bun",
+        "sha256": "c35307c7d45d65c5a385a58c4a6cb0bb9499e4e626abdee207c177a77ba666ab",
+        "bytes": 98168288
+      }
+    },
+    "linux-x64": {
+      "baseArchiveSha256": "3d389fe0b213019672092a784e801dcd0bd13ecac9c45943df0578d76cb22a70",
+      "archive": {
+        "file": "bun-linux-x64-baseline.zip",
+        "sha256": "abe346f63414547cdf6b35b7a649a490c728b93d006226156923918a84c0e59b",
+        "bytes": 37975495,
+        "entries": 2,
+        "expandedBytes": 98451632
+      },
+      "binary": {
+        "path": "bun-linux-x64-baseline/bun",
+        "sha256": "45598a2814020c231575487a560e47d397d6902355d7e08171a2e56221a6d675",
+        "bytes": 98451632
+      }
+    },
+    "win32-arm64": {
+      "baseArchiveSha256": "3cf39af52d594a204b731158face331a6d72a50befd6c62f95dbd805a19e7594",
+      "archive": {
+        "file": "bun-windows-aarch64.zip",
+        "sha256": "5e8f142ef722cbc9f67dc068a166e46ee72be8307b38cac7186589d2face668f",
+        "bytes": 39940383,
+        "entries": 2,
+        "expandedBytes": 83261016
+      },
+      "binary": {
+        "path": "bun-windows-aarch64/bun.exe",
+        "sha256": "b662cf80f932866036fc2ef33d0d4e2efcf9e4ba282d2deb3391effdcfe0b98f",
+        "bytes": 83261016
+      }
+    },
+    "win32-x64": {
+      "baseArchiveSha256": "b1ef5a4026629525f5be807ee5235e948cee1c4b6085aa4a9f69702ee42a269f",
+      "archive": {
+        "file": "bun-windows-x64.zip",
+        "sha256": "0bf84e808552beea67bf1202a287a35c6c825d837b287b3f8e9dd513dba35d3d",
+        "bytes": 44639930,
+        "entries": 2,
+        "expandedBytes": 96390232
+      },
+      "binary": {
+        "path": "bun-windows-x64/bun.exe",
+        "sha256": "095db4abae203d42f29fdec26da4a882fcde6333cdd84e40c0c7828c0cf543f6",
+        "bytes": 96390232
+      }
+    }
   }
 }

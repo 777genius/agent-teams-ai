@@ -399,6 +399,7 @@ describe('TeamProvisioningEnvBuilder', () => {
         buildRuntimeTurnSettledHookSettingsArgs: async () => [],
         logger: { error: vi.fn() },
         getMemberGatewayRuntimeSeams: () => ({
+          listMemberBindings: async () => [],
           resolveMemberConnection: async () => ({
             teamName: 'sandbox',
             memberName: 'bound',
@@ -444,6 +445,7 @@ describe('TeamProvisioningEnvBuilder', () => {
           buildRuntimeTurnSettledHookSettingsArgs: async () => [],
           logger: { error: vi.fn() },
           getMemberGatewayRuntimeSeams: () => ({
+            listMemberBindings: async () => [],
             resolveMemberConnection: async () => null,
             snapshotLaunch,
             configureOpenCodeLocalProvider: async () => ({ providerId: '', modelRoute: '' }),

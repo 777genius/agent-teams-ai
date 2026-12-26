@@ -266,6 +266,7 @@ describe('JsonTokenUsageLedgerRepository', () => {
         degraded: true,
         degradedReason: 'credential_changed',
         lastSuccessfulAt: '2026-06-01T00:00:00.000Z',
+        lastSuccessfulBindingReceipt: '2026-06-01T00:00:00.001Z',
       });
       await repository.commitImportBatch({
         events: [

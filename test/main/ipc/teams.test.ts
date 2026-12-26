@@ -1,3 +1,4 @@
+import { TeamCreationRefusal } from '@features/agent-backend/contracts';
 import {
   REVIEW_FLOW_GET_OVERVIEW,
   REVIEW_FLOW_SET_DEFAULTS,
@@ -8,6 +9,7 @@ import {
 } from '@features/team-project-context/contracts';
 import { TeamReadFailureError } from '@features/team-read-recovery/main';
 import { bindTeamProvisioningStartApi } from '@main/services/team/contracts/TeamProvisioningApis';
+import { TeamDraftPreflightCollisionError } from '@main/services/team/createDraftTeamConfig';
 import {
   beginOpenCodeStartupRuntimeSweep,
   OpenCodeStartupCleanupBusyError,
@@ -33,6 +35,7 @@ import type {
   OpenCodeRuntimeDeliveryStatus,
   SendMessageResult,
   TeamCreateRequest,
+  TeamCreateResponse,
   TeamLaunchRequest,
   TeamProviderId,
   TeamProvisioningProgress,
@@ -180,6 +183,8 @@ vi.mock('@main/services/team/AutoResumeService', async (importOriginal) => {
     }),
   };
 });
+
+import * as desktopAgentBackend from '@main/ipc/agentBackend';
 
 import {
   initializeTeamHandlers,
@@ -1054,6 +1059,173 @@ describe('ipc teams handlers', () => {
     expect(runtimeCalls).toEqual(['stop:my-team']);
   });
 
+  it('does not let Skip preflight or draft-only create send a selected Host intent to legacy writers', async () => {
+    const selected = vi
+      .spyOn(desktopAgentBackend, 'isDesktopAgentBackendSelected')
+      .mockReturnValue(true);
+    try {
+      for (const channel of [TEAM_CREATE, TEAM_CREATE_CONFIG]) {
+        expect(
+          await handlers.get(channel)!({ sender: {} } as never, {
+            teamName: 'test-unbound-create',
+            cwd: '/TEST/not-touched',
+            members: [],
+          })
+        ).toEqual({
+          success: false,
+          error:
+            channel === TEAM_CREATE
+              ? 'Captured Host creation unavailable. Refresh teams or retry the unchanged form.'
+              : 'Captured Host configuration unavailable. Refresh teams or retry the unchanged form.',
+          ...(channel === TEAM_CREATE
+            ? {
+                failure: {
+                  kind: 'captured-team-create-refusal',
+                  code: 'unavailable',
+                  outcome: 'not-dispatched',
+                },
+              }
+            : {}),
+        });
+      }
+      expect(teamHandlerMocks.createTeam).not.toHaveBeenCalled();
+      expect(service.createTeamConfig).not.toHaveBeenCalled();
+    } finally {
+      selected.mockRestore();
+    }
+  });
+
+  it.each([TEAM_CREATE, TEAM_CREATE_CONFIG])(
+    'brands only prewriter legacy validation refusal for %s',
+    async (channel) => {
+      const result = await handlers.get(channel)!({ sender: {} } as never, {
+        teamName: 'invalid name',
+        members: [],
+        cwd: os.tmpdir(),
+      });
+      expect(result).toMatchObject({
+        success: false,
+        error: expect.stringContaining('teamName'),
+        failure: {
+          kind: 'captured-team-create-refusal',
+          code: 'invalid',
+          outcome: 'not-dispatched',
+        },
+      });
+      expect(teamHandlerMocks.createTeam).not.toHaveBeenCalled();
+      expect(service.createTeamConfig).not.toHaveBeenCalled();
+    }
+  );
+
+  it('passes only a proven preflight collision through the exact legacy Create config channel', async () => {
+    service.createTeamConfig.mockRejectedValueOnce(new TeamDraftPreflightCollisionError('test-created'));
+    const result = await handlers.get(TEAM_CREATE_CONFIG)!({ sender: {} } as never, {
+      teamName: 'test-created',
+      members: [],
+      cwd: os.tmpdir(),
+    });
+    expect(result).toMatchObject({
+      success: false,
+      error: 'Team already exists: test-created',
+      failure: {
+        kind: 'captured-team-create-refusal',
+        code: 'conflict',
+        outcome: 'not-dispatched',
+      },
+    });
+    expect(service.createTeamConfig).toHaveBeenCalledOnce();
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      ['[IPC:teams]', '[teams:createConfig] Team already exists: test-created'],
+    ]);
+    vi.mocked(console.error).mockClear();
+  });
+
+  it('keeps a post-allocation duplicate-name failure unqualified', async () => {
+    service.createTeamConfig.mockRejectedValueOnce(new Error('Team already exists: test-created'));
+    const result = await handlers.get(TEAM_CREATE_CONFIG)!({ sender: {} } as never, {
+      teamName: 'test-created',
+      members: [],
+      cwd: os.tmpdir(),
+    });
+    expect(result).toMatchObject({ success: false, error: 'Team already exists: test-created' });
+    expect(result).not.toHaveProperty('failure');
+    expect(service.createTeamConfig).toHaveBeenCalledOnce();
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      ['[IPC:teams]', '[teams:createConfig] Team already exists: test-created'],
+    ]);
+    vi.mocked(console.error).mockClear();
+  });
+
+  it.each([TEAM_CREATE, TEAM_CREATE_CONFIG])(
+    'does not brand postdispatch legacy failure for %s',
+    async (channel) => {
+      if (channel === TEAM_CREATE)
+        teamHandlerMocks.createTeam.mockRejectedValueOnce(
+          new Error('TEST failure after writer entry')
+        );
+      else
+        service.createTeamConfig.mockRejectedValueOnce(
+          new Error('TEST failure after writer entry')
+        );
+      const result = await handlers.get(channel)!({ sender: {} } as never, {
+        teamName: 'test-created',
+        projectContextMode: 'shared',
+        members: [],
+        cwd: os.tmpdir(),
+      });
+      expect(result).toMatchObject({
+        success: false,
+        error: expect.stringContaining('TEST failure after writer entry'),
+      });
+      expect(result).not.toHaveProperty('failure');
+      expect(vi.mocked(console.error).mock.calls).toEqual([
+        [
+          '[IPC:teams]',
+          `[teams:${channel === TEAM_CREATE ? 'create' : 'createConfig'}] TEST failure after writer entry`,
+        ],
+      ]);
+      vi.mocked(console.error).mockClear();
+    }
+  );
+
+  it.each(['proven-refusal', 'unknown'] as const)(
+    'preserves only proven Host config refusal metadata (%s)',
+    async (outcome) => {
+      const selected = vi
+        .spyOn(desktopAgentBackend, 'isDesktopAgentBackendSelected')
+        .mockReturnValue(true);
+      const create = vi
+        .spyOn(desktopAgentBackend, 'createDesktopCapturedTeamConfiguration')
+        .mockRejectedValue(
+          outcome === 'proven-refusal'
+            ? new TeamCreationRefusal('conflict', 'rejected')
+            : new Error('TEST lookup unavailable')
+        );
+      try {
+        const result = await handlers.get(TEAM_CREATE_CONFIG)!({ sender: {} } as never, {
+          teamName: 'test-created',
+          members: [],
+        });
+        expect(result).toMatchObject({
+          success: false,
+          error:
+            'Captured Host configuration unavailable. Refresh teams or retry the unchanged form.',
+        });
+        if (outcome === 'proven-refusal')
+          expect(result).toHaveProperty('failure', {
+            kind: 'captured-team-create-refusal',
+            code: 'conflict',
+            outcome: 'rejected',
+          });
+        else expect(result).not.toHaveProperty('failure');
+        expect(service.createTeamConfig).not.toHaveBeenCalled();
+      } finally {
+        create.mockRestore();
+        selected.mockRestore();
+      }
+    }
+  );
+
   it('forwards selected model checks with effort to prepareProvisioning', async () => {
     const handler = handlers.get(TEAM_PREPARE_PROVISIONING)!;
     const result = (await handler(
@@ -1906,7 +2078,7 @@ describe('ipc teams handlers', () => {
           id: 'video-1',
           filename: 'clip.mp4',
           mimeType: 'video/mp4',
-          size: 8 * 1024 * 1024 + 1,
+          size: 5, // Decodes to four bytes, while the declared size remains within the video cap.
           data: Buffer.from('test').toString('base64'),
         },
       ],
@@ -7292,8 +7464,81 @@ describe('ipc teams handlers', () => {
     expect(protectedMode).toMatchObject({
       success: true, data: { valid: false, invalidFlags: ['--teammate-mode'] },
     });
-    expect(teamHandlerMocks.getCliHelpOutput).toHaveBeenCalledTimes(5);
+    expect(teamHandlerMocks.getCliHelpOutput).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ['--max-turns 5', undefined],
+    ['--max-turns 5 --teammate-mode tmux', undefined],
+    ['--teammate-mode=auto', undefined],
+    ['--max-turns=5 --teammate-mode in-process', undefined],
+    ['--max-turns', '--max-turns'],
+    ['--max-turns=', '--max-turns'],
+    ['--max-turns ""', '--max-turns'],
+  ] as const)(
+    'optional CLI Validate returns help-independent results when the CLI is unavailable: %s',
+    async (rawArgs, missingValueFlag) => {
+      teamHandlerMocks.getCliHelpOutput.mockRejectedValue(new Error('orchestrator-cli not found'));
+
+      const result = await handlers.get(TEAM_VALIDATE_CLI_ARGS)!(
+        { sender: { send: vi.fn() } } as never,
+        rawArgs
+      );
+
+      expect(result).toStrictEqual({
+        success: true,
+        data: { valid: missingValueFlag === undefined, invalidFlags: undefined, missingValueFlag },
+      });
+      expect(teamHandlerMocks.getCliHelpOutput).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    '--unknown-option',
+    '--max-turns 5 --unknown-option',
+    '--max-turns 5 --model claude-sonnet-4-6',
+    '--teammate-mode unsupported',
+    '--teammate-mode tmux --teammate-mode auto',
+    '--teammate-mode',
+    '--max-turns 5 -p',
+    '-p-max-turns=',
+  ])('optional CLI Validate preserves help lookup failures for other flags: %s', async (rawArgs) => {
+    teamHandlerMocks.getCliHelpOutput.mockRejectedValue(new Error('orchestrator-cli not found'));
+
+    const result = await handlers.get(TEAM_VALIDATE_CLI_ARGS)!(
+      { sender: { send: vi.fn() } } as never,
+      rawArgs
+    );
+
+    expect(result).toStrictEqual({ success: false, error: 'orchestrator-cli not found' });
+    expect(teamHandlerMocks.getCliHelpOutput).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      ['[IPC:teams]', '[teams:validateCliArgs] orchestrator-cli not found'],
+    ]);
+    vi.mocked(console.error).mockClear();
+  });
+
+  it.each([
+    ['--max-turns 5 --print', undefined],
+    ['--max-turns 5 --unknown-option', ['--unknown-option']],
+    ['--max-turns 5 --model claude-sonnet-4-6', ['--model']],
+  ] as const)(
+    'optional CLI Validate retains installed help and protection for mixed flags: %s',
+    async (rawArgs, invalidFlags) => {
+      teamHandlerMocks.getCliHelpOutput.mockResolvedValue('Usage: --print --model');
+
+      const result = await handlers.get(TEAM_VALIDATE_CLI_ARGS)!(
+        { sender: { send: vi.fn() } } as never,
+        rawArgs
+      );
+
+      expect(result).toStrictEqual({
+        success: true,
+        data: { valid: invalidFlags === undefined, invalidFlags, missingValueFlag: undefined },
+      });
+      expect(teamHandlerMocks.getCliHelpOutput).toHaveBeenCalledTimes(1);
+    }
+  );
 
   // Simulated desktop submits that skip the optional Validate button.
   describe('extraCliArgs admission on desktop create and launch', () => {
@@ -7911,6 +8156,15 @@ describe('ipc teams handlers', () => {
                 ? 'RUNTIME_SELECTION_UNSUPPORTED'
                 : 'RUNTIME_SELECTION_REQUIRED'
             ),
+            ...(entry === 'create'
+              ? {
+                  failure: {
+                    kind: 'captured-team-create-refusal',
+                    code: 'invalid',
+                    outcome: 'not-dispatched',
+                  },
+                }
+              : {}),
           });
           expect(noteIntent).not.toHaveBeenCalled();
           expect(computeTeamWatchScope()?.has(teamName)).not.toBe(true);
@@ -8020,6 +8274,12 @@ describe('ipc teams handlers', () => {
           ],
         });
 
+        const response: TeamCreateResponse = {
+          runId: 'run-unconfirmed',
+          teamName: 'draft-team',
+          launchStatus: 'unconfirmed',
+        };
+        teamHandlerMocks.createTeam.mockResolvedValueOnce(response);
         const handler = handlers.get(TEAM_LAUNCH)!;
         const result = (await handler({ sender: { send: vi.fn() } } as never, {
           teamName: 'draft-team',
@@ -8027,9 +8287,10 @@ describe('ipc teams handlers', () => {
           effort: 'high',
         })) as { success: boolean };
 
-        expect(result.success).toBe(true);
+        expect(result).toEqual({ success: true, data: response });
         expect(computeTeamWatchScope()?.has('draft-team')).toBe(true);
         expect(teamHandlerMocks.launchTeam).not.toHaveBeenCalled();
+        expect(teamHandlerMocks.createTeam).toHaveBeenCalledTimes(1);
         expect(teamHandlerMocks.createTeam).toHaveBeenCalledWith(
           {
             teamName: 'draft-team',

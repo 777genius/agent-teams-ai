@@ -9,12 +9,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('native GitHub App registration selection', () => {
-  it('reuses the existing Review Router App and discloses its broader permissions', () => {
+  it('uses Agent Teams Connect with read-only permissions', () => {
     expect(githubLoginConfiguration()).toMatchObject({
-      clientId: 'Iv23li8WtgsgxmTgepcR',
+      clientId: 'Iv23liJbw2OUhvsXiYjV',
       scope: '',
-      installationUrl: 'https://github.com/apps/review-router-ai/installations/new',
-      permissionNotice: expect.stringContaining('also has write permissions'),
+      installationUrl: 'https://github.com/apps/agent-teams-connect/installations/new',
+      permissionNotice:
+        'Agent Teams Connect has read-only Actions, checks, metadata, pull request and commit-status access. Deployment reports and workflow-file details require GitHub CLI sign-in. Choose repository access on GitHub, then sign in here.',
     });
   });
 
@@ -24,6 +25,7 @@ describe('native GitHub App registration selection', () => {
     expect(githubLoginConfiguration()).toMatchObject({
       clientId: 'TEST_OVERRIDE_CLIENT_ID',
       scope: '',
+      permissionNotice: expect.stringContaining('Deployment reports and workflow-file details require GitHub CLI sign-in'),
     });
     expect(githubLoginConfiguration()).not.toHaveProperty('installationUrl');
   });
@@ -36,6 +38,9 @@ describe('native GitHub App registration selection', () => {
       scope: 'repo',
       permissionNotice: expect.stringContaining('also permits writes'),
     });
+    expect(githubLoginConfiguration()?.permissionNotice).toContain(
+      'Deployment reports and workflow-file details require GitHub CLI sign-in'
+    );
     expect(githubLoginConfiguration()).not.toHaveProperty('installationUrl');
   });
 

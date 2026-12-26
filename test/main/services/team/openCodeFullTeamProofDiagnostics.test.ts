@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyFailure,
   cleanupMetadata,
+  initialLaunchFailureMetadata,
   transcriptMetadata,
 } from './openCodeFullTeamProofDiagnostics';
 
@@ -92,4 +93,104 @@ it('does not let non-serializable provider errors interrupt cleanup diagnostics'
   expect(classifyFailure(circular)).toBe('unclassified');
   expect(classifyFailure(1n)).toBe('unclassified');
   expect(classifyFailure({ toJSON() { throw new Error('synthetic-secret'); } })).toBe('unclassified');
+});
+
+describe('initial FULL launch failure projection', () => {
+  it.each(['create', 'ready', 'snapshot', 'assertions'] as const)(
+    'keeps the %s boundary and existing failure class without private values',
+    (step) => {
+      const secret = 'private-provider-value';
+      const error = new Error(secret);
+      error.stack =
+        'Error: ' +
+        secret +
+        '\n    at ready (/private/' +
+        secret +
+        '/test/main/services/team/OpenCodeFullTeamCollaboration.live.test.ts:731:11)';
+      const originalStack = error.stack;
+      const result = initialLaunchFailureMetadata(
+        step,
+        {
+          state: 'failed',
+          error: 'ECONNRESET ' + secret,
+          runId: secret,
+          teamName: secret,
+          cliLogsTail: secret,
+          config: { key: secret },
+        },
+        error
+      );
+      expect(result).toEqual({
+        step,
+        state: 'failed',
+        failure: 'runtime_connection_lost',
+        frame: { owner: 'OpenCodeFullTeamCollaboration.live.test.ts', line: 731, column: 11 },
+      });
+      expect(JSON.stringify(result)).not.toContain(secret);
+      expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(1024);
+      expect(error.stack).toBe(originalStack);
+    }
+  );
+  it('accepts only an owned path with bounded V8 line and column', () => {
+    const owner =
+      'src/main/services/team/provisioning/TeamProvisioningOpenCodeRuntimeAdapterLaunch.ts';
+    const error = new Error('private');
+    error.stack =
+      'Error: private\n    at launch (C:\\private\\repo\\' +
+      owner.replaceAll('/', '\\') +
+      ':712:9)';
+    expect(initialLaunchFailureMetadata('create', undefined, error).frame).toEqual({
+      owner: 'TeamProvisioningOpenCodeRuntimeAdapterLaunch.ts',
+      line: 712,
+      column: 9,
+    });
+    for (const stack of [
+      'Error: private\n    at launch (/private/external.ts:1:2)',
+      'Error: private\n    at launch (/private/' + owner + ':1000000:2)',
+      'Error: private\n    at launch (/private/' + owner + ':0:2)',
+      'x'.repeat(16 * 1024 + 1),
+    ]) {
+      error.stack = stack;
+      expect(initialLaunchFailureMetadata('create', undefined, error)).toEqual({
+        step: 'create',
+        state: null,
+        failure: null,
+        frame: null,
+      });
+    }
+  });
+  it('refuses unknown state, non-text failure and excessive input without serializing it', () => {
+    for (const error of [
+      {
+        toJSON() {
+          throw new Error('private');
+        },
+      },
+      'timed out'.repeat(2049),
+    ]) {
+      const result = initialLaunchFailureMetadata('ready', { state: 'private', error }, undefined);
+      expect(result).toEqual({ step: 'ready', state: null, failure: null, frame: null });
+    }
+  });
+  it('does not invoke progress accessors and contains stack observation errors', () => {
+    let progressReads = 0;
+    const progress = Object.defineProperty({}, 'state', {
+      get() {
+        progressReads++;
+        throw new Error('private');
+      },
+    });
+    const error = Object.defineProperty(new Error('original'), 'stack', {
+      get() {
+        throw new Error('private');
+      },
+    });
+    expect(initialLaunchFailureMetadata('create', progress, error)).toEqual({
+      step: 'create',
+      state: null,
+      failure: null,
+      frame: null,
+    });
+    expect(progressReads).toBe(0);
+  });
 });

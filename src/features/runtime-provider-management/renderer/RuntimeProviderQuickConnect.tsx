@@ -45,7 +45,7 @@ import type {
 import type { RuntimeProviderOnboardingPlanId } from '../core/domain';
 import type {
   CliProviderStatus,
-  OpenCodeRuntimeInstallOptions,
+  OpenCodeRuntimeInstallRequest,
   OpenCodeRuntimeStatus,
 } from '@shared/types';
 import type { JSX } from 'react';
@@ -58,7 +58,7 @@ interface RuntimeProviderQuickConnectProps {
   openCodeRuntimeStatusLoading: boolean;
   projectPath?: string | null;
   refreshKey?: number;
-  onInstallOpenCode: (options?: OpenCodeRuntimeInstallOptions) => void;
+  onInstallOpenCode: (options?: OpenCodeRuntimeInstallRequest) => void;
   onRefreshOpenCode: () => void;
   onOpenCodeProviderAction: (
     providerId: string,

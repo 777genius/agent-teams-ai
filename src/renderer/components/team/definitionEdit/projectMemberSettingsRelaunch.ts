@@ -1,8 +1,10 @@
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import {
   assertMemberSettingsRelaunchRoster,
   isCanonicalSettingsLead,
 } from '@features/team-provisioning/renderer';
 import { api } from '@renderer/api';
+import { stopHostResume } from '@renderer/store/team/pendingProvisioningRun';
 
 import { loadDefinitionMembers } from './definitionMemberSettings';
 
@@ -52,6 +54,7 @@ export async function executeProjectMemberSettingsRelaunch(input: {
   const { logicalTeamName, baseline, draft, intent, commandId } = input;
   if (!input.alreadyCommitted)
     await validateProjectMemberSettingsRelaunch(logicalTeamName, baseline, draft);
+  stopHostResume(logicalTeamName);
   if (await api.teams.processAlive(logicalTeamName)) await api.teams.stop(logicalTeamName);
   if (!input.alreadyCommitted) {
     const common = {
@@ -91,5 +94,9 @@ export async function executeProjectMemberSettingsRelaunch(input: {
       input.onMembersSaved?.({ includeTeamLead: intent.targetKind === 'lead' })
     );
   }
-  await input.launch(input.request);
+  await input.launch(
+    isHostTeamSelectionKey(logicalTeamName)
+      ? { ...input.request, savedRosterCommandId: commandId }
+      : input.request
+  );
 }

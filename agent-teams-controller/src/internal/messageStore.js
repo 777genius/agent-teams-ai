@@ -71,6 +71,8 @@ function normalizeAttachments(attachments) {
       filename: String(item.filename || '').trim(),
       mimeType: String(item.mimeType || '').trim(),
       size: Number(item.size || 0),
+      ...(typeof item.artifactId === 'string' ? { artifactId: item.artifactId } : {}),
+      ...(typeof item.addedAt === 'string' ? { addedAt: item.addedAt } : {}),
       ...(typeof item.sha256 === 'string' ? { sha256: item.sha256 } : {}),
       ...(Number.isSafeInteger(item.order) && item.order >= 0 ? { order: item.order } : {}),
       ...(typeof item.filePath === 'string' && item.filePath.trim()
@@ -539,6 +541,18 @@ function getMessageIdDuplicate(list, row) {
   return list.find((candidate) => candidate && candidate.messageId === messageId) || null;
 }
 
+function getSemanticInboxDuplicate(list, row, options) {
+  const duplicate = getRuntimeDeliveryDuplicate(list, row, options);
+  if (duplicate) return { row: duplicate, deduplicated: true };
+  const relayScoped = getRelayScopedUserRestatement(list, row, options);
+  if (relayScoped) return { row: relayScoped, deduplicated: true, relayScoped: true };
+  const postCompletion = getPostCompletionFinalMessage(list, row, options.resolveBoardCompletion);
+  if (postCompletion) return { row: postCompletion, deduplicated: true, postCompletion: true };
+  const repeated = getRepeatedMessageDuplicate(list, row, options);
+  if (repeated) return { row: repeated, deduplicated: true, repeated: true };
+  return null;
+}
+
 function appendInboxRowUnlocked(filePath, row, options) {
   const current = readMessageRows(filePath);
   const list = Array.isArray(current) ? current : [];
@@ -546,22 +560,8 @@ function appendInboxRowUnlocked(filePath, row, options) {
   if (sameMessageId) {
     return { row: sameMessageId, deduplicated: true, messageIdMatch: true };
   }
-  const duplicate = getRuntimeDeliveryDuplicate(list, row, options);
-  if (duplicate) {
-    return { row: duplicate, deduplicated: true };
-  }
-  const relayScoped = getRelayScopedUserRestatement(list, row, options);
-  if (relayScoped) {
-    return { row: relayScoped, deduplicated: true, relayScoped: true };
-  }
-  const postCompletion = getPostCompletionFinalMessage(list, row, options.resolveBoardCompletion);
-  if (postCompletion) {
-    return { row: postCompletion, deduplicated: true, postCompletion: true };
-  }
-  const repeated = getRepeatedMessageDuplicate(list, row, options);
-  if (repeated) {
-    return { row: repeated, deduplicated: true, repeated: true };
-  }
+  const semantic = options.exactIdentityOnly ? null : getSemanticInboxDuplicate(list, row, options);
+  if (semantic) return semantic;
 
   list.push(row);
   writeMessageRows(filePath, list, !!row.groupChatId);
@@ -592,6 +592,10 @@ function prepareInboxMessage(paths, flags) {
     to: memberName,
     read: false,
   });
+  // An owner-authored message with its own durable identity is never a restatement of agent text.
+  if (flags.exactIdentityOnly === true) {
+    return { filePath: getInboxPath(paths, memberName), payload, options: { exactIdentityOnly: true } };
+  }
   return {
     filePath: getInboxPath(paths, memberName),
     payload,

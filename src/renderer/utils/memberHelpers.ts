@@ -185,6 +185,7 @@ export function getSpawnAwareDotClass(
   if (isTeamAlive === false && !isTeamProvisioning) {
     return STATUS_DOT_COLORS.terminated;
   }
+  if (spawnLaunchState === 'stopped') return STATUS_DOT_COLORS.terminated;
   if (spawnLaunchState === 'failed_to_start' || spawnStatus === 'error') {
     return SPAWN_DOT_COLORS.error;
   }
@@ -235,6 +236,7 @@ export function getSpawnAwarePresenceLabel(
   if (isTeamAlive === false && !isTeamProvisioning) {
     return 'offline';
   }
+  if (spawnLaunchState === 'stopped') return SPAWN_PRESENCE_LABELS.offline;
   if (spawnLaunchState === 'failed_to_start' || spawnStatus === 'error') {
     return SPAWN_PRESENCE_LABELS.error;
   }
@@ -551,7 +553,7 @@ function formatRuntimeAdvisoryBaseLabel(
   model?: string
 ): string {
   if (advisory.planLimit) {
-    return 'GetTok plan limit';
+    return 'Agent Teams AI subscription limit';
   }
   const providerLabel = getRuntimeAdvisoryProviderLabel(providerId, model);
   if (advisory.kind === 'api_error') {

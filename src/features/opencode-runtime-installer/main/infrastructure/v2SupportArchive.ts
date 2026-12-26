@@ -17,7 +17,23 @@ import type {
   OpenCodeV2DeliveryDescriptor,
   OpenCodeV2DeliveryManifest,
 } from '../../core/domain/v2Delivery';
+import type { OpenCodeV2ExecutorDescriptor } from '../../core/domain/v2ExecutorDelivery';
 import type { ValidatedRuntimeZipRecord } from './runtimeZip';
+
+/**
+ * v2SupportArchive.ts verifies bounded support downloads and ZIP extraction.
+ * Engine graphs and their Bun executor are distinct deliveries with fixed
+ * archive digests. The shared ZIP parser validates paths, types and offsets;
+ * extraction then admits only the descriptor's expected members and byte counts.
+ * Native execution remains outside this module and cannot certify these files.
+ *
+ * Downloaded bytes stay private until their complete compressed digest matches.
+ * Engine extraction uses the pinned manifest as its file census. Executor
+ * extraction admits one binary whose digest matches the qualified base runtime.
+ * This keeps malformed paths, extra members and incomplete streams from becoming
+ * installation authority, while temporary publication and cleanup remain with
+ * the installation owner that requested the delivery.
+ */
 
 async function boundedRead(file: string, bytes: number): Promise<Buffer> {
   const handle = await fs.open(file, 'r');
@@ -190,10 +206,15 @@ export async function extractV2SupportArchive(
     throw new Error('OpenCode V2 graph qualification mismatch');
 }
 
+/**
+ * downloadV2SupportArchive writes one exact pinned engine or executor archive.
+ * The destination must be a new private file. Both compressed length and digest
+ * must match before the caller may extract or publish any downloaded content.
+ */
 export async function downloadV2SupportArchive(
   url: string,
   destination: string,
-  descriptor: OpenCodeV2DeliveryDescriptor,
+  descriptor: { archive: Pick<OpenCodeV2DeliveryDescriptor['archive'], 'bytes' | 'sha256'> },
   progress: (downloadedBytes: number, totalBytes: number) => void
 ): Promise<void> {
   const signal = AbortSignal.timeout(10 * 60_000);
@@ -206,6 +227,8 @@ export async function downloadV2SupportArchive(
     throw new Error('OpenCode V2 support archive length mismatch');
   }
   let bytes = 0;
+  // Progress reaches the renderer; report each whole percent once, not every chunk.
+  let reportedPercent = -1;
   const hash = createHash('sha256');
   const body = response.body;
   const input = Readable.from(
@@ -219,7 +242,11 @@ export async function downloadV2SupportArchive(
           if (bytes > descriptor.archive.bytes)
             throw new Error('OpenCode V2 support archive exceeds pinned length');
           hash.update(value);
-          progress(bytes, descriptor.archive.bytes);
+          const percent = Math.floor((bytes / descriptor.archive.bytes) * 100);
+          if (percent !== reportedPercent) {
+            reportedPercent = percent;
+            progress(bytes, descriptor.archive.bytes);
+          }
           yield value;
         }
       } finally {
@@ -231,4 +258,40 @@ export async function downloadV2SupportArchive(
   await pipeline(input, createWriteStream(destination, { flags: 'wx', mode: 0o600 }), { signal });
   if (bytes !== descriptor.archive.bytes || hash.digest('hex') !== descriptor.archive.sha256)
     throw new Error('OpenCode V2 support archive checksum mismatch');
+}
+
+/**
+ * extractV2ExecutorArchive admits one official Bun binary and its containing directory.
+ * The shared ZIP validator closes path, entry-type and decompression boundaries.
+ * Both the exact census and extracted digest must match the qualified delivery.
+ */
+export async function extractV2ExecutorArchive(
+  archive: string,
+  root: string,
+  descriptor: OpenCodeV2ExecutorDescriptor,
+  platformKey: string
+): Promise<void> {
+  const entries = assertSafeRuntimeZip(archive, {
+    bytes: descriptor.archive.bytes,
+    entries: descriptor.archive.entries,
+    expandedBytes: descriptor.archive.expandedBytes,
+    fileBytes: descriptor.binary.bytes,
+  });
+  const directory = descriptor.binary.path.slice(0, descriptor.binary.path.lastIndexOf('/') + 1);
+  const binary = entries.find((entry) => !entry.directory && entry.name === descriptor.binary.path);
+  if (
+    entries.length !== descriptor.archive.entries ||
+    entries.reduce((sum, entry) => sum + entry.size, 0) !== descriptor.archive.expandedBytes ||
+    entries.some((entry) =>
+      entry.directory ? entry.name !== directory || entry.size !== 0 : entry !== binary
+    ) ||
+    !binary ||
+    binary.size !== descriptor.binary.bytes
+  )
+    throw new Error('OpenCode V2 executor ZIP inventory mismatch');
+  const target = path.join(root, platformKey.startsWith('win32-') ? 'bun.exe' : 'bun');
+  await extractEntry(archive, binary, target);
+  await verifyFile(target, descriptor.binary.bytes, descriptor.binary.sha256);
+  // The executor is owned and launched by the same user inside a private instance.
+  if (process.platform !== 'win32') await fs.chmod(target, 0o700);
 }

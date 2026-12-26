@@ -1,15 +1,50 @@
-import { getManagedModelRoute, retireGatewayUsageSource } from './GatewayProviderStateHelpers';
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 
-import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/application/ports';
+import { gatewayHostCreationForSources } from './GatewayHostCreation';
+import {
+  getManagedModelRoute,
+  issueGatewayBindingReceipt,
+  removeUnreferencedGatewayCredentials,
+  retainGatewayCredentialCleanup,
+  retireGatewayUsageSource,
+} from './GatewayProviderStateHelpers';
+
+import type {
+  GatewayClockPort,
+  GatewayProviderStorePort,
+  GatewaySavedMemberModel,
+  GatewaySavedModelReadOptions,
+} from '../../core/application/ports';
 import type { GatewayProviderState } from '../../core/domain';
+import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
 
 interface GatewayManagedDraftRecoveryPort {
   getMemberModel?(
     teamName: string,
     memberName: string,
-    options?: { requireModel?: boolean }
-  ): Promise<{ saved: boolean; model?: string }>;
+    options?: GatewaySavedModelReadOptions
+  ): Promise<GatewaySavedMemberModel>;
   hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
+}
+
+/** An authored draft may acquire its Host owner; an existing Host owner cannot be replaced. */
+export function assertGatewayHostOwnership(
+  state: GatewayProviderState,
+  binding: GatewayProviderState['bindings'][number],
+  selection: string | undefined,
+  previous = binding.draftChange?.previous
+): void {
+  if (!selection) return;
+  const refs = [binding.gatewayUsageRef, previous?.gatewayUsageRef];
+  const owners = [
+    binding.ownershipSelection,
+    previous?.ownershipSelection,
+    ...state.sources
+      .filter((source) => refs.includes(source.gatewayUsageRef))
+      .map((source) => source.ownershipSelection),
+  ];
+  if (owners.some((owner) => isHostTeamSelectionKey(owner) && owner !== selection))
+    throw new Error('Original Host gateway ownership changed. Refresh and retry.');
 }
 
 export async function reconcileManagedGatewayBindingDraft(input: {
@@ -18,18 +53,24 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   drafts: GatewayManagedDraftRecoveryPort;
   receipt: GatewayProviderState['bindings'][number];
   owner?: string;
+  assertCurrent?: () => void;
+  ownershipSelection?: string;
+  observeCommittedRoster?: boolean;
+  credentials?: Pick<GatewayCredentialStore, 'remove'>;
   /** Recheck abandonment in the final mutation after awaited model/history reads. */
   shouldRecover?: (binding: GatewayProviderState['bindings'][number]) => boolean;
   /** Keep a live renderer's first binding while a new team roster is not yet persisted. */
   preserveUnpersisted?: boolean;
-  /** Exact live lead route submitted for preparation before the saved model changes. */
+  /** Exact live candidate to retain until its saved model changes or its editor discards it. */
   preserveSubmittingRoute?: string;
 }): Promise<void> {
   const { store, clock, drafts, receipt, owner, preserveUnpersisted = false } = input;
   const getMemberModel = drafts.getMemberModel;
   if (!getMemberModel)
     throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
+  input.assertCurrent?.();
   const snapshot = await store.read();
+  input.assertCurrent?.();
   const current = snapshot.bindings.find(
     (binding) =>
       binding.teamName === receipt.teamName &&
@@ -37,6 +78,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       binding.gatewayUsageRef === receipt.gatewayUsageRef &&
       binding.boundAt === receipt.boundAt &&
       binding.draftOwner === receipt.draftOwner &&
+      binding.ownershipSelection === receipt.ownershipSelection &&
       (owner === undefined || binding.draftOwner === owner)
   );
   if (!current) return;
@@ -61,13 +103,16 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       !entry.draftOnly &&
       entry.hasActiveBinding
   );
+  const ownershipSelection = input.ownershipSelection ?? current.ownershipSelection;
   const saved = await getMemberModel(current.teamName, current.memberName, {
-    // Explicit detachment may persist the ordinary provider's default (no model).
-    // Replacement still requires the exact previously committed managed route.
+    ...(input.observeCommittedRoster ? { observeCommittedRoster: true } : {}),
+    hostCreation: gatewayHostCreationForSources(currentSource, previousSource),
     requireModel:
       current.draftChange?.kind !== 'detach' &&
       (hasCommittedPreviousManagedSource || hasOtherActiveManagedSource),
+    ...(ownershipSelection === undefined ? {} : { ownershipSelection }),
   });
+  input.assertCurrent?.();
   // New-team preparation resolves the selected lead before its roster exists on disk.
   // A live owner still owns that provisional binding; only save, discard or owner recovery
   // may reconcile it after the roster's persisted state becomes authoritative.
@@ -93,20 +138,25 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       : undefined;
     if (fallback && profile) {
       previous = {
+        ownershipSelection: fallback.ownershipSelection,
         profileId: profile.id,
         apiKeyRef: fallback.secretStorageRef,
         gatewayUsageRef: fallback.gatewayUsageRef,
-        boundAt: fallback.lastBoundAt,
+        boundAt: fallback.lastIssuedBoundAt ?? fallback.lastBoundAt,
         model: saved.model,
       };
       previousSource = fallback;
       previousRoute = getManagedModelRoute(fallback);
     }
   }
-  const keepCurrent = Boolean(saved.saved && currentRoute && saved.model === currentRoute);
+  const managedProvider = saved.providerId === undefined || saved.providerId === 'opencode';
+  const keepCurrent = Boolean(
+    saved.saved && managedProvider && currentRoute && saved.model === currentRoute
+  );
   const restorePrevious = Boolean(
     saved.saved &&
     previous &&
+    (!previousSource?.managed || managedProvider) &&
     (saved.model === previous.model || (previousRoute && saved.model === previousRoute))
   );
   if (
@@ -119,18 +169,29 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   ];
   const history = new Map<string, boolean>();
   for (const ref of refs) history.set(ref, await drafts.hasSourceHistory(ref));
-  const nowIso = clock.now().toISOString();
-  await store.mutate((state) => {
+  input.assertCurrent?.();
+  const now = clock.now();
+  const nowIso = now.toISOString();
+  const removedRefs = await store.mutate((state) => {
+    const removedStorageRefs: string[] = [];
     const index = state.bindings.findIndex(
       (binding) =>
         binding.teamName === current.teamName &&
         binding.memberName === current.memberName &&
         binding.gatewayUsageRef === current.gatewayUsageRef &&
         binding.boundAt === current.boundAt &&
-        binding.draftOwner === current.draftOwner
+        binding.draftOwner === current.draftOwner &&
+        binding.ownershipSelection === current.ownershipSelection &&
+        JSON.stringify(binding.draftChange) === JSON.stringify(current.draftChange)
     );
     if (index === -1 || (input.shouldRecover && !input.shouldRecover(state.bindings[index])))
-      return;
+      return removedStorageRefs;
+    assertGatewayHostOwnership(
+      state,
+      state.bindings[index],
+      saved.ownershipSelection ?? ownershipSelection,
+      previous
+    );
     const currentStoredSource = state.sources.find(
       (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
     );
@@ -138,39 +199,66 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       retireGatewayUsageSource(state, ref, nowIso);
       const source = state.sources.find((entry) => entry.gatewayUsageRef === ref);
       if (!source) return;
-      if (source.draftOnly && !source.hasRuntimeArtifact && !history.get(ref)) {
-        state.sources = state.sources.filter((entry) => entry !== source);
+      delete source.hostCreation;
+      if (
+        !source.hasActiveBinding &&
+        source.draftOnly &&
+        !source.hasRuntimeArtifact &&
+        !history.get(ref)
+      ) {
+        removedStorageRefs.push(retainGatewayCredentialCleanup(state, source));
       } else {
         delete source.draftOnly;
         delete source.draftOwner;
+        delete source.legacyDraftObservation;
       }
     };
     if (keepCurrent) {
+      // The exact route saved by the requested owner is this binding's saved-roster
+      // provenance, e.g. a save-only Host Create of a draft authored by team name.
+      if (saved.ownershipSelection)
+        state.bindings[index].ownershipSelection = saved.ownershipSelection;
       delete state.bindings[index].draftOwner;
+      delete state.bindings[index].legacyDraftObservation;
       delete state.bindings[index].draftChange;
       if (currentStoredSource) {
+        delete currentStoredSource.hostCreation;
+        if (saved.ownershipSelection)
+          currentStoredSource.ownershipSelection = saved.ownershipSelection;
         currentStoredSource.hasActiveBinding = true;
         delete currentStoredSource.lastUnboundAt;
         delete currentStoredSource.draftOnly;
         delete currentStoredSource.draftOwner;
+        delete currentStoredSource.legacyDraftObservation;
       }
       if (previous && previous.gatewayUsageRef !== current.gatewayUsageRef)
         retire(previous.gatewayUsageRef);
     } else if (restorePrevious && previous) {
-      state.bindings[index] = {
-        teamName: current.teamName,
-        memberName: current.memberName,
-        ...previous,
-      };
       const restoredSource = state.sources.find(
         (entry) => entry.gatewayUsageRef === previous.gatewayUsageRef
       );
       if (restoredSource) {
+        delete restoredSource.hostCreation;
+        if (saved.ownershipSelection) restoredSource.ownershipSelection = saved.ownershipSelection;
+        const boundAt = issueGatewayBindingReceipt(state, restoredSource, now, current.boundAt);
+        state.bindings[index] = {
+          teamName: current.teamName,
+          memberName: current.memberName,
+          ownershipSelection:
+            saved.ownershipSelection ??
+            previous.ownershipSelection ??
+            previousSource?.ownershipSelection,
+          profileId: previous.profileId,
+          apiKeyRef: previous.apiKeyRef,
+          gatewayUsageRef: previous.gatewayUsageRef,
+          boundAt,
+        };
         restoredSource.hasActiveBinding = true;
         delete restoredSource.lastUnboundAt;
         delete restoredSource.draftOnly;
         delete restoredSource.draftOwner;
-        restoredSource.lastBoundAt = previous.boundAt;
+        delete restoredSource.legacyDraftObservation;
+        restoredSource.lastBoundAt = nowIso;
       }
       if (previous.gatewayUsageRef !== current.gatewayUsageRef) retire(current.gatewayUsageRef);
     } else {
@@ -179,5 +267,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       if (previous && previous.gatewayUsageRef !== current.gatewayUsageRef)
         retire(previous.gatewayUsageRef);
     }
-  });
+    return removedStorageRefs;
+  }, input.assertCurrent);
+  await removeUnreferencedGatewayCredentials(store, input.credentials, removedRefs);
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { OpenCodeRuntimeManifestEvidenceReader } from '../../opencode/store/OpenCodeRuntimeManifestEvidenceReader';
 import {
   type MixedSecondaryLaneLaunchSetupPorts,
   type MixedSecondaryLaneLaunchSetupRun,
@@ -35,6 +36,7 @@ function createLane(
 
 function createRun(input: Partial<TestRun> = {}): TestRun {
   return {
+    runId: 'root-run',
     teamName: 'team-a',
     cancelRequested: false,
     processKilled: false,
@@ -366,6 +368,80 @@ describe('TeamProvisioningMixedSecondaryLaneLaunchSetup', () => {
     expect(ports.setSecondaryRuntimeRun).toHaveBeenCalledWith(
       expect.objectContaining({ runId: 'generated-run-id' })
     );
+  });
+
+  it.each([
+    ['exact', 0],
+    ['other-root', 1],
+    ['other-team', 1],
+    ['other-lane', 1],
+    ['other-run', 1],
+    ['active-manifest', 1],
+    ['unreadable-manifest', 1],
+    ['existing-run', 1],
+    ['root-changed-during-manifest', 1],
+  ] as const)('consumes only the original snapshot retirement: %s', async (scenario, stops) => {
+    const lane = createLane({
+      ...(scenario === 'existing-run' ? { runId: 'assigned-run' } : {}),
+      retiredSnapshot: {
+        rootRunId: scenario === 'other-root' ? 'other-root' : 'root-run',
+        teamName: scenario === 'other-team' ? 'other-team' : 'team-a',
+        laneId: scenario === 'other-lane' ? 'other-lane' : 'secondary:opencode:bob',
+        runId: scenario === 'other-run' ? 'other-run' : 'run-old',
+      },
+    });
+    const run = createRun();
+    const adapter = createAdapter();
+    const previousLaunchState: PersistedTeamLaunchSnapshot = {
+      ...createSnapshot(),
+      members: {
+        Bob: {
+          name: 'Bob',
+          providerId: 'opencode',
+          laneId: lane.laneId,
+          runtimeRunId: 'run-old',
+          launchState: 'starting',
+          agentToolAccepted: false,
+          runtimeAlive: false,
+          bootstrapConfirmed: false,
+          hardFailure: false,
+          lastEvaluatedAt: '2026-07-03T00:00:00.000Z',
+        },
+      },
+    };
+    const ports = createPorts({
+      getOpenCodeRuntimeAdapter: vi.fn(() => adapter),
+      readLaunchState: vi.fn(async () => previousLaunchState),
+    });
+    const read = vi.spyOn(OpenCodeRuntimeManifestEvidenceReader.prototype, 'read');
+    if (scenario === 'unreadable-manifest') read.mockRejectedValue(new Error('unreadable'));
+    else
+      read.mockImplementation(async () => {
+        if (scenario === 'root-changed-during-manifest') run.runId = 'replacement-root';
+        return {
+          highWatermark: 0,
+          activeRunId: scenario === 'active-manifest' ? 'run-old' : null,
+        };
+      });
+    try {
+      expect((await setupMixedSecondaryLaneLaunch(run, lane, ports)).outcome).toBe('ready');
+      expect(adapter.stop).toHaveBeenCalledTimes(stops);
+      if (stops) {
+        expect(adapter.stop).toHaveBeenCalledWith(
+          expect.objectContaining({ runId: 'run-old', reason: 'cleanup' })
+        );
+      }
+      expect(lane.retiredSnapshot).toBeUndefined();
+      expect(previousLaunchState.members.Bob?.runtimeRunId).toBe('run-old');
+      if (scenario === 'exact') {
+        lane.runId = null;
+        lane.state = 'queued';
+        expect((await setupMixedSecondaryLaneLaunch(run, lane, ports)).outcome).toBe('ready');
+        expect(adapter.stop).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('does not block lane setup on a status publish that never settles', async () => {

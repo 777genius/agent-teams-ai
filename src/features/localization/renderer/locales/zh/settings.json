@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "使用你的 Agent Teams AI 订阅",
+    "connected": "已连接到 Agent Teams AI",
+    "remainingAllowance": "剩余 {{remaining}} {{unit}}",
+    "signIn": "登录",
+    "unlimitedAllowance": "{{unit}} 无限制"
+  },
   "tabs": {
     "advanced": {
       "description": "高级用户选项：导出/导入配置、重置默认值和编辑原始配置。",

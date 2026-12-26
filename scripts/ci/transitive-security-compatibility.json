@@ -13,12 +13,12 @@
       {
         "path": "lib/install.js",
         "original": "d8aa09d97ea682525b8921d9974cd668015234625a03c73b215379cc260a5ccb",
-        "patched": "5d8bb56fc5a99e3c6447bcc8cc1004752b688f6260bee3c54b956700d71ecadd"
+        "patched": "c02d5f2e9191ee94bcf53ecfa0ab06d91e433b5eb9bd7251aa35046ca08c56a5"
       },
       {
         "path": "lib/package.js",
         "original": "f252a3fac0dd1b36bbbb160b5fadaedefeff20b74eaeb82f496ac39c039e2d9d",
-        "patched": "10e21812ba6ff15f746447b9ddbd7246c12216450bcd8f611f94281ee994fd97"
+        "patched": "6f87e8dbe293eeef54fc0b556020fe51219d7983c6dbdca6730e36d854447f1c"
       },
       {
         "path": "lib/testpackage.js",

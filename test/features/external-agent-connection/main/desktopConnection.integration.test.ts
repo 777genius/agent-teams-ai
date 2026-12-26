@@ -1,15 +1,21 @@
 // @vitest-environment node
+import { randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 
+import { EXTERNAL_AGENT_CONNECTION_CHANNELS } from '@features/external-agent-connection/contracts';
 import { createDesktopExternalAgentConnection } from '@features/external-agent-connection/main/composition/createDesktopExternalAgentConnection';
 import {
   getDesktopMcpChildEnvironment,
   isDesktopMcpControlAvailable,
 } from '@features/external-agent-connection/main/desktopMcpEnvironment';
+import { registerExternalAgentConnectionIpc } from '@features/external-agent-connection/main/registerExternalAgentConnectionIpc';
+import { createExternalAgentConnectionBridge } from '@features/external-agent-connection/preload';
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { McpRegistrationStore } from '@features/external-agent-connection/main/mcpRegistrationStore';
 import type { NativeRendererCdp } from '@features/external-agent-connection/main/NativeRendererCdp';
+import type { IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
 
 function deferred() {
   let resolve!: () => void;
@@ -17,6 +23,17 @@ function deferred() {
     resolve = done;
   });
   return { promise, resolve };
+}
+
+function credentials(): McpRegistrationStore {
+  let token = randomBytes(32).toString('base64url');
+  return {
+    read: async () => token,
+    rotate: async () => {
+      token = randomBytes(32).toString('base64url');
+      return token;
+    },
+  };
 }
 
 describe('desktop connection bound HTTP lifecycle', () => {
@@ -36,7 +53,16 @@ describe('desktop connection bound HTTP lifecycle', () => {
     let reconfigureFails = false;
     const spawnedEnvironments: Record<string, string>[] = [];
     const order: string[] = [];
+    let preparePrivateChild!: () => Promise<{
+      environment: Record<string, string>;
+      revoke(): void;
+    }>;
+    let revokePrivateChild: (() => void) | undefined;
     const mcp = {
+      configurePrivateChild: (prepare: typeof preparePrivateChild) => {
+        preparePrivateChild = prepare;
+        return () => revokePrivateChild?.();
+      },
       getCurrentHandle: () => handle,
       assertNoLiveConsumers: async () => {
         if (liveConsumers) throw new Error('Stop teams using MCP before switching.');
@@ -44,6 +70,11 @@ describe('desktop connection bound HTTP lifecycle', () => {
       ensureStarted: async () => {
         if (startupFailure) throw new Error('Sandbox MCP startup failed');
         if (!handle) {
+          const privateChild = await preparePrivateChild();
+          revokePrivateChild = privateChild.revoke;
+          const shared = getDesktopMcpChildEnvironment();
+          expect(shared.AGENT_TEAMS_MCP_BRIDGE_TOKEN).toBeUndefined();
+          expect(shared.AGENT_TEAMS_MCP_REGISTRATION_TOKEN).toBeUndefined();
           spawnedEnvironments.push(
             getDesktopMcpChildEnvironment({ AGENT_TEAMS_MCP_CLAUDE_DIR: '/foreign' })
           );
@@ -53,12 +84,16 @@ describe('desktop connection bound HTTP lifecycle', () => {
         return handle;
       },
       stop: async () => {
+        revokePrivateChild?.();
         order.push(`stop:${root}`);
         handle = null;
       },
       appContext: { bind: () => () => undefined },
     };
     const connection = createDesktopExternalAgentConnection({
+      mcpCredentials: credentials(),
+      captureBackendOwner: () => ({ selected: true, isCurrent: () => true }),
+      isTrustedRenderer: () => true,
       appInstanceId: 'sandbox-instance',
       userDataPath: '/sandbox/profile',
       getRoot: () => root,
@@ -149,6 +184,9 @@ describe('desktop connection bound HTTP lifecycle', () => {
       await mcp.ensureStarted();
       const before = await connection.getConnectionInfo();
       expect(before.mcp.status).toBe('ready');
+      const registration = await connection.getMcpRegistration!(before.context);
+      expect(JSON.stringify(before).includes(registration.token)).toBe(false);
+      expect(before.mcp.authentication).toBe('bearer');
       expect(before.capabilities.draftCreation).toBe(true);
       expect(before.errorCode).toBeNull();
       expect(before.reason).toBeNull();
@@ -325,6 +363,9 @@ describe('desktop connection bound HTTP lifecycle', () => {
 
 it('reports an intentionally disabled HTTP bridge with a distinct recovery code', async () => {
   const connection = createDesktopExternalAgentConnection({
+    mcpCredentials: credentials(),
+    captureBackendOwner: () => ({ selected: true, isCurrent: () => true }),
+    isTrustedRenderer: () => true,
     appInstanceId: 'sandbox-disabled',
     userDataPath: '/sandbox/profile',
     getRoot: () => '/sandbox/root',
@@ -349,6 +390,7 @@ it('reports an intentionally disabled HTTP bridge with a distinct recovery code'
       }),
     } as unknown as NativeRendererCdp,
     mcp: {
+      configurePrivateChild: () => () => undefined,
       getCurrentHandle: () => null,
       ensureStarted: vi.fn(),
       stop: vi.fn(async () => undefined),
@@ -371,6 +413,9 @@ it('delivers a confirmation only for the current app context and keeps it until 
   let windowReady = true;
   let cdpAccessReady = false;
   const connection = createDesktopExternalAgentConnection({
+    mcpCredentials: credentials(),
+    captureBackendOwner: () => ({ selected: true, isCurrent: () => true }),
+    isTrustedRenderer: () => true,
     appInstanceId: 'confirmation-sandbox',
     userDataPath: '/sandbox/confirmation-profile',
     getRoot: () => '/sandbox/confirmation-root',
@@ -398,6 +443,7 @@ it('delivers a confirmation only for the current app context and keeps it until 
       }),
     } as unknown as NativeRendererCdp,
     mcp: {
+      configurePrivateChild: () => () => undefined,
       getCurrentHandle: () => null,
       ensureStarted: vi.fn(),
       stop: vi.fn(async () => undefined),
@@ -464,14 +510,118 @@ it('delivers a confirmation only for the current app context and keeps it until 
     expect(send).toHaveBeenLastCalledWith('external-agent-connection:confirmation', null);
 
     const switchedContext = (await connection.getConnectionInfo()).context;
-    expect((await post({ agentName: 'Codex', expectedContext: switchedContext })).status).toBe(
-      200
-    );
+    expect((await post({ agentName: 'Codex', expectedContext: switchedContext })).status).toBe(200);
     await connection.closeAdmission();
     expect(await connection.getPendingConfirmation!()).toBeNull();
     expect(send).toHaveBeenLastCalledWith('external-agent-connection:confirmation', null);
   } finally {
     await connection.shutdown();
     await app.close();
+  }
+});
+
+it('issues registration only through the original renderer IPC and rechecks its document after awaited secure reads', async () => {
+  const frame = { url: 'app://original/index.html' };
+  const contents = { mainFrame: frame, isDestroyed: () => false, isLoadingMainFrame: () => false };
+  let prepare!: () => Promise<{ environment: Record<string, string>; revoke(): void }>;
+  let active: { environment: Record<string, string>; revoke(): void } | undefined;
+  let handle: { url: string; generation: number } | null = null;
+  const store = credentials(),
+    read = store.read;
+  let pauseRead: ReturnType<typeof deferred> | undefined;
+  store.read = vi.fn(async (root) => {
+    await pauseRead?.promise;
+    return read(root);
+  });
+  const connection = createDesktopExternalAgentConnection({
+    appInstanceId: 'copy-original',
+    userDataPath: '/sandbox/copy-profile',
+    mcpCredentials: store,
+    captureBackendOwner: () => ({ selected: true, isCurrent: () => true }),
+    getRoot: () => '/sandbox/copy-root',
+    getMainContents: () => contents as unknown as WebContents,
+    isTrustedRenderer: (url) => url === 'app://original/index.html',
+    getCdpEnabled: () => false,
+    getAppVersion: () => 'test',
+    isLocalContext: () => true,
+    getControlUrl: () => 'http://127.0.0.1:41002',
+    startControl: async () => {},
+    reconfigureRoot: () => {},
+    cdp: {
+      read: async () => ({
+        cdp: {
+          status: 'disabled',
+          httpOrigin: null,
+          browserWsUrl: null,
+          rendererTargetId: null,
+          rendererWsUrl: null,
+          targetGeneration: 0,
+        },
+        reason: null,
+      }),
+    } as unknown as NativeRendererCdp,
+    mcp: {
+      configurePrivateChild: (factory) => {
+        prepare = factory;
+        return () => active?.revoke();
+      },
+      appContext: { bind: () => () => undefined },
+      getCurrentHandle: () => handle,
+      ensureStarted: async () => {
+        active = await prepare();
+        getDesktopMcpChildEnvironment();
+        handle = { url: 'http://127.0.0.1:41001/mcp', generation: 1 };
+      },
+      stop: async () => {
+        active?.revoke();
+        handle = null;
+      },
+    },
+    httpEnabled: true,
+  });
+  const handlers = new Map<string, Parameters<IpcMain['handle']>[1]>();
+  registerExternalAgentConnectionIpc(
+    {
+      handle: (name, listener) => {
+        handlers.set(name, listener);
+      },
+    },
+    connection
+  );
+  let event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
+  const bridge = createExternalAgentConnectionBridge({
+    invoke: async (name, ...args) => handlers.get(name)!(event, ...args),
+    on: vi.fn(),
+    removeListener: vi.fn(),
+  });
+  try {
+    const info = await connection.retryConnection();
+    const captured = await bridge.getMcpRegistration!(info.context);
+    expect(captured.token === active!.environment.AGENT_TEAMS_MCP_REGISTRATION_TOKEN).toBe(true);
+    expect(JSON.stringify(await bridge.getConnectionInfo()).includes(captured.token)).toBe(false);
+    for (const foreign of [
+      { sender: { ...contents }, senderFrame: frame },
+      { sender: contents, senderFrame: { ...frame } },
+      { sender: contents, senderFrame: null },
+    ]) {
+      event = foreign as unknown as IpcMainInvokeEvent;
+      const before = vi.mocked(store.read).mock.calls.length;
+      await expect(bridge.getMcpRegistration!(info.context)).rejects.toThrow('Original app window');
+      expect(vi.mocked(store.read).mock.calls.length).toBe(before);
+    }
+    event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
+    frame.url = 'https://foreign.example/';
+    await expect(bridge.getMcpRegistration!(info.context)).rejects.toThrow('Original app window');
+    frame.url = 'app://original/index.html';
+    pauseRead = deferred();
+    const pending = bridge.getMcpRegistration!(info.context);
+    const rejected = expect(pending).rejects.toThrow('Original app window');
+    frame.url = 'https://foreign.example/';
+    pauseRead.resolve();
+    await rejected;
+    expect(handlers.has(EXTERNAL_AGENT_CONNECTION_CHANNELS.registration)).toBe(true);
+  } finally {
+    pauseRead?.resolve();
+    await connection.shutdown();
   }
 });

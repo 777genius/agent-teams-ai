@@ -34,6 +34,11 @@
     "linesParenthesized": "(라인 {{from}}-{{to}})",
     "mermaidSyntaxError": "Mermaid 구문 오류"
   },
+  "composerTips": {
+    "delegate": "Tip: Don't overload the team lead with tasks - ask them to delegate to teammates",
+    "mention": "Tip: Use @ for members/files and # for tasks",
+    "task": "Tip: Mention \"create a task\" to add it to the kanban"
+  },
   "contextBadge": {
     "badge": "설정하기",
     "breakdown": {

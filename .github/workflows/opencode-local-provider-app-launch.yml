@@ -30,6 +30,9 @@ on:
         description: Also verify one real free big-pickle reply independently of the local cases
         type: boolean
         default: false
+  # Intel macOS (darwin-x64) coverage outside PRs: docs/ci-qualification.md#intel-macos-lanes.
+  schedule:
+    - cron: '23 2 * * *'
 
 permissions:
   contents: read
@@ -44,8 +47,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/') }}
 
 jobs:
-  local-provider:
+  intel-policy:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    uses: ./.github/workflows/intel-mac-lane-policy.yml
+
+  local-provider:
+    needs: intel-policy
+    if: needs.intel-policy.outputs.required == 'true'
     name: Native OpenCode app lifecycle (darwin-x64)
     runs-on: macos-15-intel
     timeout-minutes: 60
@@ -57,7 +65,7 @@ jobs:
       # A maintainer opt-in is read on source events; changing a label starts no run.
       PROVE_BIG_PICKLE: ${{ (github.event_name == 'workflow_dispatch' && inputs.prove_big_pickle) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'opencode-free-model-e2e')) }}
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      # Keep the Node ABI, but provision Electron before imports in the live fixture.
       pnpm_config_package_import_method: copy
     steps:
       - name: Prepare owned test directories
@@ -131,11 +139,15 @@ jobs:
       - name: Install frozen SDK source dependencies
         working-directory: TEST-local-provider-sdk
         run: bun install --frozen-lockfile --linker hoisted --backend=copyfile
-      - name: Install application dependencies and build controller and MCP
+      - name: Install application dependencies and build controller, MCP and Host
         run: |
           node scripts/ci/install-dependencies-with-retry.mjs
           pnpm --filter agent-teams-controller build
           pnpm --filter agent-teams-mcp build
+          pnpm --filter @agent-teams/legacy-agent-host build
+      - name: Verify pinned Electron binary before loading the live fixture
+        timeout-minutes: 10
+        run: node scripts/ensure-electron-install.cjs --strict
       - name: Verify local provider fixture formatting and regressions
         run: |
           set -euo pipefail

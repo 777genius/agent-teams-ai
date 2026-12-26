@@ -8,7 +8,10 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { formatGitHubReleaseDownloadError } from './lib/github-release-download-error.mjs';
-import { verifyRuntimeArchiveChecksum } from './lib/runtime-archive-checksum.mjs';
+import {
+  copyVerifiedRuntimeArchive,
+  verifyRuntimeArchiveChecksum,
+} from './lib/runtime-archive-checksum.mjs';
 import { extractArchive as extractRuntimeArchive } from './lib/runtime-payload-cache.mjs';
 import { verifyExternalOpenCodeV2Base } from './lib/opencode-v2-base-inventory.mts';
 
@@ -24,6 +27,7 @@ function printUsage() {
 Options:
   --platform <key>      Runtime platform key. Defaults to the current platform.
   --release-tag <tag>   Release tag to download from. Defaults to runtime.lock.json.
+  --archive <path>      Use a local archive; its checksum must match runtime.lock.json.
   --clean               Remove staged runtime files and keep resources/runtime/.gitkeep.
   --help                Show this message.
 `);
@@ -33,6 +37,7 @@ function parseArgs(argv) {
   const parsed = {
     platform: null,
     releaseTag: null,
+    archive: null,
     clean: false,
     help: false,
   };
@@ -49,6 +54,13 @@ function parseArgs(argv) {
     }
     if (arg === '--platform') {
       parsed.platform = argv[index + 1] ?? null;
+      index += 1;
+      continue;
+    }
+    if (arg === '--archive') {
+      const value = argv[index + 1];
+      if (!value || value.startsWith('--')) throw new Error('--archive requires a path');
+      parsed.archive = value;
       index += 1;
       continue;
     }
@@ -230,19 +242,22 @@ async function stageRuntime(options) {
   fs.mkdirSync(workDir, { recursive: true });
 
   try {
-    const url = getReleaseAssetUrl(runtimeLock, releaseTag, asset);
-    process.stdout.write(
-      `Downloading ${asset.file} from ${runtimeLock.releaseRepository}@${releaseTag}\n`
-    );
-    if (!downloadReleaseAssetWithGh(runtimeLock, releaseTag, asset, archivePath)) {
-      await downloadFile(url, archivePath, {
-        repository: runtimeLock.releaseRepository,
-        releaseTag,
-        assetName: asset.file,
-      });
+    if (options.archive) {
+      await copyVerifiedRuntimeArchive(options.archive, archivePath, asset, platformKey);
+    } else {
+      const url = getReleaseAssetUrl(runtimeLock, releaseTag, asset);
+      process.stdout.write(
+        `Downloading ${asset.file} from ${runtimeLock.releaseRepository}@${releaseTag}\n`
+      );
+      if (!downloadReleaseAssetWithGh(runtimeLock, releaseTag, asset, archivePath)) {
+        await downloadFile(url, archivePath, {
+          repository: runtimeLock.releaseRepository,
+          releaseTag,
+          assetName: asset.file,
+        });
+      }
+      await verifyRuntimeArchiveChecksum(archivePath, asset, platformKey);
     }
-
-    await verifyRuntimeArchiveChecksum(archivePath, asset, platformKey);
     process.stdout.write(`Verified ${asset.file} sha256\n`);
 
     process.stdout.write(`Extracting ${asset.file}\n`);

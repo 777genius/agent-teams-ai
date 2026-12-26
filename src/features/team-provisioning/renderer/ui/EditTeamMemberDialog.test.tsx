@@ -6,10 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const updateMemberSettings = vi.hoisted(() => vi.fn());
 const getSavedRequest = vi.hoisted(() => vi.fn());
 
-vi.mock('@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice')>(),
-  ProjectContextRecoveryNotice: () => React.createElement('div', { 'data-testid': 'project-recovery' }, 'Open blocking project'),
-}));
+vi.mock(
+  '@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice')
+    >()),
+    ProjectContextRecoveryNotice: () =>
+      React.createElement('div', { 'data-testid': 'project-recovery' }, 'Open blocking project'),
+  })
+);
 
 vi.mock('@renderer/api', () => ({ api: { teams: { updateMemberSettings, getSavedRequest } } }));
 vi.mock('@features/localization/renderer', () => ({
@@ -140,6 +146,8 @@ vi.mock('@renderer/components/team/members/MembersEditorSection', () => ({
       )
     ),
 }));
+
+import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
 
 import { fingerprintResolvedMember } from '../utils/memberSettingsPresentation';
 
@@ -273,6 +281,37 @@ describe('EditTeamMemberDialog', () => {
     });
   });
 
+  it('restarts only a live Host lead for a chosen model and explains a rolled back change', async () => {
+    updateMemberSettings.mockResolvedValue({
+      outcome: 'completed',
+      effect: 'lead_restart_rolled_back',
+      memberName: 'team-lead',
+      previousFingerprint: 'old',
+      currentFingerprint: 'old',
+    });
+    await act(async () =>
+      render({
+        teamName: hostTeamSelectionKey('handle-1'),
+        isLead: true,
+        isTeamAlive: true,
+        leadProviderId: 'anthropic',
+        member: { ...member, name: 'team-lead', agentType: 'team-lead', role: 'Team Lead' },
+      })
+    );
+    // The provider's default model still needs a full launch.
+    expect(host.textContent).toContain('editTeam.leadTeamRelaunchWarning');
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="model-editor"]')?.click());
+    expect(host.textContent).toContain('editTeam.leadRestartWarning');
+    expect(host.textContent).not.toContain('editTeam.leadTeamRelaunchWarning');
+    await act(async () => saveButton().click());
+
+    expect(updateMemberSettings).toHaveBeenCalledOnce();
+    expect(onRelaunchRequired).not.toHaveBeenCalled();
+    expect(onRefresh).toHaveBeenCalledWith(undefined);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('editTeam.hostErrors.leadRestartRolledBack');
+  });
+
   it('does not promote an effective default model during an effort-only lead edit', async () => {
     updateMemberSettings.mockResolvedValue({
       outcome: 'completed',
@@ -400,16 +439,28 @@ describe('EditTeamMemberDialog', () => {
     expect(host.textContent).toContain('editTeam.errors.saveFailed');
   });
 
-  it.each(['project_unreconciled', 'project_running', 'target_conflict'] as const)('offers project recovery only for an unreconciled refusal, not %s', async (reason) => {
-    updateMemberSettings.mockResolvedValue(reason === 'target_conflict'
-      ? { outcome: 'target_conflict', memberName: 'alice', expectedFingerprint: 'old', actualFingerprint: 'new' }
-      : { outcome: 'refused', reason, memberName: 'alice', replayed: false });
-    act(() => render({ projectDefinition: true }));
-    act(() => host.querySelector<HTMLButtonElement>('[data-testid="editor"]')?.click());
-    await act(async () => saveButton().click());
-    expect(Boolean(host.querySelector('[data-testid="project-recovery"]'))).toBe(reason === 'project_unreconciled');
-    expect(onClose).not.toHaveBeenCalled();
-  });
+  it.each(['project_unreconciled', 'project_running', 'target_conflict'] as const)(
+    'offers project recovery only for an unreconciled refusal, not %s',
+    async (reason) => {
+      updateMemberSettings.mockResolvedValue(
+        reason === 'target_conflict'
+          ? {
+              outcome: 'target_conflict',
+              memberName: 'alice',
+              expectedFingerprint: 'old',
+              actualFingerprint: 'new',
+            }
+          : { outcome: 'refused', reason, memberName: 'alice', replayed: false }
+      );
+      act(() => render({ projectDefinition: true }));
+      act(() => host.querySelector<HTMLButtonElement>('[data-testid="editor"]')?.click());
+      await act(async () => saveButton().click());
+      expect(Boolean(host.querySelector('[data-testid="project-recovery"]'))).toBe(
+        reason === 'project_unreconciled'
+      );
+      expect(onClose).not.toHaveBeenCalled();
+    }
+  );
 
   it('explains a refusal of the main process in the app language, from its code', async () => {
     updateMemberSettings.mockResolvedValue({
@@ -912,6 +963,7 @@ describe('EditTeamMemberDialog', () => {
     act(() => host.querySelector<HTMLButtonElement>('[data-testid="editor"]')?.click());
     expect(host.textContent).toContain('detail.actions.task: task-42');
     expect(host.textContent).toContain('liveRuntimeStatus.lane');
+    expect(host.textContent?.match(/editTeam\.memberRestartWarning/g)).toHaveLength(1);
   });
 
   it('updates the task warning from live props without resetting the open draft', async () => {

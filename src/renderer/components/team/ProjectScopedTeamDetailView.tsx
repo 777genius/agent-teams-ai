@@ -2,17 +2,24 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
+import { confirm } from '@renderer/components/common/ConfirmDialog';
 import { Button } from '@renderer/components/ui/button';
 import { useStore } from '@renderer/store';
 import { isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
+import { isPendingProvisioningRunId } from '@renderer/store/team/pendingProvisioningRun';
 import { redirectProjectAliasTaskNavigation } from '@renderer/store/team/projectAliasTaskNavigation';
+import { retryHostReadCrossing } from '@renderer/store/team/retryHostReadCrossing';
 import {
   registerFocusedProjectTeam,
   registerVisiblePhysicalTeam,
 } from '@renderer/store/team/teamViewVisibility';
+import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
 import { useShallow } from 'zustand/react/shallow';
 
 import { TeamDefinitionEditDialog } from './definitionEdit/TeamDefinitionEditDialog';
+import { TeamDeleteButton } from './TeamDeleteButton';
+import { showTeamDeleteError } from './teamDeleteErrorDialog';
+import { runTeamDeleteOnce } from './teamDeleteProgress';
 import { TeamDetailView } from './TeamDetailView';
 import {
   findTeamProjectSelectionTarget,
@@ -110,7 +117,9 @@ export const ProjectScopedTeamDetailView = ({
     async (isCurrent: () => boolean): Promise<void> => {
       const requestId = ++latestViewRequest.current;
       try {
-        const context = await api.teams.getProjectContextView(teamName, selectedProjectPath);
+        const context = await retryHostReadCrossing(() =>
+          api.teams.getProjectContextView(teamName, selectedProjectPath)
+        );
         if (
           isCurrent() &&
           activeKeyRef.current === key &&
@@ -247,6 +256,39 @@ export const ProjectScopedTeamDetailView = ({
     void useStore.getState().selectTeam(readyExecutionTeamName);
   }, [isActive, isPaneFocused, readyExecutionTeamName, selectedTeamName, teamName]);
 
+  // With no project selected, open the team's newest project once per mount.
+  // needs_project is only returned while nothing is selected, so an explicit
+  // user choice is never replaced, and the one-shot ref prevents tab-switch loops.
+  const lastProjectPath =
+    context?.state === 'needs_project' ? (context.lastProjectPath ?? null) : null;
+  const autoOpenedTeamRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isActive || !isPaneFocused || !lastProjectPath || selectedProjectPath) return;
+    if (autoOpenedTeamRef.current === teamName) return;
+    autoOpenedTeamRef.current = teamName;
+    useStore.getState().openTeamTab(teamName, lastProjectPath, { registryVerified: true });
+  }, [isActive, isPaneFocused, lastProjectPath, selectedProjectPath, teamName]);
+
+  const otherProjectPath = context?.state === 'empty' ? (context.otherProjectPath ?? null) : null;
+  const handleDeleteTeam = useCallback((): void => {
+    void (async () => {
+      const confirmed = await confirm({
+        title: t('list.moveToTrash.title'),
+        message: t('list.moveToTrash.message', { teamName: logicalDisplayName }),
+        confirmLabel: t('list.moveToTrash.confirmLabel'),
+        cancelLabel: t('list.moveToTrash.cancelLabel'),
+        variant: 'danger',
+      });
+      if (!confirmed) return;
+      try {
+        const { deleteTeam, openTeamsTab } = useStore.getState();
+        if (await runTeamDeleteOnce(teamName, () => deleteTeam(teamName))) openTeamsTab();
+      } catch (deleteError) {
+        showTeamDeleteError(t, deleteError);
+      }
+    })();
+  }, [logicalDisplayName, t, teamName]);
+
   const start = useCallback(
     async (request: TeamLaunchRequest): Promise<void> => {
       const cwd = request.cwd.trim();
@@ -332,9 +374,14 @@ export const ProjectScopedTeamDetailView = ({
   }
 
   const showPendingBanner =
-    context?.state === 'pending' && context.runId !== null && context.runId === provisioningRunId;
+    // The launch just clicked has no run of its own yet.
+    (provisioningRunId !== null && isPendingProvisioningRunId(provisioningRunId)) ||
+    (context?.state === 'pending' && context.runId !== null && context.runId === provisioningRunId);
   const incomplete = context?.state === 'pending' && context.reason === 'incomplete';
   const unresolved = context?.state === 'pending' && context.reason === 'unknown';
+
+  // Do not mount the logical draft while a physical execution identity is unresolved.
+
   const canStart =
     Boolean(selectedProjectPath) &&
     launchingKey === null &&
@@ -354,9 +401,12 @@ export const ProjectScopedTeamDetailView = ({
     (context?.state === 'empty' || context?.state === 'needs_project');
 
   let message = t('projectContextView.loading');
-  if (error) message = error;
-  else if (context?.state === 'needs_project') message = t('projectContextView.selectProject');
-  else if (context?.state === 'empty') {
+  if (error) message = describeMemberLaunchFailureReason(error, t) ?? error;
+  else if (context?.state === 'needs_project') {
+    message = t(
+      lastProjectPath ? 'projectContextView.selectProject' : 'projectContextView.neverLaunched'
+    );
+  } else if (context?.state === 'empty') {
     message = showEmptyPrompt
       ? t('projectContextView.empty', { team: logicalDisplayName })
       : t('projectContextView.pending');
@@ -409,11 +459,43 @@ export const ProjectScopedTeamDetailView = ({
             {unresolved ? translateCommon('actions.refresh') : t('projectContextView.retry')}
           </Button>
         )}
+        {context?.state === 'needs_project' && !error && (
+          <Button size="sm" onClick={() => useStore.getState().openCommandPalette()}>
+            {t('projectContextView.chooseProject')}
+          </Button>
+        )}
+        {otherProjectPath && (
+          <div className="flex items-center gap-2 text-xs text-text-secondary">
+            <span role="status">
+              {t('projectContextView.runningElsewhere', {
+                project: otherProjectPath.split(/[\\/]/).filter(Boolean).pop() ?? otherProjectPath,
+              })}
+            </span>
+            <Button
+              size="sm"
+              onClick={() =>
+                useStore
+                  .getState()
+                  .openTeamTab(teamName, otherProjectPath, { registryVerified: true })
+              }
+            >
+              {t('projectContextView.openProject')}
+            </Button>
+          </div>
+        )}
         {canEditHere && (
           // A team without a history in this project is still one team: it stays editable.
           <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)}>
             {t('detail.tooltips.editTeam')}
           </Button>
+        )}
+        {canEditHere && (
+          <TeamDeleteButton
+            teamName={teamName}
+            placement="header"
+            label={t('list.moveToTrash.title')}
+            onClick={handleDeleteTeam}
+          />
         )}
       </div>
       {editOpen && (

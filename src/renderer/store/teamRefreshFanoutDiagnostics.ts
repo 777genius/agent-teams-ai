@@ -4,7 +4,12 @@ export type TeamRefreshFanoutSurface =
   | 'pending-reply-fallback'
   | 'manual-refresh';
 
-export type TeamRefreshFanoutPhase = 'scheduled' | 'coalesced' | 'executed' | 'skipped';
+export type TeamRefreshFanoutPhase =
+  | 'scheduled'
+  | 'coalesced'
+  | 'deferred'
+  | 'executed'
+  | 'skipped';
 
 export type TeamRefreshFanoutOperation =
   | 'fetchTeams'

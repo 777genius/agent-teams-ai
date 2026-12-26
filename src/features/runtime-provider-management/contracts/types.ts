@@ -1,6 +1,11 @@
+import type {
+  RuntimeProviderAccountContextInput,
+  RuntimeProviderAccountSelectionDto,
+} from './accountSelection';
 import type { RuntimeErrorDetails } from './errorDiagnostics';
 
-export type RuntimeProviderManagementRuntimeId = 'opencode';
+export type RuntimeProviderManagementRuntimeId = 'opencode' | 'claude';
+export type RuntimeProviderModelTestRuntimeId = RuntimeProviderManagementRuntimeId | 'claude';
 
 export const RUNTIME_PROVIDER_COMPANION_IDS = ['kiro-cli', 'cursor-agent'] as const;
 
@@ -142,6 +147,8 @@ export interface RuntimeProviderSetupAuthOptionDto {
 export type RuntimeProviderSetupFormSourceDto = 'opencode-auth' | 'curated' | 'oauth' | 'manual';
 
 export interface RuntimeProviderSetupFormDto {
+  /** Opaque, short-lived Main capture of this exact form owner/context. */
+  connectionContextToken?: string;
   runtimeId: RuntimeProviderManagementRuntimeId;
   providerId: string;
   displayName: string;
@@ -288,7 +295,7 @@ export interface RuntimeProviderDirectoryEntryDto {
   };
 }
 
-export interface RuntimeProviderDirectoryDto {
+export interface RuntimeProviderDirectoryDto extends RuntimeProviderAccountSelectionDto {
   runtimeId: RuntimeProviderManagementRuntimeId;
   totalCount: number;
   returnedCount: number;
@@ -302,7 +309,7 @@ export interface RuntimeProviderDirectoryDto {
   fetchedAt: string;
 }
 
-export interface RuntimeProviderManagementViewDto {
+export interface RuntimeProviderManagementViewDto extends RuntimeProviderAccountSelectionDto {
   runtimeId: RuntimeProviderManagementRuntimeId;
   title: string;
   runtime: RuntimeProviderManagementRuntimeDto;
@@ -482,17 +489,17 @@ export interface RuntimeProviderModelTestResultDto {
 
 export interface RuntimeProviderManagementModelTestResponse {
   schemaVersion: 1;
-  runtimeId: RuntimeProviderManagementRuntimeId;
+  runtimeId: RuntimeProviderModelTestRuntimeId;
   result?: RuntimeProviderModelTestResultDto;
   error?: RuntimeProviderManagementErrorDto;
 }
 
-export interface RuntimeProviderManagementLoadViewInput {
+export interface RuntimeProviderManagementLoadViewInput extends RuntimeProviderAccountContextInput {
   runtimeId: RuntimeProviderManagementRuntimeId;
   projectPath?: string | null;
 }
 
-export interface RuntimeProviderManagementLoadDirectoryInput {
+export interface RuntimeProviderManagementLoadDirectoryInput extends RuntimeProviderAccountContextInput {
   runtimeId: RuntimeProviderManagementRuntimeId;
   summary?: boolean | null;
   projectPath?: string | null;
@@ -503,20 +510,20 @@ export interface RuntimeProviderManagementLoadDirectoryInput {
   refresh?: boolean | null;
 }
 
-export interface RuntimeProviderManagementConnectApiKeyInput {
+export interface RuntimeProviderManagementConnectApiKeyInput extends RuntimeProviderAccountContextInput {
   runtimeId: RuntimeProviderManagementRuntimeId;
   providerId: string;
   apiKey: string;
   projectPath?: string | null;
 }
 
-export interface RuntimeProviderManagementLoadSetupFormInput {
+export interface RuntimeProviderManagementLoadSetupFormInput extends RuntimeProviderAccountContextInput {
   runtimeId: RuntimeProviderManagementRuntimeId;
   providerId: string;
   projectPath?: string | null;
 }
 
-export interface RuntimeProviderManagementConnectInput {
+export interface RuntimeProviderManagementConnectInput extends RuntimeProviderAccountContextInput {
   runtimeId: RuntimeProviderManagementRuntimeId;
   providerId: string;
   method: RuntimeProviderSetupMethodDto;
@@ -542,13 +549,13 @@ export interface RuntimeProviderManagementOAuthControlResponse {
   error?: string;
 }
 
-export interface RuntimeProviderManagementForgetInput {
+export interface RuntimeProviderManagementForgetInput extends RuntimeProviderAccountContextInput {
   runtimeId: RuntimeProviderManagementRuntimeId;
   providerId: string;
   projectPath?: string | null;
 }
 
-export interface RuntimeProviderManagementLoadModelsInput {
+export interface RuntimeProviderManagementLoadModelsInput extends RuntimeProviderAccountContextInput {
   runtimeId: RuntimeProviderManagementRuntimeId;
   providerId: string;
   projectPath?: string | null;
@@ -561,8 +568,8 @@ export interface RuntimeProviderManagementLoadModelsInput {
   requestGroupId?: string | null;
 }
 
-export interface RuntimeProviderManagementTestModelInput {
-  runtimeId: RuntimeProviderManagementRuntimeId;
+export interface RuntimeProviderManagementTestModelInput extends RuntimeProviderAccountContextInput {
+  runtimeId: RuntimeProviderModelTestRuntimeId;
   providerId: string;
   modelId: string;
   projectPath?: string | null;
@@ -583,7 +590,7 @@ export interface RuntimeProviderManagementModelTestControlResponse {
   error?: string;
 }
 
-export interface RuntimeProviderManagementSetDefaultModelInput {
+export interface RuntimeProviderManagementSetDefaultModelInput extends RuntimeProviderAccountContextInput {
   runtimeId: RuntimeProviderManagementRuntimeId;
   providerId: string;
   modelId: string;
@@ -592,12 +599,12 @@ export interface RuntimeProviderManagementSetDefaultModelInput {
   projectPath?: string | null;
 }
 
-export interface RuntimeProviderManagementClearProjectDefaultInput {
+export interface RuntimeProviderManagementClearProjectDefaultInput extends RuntimeProviderAccountContextInput {
   runtimeId: RuntimeProviderManagementRuntimeId;
   projectPath?: string | null;
 }
 
-export interface RuntimeProviderManagementConfigureModelLimitsInput {
+export interface RuntimeProviderManagementConfigureModelLimitsInput extends RuntimeProviderAccountContextInput {
   runtimeId: RuntimeProviderManagementRuntimeId;
   providerId: string;
   modelId: string;
@@ -608,10 +615,10 @@ export interface RuntimeProviderManagementConfigureModelLimitsInput {
 
 export const RUNTIME_LOCAL_PROVIDER_PRESET_IDS = [
   'ollama',
+  'opendesign-go',
   'lm-studio',
   'atomic-chat',
   'llama.cpp',
-  'opendesign-go',
   'custom',
 ] as const;
 

@@ -36,6 +36,11 @@ export interface ProjectContextLaunchPorts {
    * materialize the copy. Any team that is not a logical one comes back as it is.
    */
   prepare(request: TeamLaunchRequest): Promise<PreparedProjectContextLaunch>;
+  /** Main may retain the same physical copy owner through preparation, launch and settings. */
+  withPrepared?<T>(
+    request: TeamLaunchRequest,
+    use: (prepared: PreparedProjectContextLaunch) => Promise<T>
+  ): Promise<T>;
   isProvisioningLaunchActive(teamName: string): boolean;
   rememberRunIdentity(runId: string, logicalTeamName: string, executionTeamName: string): void;
 }
@@ -67,29 +72,33 @@ export async function launchInProjectContext<T>(
   const saved = request.providerId ? null : await ports.getSavedRequest(request.teamName);
   assertOptionalEffort(request.effort, request.providerId ?? saved?.providerId);
   assertOptionalFastMode(request.fastMode);
-  const selected = await ports.prepare(request);
-  if (selected.request.teamName === request.teamName) return null;
-  // A pending copy counts as being launched until its run settled and the copy was confirmed.
-  const tracked = selected.launch;
-  const mapProgress =
-    tracked && selected.mapProgress ? tracked.settleOn(selected.mapProgress) : selected.mapProgress;
-  let result: T;
-  try {
-    result = await launcher.invoke(selected.request, mapProgress);
-  } catch (error) {
-    tracked?.end();
-    throw error;
-  }
-  const run = launcher.started(result);
-  // No run of this launch to wait for: refused, or the copy was already starting or running.
-  if (!run || !isFreshLaunch(run)) tracked?.end();
-  else tracked?.watchRun(() => ports.isProvisioningLaunchActive(selected.request.teamName));
-  if (run) {
-    ports.rememberRunIdentity(run.runId, request.teamName, selected.request.teamName);
-    // What this launch stated becomes the team's launch settings, on every transport.
-    await selected.recordLaunch?.(run);
-  }
-  return result;
+  const use = async (selected: PreparedProjectContextLaunch): Promise<T | null> => {
+    if (selected.request.teamName === request.teamName) return null;
+    // A pending copy counts as being launched until its run settled and the copy was confirmed.
+    const tracked = selected.launch;
+    const mapProgress =
+      tracked && selected.mapProgress
+        ? tracked.settleOn(selected.mapProgress)
+        : selected.mapProgress;
+    let result: T;
+    try {
+      result = await launcher.invoke(selected.request, mapProgress);
+    } catch (error) {
+      tracked?.end();
+      throw error;
+    }
+    const run = launcher.started(result);
+    // No run of this launch to wait for: refused, or the copy was already starting or running.
+    if (!run || !isFreshLaunch(run)) tracked?.end();
+    else tracked?.watchRun(() => ports.isProvisioningLaunchActive(selected.request.teamName));
+    if (run) {
+      ports.rememberRunIdentity(run.runId, request.teamName, selected.request.teamName);
+      // What this launch stated becomes the team's launch settings, on every transport.
+      await selected.recordLaunch?.(run);
+    }
+    return result;
+  };
+  return ports.withPrepared ? ports.withPrepared(request, use) : use(await ports.prepare(request));
 }
 
 /**

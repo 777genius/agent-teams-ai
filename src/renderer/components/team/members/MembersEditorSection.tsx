@@ -196,15 +196,18 @@ export const MembersEditorSection = ({
   const previousMcpPolicyByMemberIdRef = useRef<Map<string, MemberDraft['mcpPolicy']>>(new Map());
   const membersRef = useRef(members);
   membersRef.current = members;
-  const gatewayBindingsRef = useRef(gatewayBindings);
-  gatewayBindingsRef.current = gatewayBindings;
-  const selectionDefaultsRef = useRef({ inheritedProviderId, defaultProviderId });
-  selectionDefaultsRef.current = { inheritedProviderId, defaultProviderId };
+  const fallbackProviderId = inheritedProviderId ?? defaultProviderId;
+  const selectionRef = useRef({ fallbackProviderId, gatewayBindings });
+  selectionRef.current = { fallbackProviderId, gatewayBindings };
 
   const emitMembersChange = (nextMembers: MemberDraft[]): void => {
-    onChange(
-      agentTeamsMcpLockedForAll ? forceActiveMembersToAgentTeamsMcp(nextMembers) : nextMembers
-    );
+    const committed = agentTeamsMcpLockedForAll
+      ? forceActiveMembersToAgentTeamsMcp(nextMembers)
+      : nextMembers;
+    // Keep same-commit callbacks composable: concurrent picker restoration
+    // effects must apply against the latest emitted roster, not a stale render.
+    membersRef.current = committed;
+    onChange(committed);
   };
 
   const toggleJsonEditor = (): void => {
@@ -296,12 +299,11 @@ export const MembersEditorSection = ({
       membersRef.current.map((c) =>
         c.id === memberId
           ? (() => {
-              const previousProviderId =
-                c.providerId ??
-                selectionDefaultsRef.current.inheritedProviderId ??
-                selectionDefaultsRef.current.defaultProviderId;
+              const previousProviderId = c.providerId ?? selectionRef.current.fallbackProviderId;
               const providerChanged = previousProviderId !== providerId;
-              const gatewayBound = gatewayBindingsRef.current?.boundMemberNames.has(c.name.trim());
+              const gatewayBound = selectionRef.current.gatewayBindings?.boundMemberNames.has(
+                c.name.trim()
+              );
               const nextModel = model ?? (providerChanged && !gatewayBound ? '' : c.model);
               const nextEffort = providerChanged
                 ? undefined
@@ -328,9 +330,7 @@ export const MembersEditorSection = ({
               ...c,
               model,
               effort: getCompatibleMemberEffort(
-                c.providerId ??
-                  selectionDefaultsRef.current.inheritedProviderId ??
-                  selectionDefaultsRef.current.defaultProviderId,
+                c.providerId ?? selectionRef.current.fallbackProviderId,
                 model,
                 c.effort
               ),

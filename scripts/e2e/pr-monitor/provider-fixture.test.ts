@@ -346,7 +346,8 @@ function scenario(
       checkpoint: unknown,
       signal?: AbortSignal
     ): Promise<void>;
-  }
+  },
+  observeDeployments = true
 ) {
   const state: FixtureState = {
     phase,
@@ -363,7 +364,7 @@ function scenario(
   const restCalls: string[] = [];
   let now = clock;
   const options: Parameters<typeof createGitHubReader>[0] = {
-    observeDeployments: true,
+    observeDeployments,
     ...(history ? { history } : {}),
     ...(expectedRepositoryId ? { expectedRepositoryId } : {}),
     now: () => new Date(now).toISOString(),
@@ -394,6 +395,8 @@ function scenario(
     },
     transport: async (request) => {
       restCalls.push(request.path);
+      if (!workflowFilesAvailable && /\/contents\/\.github\/workflows(?:\/|$)/.test(request.path))
+        return { status: 404, headers: {}, body: null };
       const {
         body,
         headers,
@@ -428,8 +431,14 @@ function scenario(
   return { state, graphqlCalls, restCalls, reader, read, identity };
 }
 
-test('raw default-branch run and check/deployment proof admits shared shipping and a proven replacement only', async () => {
-  const f = scenario('production', true, repositoryIdentity('fixture').node_id);
+async function assertShippingCapability(observeDeployments: boolean) {
+  const f = scenario(
+    'production',
+    observeDeployments,
+    repositoryIdentity('fixture').node_id,
+    undefined,
+    observeDeployments
+  );
   for (const mode of ['unproven', 'shared', 'replacement-unproven', 'replacement'] as const) {
     f.state.shippingEvidence = mode;
     const beforeGraphql = f.graphqlCalls.length;
@@ -480,14 +489,26 @@ test('raw default-branch run and check/deployment proof admits shared shipping a
               span.url?.includes('/runs/' + SHIPPING_RUN)
           )
         );
-        assert(
-          pr.spans.some(
-            (span) => span.current === true && span.kind === 'deploy' && span.outcome === 'success'
-          )
-        );
-        assert(pr.markers.some((marker) => marker.kind === 'deployed'));
+        if (observeDeployments) {
+          assert(
+            pr.spans.some(
+              (span) =>
+                span.current === true && span.kind === 'deploy' && span.outcome === 'success'
+            )
+          );
+          assert(pr.markers.some((marker) => marker.kind === 'deployed'));
+        }
       }
     } else assert.equal(repositoryBoardProductionCommit(withTarget, ENVIRONMENT), PRODUCTION_SHA);
+    if (!observeDeployments) {
+      assert(board.pullRequests.every((pr) => pr.ci?.deployments === undefined));
+      assert(board.shipping.runs.every((entry) => entry.deployments.length === 0));
+      for (const pr of [first, companion]) {
+        assert.deepEqual(pr.deploymentReports, []);
+        assert(!pr.spans.some((span) => span.kind === 'deploy'));
+        assert(!pr.markers.some((marker) => marker.kind === 'deployed'));
+      }
+    }
     const proofs = f.graphqlCalls
       .slice(beforeGraphql)
       .filter((call) => call.operation === 'repository-board-shipping');
@@ -496,7 +517,7 @@ test('raw default-branch run and check/deployment proof admits shared shipping a
       ids: mode.startsWith('replacement')
         ? ['TEST_WFR_fixture_81', 'TEST_WFR_fixture_80']
         : ['TEST_WFR_fixture_80'],
-      includeDeployments: true,
+      includeDeployments: observeDeployments,
     });
     const rest = f.restCalls.slice(beforeRest);
     assert.equal(rest.filter((url) => url.includes('event=push&branch=main')).length, 1);
@@ -506,7 +527,10 @@ test('raw default-branch run and check/deployment proof admits shared shipping a
       'Shipping escaped the shared GraphQL bound'
     );
   }
-});
+}
+for (const observeDeployments of [true, false])
+  test(`raw shared shipping preserves ancestry and replacement with deployment access ${observeDeployments}`, () =>
+    assertShippingCapability(observeDeployments));
 
 test('raw fixtures resolve each grant identity with exactly one existing GraphQL inventory call', async () => {
   for (const repository of ['fixture', 'other-fixture'] as const) {
@@ -676,8 +700,8 @@ test('raw provider fixture paginates 301 open plus terminal history through the 
   assert(board.issues.some((issue) => issue.code === 'truncated'));
 });
 
-test('raw queue commit, own attempts and immutable definition produce comparable history and safe stack association', async () => {
-  const f = scenario('queue-ready');
+async function assertQueueHistoryCapability(workflowFilesAvailable: boolean) {
+  const f = scenario('queue-ready', workflowFilesAvailable);
   const ready = await f.read();
   assert(ready.view.prs.find((pull) => pull.number === 3)?.needsYou.includes('ready-to-merge'));
   assert.equal(ready.view.prs.find((pull) => pull.number === 6)?.stackParent, 3);
@@ -691,12 +715,31 @@ test('raw queue commit, own attempts and immutable definition produce comparable
   f.state.phase = 'queue-running';
   const running = await f.read();
   const queue = running.board.pullRequests.find((pull) => pull.number === 3)?.ci?.queue;
-  assert.equal(queue?.runs[0]?.definition?.blobSha, DEFINITION_BLOB);
+  assert.equal(queue?.runs[0]?.id, 70);
+  assert.equal(queue.runs[0]?.attempt, 1);
+  assert.equal(queue.runs[0]?.headSha, QUEUE_HEAD);
+  assert.deepEqual(
+    queue.runs[0]?.jobs.map((job) => job.name),
+    ['TEST gate', 'TEST verify']
+  );
   const span = running.view.prs
     .find((pull) => pull.number === 3)
     ?.spans.find((item) => item.kind === 'queue' && item.current === true);
-  assert.equal(span?.stageHistory?.sampleCount, 3);
-  assert(span?.calibration && span.calibration.sampleCount > 0);
+  assert(span);
+  if (workflowFilesAvailable) {
+    assert.equal(queue.runs[0]?.definition?.blobSha, DEFINITION_BLOB);
+    assert.equal(span.stageHistory?.sampleCount, 3);
+    assert(span.calibration && span.calibration.sampleCount > 0);
+  } else {
+    assert.equal(queue.runs[0]?.definition, undefined);
+    assert.equal(span.workflow, null);
+    assert.equal(span.historyKey, null);
+    assert.equal(span.stageHistory, undefined);
+    assert.equal(span.calibration?.state, 'uncalibrated');
+    assert.equal(span.calibration.sampleCount, 0);
+    assert.equal(span.calibration.factor, 1);
+    assert.equal(span.calibration.errorBandSeconds, null);
+  }
   assert.equal(span.lanes?.length, 2);
   f.state.phase = 'queue-cancelled';
   await f.read();
@@ -736,7 +779,10 @@ test('raw queue commit, own attempts and immutable definition produce comparable
       request.includes(`contents/.github/workflows/ci.yml?ref=${QUEUE_HEAD}`)
     )
   );
-});
+}
+for (const workflowFilesAvailable of [true, false])
+  test(`raw queue transitions retain identity and history with workflow access ${workflowFilesAvailable}`, () =>
+    assertQueueHistoryCapability(workflowFilesAvailable));
 
 test('raw PR execution-file proof supplies an exact DAG, comparable replay history and observed ETA completion', async () => {
   const f = scenario('eta-ready');
@@ -827,7 +873,7 @@ test('an Actions-only outage preserves current repository authorization and mark
   );
 });
 
-test('a separate production reader restores serialized terminal history during an Actions outage and deduplicates recovery', async () => {
+async function assertRestoredHistoryCapability(workflowFilesAvailable: boolean) {
   let saved: string | null = null;
   const loads: { repositoryId: string; policyKey: string }[] = [];
   const scopes: { repositoryId: string; policyKey: string }[] = [];
@@ -843,7 +889,7 @@ test('a separate production reader restores serialized terminal history during a
     },
   };
   const repositoryId = repositoryIdentity('fixture').node_id;
-  const first = scenario('eta-completed', true, repositoryId, history);
+  const first = scenario('eta-completed', workflowFilesAvailable, repositoryId, history);
   first.state.etaCompletedAt = new Date(clock).toISOString();
   const before = await first.read();
   const original = before.board.pullRequests
@@ -851,7 +897,7 @@ test('a separate production reader restores serialized terminal history during a
     ?.ci?.runs.find((run) => run.id === 90);
   assert(original && saved !== null, 'Production reader did not stage its real completed history');
   const expected = historyRunFacts(original);
-  const replacement = scenario('eta-completed', true, repositoryId, history);
+  const replacement = scenario('eta-completed', workflowFilesAvailable, repositoryId, history);
   replacement.state.etaCompletedAt = first.state.etaCompletedAt;
   replacement.state.actionsUnavailable = true;
   assert.notEqual(replacement.reader, first.reader);
@@ -872,7 +918,11 @@ test('a separate production reader restores serialized terminal history during a
   const terminal = ci.history?.filter((item) => item.run.id === 90 && item.run.attempt === 1);
   assert(terminal && terminal.length === 1);
   assert.deepEqual(historyRunFacts(terminal[0]!.run), expected);
-});
+  if (!workflowFilesAvailable) assert.equal(terminal[0]!.run.definition, undefined);
+}
+for (const workflowFilesAvailable of [true, false])
+  test(`a separate production reader restores and deduplicates serialized history with workflow access ${workflowFilesAvailable}`, () =>
+    assertRestoredHistoryCapability(workflowFilesAvailable));
 
 test('a missing executed PR file keeps the observed-job fallback explicitly uncalibrated', async () => {
   const f = scenario('eta-running', false);
@@ -885,8 +935,31 @@ test('a missing executed PR file keeps the observed-job fallback explicitly unca
   assert.equal(span.calibration?.sampleCount, 0);
   assert.equal(span.calibration.factor, 1);
   assert.equal(span.calibration.errorBandSeconds, null);
+  assert.equal(span.stageHistory, undefined);
+  assert.equal(span.historyKey, null);
+  const run = running.board.pullRequests.find((pull) => pull.number === ETA_PR)?.ci?.runs[0];
+  assert(run && run.id === 90 && run.attempt === 1 && run.headSha === f.state.headSha);
+  assert.equal(run.definition, undefined);
+  assert.equal(run.jobs.length, 2);
+  assert(
+    buildInflightRows(running.view, clock + 1000)
+      .find((row) => row.pr.number === ETA_PR)
+      ?.forecast.segments.some(
+        (segment) => segment.kind === 'checks' && segment.end > clock + 1000
+      ),
+    'Observed jobs lost their explicitly uncalibrated forecast'
+  );
   assert(f.graphqlCalls.some((call) => call.operation === 'repository-board-workflow-files'));
   assert(!f.restCalls.some((request) => request.includes('/contents/')));
+  f.state.phase = 'eta-completed';
+  f.state.etaCompletedAt = new Date(clock + 2000).toISOString();
+  const completed = await f.read();
+  const observed = completed.board.pullRequests
+    .find((pull) => pull.number === ETA_PR)
+    ?.ci?.runs.find((item) => item.id === run.id);
+  assert(observed && observed.status === 'completed' && observed.conclusion === 'success');
+  assert.equal(observed.definition, undefined);
+  assert.equal(observed.updatedAt, f.state.etaCompletedAt);
 });
 
 test('a push changes run identity and exact known prior-head evidence supplies its later cancellation', async () => {

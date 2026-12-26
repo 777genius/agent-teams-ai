@@ -1,10 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
 const MODELS = ['claude-sonnet-4-5', 'gpt-5-codex', 'gpt-5.1'];
 const BOOTSTRAP_MARKER = '<agent_teams_native_app_managed_bootstrap_check>';
+export const nativeManagedRestartMarker = 'NATIVE_GETTOK_MANAGED_RESTART_HOLD';
+export const nativeManagedRestartRefusal = Object.freeze({
+  code: 'hold',
+  reason: 'native-managed-model-admission-unavailable',
+});
 
 export interface MockUpstreamCall {
   readonly requestId: string;
@@ -29,12 +35,16 @@ export interface MockUpstream {
   server: Server;
   baseUrl: string;
   dockerBaseUrl: string;
+  /** All HTTP arrivals, including rejected paths and malformed bodies. */
+  readonly arrivalCount: number;
   readonly calls: readonly MockUpstreamCall[];
   readonly events: readonly {
     kind: 'tool_call' | 'tool_result' | 'hold_started' | 'cancelled';
     at: string;
     requestId: string;
     toolCallId?: string;
+    nativeCommandId?: string;
+    refusal?: typeof nativeManagedRestartRefusal;
   }[];
   readonly heldRequestIds: readonly string[];
   close(): Promise<void>;
@@ -53,6 +63,7 @@ function record(value: unknown): JsonRecord {
 function contentText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) return value.map(contentText).join('\n');
+  if (value === null || typeof value !== 'object') return '';
   const part = record(value);
   return typeof part.text === 'string' ? part.text : contentText(part.content);
 }
@@ -257,11 +268,22 @@ export async function startMockUpstream(
     nativeReadOnlyToolPath?: string;
   } = {}
 ): Promise<MockUpstream> {
+  let arrivalCount = 0;
   const calls: MockUpstreamCall[] = [];
   const events: MockUpstream['events'][number][] = [];
   const heldRequestIds = new Set<string>();
-  const issuedReadCalls = new Set<string>();
+  const issuedToolCalls = new Map<
+    string,
+    {
+      kind: 'read' | 'managed-restart';
+      restartInput?: JsonRecord;
+      toolName: string;
+      toolArguments: JsonRecord;
+      turnKey: string;
+    }
+  >();
   const server = createServer((request, response) => {
+    arrivalCount++;
     void (async () => {
       const path = new URL(request.url ?? '/', 'http://mock.invalid').pathname;
       if (request.method === 'GET' && path === '/v1/models') {
@@ -358,57 +380,156 @@ export async function startMockUpstream(
       if (
         options.nativeReadOnlyToolPath &&
         path === '/v1/chat/completions' &&
-        prompt.includes('NATIVE_GETTOK_TOOL_READ')
+        (prompt.includes('NATIVE_GETTOK_TOOL_READ') || prompt.includes(nativeManagedRestartMarker))
       ) {
+        const restart = prompt.includes(nativeManagedRestartMarker);
+        let restartInput: JsonRecord | undefined;
+        if (restart) {
+          const selected = /NATIVE_GETTOK_MANAGED_RESTART_HOLD (\{[^\r\n]{1,4096}\})/.exec(prompt);
+          try {
+            restartInput = record(JSON.parse(selected?.[1] ?? ''));
+          } catch {
+            return json(response, 400, {
+              error: { message: 'Expected bounded native restart intent' },
+            });
+          }
+          if (
+            prompt.includes('NATIVE_GETTOK_TOOL_READ') ||
+            !isDeepStrictEqual(Object.keys(restartInput).sort(), [
+              'action',
+              'commandId',
+              'expectedGeneration',
+              'launchId',
+              'memberId',
+              'rosterRevision',
+            ]) ||
+            restartInput.action !== 'restart' ||
+            !['commandId', 'expectedGeneration', 'launchId', 'memberId'].every(
+              (key) =>
+                typeof restartInput![key] === 'string' &&
+                (restartInput![key] as string).trim() === restartInput![key] &&
+                (restartInput![key] as string).length > 0 &&
+                (restartInput![key] as string).length <= 256
+            ) ||
+            typeof restartInput.rosterRevision !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(restartInput.rosterRevision)
+          )
+            return json(response, 400, { error: { message: 'Invalid native restart intent' } });
+        }
+        const nativeCommandId = restartInput?.commandId as string | undefined;
         const messages = Array.isArray(body.messages) ? body.messages.map(record) : [];
         const lastUser = messages.findLastIndex((item) => item.role === 'user');
-        const results = messages.slice(lastUser + 1).filter((item) => item.role === 'tool');
-        const result = results.find(
-          (item) => typeof item.tool_call_id === 'string' && issuedReadCalls.has(item.tool_call_id)
-        );
+        const turnKey = JSON.stringify(messages.slice(0, lastUser + 1));
+        const continuation = messages.slice(lastUser + 1);
+        const results = continuation.filter((item) => item.role === 'tool');
+        const result = results.find((item) => {
+          const toolCallId = typeof item.tool_call_id === 'string' ? item.tool_call_id : undefined;
+          const issued = toolCallId ? issuedToolCalls.get(toolCallId) : undefined;
+          const assistantCalls = continuation
+            .slice(0, continuation.indexOf(item))
+            .filter((message) => message.role === 'assistant' && Array.isArray(message.tool_calls))
+            .flatMap((message) => (message.tool_calls as unknown[]).map(record))
+            .filter((call) => call.id === toolCallId);
+          if (assistantCalls.length !== 1) return false;
+          const functionCall = record(assistantCalls[0]!.function);
+          let argumentsValue: unknown;
+          try {
+            argumentsValue = JSON.parse(
+              typeof functionCall.arguments === 'string' ? functionCall.arguments : ''
+            );
+          } catch {
+            return false;
+          }
+          return (
+            issued?.kind === (restart ? 'managed-restart' : 'read') &&
+            issued.turnKey === turnKey &&
+            functionCall.name === issued.toolName &&
+            isDeepStrictEqual(argumentsValue, issued.toolArguments) &&
+            isDeepStrictEqual(issued.restartInput, restartInput)
+          );
+        });
         if (results.length) {
-          if (!result)
+          if (!result || results.length !== 1)
             return json(response, 400, {
-              error: { message: 'Expected the issued fixture read tool call identity' },
+              error: { message: 'Expected the issued fixture tool call identity' },
             });
-          if (!contentText(result.content).includes('Disposable native GetTok Desktop fixture'))
+          // OpenCode's real read tool returns a numbered file envelope, not the bare file text.
+          const readResult = [
+            `<path>${options.nativeReadOnlyToolPath}</path>`,
+            '<type>file</type>',
+            '<content>',
+            '1: # Disposable native GetTok Desktop fixture',
+            '',
+            '(End of file - total 1 lines)',
+            '</content>',
+          ].join('\n');
+          let expected = !restart && contentText(result.content).trim() === readResult;
+          if (restart) {
+            const text = contentText(result.content);
+            try {
+              expected =
+                Buffer.byteLength(text) <= 4096 &&
+                isDeepStrictEqual(JSON.parse(text), { error: nativeManagedRestartRefusal });
+            } catch {
+              /* A generic exception or malformed tool result is not owner evidence. */
+            }
+          }
+          if (!expected)
             return json(response, 400, {
-              error: { message: 'Expected the actual fixture read tool result' },
+              error: { message: 'Expected the exact actual fixture tool result' },
             });
+          issuedToolCalls.delete(result.tool_call_id as string);
           events.push({
             kind: 'tool_result',
             at: new Date().toISOString(),
             requestId,
             toolCallId: result.tool_call_id as string,
+            ...(restart ? { nativeCommandId, refusal: nativeManagedRestartRefusal } : {}),
           });
-          return chat(response, model, 'NATIVE_TOOL_RESULT_OK', usage, body.stream === true);
+          return chat(
+            response,
+            model,
+            restart ? 'NATIVE_MANAGED_RESTART_HELD' : 'NATIVE_TOOL_RESULT_OK',
+            usage,
+            body.stream === true
+          );
         }
         const functions = Array.isArray(body.tools)
           ? body.tools.map(record).map((item) => record(item.function))
           : [];
-        const read = functions.find(
-          (item) => typeof item.name === 'string' && /(?:^|_)read$/.test(item.name)
+        const matches = functions.filter(
+          (item) =>
+            typeof item.name === 'string' &&
+            (restart ? /(?:^|_)team_member_action_prepare$/ : /(?:^|_)read$/).test(item.name)
         );
-        if (!read)
+        const selectedTool = matches[0];
+        if (!selectedTool || (restart && matches.length !== 1))
           return json(response, 400, {
-            error: { message: 'Actual OpenCode read tool is required' },
+            error: { message: 'One actual native fixture tool is required' },
           });
+        const toolArguments = restartInput ?? { filePath: options.nativeReadOnlyToolPath };
         const toolCall = {
           id: `call_${randomUUID()}`,
           type: 'function',
           function: {
-            name: read.name,
-            arguments: JSON.stringify({ filePath: options.nativeReadOnlyToolPath }),
+            name: selectedTool.name,
+            arguments: JSON.stringify(toolArguments),
           },
         };
-        // A matching heading from an unrelated tool cannot qualify the read.
-        // Retain the identity actually sent to the runtime for its continuation.
-        issuedReadCalls.add(toolCall.id);
+        // Only this exact original call, tool name, arguments and command can qualify continuation.
+        issuedToolCalls.set(toolCall.id, {
+          kind: restart ? 'managed-restart' : 'read',
+          restartInput,
+          turnKey,
+          toolName: selectedTool.name as string,
+          toolArguments,
+        });
         events.push({
           kind: 'tool_call',
           at: new Date().toISOString(),
           requestId,
           toolCallId: toolCall.id,
+          ...(restart ? { nativeCommandId } : {}),
         });
         const shell = {
           id: `chatcmpl-${randomUUID()}`,
@@ -491,6 +612,9 @@ export async function startMockUpstream(
     server,
     baseUrl: `http://127.0.0.1:${address.port}`,
     dockerBaseUrl: `http://${options.sharedStandNetwork ? '127.0.0.1' : 'host.docker.internal'}:${address.port}`,
+    get arrivalCount() {
+      return arrivalCount;
+    },
     get calls() {
       return Object.freeze([...calls]);
     },

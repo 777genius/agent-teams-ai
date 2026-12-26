@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "Usa tu suscripción de Agent Teams AI",
+    "connected": "Conectado a Agent Teams AI",
+    "remainingAllowance": "Quedan {{remaining}} {{unit}}",
+    "signIn": "Iniciar sesión",
+    "unlimitedAllowance": "{{unit}} sin límite"
+  },
   "tabs": {
     "advanced": {
       "description": "Opciones de usuario de energía: configuración de exportación/import, reiniciar defectos y edición de configuración cruda.",

@@ -24,6 +24,7 @@ import type {
   TeamRuntimeLaunchResult,
   TeamRuntimeStopInput,
 } from '../../runtime';
+import type { LaunchStateClearOptions } from '../TeamProvisioningLaunchStateStoreBoundary';
 import type { ProvisioningRun } from '../TeamProvisioningRunModel';
 import type { RuntimeAdapterRunByTeamEntry } from '../TeamProvisioningServiceComposition';
 import type { TeamRuntimeLanePlan } from '@features/team-runtime-lanes';
@@ -92,7 +93,9 @@ class TestOpenCodeAggregatePrimaryFacade extends TeamProvisioningOpenCodeAggrega
   beforeFinalPersistenceFailure?: () => void;
   readonly finalPersistence = vi.fn();
   readonly clearPersistedSnapshot = vi.fn(
-    async (_teamName: string, _options?: { expectedRunId?: string }): Promise<void> => undefined
+    async (_teamName: string, options?: LaunchStateClearOptions): Promise<void> => {
+      options?.onCleared?.();
+    }
   );
   beforeSecondarySetupFailure?: () => void;
   initialStop?: (runId: string) => Promise<void>;
@@ -545,6 +548,7 @@ describe('TeamProvisioningOpenCodeAggregatePrimaryFacade', () => {
 
       expect(facade.clearPersistedSnapshot).toHaveBeenCalledExactlyOnceWith(run.teamName, {
         expectedRunId: predecessorRunId,
+        onCleared: expect.any(Function),
       });
       expect(await store.read(run.teamName)).toMatchObject({ publicationRunId: successorRunId });
       expect(writtenRunIds.get(run.teamName)).toBe(successorRunId);
@@ -558,61 +562,72 @@ describe('TeamProvisioningOpenCodeAggregatePrimaryFacade', () => {
     }
   );
 
-  it('retains exact secondary delivery when stopped publication cleanup fails before handoff', async () => {
-    const facade = new TestOpenCodeAggregatePrimaryFacade(async () => undefined);
-    const run = createRun();
-    const predecessorRunId = run.runId;
-    const sibling = {
-      laneId: 'secondary:opencode:bob',
-      providerId: 'opencode' as const,
-      member: member('bob'),
-      runId: 'TEST-retained-bob',
-      state: 'finished' as const,
-      result: materializedResult('TEST-retained-bob', ['bob']),
-      warnings: [],
-      diagnostics: [],
-    };
-    run.mixedSecondaryLanes = [sibling];
-    facade.trackSecondaryRuns(run);
-    facade.trackRun(run, { runId: predecessorRunId, providerId: 'opencode' });
-    const launch = vi.fn<TeamLaunchRuntimeAdapter['launch']>();
-    facade.setRuntimeAdapterRegistry(
-      new TeamRuntimeAdapterRegistry([
-        { providerId: 'opencode', launch } as unknown as TeamLaunchRuntimeAdapter,
-      ])
-    );
-    const { store, boundary } = await persistedLaunchFixture(facade, run);
-    const clearError = Object.assign(new Error('EIO: publication cleanup failed'), { code: 'EIO' });
-    vi.spyOn(store, 'clear').mockRejectedValueOnce(clearError);
-    facade.clearPersistedSnapshot.mockImplementation(async (teamName, options) => {
-      expect(facade.getPrimaryOwner(teamName)).toBeUndefined();
-      expect(facade.getAliveAggregateRun(teamName)).toBeNull();
-      await boundary.clearPersistedLaunchState(teamName, options);
-    });
+  it.each(['error', 'refusal'] as const)(
+    'retains exact secondary delivery when stopped publication cleanup ends with %s before handoff',
+    async (outcome) => {
+      const facade = new TestOpenCodeAggregatePrimaryFacade(async () => undefined);
+      const run = createRun();
+      const predecessorRunId = run.runId;
+      const sibling = {
+        laneId: 'secondary:opencode:bob',
+        providerId: 'opencode' as const,
+        member: member('bob'),
+        runId: 'TEST-retained-bob',
+        state: 'finished' as const,
+        result: materializedResult('TEST-retained-bob', ['bob']),
+        warnings: [],
+        diagnostics: [],
+      };
+      run.mixedSecondaryLanes = [sibling];
+      facade.trackSecondaryRuns(run);
+      facade.trackRun(run, { runId: predecessorRunId, providerId: 'opencode' });
+      const launch = vi.fn<TeamLaunchRuntimeAdapter['launch']>();
+      facade.setRuntimeAdapterRegistry(
+        new TeamRuntimeAdapterRegistry([
+          { providerId: 'opencode', launch } as unknown as TeamLaunchRuntimeAdapter,
+        ])
+      );
+      const { store, boundary } = await persistedLaunchFixture(facade, run);
+      const clearError = Object.assign(new Error('EIO: publication cleanup failed'), {
+        code: 'EIO',
+      });
+      const clear = vi.spyOn(store, 'clear');
+      if (outcome === 'error') clear.mockRejectedValueOnce(clearError);
+      else clear.mockResolvedValueOnce(undefined);
+      facade.clearPersistedSnapshot.mockImplementation(async (teamName, options) => {
+        expect(facade.getPrimaryOwner(teamName)).toBeUndefined();
+        expect(facade.getAliveAggregateRun(teamName)).toBeNull();
+        await boundary.clearPersistedLaunchState(teamName, options);
+      });
 
-    await expect(facade.restartMember(run.teamName, 'Worker')).rejects.toBe(clearError);
+      const restarting = facade.restartMember(run.teamName, 'Worker');
+      const expectedMessage =
+        outcome === 'error' ? clearError.message : 'Original launch state was not cleared';
+      if (outcome === 'error') await expect(restarting).rejects.toBe(clearError);
+      else await expect(restarting).rejects.toThrow(expectedMessage);
 
-    expect(facade.getPrimaryOwner(run.teamName)).toBeUndefined();
-    expect(facade.getAliveAggregateRun(run.teamName)).toBe(predecessorRunId);
-    expect(facade.getTrackedAggregateRun(run.teamName)).toBe(predecessorRunId);
-    expect(facade.isTeamAlive(run.teamName)).toBe(true);
-    expect(run.runId).toBe(predecessorRunId);
-    expect(run.mixedSecondaryLanes).toEqual([sibling]);
-    expect(run.retainedSecondaryDelivery).toMatchObject({
-      ownerRunId: predecessorRunId,
-      lanes: [{ laneId: sibling.laneId, runId: sibling.runId, memberName: 'bob' }],
-    });
-    expect(run.progress).toMatchObject({
-      state: 'failed',
-      retainedSecondaryRuntime: true,
-      error: clearError.message,
-    });
-    expect(facade.canDeliverToLane(run, sibling.laneId, sibling.runId)).toBe(true);
-    expect(facade.canDeliverToLane(run, 'primary', predecessorRunId)).toBe(false);
-    expect(await store.read(run.teamName)).toMatchObject({ publicationRunId: predecessorRunId });
-    expect(facade.launchedRunIds).toEqual([]);
-    expect(launch).not.toHaveBeenCalled();
-  });
+      expect(facade.getPrimaryOwner(run.teamName)).toBeUndefined();
+      expect(facade.getAliveAggregateRun(run.teamName)).toBe(predecessorRunId);
+      expect(facade.getTrackedAggregateRun(run.teamName)).toBe(predecessorRunId);
+      expect(facade.isTeamAlive(run.teamName)).toBe(true);
+      expect(run.runId).toBe(predecessorRunId);
+      expect(run.mixedSecondaryLanes).toEqual([sibling]);
+      expect(run.retainedSecondaryDelivery).toMatchObject({
+        ownerRunId: predecessorRunId,
+        lanes: [{ laneId: sibling.laneId, runId: sibling.runId, memberName: 'bob' }],
+      });
+      expect(run.progress).toMatchObject({
+        state: 'failed',
+        retainedSecondaryRuntime: true,
+        error: expectedMessage,
+      });
+      expect(facade.canDeliverToLane(run, sibling.laneId, sibling.runId)).toBe(true);
+      expect(facade.canDeliverToLane(run, 'primary', predecessorRunId)).toBe(false);
+      expect(await store.read(run.teamName)).toMatchObject({ publicationRunId: predecessorRunId });
+      expect(facade.launchedRunIds).toEqual([]);
+      expect(launch).not.toHaveBeenCalled();
+    }
+  );
 
   it.each(['success', 'restored'] as const)(
     'wakes queued inboxes after primary restart readiness and both operation leases release: %s',

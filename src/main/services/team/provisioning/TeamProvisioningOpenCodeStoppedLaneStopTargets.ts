@@ -94,6 +94,7 @@ export async function stopLeftoverOpenCodeSecondaryLaneRuns(input: {
   nextRunId: string;
   cwd?: string;
   previousLaunchState: PersistedTeamLaunchSnapshot | null;
+  retiredSnapshotRunId?: string;
   attributed?: readonly AttributedCursorAgentProcess[];
   manifestRunId?: string | null;
 }): Promise<void> {
@@ -104,7 +105,11 @@ export async function stopLeftoverOpenCodeSecondaryLaneRuns(input: {
     teamName: input.teamName,
     laneId: input.laneId,
     manifestRunId: input.manifestRunId,
-    launchStateRunId,
+    launchStateRunId:
+      input.previousLaunchState?.teamName === input.teamName &&
+      launchStateRunId === input.retiredSnapshotRunId
+        ? undefined
+        : launchStateRunId,
     attributed: input.attributed,
   }).filter((runId) => runId !== input.nextRunId);
 

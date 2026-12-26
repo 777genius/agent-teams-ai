@@ -6,11 +6,13 @@ import {
   getExplicitLaunchModelSelection,
   normalizeTeamMemberProviderId,
 } from '@main/services/team/provisioning/TeamProvisioningMemberSpecs';
+import { TeamMembersMetaStore } from '@main/services/team/TeamMembersMetaStore';
 import { TeamMetaStore } from '@main/services/team/TeamMetaStore';
 
 export interface GatewayMemberSavedModel {
   saved: boolean;
   model?: string;
+  providerId?: string;
 }
 
 export interface GatewayMemberSavedModelOptions {
@@ -77,14 +79,16 @@ export async function getGatewayMemberSavedModel(
     throw new Error('Cannot recover gateway drafts from invalid team metadata.');
 
   let savedWithoutModel = false;
+  let savedProviderId: string | undefined;
   if (memberName.trim().toLowerCase() === 'team-lead' && metadata) {
     const model = getExplicitLaunchModelSelection(metadata.model);
-    if (model) return { saved: true, model };
-    // The complete team definition owns the lead selection. A materialized
-    // runtime roster may still contain the model from the preceding launch.
+    const provider = metadata.providerId ? { providerId: metadata.providerId } : {};
+    if (model) return { saved: true, model, ...provider };
+    // A validated saved definition owns an intentional Default selection too.
+    // Runtime config can still describe the previous launch and cannot override it.
     if (options.requireModel !== false)
       throw new Error('Cannot recover managed gateway binding without the persisted member model.');
-    return { saved: true };
+    return { saved: true, ...provider };
   }
 
   for (const filename of ['members.meta.json', 'config.json']) {
@@ -111,10 +115,18 @@ export async function getGatewayMemberSavedModel(
           syncModelsWithLead: metadata.syncModelsWithLead,
         }
       );
-      if (effective.model) return { saved: true, model: effective.model };
+      savedProviderId = effective.providerId;
+      if (effective.model)
+        return { saved: true, model: effective.model, providerId: effective.providerId };
     } else {
       const explicit = getExplicitLaunchModelSelection(result.model);
-      if (explicit) return { saved: true, model: explicit };
+      savedProviderId = result.providerId;
+      if (explicit)
+        return {
+          saved: true,
+          model: explicit,
+          ...(result.providerId ? { providerId: result.providerId } : {}),
+        };
     }
     savedWithoutModel = true;
     // A canonical member record without an override means "inherit/default".
@@ -126,7 +138,7 @@ export async function getGatewayMemberSavedModel(
     if (options.requireModel !== false)
       throw new Error('Cannot recover managed gateway binding without the persisted member model.');
     // An absent member model is valid for a first-time choice or an inherited provider default.
-    return { saved: true };
+    return { saved: true, ...(savedProviderId ? { providerId: savedProviderId } : {}) };
   }
   return { saved: false };
 }
@@ -196,4 +208,40 @@ export async function isGatewayMemberSaved(
   });
   if (!metadata) throw new Error('Cannot recover gateway drafts from invalid team metadata.');
   return !metadata.deletedAt;
+}
+/** A config-only participant is committed as managed only when its exact route was saved. */
+export async function isGatewayManagedModelSaved(
+  teamsBasePath: string,
+  teamName: string,
+  memberName: string,
+  modelRoute: string
+): Promise<boolean> {
+  if (!teamName || teamName === '.' || teamName === '..' || /[\\/\0]/.test(teamName))
+    throw new Error('Invalid gateway team name.');
+  if (!modelRoute || !(await isGatewayMemberSaved(teamsBasePath, teamName, memberName)))
+    return false;
+  const metaStore = new TeamMetaStore();
+  if (!(await metaStore.metadataFileExists(teamName, teamsBasePath))) return false;
+  const metadata = await metaStore.getMeta(teamName, teamsBasePath, {
+    requireCompleteFields: true,
+  });
+  if (!metadata) throw new Error('Cannot recover gateway drafts from invalid team metadata.');
+  if (metadata.deletedAt) return false;
+  const memberKey = memberName.trim().toLowerCase();
+  if (memberKey === 'team-lead')
+    return metadata.providerId === 'opencode' && metadata.model === modelRoute;
+
+  const members = await new TeamMembersMetaStore().getMeta(
+    teamName,
+    { requireCompleteMembers: true },
+    teamsBasePath
+  );
+  if (!members) throw new Error('Cannot recover gateway drafts from unavailable member metadata.');
+  const member = members.members.find((entry) => entry.name.toLowerCase() === memberKey);
+  return Boolean(
+    member &&
+    member.removedAt == null &&
+    (member.providerId ?? metadata.providerId) === 'opencode' &&
+    member.model === modelRoute
+  );
 }

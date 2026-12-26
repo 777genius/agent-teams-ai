@@ -7,6 +7,7 @@ import type { CrossTeamTarget } from '@shared/types';
 
 export interface ComposerDraftAddressRequest {
   readonly address: ComposerDraftAddress;
+  readonly onApplied?: () => void;
 }
 
 interface UseComposerDraftAddressRequestOptions {
@@ -54,5 +55,6 @@ export function useComposerDraftAddressRequest({
     }
     selectTeam(target.toTeam);
     selectMember(target.toMember);
+    request.onApplied?.();
   }, [lockedRecipient, request, selectMember, selectTeam, targets]);
 }

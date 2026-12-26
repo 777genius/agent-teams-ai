@@ -58,6 +58,28 @@ export class ScopedReadRequests<T> {
     return this.pending.has(team);
   }
 
+  /**
+   * Starts `read` as the live read, or lets a caller that arrives while one is
+   * live share a single fresh successor started through `rerun`. A failure
+   * settles only the read that produced it.
+   */
+  join(
+    team: string,
+    scope: TeamReadScope,
+    read: () => Promise<T>,
+    rerun: () => Promise<T>,
+    isCurrent: () => boolean
+  ): Promise<T> {
+    if (this.get(team, scope)) return this.queueFresh(team, scope, rerun, isCurrent);
+    // A synchronous throw registers nothing; callers pass async functions.
+    const result = read();
+    this.set(team, result, scope);
+    // Registered before any successor's reaction, so release precedes its start.
+    const release = () => this.release(team, result);
+    void result.then(release, release);
+    return result;
+  }
+
   queueFresh(
     team: string,
     scope: TeamReadScope,

@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+
+import { decodeClaudeCloseDiagnostics } from './decodeClaudeCloseDiagnostics';
+import {
+  decodeWindowsLaunchRefusal,
+  decodeWindowsPreallocationTiming,
+} from './decodeWindowsLaunchRefusal';
+
+// decodeWindowsLaunchRefusal.test.ts protects the private native diagnostic
+// boundary. Only closed launch observations survive framing; arbitrary fields,
+// identities and free-form provider messages cannot become retained evidence.
+const prefix = 'legacy-agent-host: windows-launch-refusal ';
+const row = {
+  phase: 'prepare',
+  reason: 'preparation-failed',
+  dispatched: true,
+  staged: true,
+  rootCaptured: false,
+  deadlineExpired: null,
+  checkSite: 'after-reply',
+};
+
+describe('Windows launch refusal observations', () => {
+  // A retained native launch refuses before root capture. The decoder preserves
+  // its closed observations without interpreting them as cleanup or success.
+  it('frames the original closed refusal and keeps unrelated bytes out', () => {
+    const retained: unknown[] = [];
+    const decode = decodeClaudeCloseDiagnostics(
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (value) => retained.push(value)
+    );
+    const line = prefix + JSON.stringify(row) + '\n';
+    decode(Buffer.from(line.slice(0, 20)));
+    decode(Buffer.from(line.slice(20)));
+    expect(retained).toEqual([row]);
+    expect(decodeWindowsLaunchRefusal(prefix + JSON.stringify(row))).toEqual(row);
+  });
+
+  // Untrusted stderr can contain extra fields or invalid enums. Every such row
+  // is discarded so native observations never carry private identities.
+  it('rejects extra data, malformed values, unknown enums and oversized rows', () => {
+    for (const value of [
+      { ...row, capability: 'private' },
+      { ...row, phase: 'other' },
+      { ...row, reason: 'raw error' },
+      { ...row, dispatched: 1 },
+      { ...row, checkSite: 'private/path' },
+      { ...row, deadlineExpired: false },
+    ]) {
+      expect(decodeWindowsLaunchRefusal(prefix + JSON.stringify(value))).toBeUndefined();
+    }
+    expect(decodeWindowsLaunchRefusal(prefix + '{')).toBeUndefined();
+    expect(decodeWindowsLaunchRefusal(prefix + 'x'.repeat(513))).toBeUndefined();
+  });
+});
+
+// A slow synchronous verification leaves its last completed phase observable.
+// Invalid timing values never become native launch or cleanup evidence.
+it('validates bounded preallocation phase timings without identities', () => {
+  const prefix = 'legacy-agent-host: windows-preallocation ';
+  expect(
+    decodeWindowsPreallocationTiming(
+      prefix + JSON.stringify({ phase: 'broker-verified', elapsedMs: 25 })
+    )
+  ).toEqual({ phase: 'broker-verified', elapsedMs: 25 });
+  for (const row of [
+    { phase: 'other', elapsedMs: 1 },
+    { phase: 'admitted', elapsedMs: -1 },
+    { phase: 'admitted', elapsedMs: Infinity },
+    { phase: 'admitted', elapsedMs: 1, path: 'private' },
+  ])
+    expect(decodeWindowsPreallocationTiming(prefix + JSON.stringify(row))).toBeUndefined();
+});

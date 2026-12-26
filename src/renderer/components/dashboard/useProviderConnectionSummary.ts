@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import {
   isOpenCodeRuntimeUsable,
+  resolveOpenCodeQuickConnectRuntimeRevision,
   useOpenCodeDashboardConnectedCountProbe,
   useRuntimeProviderConnectedCount,
   useRuntimeProviderDirectoryCache,
@@ -114,8 +115,10 @@ export function useProviderConnectionSummary(
     isOpenCodeRuntimeUsable(openCodeRuntimeStatus)
       ? JSON.stringify([
           projectPath,
-          openCodeRuntimeStatus.version,
-          openCodeRuntimeStatus.binaryPath,
+          resolveOpenCodeQuickConnectRuntimeRevision({
+            gate: 'ready',
+            runtimeStatus: openCodeRuntimeStatus,
+          }),
         ])
       : null;
   const [countEffectsScope, setCountEffectsScope] = useState<string | null>(null);

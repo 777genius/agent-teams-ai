@@ -130,7 +130,8 @@ export function useCodexAccountSnapshot(options: {
   const [initialRefreshAttempted, setInitialRefreshAttempted] = useState(false);
   const [initialRateLimitsAttempted, setInitialRateLimitsAttempted] = useState(false);
   const enabled = electronMode && options.enabled;
-  const loginPending = snapshot?.login.status === 'pending' || snapshot?.login.status === 'starting';
+  const loginPending =
+    snapshot?.login.status === 'pending' || snapshot?.login.status === 'starting';
   const mayPollAccount = options.passivePollingEnabled !== false || loginPending || loading;
 
   useEffect(() => {
@@ -269,7 +270,7 @@ export function useCodexAccountSnapshot(options: {
   );
 
   useEffect(() => {
-    if (!electronMode || !options.enabled) {
+    if (!electronMode || !enabled) {
       return;
     }
 
@@ -379,7 +380,7 @@ export function useCodexAccountSnapshot(options: {
     electronMode,
     initialRefreshDelayMs,
     initialRefreshMaxDelayMs,
-    options.enabled,
+    enabled,
     options.includeRateLimits,
   ]);
 
@@ -398,7 +399,8 @@ export function useCodexAccountSnapshot(options: {
     // Preserve the request across an already-running rate-limit/account read.
     // That read might have started before Providers reopened and seen old auth.
     if (
-      !wasActive && snapshot &&
+      !wasActive &&
+      snapshot &&
       lastUpdatedAtRef.current !== null &&
       Date.now() - lastUpdatedAtRef.current >= CODEX_VISIBLE_STANDARD_REFRESH_MS
     ) {
@@ -413,17 +415,26 @@ export function useCodexAccountSnapshot(options: {
     if (
       !initialRefreshAttempted ||
       (options.includeRateLimits === true && !initialRateLimitsAttemptedRef.current) ||
-      loading || rateLimitsLoading
-    ) return;
+      loading ||
+      rateLimitsLoading
+    )
+      return;
     pendingResumeRevalidation.current = false;
     void refresh({ includeRateLimits: options.includeRateLimits, silent: true });
   }, [
-    enabled, initialRefreshAttempted, loading, loginPending, rateLimitsLoading,
-    options.passivePollingEnabled, options.includeRateLimits, refresh, snapshot,
+    enabled,
+    initialRefreshAttempted,
+    loading,
+    loginPending,
+    rateLimitsLoading,
+    options.passivePollingEnabled,
+    options.includeRateLimits,
+    refresh,
+    snapshot,
   ]);
 
   useEffect(() => {
-    if (!electronMode || !options.enabled || !mayPollAccount || typeof document === 'undefined') {
+    if (!electronMode || !enabled || !mayPollAccount || typeof document === 'undefined') {
       return;
     }
 
@@ -466,14 +477,14 @@ export function useCodexAccountSnapshot(options: {
     initialRefreshAttempted,
     initialRefreshDelayMs,
     mayPollAccount,
-    options.enabled,
+    enabled,
     options.includeRateLimits,
     refresh,
     snapshot,
   ]);
 
   useEffect(() => {
-    if (!electronMode || !options.enabled || !mayPollAccount) {
+    if (!electronMode || !enabled || !mayPollAccount) {
       return;
     }
     if (snapshot === null && !initialRefreshAttempted) {
@@ -500,7 +511,7 @@ export function useCodexAccountSnapshot(options: {
     initialRefreshAttempted,
     initialRefreshDelayMs,
     mayPollAccount,
-    options.enabled,
+    enabled,
     options.includeRateLimits,
     refresh,
     snapshot,

@@ -322,7 +322,8 @@ export const AttentionInboxPanel = ({
                 {Math.min(
                   variant === 'compact' ? COMPACT_CHAT_BATCH_SIZE : 50,
                   chats.length - shownChats.length
-                )})
+                )}
+                )
               </button>
             )}
           </div>

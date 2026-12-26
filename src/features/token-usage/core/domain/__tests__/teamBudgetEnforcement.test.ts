@@ -4,6 +4,7 @@ import { namedTeamId, validateBudgetSettings } from '../../../contracts';
 import {
   assertTeamBudgetLaunchAllowed,
   evaluateTeamBudgetEnforcement,
+  TeamBudgetLaunchRefusal,
 } from '../teamBudgetEnforcement';
 
 import type { TokenUsageBudgetStatusDto } from '../../../contracts';
@@ -50,6 +51,23 @@ const status = (options?: {
 });
 
 describe('team budget enforcement', () => {
+  it.each([
+    { value: 100, reason: 'exceeded', detail: 'monthly budget reached' },
+    { value: null, reason: 'unknown', detail: 'usage data unavailable' },
+  ] as const)(
+    'preserves the existing refusal text with a typed $reason decision',
+    ({ value, reason, detail }) => {
+      const assertAdmission = () =>
+        assertTeamBudgetLaunchAllowed(status({ action: 'block_launch', value }), 'alpha');
+      expect(assertAdmission).toThrowError(TeamBudgetLaunchRefusal);
+      expect(assertAdmission).toThrowError(
+        expect.objectContaining({
+          reason,
+          message: `TEAM_BUDGET_BLOCKED: Cannot launch "alpha" (${detail}). Update the team budget or wait for the next UTC month.`,
+        })
+      );
+    }
+  );
   it('keeps older notification-only teams and unrelated teams running', () => {
     expect(evaluateTeamBudgetEnforcement(status(), 'alpha')).toEqual({
       action: 'notify',

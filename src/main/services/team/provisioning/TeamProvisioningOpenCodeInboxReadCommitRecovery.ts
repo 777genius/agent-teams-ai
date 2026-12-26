@@ -1,7 +1,10 @@
 import { isOpenCodePromptDeliveryWatchdogRecordTerminal } from '../opencode/delivery/OpenCodePromptDeliveryFollowUpPolicy';
 import { isOpenCodePromptDeliveryCancelled } from '../opencode/delivery/OpenCodePromptDeliveryLedger';
 
-import type { OpenCodeMemberInboxDelivery } from '../opencode/delivery/OpenCodeMemberMessageDeliveryPorts';
+import type {
+  OpenCodeMemberIdentityResolution,
+  OpenCodeMemberInboxDelivery,
+} from '../opencode/delivery/OpenCodeMemberMessageDeliveryPorts';
 import type {
   OpenCodePromptDeliveryLedgerRecord,
   OpenCodePromptDeliveryLedgerStore,
@@ -318,5 +321,45 @@ export async function commitOpenCodeAlreadyReadInboxRow(input: {
     return committed;
   } catch {
     return input.record;
+  }
+}
+
+export async function readOpenCodeAlreadyReadProofRecord(input: {
+  teamName: string;
+  memberName: string;
+  messageId: string;
+  ports: {
+    isOpenCodeRuntimeRecipient(teamName: string, memberName: string): Promise<boolean>;
+    resolveOpenCodeMemberDeliveryIdentity(
+      teamName: string,
+      memberName: string
+    ): Promise<OpenCodeMemberIdentityResolution>;
+    createOpenCodePromptDeliveryLedger(
+      teamName: string,
+      laneId: string
+    ): OpenCodePromptDeliveryLedgerStore;
+  };
+}): Promise<OpenCodePromptDeliveryLedgerRecord | null> {
+  try {
+    if (!(await input.ports.isOpenCodeRuntimeRecipient(input.teamName, input.memberName))) {
+      return null;
+    }
+    const memberIdentity = await input.ports.resolveOpenCodeMemberDeliveryIdentity(
+      input.teamName,
+      input.memberName
+    );
+    if (!memberIdentity.ok) {
+      return null;
+    }
+    return await input.ports
+      .createOpenCodePromptDeliveryLedger(input.teamName, memberIdentity.laneId)
+      .getByInboxMessage({
+        teamName: input.teamName,
+        memberName: memberIdentity.canonicalMemberName,
+        laneId: memberIdentity.laneId,
+        inboxMessageId: input.messageId,
+      });
+  } catch {
+    return null;
   }
 }

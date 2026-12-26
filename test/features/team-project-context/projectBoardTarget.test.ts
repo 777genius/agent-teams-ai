@@ -187,6 +187,35 @@ describe('resolveProjectBoardTarget', () => {
     expect((await verdicts(undefined)).board.code).toBe('PROJECT_LAUNCH_PENDING');
   });
 
+  // The launch of a copy waits for its own teammates to start; their board calls name the copy.
+  it('lets the runtime of a copy in launch use its own board, and nobody else', async () => {
+    const w = await world();
+    const board = (launching: boolean | undefined) =>
+      createProjectBoardPorts(
+        w.metaReader,
+        w.registry,
+        launching === undefined ? undefined : () => launching
+      );
+    const own = { teamName: w.copies.c, projectPath: w.project('c') };
+    await expect(resolveProjectBoardTarget(board(true), own)).resolves.toEqual({
+      teamName: w.copies.c,
+      logicalTeamName: 'builders',
+      projectPath: w.project('c'),
+    });
+    // Outside the copy (by the team name) a launch in flight is still pending.
+    const outsider = { teamName: 'builders', projectPath: w.project('c') };
+    expect((await refusal(resolveProjectBoardTarget(board(true), outsider))).code).toBe(
+      'PROJECT_LAUNCH_PENDING'
+    );
+    // No launch in flight, or no way to tell: the copy is checked as before.
+    expect((await refusal(resolveProjectBoardTarget(board(false), own))).code).toBe(
+      'PROJECT_LAUNCH_INCOMPLETE'
+    );
+    expect((await refusal(resolveProjectBoardTarget(board(undefined), own))).code).toBe(
+      'PROJECT_LAUNCH_PENDING'
+    );
+  });
+
   it('refuses a team whose metadata cannot be read', async () => {
     const w = await world();
     await w.writeMeta('builders', '{ not json');

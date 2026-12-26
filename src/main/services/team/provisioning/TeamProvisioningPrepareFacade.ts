@@ -232,6 +232,8 @@ export class TeamProvisioningPrepareFacade {
     members: TeamCreateRequest['members'];
   }): Promise<PreparedOpenCodeRuntimeAdapterLaunch<TRequest>> {
     return prepareOpenCodeRuntimeAdapterLaunch(params, {
+      listGatewayMemberBindings: async (teamName) =>
+        (await this.ports.getMemberGatewayRuntimeSeams?.()?.listMemberBindings(teamName)) ?? [],
       resolveLeadGatewayModel: (request) =>
         resolveOpenCodeGatewayLeadModel(
           request,

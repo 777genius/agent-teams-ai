@@ -18,6 +18,7 @@ import type { PlannedRuntimeMember, TeamRuntimeLanePlan } from '@features/team-r
 import type { PersistedTeamLaunchSnapshot, TeamCreateRequest, TeamMember } from '@shared/types';
 
 interface TestRun {
+  runId: string;
   teamName: string;
   cancelRequested: boolean;
   processKilled: boolean;
@@ -51,6 +52,7 @@ function createLane(
 
 function createRun(overrides: Partial<TestRun> = {}): TestRun {
   return {
+    runId: 'run-1',
     teamName: 'atlas-hq',
     cancelRequested: false,
     processKilled: false,

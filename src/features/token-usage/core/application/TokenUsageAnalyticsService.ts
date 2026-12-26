@@ -363,9 +363,18 @@ export class TokenUsageAnalyticsService implements TokenUsageAnalyticsServicePor
     try {
       const resolution = await resolveAliases(names);
       const expanded = new Set(selected);
-      for (const [physical, logical] of resolution.aliases) {
-        if (selected.has(teamIdForName(logical))) expanded.add(teamIdForName(physical));
-      }
+      const edges = [...resolution.aliases, ...(resolution.selectionAliases ?? [])];
+      let changed: boolean;
+      do {
+        changed = false;
+        for (const [physical, logical] of edges) {
+          const physicalId = teamIdForName(physical);
+          if (expanded.has(teamIdForName(logical)) && !expanded.has(physicalId)) {
+            expanded.add(physicalId);
+            changed = true;
+          }
+        }
+      } while (changed);
       // One daily gateway bucket can span several copies. Expand the read
       // scope only; keep physical sessions and the immutable logical source.
       return {
@@ -417,7 +426,9 @@ export class TokenUsageAnalyticsService implements TokenUsageAnalyticsServicePor
       const pendingBind =
         state === undefined ||
         state.lastSuccessfulAt === undefined ||
-        state.lastSuccessfulAt < source.lastBoundAt;
+        (source.lastIssuedBoundAt !== undefined
+          ? state.lastSuccessfulBindingReceipt !== source.lastIssuedBoundAt
+          : state.lastSuccessfulAt < source.lastBoundAt);
       if (state === undefined || pendingBind || state.degraded) {
         complete = false;
         degradedTeamIds.add(teamIdForName(source.teamName));

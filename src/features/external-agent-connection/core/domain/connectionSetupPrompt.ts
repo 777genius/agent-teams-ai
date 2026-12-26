@@ -2,7 +2,7 @@ import { EXTERNAL_AGENT_RENDERER_MARKER } from '../../contracts';
 
 import { buildMcpRegistrationCommand } from './connectionPrompt';
 
-import type { ConnectionInfoV1 } from '../../contracts';
+import type { ConnectionInfoV1, McpRegistrationCredential } from '../../contracts';
 
 /** CDP endpoints are usable only for the currently observed, authorized renderer target. */
 export function hasReadyRendererAccess(connection: ConnectionInfoV1): boolean {
@@ -15,7 +15,10 @@ export function hasReadyRendererAccess(connection: ConnectionInfoV1): boolean {
 }
 
 /** Bind setup to one app and require independent MCP and CDP evidence. */
-export function buildConnectionSetupPrompt(connection: ConnectionInfoV1): string {
+export function buildConnectionSetupPrompt(
+  connection: ConnectionInfoV1,
+  registration?: McpRegistrationCredential
+): string {
   if (
     connection.mcp.status !== 'ready' ||
     connection.control.status !== 'ready' ||
@@ -34,8 +37,9 @@ export function buildConnectionSetupPrompt(connection: ConnectionInfoV1): string
     `Observed renderer WebSocket: ${connection.cdp.rendererWsUrl}`,
     `Observed renderer target generation: ${connection.cdp.targetGeneration}`,
     'First try the existing native MCP tool app_get_connection_info. If the tool is unavailable, identify your actual MCP client and register this endpoint with the supported method for that client. Do not run commands for other clients or overwrite unrelated entries.',
-    `For Codex: ${buildMcpRegistrationCommand(connection, 'codex')}`,
-    `For Claude Code (POSIX shell or PowerShell): ${buildMcpRegistrationCommand(connection, 'claude')}`,
+    `For Codex, add only this section to its supported user configuration, preserving unrelated entries:\n${buildMcpRegistrationCommand(connection, 'codex', registration)}`,
+    `For Claude Code (POSIX shell; use native argument quoting on other shells): ${buildMcpRegistrationCommand(connection, 'claude', registration)}`,
+    'Keep the supplied Authorization header private; it is for this app connection only. Copy fresh setup after changing the app root or context.',
     'For another MCP client, use its supported Streamable HTTP server setup. Registration may require a new session or a reload before tools become available; if so, tell the user exactly what to do and continue only after the tools are available.',
     'A cloud-only agent cannot reach localhost without a local executor. If you cannot access this computer or register MCP tools, explain the limitation; do not claim to be connected.',
     'Call app_get_connection_info and compare appInstanceId and dataRootFingerprint with the expected app context above. If either differs, stop and ask for a fresh setup prompt. If only connectionGeneration changed, use the current context from discovery.',

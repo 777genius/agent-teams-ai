@@ -146,6 +146,8 @@ export const DashboardView = ({ isActive = true }: DashboardViewProps): React.JS
             </button>
           )}
           <DashboardProviderSummary isActive={isActive} />
+        </div>
+        <div className="mb-6">
           <GetTokSubscriptionCard />
         </div>
         <TmuxStatusBanner />

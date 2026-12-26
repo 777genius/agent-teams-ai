@@ -67,13 +67,31 @@ export function localProcessTool(command: string): RepositoryBoardLocalProcessTo
   const tokens = [...command.slice(0, 16_384).matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(
     (match) => match[1] ?? match[2] ?? match[3] ?? ''
   );
+  const basename = (value: string) => path.basename(value.replaceAll('\\', '/'));
   const name = (value: string) =>
-    path
-      .basename(value.replaceAll('\\', '/'))
+    basename(value)
       .toLowerCase()
       .replace(/\.(?:exe|cmd|bat|[cm]?js|py)$/, '');
   const first = name(tokens[0] ?? '');
   if (TOOLS[first]) return TOOLS[first];
+  // The embedded OpenCode V2 child has fixed Bun argv; this remains an OS observation.
+  if (
+    tokens.length === 5 &&
+    /^bun(?:\.exe)?$/i.test(basename(tokens[0] ?? '')) &&
+    tokens[1] === '--no-env-file' &&
+    (tokens[2] === '--config=/dev/null' || tokens[2] === '--config=NUL') &&
+    tokens[3] === '--no-install' &&
+    /^OpenCodeV2EmbeddedChild\.(?:js|ts)$/.test(basename(tokens[4] ?? ''))
+  )
+    return 'opencode';
+  // Unix probes omit argv quoting. Admit only the packaged layout with one shared resource root.
+  if (
+    command.length <= 16_384 &&
+    /^(\/[^"'\r\n]+\/legacy-agent-host)\/native\/opencode-v2\/bun --no-env-file --config=\/dev\/null --no-install \1\/host\/packages\/[0-9]{4}\/dist\/adapters\/providers\/OpenCodeV2EmbeddedChild\.js$/.test(
+      command
+    )
+  )
+    return 'opencode';
   if (/^(?:node|bun|python|python3)$/.test(first)) {
     // Only the script position identifies a runtime; a prompt mentioning an
     // agent name or an arbitrary later argument never does.
