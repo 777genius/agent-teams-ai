@@ -1,7 +1,12 @@
 /**
- * English-only search landing pages. This file holds only what the site chrome needs
+ * Localized search landing pages. This file holds only what the site chrome needs
  * (footer, sitemap, llms.txt, prerender); page copy lives in data/guides/.
  */
+export const guideLocales = ['en', 'ru', 'es', 'de', 'fr'] as const;
+export type GuideLocale = (typeof guideLocales)[number];
+export const isGuideLocale = (code: string): code is GuideLocale =>
+  guideLocales.some(locale => locale === code);
+
 export const guidePages = [
   {
     path: '/claude-code-agent-teams-gui',
@@ -45,6 +50,7 @@ export type GuideContent = {
   intro: string[];
   /** `path` of an entry in data/screenshots.ts. */
   screenshot: string;
+  screenshotAlt?: string;
   sections: GuideSection[];
   faq: { question: string; answer: string }[];
   docs: { label: string; doc: string }[];

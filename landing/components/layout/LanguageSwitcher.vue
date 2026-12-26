@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { guidePages, isGuideLocale } from "~/data/guidePages";
 import { supportedLocales } from "~/data/i18n";
 import type { LocaleCode } from "~/data/i18n";
 import { useLocaleStore } from "~/stores/locale";
@@ -29,8 +30,11 @@ const flagIconMap: Record<string, string> = {
   ru: "circle-flags:ru"
 };
 
+const route = useRoute();
+const isGuide = computed(() => guidePages.some(({ path }) => route.path.replace(/\/+$/, '').endsWith(path)));
+
 const items = computed(() =>
-  supportedLocales.map((item) => ({
+  supportedLocales.filter(item => !isGuide.value || isGuideLocale(item.code)).map((item) => ({
     title: item.name,
     value: item.code as LocaleCode,
     flagIcon: flagIconMap[item.code] ?? "circle-flags:xx"

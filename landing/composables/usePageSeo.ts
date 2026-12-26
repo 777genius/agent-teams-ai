@@ -1,3 +1,4 @@
+import { isGuideLocale } from '~/data/guidePages';
 import { computed } from 'vue';
 import { supportedLocales, defaultLocale, getLocaleMeta } from '~/data/i18n';
 import { getContent } from '~/data/content';
@@ -15,8 +16,8 @@ type PageSeoOptions = {
   type?: 'website' | 'article';
   robots?: string;
   image?: PageSeoImage;
-  /** The page exists only in English: title and description are literal copy, no hreflang. */
-  englishOnly?: boolean;
+  /** Guide copy is already translated and only available for a subset of locales. */
+  guide?: boolean;
   /** Questions shown on the page, published as FAQPage. The home page uses its own content. */
   faq?: { question: string; answer: string }[];
 };
@@ -33,9 +34,9 @@ export const usePageSeo = (
   const siteName = 'Agent Teams';
   const switchLocale = useSwitchLocalePath();
 
-  const title = computed(() => (options.englishOnly ? titleKey : t(titleKey)));
+  const title = computed(() => (options.guide ? titleKey : t(titleKey)));
   const description = computed(() =>
-    options.englishOnly ? descriptionKey : t(descriptionKey),
+    options.guide ? descriptionKey : t(descriptionKey),
   );
 
   // Static routes and the sitemap use slashless page URLs. Keep the same
@@ -94,24 +95,22 @@ export const usePageSeo = (
 
   useHead(() => {
     const currentLocale = getLocaleMeta(
-      options.englishOnly ? defaultLocale : (locale.value as LocaleCode),
+      locale.value as LocaleCode,
     );
-    const pageLocales = options.englishOnly ? [] : supportedLocales;
+    const pageLocales = options.guide ? supportedLocales.filter(item => isGuideLocale(item.code)) : supportedLocales;
     const links: { rel: string; hreflang?: string; href: string }[] = pageLocales.map(
       (locale) => {
         const path = switchLocale(locale.code) || canonicalPath.value;
         return {
           rel: 'alternate',
-          hreflang: locale.iso,
+          hreflang: options.guide ? locale.code : locale.iso,
           href: toSiteUrl(path),
         };
       },
     );
 
-    if (!options.englishOnly) {
-      const defaultPath = switchLocale(defaultLocale) || canonicalPath.value;
-      links.push({ rel: 'alternate', hreflang: 'x-default', href: toSiteUrl(defaultPath) });
-    }
+    const defaultPath = switchLocale(defaultLocale) || canonicalPath.value;
+    links.push({ rel: 'alternate', hreflang: 'x-default', href: toSiteUrl(defaultPath) });
     links.push({ rel: 'canonical', href: canonicalUrl.value });
 
     const ogLocale = currentLocale.iso.replace('-', '_');
@@ -237,7 +236,7 @@ export const usePageSeo = (
         },
         { property: 'og:locale', content: ogLocale },
         ...ogAlternateLocales.map((content) => ({ property: 'og:locale:alternate', content })),
-        ...(options.englishOnly ? [] : [{ name: 'keywords', content: t('meta.keywords') }]),
+        ...(options.guide ? [] : [{ name: 'keywords', content: t('meta.keywords') }]),
       ],
       script: jsonLd.map((item) => ({
         type: 'application/ld+json',
