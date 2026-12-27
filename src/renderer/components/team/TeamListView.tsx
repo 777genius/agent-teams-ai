@@ -47,7 +47,7 @@ import {
   type TaskStatusCounts,
 } from '@renderer/utils/pathNormalize';
 import { nameColorSet } from '@renderer/utils/projectColor';
-import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
+import { resolveTeamCreateName, resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { isTeamListStatusRunning, resolveTeamStatus } from '@renderer/utils/teamListStatus';
 import { isTeamReadUnavailable } from '@shared/utils/normalizeTeamAggregateRead';
 import { Copy, GitBranch, Play, RotateCcw, Square, Trash2, UsersRound } from 'lucide-react';
@@ -1027,7 +1027,7 @@ export const TeamListView = memo(function TeamListView({
         canCreate={canCreate}
         provisioningErrorsByTeam={provisioningErrorByTeam}
         clearProvisioningError={clearProvisioningError}
-        existingTeamNames={teams.map((t) => t.teamName)}
+        existingTeamNames={teams.map(resolveTeamCreateName)}
         provisioningTeamNames={provisioningTeamNames}
         activeTeams={activeTeams}
         initialData={copyData ?? undefined}

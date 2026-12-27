@@ -10,7 +10,7 @@ export interface TeamSummaryMember {
 
 export interface TeamSummary {
   teamName: string;
-  /** Owner-observed logical name for budget display only; never launch authority. */
+  /** Owner-observed logical name for budget display and Create name checks. Never launch authority. */
   readonly budgetTeamName?: string;
   /** Opaque captured owner identity for display and availability only. */
   ownerResourceRef?: string;
