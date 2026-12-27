@@ -10,12 +10,14 @@ import type {
   HostCustodyCall,
   HostCustodyHint,
   HostCustodyReply,
+  HostCustodyRequestContext,
 } from '@agent-teams/legacy-agent-host/owned-process';
 
 export interface NativeRequest {
   call: HostCustodyCall;
   deadline: number;
   reserved: boolean;
+  transportTiming?: NonNullable<HostCustodyRequestContext['transportTiming']>;
   timer?: ReturnType<typeof setTimeout>;
   reply?: HostCustodyReply;
   admittedHint?: { hint: HostCustodyHint; sent: boolean };

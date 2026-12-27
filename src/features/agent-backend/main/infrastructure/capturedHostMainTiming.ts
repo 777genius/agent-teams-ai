@@ -31,6 +31,13 @@ const ALWAYS_REPORTED = new Set<HostCustodyCall['operation']>([
   'prepare',
 ]);
 
+const TEST_STAGING_TIMINGS = new Set<HostCustodyCall['operation']>([
+  'allocate',
+  'launch-chunk',
+  'launch-commit',
+  'prepare',
+]);
+
 const logger = createLogger('Host:MainTiming');
 const active = new Map<number, HostCustodyCall['operation']>();
 let nextActive = 0;
@@ -95,6 +102,8 @@ export function timeMainCustodyPort(port: HostCustodyPort): HostCustodyPort {
       const key = nextActive++;
       active.set(key, call.operation);
       const deadline = admission?.deadline;
+      const transport =
+        TEST_STAGING_TIMINGS.has(call.operation) ? admission?.transportTiming : undefined;
       // Unsettled after its deadline: the timed async phases still pending show where it waits.
       const overdue =
         deadline !== undefined && Number.isFinite(deadline)
@@ -122,7 +131,7 @@ export function timeMainCustodyPort(port: HostCustodyPort): HostCustodyPort {
         const executedMs = Math.round(finishedAt - startedAt);
         if (
           operationRows >= MAX_OPERATION_ROWS ||
-          (!ALWAYS_REPORTED.has(call.operation) && executedMs < MAIN_STALL_REPORT_MS)
+          (!transport && !ALWAYS_REPORTED.has(call.operation) && executedMs < MAIN_STALL_REPORT_MS)
         )
           return;
         operationRows++;
@@ -134,6 +143,12 @@ export function timeMainCustodyPort(port: HostCustodyPort): HostCustodyPort {
               ? Math.max(0, Math.round(deadline - startedAt))
               : null,
           executedMs,
+          ...(transport
+            ? {
+                dispatchToReceiveMs: transport.dispatchToReceiveMs,
+                queueMs: Math.max(0, Math.round(startedAt - transport.receivedAt)),
+              }
+            : {}),
           lateForDeadline:
             deadline !== undefined && Number.isFinite(deadline) ? finishedAt >= deadline : null,
           status,

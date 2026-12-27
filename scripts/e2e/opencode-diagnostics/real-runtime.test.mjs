@@ -1462,6 +1462,14 @@ test('Windows synthetic custody projection retains only opted-in closed launch t
   const at = '2026-12-27T10:11:12.345Z';
   const resume = { operation: 'resume', budgetMs: 3618, executedMs: 2608,
     lateForDeadline: false, status: 'completed', outcome: 'running' };
+  const commit = { operation: 'launch-commit', budgetMs: 8510, executedMs: 53,
+    dispatchToReceiveMs: 1000, queueMs: 210, lateForDeadline: false,
+    status: 'completed', outcome: 'committed' };
+  const hostStage = { phase: 'remote-post-commit', elapsedMs: 12209 };
+  const stageRecord = (value, time = at) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:WindowsLaunch', t: time,
+    message: 'Windows preallocation timing ' + JSON.stringify(value),
+  });
   const overdue = { operation: 'prepare', executedMs: 4250, pendingPhases: [] };
   const record = (label, value, time = at) => JSON.stringify({
     v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:MainTiming', t: time,
@@ -1469,18 +1477,30 @@ test('Windows synthetic custody projection retains only opted-in closed launch t
   });
   await writeFile(path.join(logs, 'app-errors.ndjson'), [
     record('timing', resume),
+    record('timing', commit),
     record('overdue', overdue),
+    stageRecord(hostStage),
+    stageRecord({ ...hostStage, capability: 'TEST-private' }),
+    stageRecord(hostStage, 'TEST-private'),
+    record('timing', { ...commit, queueMs: -1 }),
+    record('timing', { ...commit, dispatchToReceiveMs: undefined }),
+    record('timing', { ...commit, capability: 'TEST-private' }),
     record('timing', { ...resume, operation: 'stop' }),
     record('timing', { ...resume, secret: 'TEST-private' }),
     record('timing', resume, 'TEST-private'),
   ].join('\n'));
-  assert.equal((await readCreateCheckDiagnostics(userData)).mainTiming, undefined);
+  const defaultReceipt = await readCreateCheckDiagnostics(userData);
+  assert.equal(defaultReceipt.mainTiming, undefined);
+  assert.equal(defaultReceipt.windowsPreallocationTimings, undefined);
   const receipt = await readCreateCheckDiagnostics(userData, { includeWindowsCustody: true });
   assert.deepEqual(receipt.mainTiming, [
     { kind: 'custody', at, ...resume },
+    { kind: 'custody', at, ...commit },
     { kind: 'overdue', at, ...overdue },
   ]);
   assert.equal(receipt.mainTimingTruncated, false);
+  assert.deepEqual(receipt.windowsPreallocationTimings, [{ ...hostStage, at }]);
+  assert.equal(receipt.windowsPreallocationTimingsTruncated, false);
 });
 
 
@@ -1495,7 +1515,10 @@ test('synthetic Windows evidence retains only ordered resume request-builder bud
     { ...value, checkSite: 'after-owner' },
   ].map((row) => JSON.stringify({
     v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:WindowsLaunch',
+    t: '2026-12-27T10:11:12.345Z',
     message: 'Windows launch refusal ' + JSON.stringify(row),
   })).join('\n'));
   assert.deepEqual((await readCreateCheckDiagnostics(userData)).windowsLaunchRefusals, [value]);
+  const projected = await readCreateCheckDiagnostics(userData, { includeWindowsCustody: true });
+  assert.deepEqual(projected.windowsLaunchRefusals, [{ ...value, at: '2026-12-27T10:11:12.345Z' }]);
 });

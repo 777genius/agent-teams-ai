@@ -486,6 +486,13 @@ export class CapturedHostClient {
     if (receivedAtNs <= 0n) throw new Error('Native clock');
     const remaining = carried <= 0n ? 0 : Number(carried < bounded ? carried : bounded) / 1_000_000;
     const entry: NativeRequest = { call, deadline: receivedAt + remaining, reserved: false };
+    if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS === '1') {
+      entry.transportTiming = {
+        receivedAt,
+        // The Host samples whole milliseconds before sending. A sub-ms negative error is rounding.
+        dispatchToReceiveMs: Math.max(0, Math.round(remainingMs - Number(carried) / 1_000_000)),
+      };
+    }
     this.nativePending.set(id, entry);
     entry.timer = setTimeout(
       () => {
@@ -593,6 +600,7 @@ export class CapturedHostClient {
     const binding = this.nativeBinding;
     const reply = await executeAdmittedHostCustodyCall(original, remaining, port, {
       deadline: entry.deadline,
+      ...(entry.transportTiming ? { transportTiming: entry.transportTiming } : {}),
       assertCurrent: () => {
         if (
           this.sealed ||

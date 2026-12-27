@@ -446,6 +446,8 @@ const hostPreparationStages = new Set([
   'launcher-qualify',
 ]);
 const ms = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 86_400_000;
+const custodyDiagnosticTimestamp = (value) =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value);
 
 /** Closed Host request and preparation timing rows: names and numbers only (see
  * createCapturedHostDiagnostics.ts). A pending model check RPC has no response-accepted row. */
@@ -684,11 +686,14 @@ function projectMainTiming(row) {
       custodyOperations.has(timing.operation) &&
       (timing.budgetMs === null || ms(timing.budgetMs)) &&
       ms(timing.executedMs) &&
+      ((timing.dispatchToReceiveMs === undefined && timing.queueMs === undefined) ||
+        (ms(timing.dispatchToReceiveMs) && ms(timing.queueMs))) &&
       [true, false, null].includes(timing.lateForDeadline) &&
       ['completed', 'refused', 'unknown'].includes(timing.status) &&
       (timing.outcome === undefined || custodyOutcomes.has(timing.outcome)) &&
       Object.keys(timing).every((key) =>
-        ['operation', 'budgetMs', 'executedMs', 'lateForDeadline', 'status', 'outcome'].includes(
+        ['operation', 'budgetMs', 'executedMs', 'lateForDeadline', 'status', 'outcome',
+          'dispatchToReceiveMs', 'queueMs'].includes(
           key
         )
       )
@@ -699,6 +704,10 @@ function projectMainTiming(row) {
         operation: timing.operation,
         budgetMs: timing.budgetMs,
         executedMs: timing.executedMs,
+        ...(timing.queueMs === undefined ? {} : {
+          dispatchToReceiveMs: timing.dispatchToReceiveMs,
+          queueMs: timing.queueMs,
+        }),
         lateForDeadline: timing.lateForDeadline,
         status: timing.status,
         ...(timing.outcome ? { outcome: timing.outcome } : {}),
@@ -785,6 +794,8 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
     if (detailed || windowsCustody) {
       receipt.mainTiming = [];
       receipt.mainTimingTruncated = false;
+      receipt.windowsPreallocationTimings = [];
+      receipt.windowsPreallocationTimingsTruncated = false;
     }
     // Profile-wide observations cannot identify the last selected preflight request.
     if (detailed) {
@@ -804,8 +815,6 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
       receipt.windowsSourceSelectionRefusalsTruncated = false;
       receipt.windowsMainAllocationTimings = [];
       receipt.windowsMainAllocationTimingsTruncated = false;
-      receipt.windowsPreallocationTimings = [];
-      receipt.windowsPreallocationTimingsTruncated = false;
       receipt.windowsQualificationRefusals = [];
       receipt.windowsQualificationRefusalsTruncated = false;
       receipt.hostRequests = [];
@@ -910,7 +919,8 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
                   v.checkSite
                 ))
             ) {
-              receipt.windowsLaunchRefusals.push(v);
+              if (windowsCustody && !custodyDiagnosticTimestamp(row.t)) continue;
+              receipt.windowsLaunchRefusals.push(windowsCustody ? { ...v, at: row.t } : v);
               if (receipt.windowsLaunchRefusals.length > 64) {
                 receipt.windowsLaunchRefusals.shift();
                 receipt.windowsLaunchRefusalsTruncated = true;
@@ -919,7 +929,7 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
             continue;
           }
           if (
-            detailed &&
+            (detailed || windowsCustody) &&
             row?.v === 1 &&
             row.process === 'main' &&
             row.level === 'diagnostic' &&
@@ -956,7 +966,8 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
               v.elapsedMs >= 0 &&
               v.elapsedMs <= 86_400_000
             ) {
-              receipt.windowsPreallocationTimings.push(v);
+              if (windowsCustody && !custodyDiagnosticTimestamp(row.t)) continue;
+              receipt.windowsPreallocationTimings.push(windowsCustody ? { ...v, at: row.t } : v);
               if (receipt.windowsPreallocationTimings.length > 64) {
                 receipt.windowsPreallocationTimings.shift();
                 receipt.windowsPreallocationTimingsTruncated = true;
@@ -1016,8 +1027,8 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
           const main = detailed || windowsCustody ? projectMainTiming(row) : undefined;
           if (main && (detailed || (
             (main.kind === 'custody' || main.kind === 'overdue') &&
-            ['allocate', 'prepare', 'resume'].includes(main.operation) &&
-            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(main.at)
+            ['allocate', 'launch-chunk', 'launch-commit', 'prepare', 'resume'].includes(main.operation) &&
+            custodyDiagnosticTimestamp(main.at)
           ))) {
             pushMainTiming(receipt, main);
             continue;
