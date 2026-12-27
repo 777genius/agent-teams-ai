@@ -28,7 +28,8 @@ import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts
 import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
-import { mixedDesktopTeamName } from './desktop-mixed-native-fixture.ts';
+import { MIXED_OPENCODE_V2_OPEN_MS, mixedDesktopTeamName } from './desktop-mixed-native-fixture.ts';
+import { desktopExactRunReadyExpression } from './desktop-run-readiness.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
 import { captureDesktopOpenCodeLaunchMetadata, observeDesktopOpenCodeMetadata,
   readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
@@ -424,7 +425,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
       .filter(row => row.provider === 'opencode' && row.nativeGeneration === 'v2');
     assert.equal(selected.length, 1);
     const timeoutMs = record(selected[0]!.limits).timeoutMs;
-    assert.ok(typeof timeoutMs === 'number' && Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 120_000);
+    assert.ok(typeof timeoutMs === 'number' && Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= MIXED_OPENCODE_V2_OPEN_MS);
     assert.ok(Array.isArray(state.members));
     const carol = state.members.map(record).find(member => member.name === 'carol');
     assert.ok(carol);
@@ -466,7 +467,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   assert.ok(Date.now() <= allocationDeadline, 'all3 original native sessions allocated in time');
   await settings.assertCapture(capture, initialSessions);
   await ui.waitRead(
-    `/Team is ready\\.|Team launched/.test(document.body.innerText)`,
+    desktopExactRunReadyExpression(String(capture.launchId)),
     'original UI aggregate native readiness/progress',
     90_000
   );

@@ -26,6 +26,8 @@ import type { TeamHostProfile } from '../../packages/legacy-agent-host/dist/comp
 import type { DesktopFiniteMembership } from './desktop-live-membership-controlled.ts';
 import type { DesktopProjectExecutionOwner } from './desktop-created-project-selection.ts';
 
+export const MIXED_OPENCODE_V2_OPEN_MS = 180_000;
+
 const record = (value: unknown): Record<string, unknown> => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
   return value as Record<string, unknown>;
@@ -521,13 +523,18 @@ stream_max_retries = 0
       developerInstructions: codexContext,
     },
   };
-  const opencode = options.openCodeV2 ? await prepareDesktopOpenCodeV2Recipe({
-    repo: join(import.meta.dirname, '../..'), root: base.root, node: base.node,
-    selection: { ...options.openCodeV2, endpoint: options.openCodeEndpoint,
-      managementEndpoint: options.openCodeManagementEndpoint,
-      modelUrl: options.models.opencode.url, settingsProjectModel: true },
-    identity: common('opencode'),
-  }) : {
+  const opencode = options.openCodeV2 ? await (async () => {
+    const recipe = await prepareDesktopOpenCodeV2Recipe({
+      repo: join(import.meta.dirname, '../..'), root: base.root, node: base.node,
+      selection: { ...options.openCodeV2, endpoint: options.openCodeEndpoint,
+        managementEndpoint: options.openCodeManagementEndpoint,
+        modelUrl: options.models.opencode.url, settingsProjectModel: true },
+      identity: common('opencode'),
+    });
+    // Beside a Claude lead and a Codex member on one hosted macOS runner the cold V2 open took 104 s
+    // (run 52099665559) and later exceeded 120 s; give this three-runtime TEST team a 180 s budget.
+    return { ...recipe, limits: { ...recipe.limits, timeoutMs: MIXED_OPENCODE_V2_OPEN_MS } };
+  })() : {
     ...common('opencode'),
     provider: 'opencode' as const,
     protocolRevision: '1.19.4' as const,
