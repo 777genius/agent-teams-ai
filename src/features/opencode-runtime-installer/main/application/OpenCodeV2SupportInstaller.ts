@@ -11,6 +11,7 @@ import {
   readOpenCodeV2DeliveryMap,
   V2_SUPPORT_REQUIRED_MESSAGE,
 } from '../../core/domain/v2Delivery';
+import { readOpenCodeV2ExecutorDelivery } from '../../core/domain/v2ExecutorDelivery';
 import {
   downloadV2SupportArchive,
   extractV2SupportArchive,
@@ -19,12 +20,30 @@ import {
   verifyV2SupportFiles,
 } from '../infrastructure/v2SupportArchive';
 
+import { OpenCodeV2ExecutorInstaller } from './OpenCodeV2ExecutorInstaller';
+
 import type {
   OpenCodeV2DeliveryDescriptor,
   OpenCodeV2InstalledReceipt,
 } from '../../core/domain/v2Delivery';
 import type { OpenCodeRuntimeInstallProgress, OpenCodeRuntimeStatus } from '@shared/types';
 
+/**
+ * OpenCodeV2SupportInstaller.ts owns optional engine and executor installation.
+ * A measured OpenCode V2 CLI selects the compatible engine generation, but its
+ * executable does not run the embedded JavaScript. The support installation
+ * therefore requires both the verified graph and the separately pinned Bun.
+ * Status reports missing support and changed executors. Full graph capture owns
+ * complete source-integrity admission.
+ *
+ * Explicit installation serializes both deliveries for this owner. Each delivery
+ * publishes an immutable instance, so graph or executor repair preserves paths
+ * retained by running Hosts. Full source capture verifies graph contents and
+ * executor bytes before normal startup can select them. Installation never
+ * reads credentials, replaces the native CLI, or launches the legacy runtime.
+ */
+
+/** getOpenCodeV2SupportRoot locates optional support inside this application's data namespace. */
 export function getOpenCodeV2SupportRoot(): string {
   return path.join(getAppDataPath(), 'runtimes', 'opencode-v2');
 }
@@ -41,12 +60,20 @@ export class OpenCodeV2SupportInstaller {
   private readonly root: () => string;
   private readonly lock: unknown;
   private readonly platformKey: string;
+  /** Executor repair shares this support installation and its immutable delivery root. */
+  private readonly executor: OpenCodeV2ExecutorInstaller;
   private readonly inFlight = new Map<string, Promise<void>>();
 
+  /**
+   * constructor binds support operations to one application-data root and platform.
+   * Tests may provide an isolated lock and root; production uses the bundled
+   * immutable delivery lock and the current application's private data path.
+   */
   constructor(options: SupportInstallerOptions = {}) {
     this.lock = options.lock ?? runtimeLock;
     this.root = options.cacheRoot ?? getOpenCodeV2SupportRoot;
     this.platformKey = `${options.platform ?? process.platform}-${options.arch ?? process.arch}`;
+    this.executor = new OpenCodeV2ExecutorInstaller(this.root, this.lock, this.platformKey);
   }
 
   private descriptor(nativeVersion?: string): OpenCodeV2DeliveryDescriptor | null {
@@ -58,12 +85,18 @@ export class OpenCodeV2SupportInstaller {
     return descriptor;
   }
 
+  /**
+   * withStatus reports whether the selected V2 installation has complete support.
+   * Missing graph or executor delivery requests explicit repair while preserving
+   * the original CLI identity. This availability projection never starts a process.
+   */
   async withStatus(status: OpenCodeRuntimeStatus): Promise<OpenCodeRuntimeStatus> {
     if (!status.installed || !status.version?.startsWith('2.')) return status;
     try {
       const descriptor = this.descriptor(status.version);
       if (!descriptor) return status;
       await this.readInstalled(descriptor, false);
+      await this.executor.capture();
       return { ...status, v2Support: 'ready' };
     } catch (error) {
       return {
@@ -75,18 +108,57 @@ export class OpenCodeV2SupportInstaller {
     }
   }
 
+  /** Private source publication uses the exact verified instance; cheap UI status is not evidence. */
+  async captureInstalled(nativeVersion: string, engineVersion: string) {
+    const descriptor = this.descriptor(nativeVersion);
+    if (!descriptor || !descriptor.engineVersions.includes(engineVersion))
+      throw new Error('The selected OpenCode engine is not in the qualified support delivery');
+    const directory = await this.readInstalled(descriptor, true);
+    return Object.freeze({
+      version: engineVersion,
+      directory,
+      manifestSha256: descriptor.manifest.sha256,
+      platform: descriptor.platform,
+      arch: descriptor.arch,
+    });
+  }
+
+  /**
+   * captureExecutor returns the verified Bun required by the selected native generation.
+   * The ordinary CLI remains the generation selector. Only this separate executable
+   * runs the qualified embedded JavaScript engine; ambient Bun is never admitted.
+   */
+  async captureExecutor(nativeVersion: string): Promise<string> {
+    if (!this.descriptor(nativeVersion)) throw new Error('OpenCode V2 executor is unavailable');
+    return this.executor.capture();
+  }
+
+  /**
+   * install acquires both qualified support components for an explicit V2 repair.
+   * Graph and executor descriptors are checked before the first download, and
+   * concurrent calls on this owner share the same combined installation promise.
+   * Each component retains its own immutable publication and original error.
+   * If executor acquisition fails after graph publication, status remains repairable
+   * and a later explicit call reuses the valid graph. Neither component can make
+   * a missing executor appear ready or substitute the ordinary CLI for Bun.
+   */
   async install(
     nativeVersion: string,
     progress: (value: OpenCodeRuntimeInstallProgress) => void
   ): Promise<void> {
     const descriptor = this.descriptor(nativeVersion);
     if (!descriptor) return;
+    // Validate both deliveries before any graph download or publication. An invalid
+    // executor pin must not leave a partially authorized support installation.
+    readOpenCodeV2ExecutorDelivery(this.lock, this.platformKey);
     const key = path.join(this.root(), descriptor.archive.sha256);
     const existing = this.inFlight.get(key);
     if (existing) return existing;
-    const request = this.installDescriptor(descriptor, progress).finally(() => {
-      this.inFlight.delete(key);
-    });
+    const request = this.installDescriptor(descriptor, progress)
+      .then(() => this.executor.install(progress))
+      .finally(() => {
+        this.inFlight.delete(key);
+      });
     this.inFlight.set(key, request);
     return request;
   }

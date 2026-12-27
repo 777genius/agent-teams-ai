@@ -7,7 +7,10 @@ import {
 } from '@shared/utils/openCodeWindowsAccessDenied';
 import { isDefaultProviderModelSelection } from '@shared/utils/providerModelSelection';
 
-import { hasExperimentalLocalModelOverride } from './providerPrepareDiagnosticsModels';
+import {
+  hasExperimentalLocalModelOverride,
+  LOCAL_TEAM_TOOLS_UNCONFIRMED,
+} from './providerPrepareDiagnosticsModels';
 import {
   getModelScopedEntries,
   getResultReason,
@@ -19,6 +22,7 @@ import {
   stripSelectedModelPrefix,
 } from './providerPrepareModelReasons';
 import { resolveScopedModelReason } from './providerPrepareReasonCodes';
+import { hasFinalCapturedProof, withCapturedTeamReadiness } from './withCapturedTeamReadiness';
 
 import type {
   ProviderPrepareCheckStatus,
@@ -44,7 +48,6 @@ export {
   buildReusableProviderPrepareModelResults,
   mergeReusableProviderPrepareModelResults,
 } from './providerPrepareDiagnosticsModels';
-
 type PrepareProvisioningFn = (
   cwd?: string,
   providerId?: TeamProviderId,
@@ -54,7 +57,6 @@ type PrepareProvisioningFn = (
   modelVerificationMode?: TeamProvisioningModelVerificationMode,
   selectedModelChecks?: TeamProvisioningModelCheckRequest[]
 ) => Promise<TeamProvisioningPrepareResult>;
-
 interface ProviderPrepareDiagnosticsProgress {
   status: ProviderPrepareCheckStatus | 'checking';
   details: string[];
@@ -63,7 +65,6 @@ interface ProviderPrepareDiagnosticsProgress {
 }
 
 type TeamProvisioningPrepareIssue = NonNullable<TeamProvisioningPrepareResult['issues']>[number];
-
 function uniquePrepareLines(lines: (string | null | undefined)[]): string[] {
   const seen = new Set<string>();
   const uniqueLines: string[] = [];
@@ -77,7 +78,6 @@ function uniquePrepareLines(lines: (string | null | undefined)[]): string[] {
   }
   return uniqueLines;
 }
-
 function isOpenCodeBridgeNoOutputDiagnostic(value: string | null | undefined): boolean {
   const lower = value?.trim().toLowerCase() ?? '';
   return (
@@ -168,13 +168,9 @@ function buildModelSuccessResult(
   localCoordinationVerified = false
 ): ProviderPrepareDiagnosticsModelResult {
   const line = buildModelSuccessLine(providerId, modelId, localCoordinationVerified);
-  const hasUnverifiedTeamTools =
-    isLocalOpenCodeModel(providerId, modelId) && !localCoordinationVerified;
-  return {
-    status: hasUnverifiedTeamTools ? 'notes' : 'ready',
-    line,
-    warningLine: hasUnverifiedTeamTools ? line : null,
-  };
+  return isLocalOpenCodeModel(providerId, modelId) && !localCoordinationVerified
+    ? { status: 'notes', line, warningLine: line, noteCode: LOCAL_TEAM_TOOLS_UNCONFIRMED }
+    : { status: 'ready', line, warningLine: null };
 }
 
 function normalizeSelectedModelChecks(
@@ -672,7 +668,7 @@ function resolveModelResultFromCompatibilityBatch(
       result: buildModelSuccessResult(providerId, modelId, true),
     };
   }
-  if (hasVerifiedLine) {
+  if (hasVerifiedLine || hasFinalCapturedProof(result, modelScopedEntries)) {
     return {
       kind: 'terminal',
       result: buildModelSuccessResult(providerId, modelId),
@@ -843,7 +839,10 @@ function shouldSurfaceProviderRuntimeFailureInsteadOfModelFailure(params: {
   return !canTreatAsLegacySingleModelFailure;
 }
 
-export async function runProviderPrepareDiagnostics({
+export const runProviderPrepareDiagnostics = withCapturedTeamReadiness(
+  runProviderPrepareDiagnosticsCore
+);
+async function runProviderPrepareDiagnosticsCore({
   cwd,
   providerId,
   selectedModelIds,
@@ -1365,7 +1364,9 @@ export async function runProviderPrepareDiagnostics({
           );
         }
         emitProgress();
-        if (!hasFailure) {
+        // A Host proof covers every model group of the draft; deep would rerun that Host check.
+        const finalProof = !hasModelScopedEntries && hasFinalCapturedProof(compatibilityResult, []);
+        if (!hasFailure && !finalProof) {
           try {
             const deepResult = await prepareProvisioning(
               cwd,

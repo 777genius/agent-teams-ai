@@ -13,6 +13,35 @@ export interface PullRequestInput {
   changes: unknown;
 }
 
+// Packaged smoke matrix in .github/workflows/electron-packaged-ci.yml, in order.
+export const PACKAGED_PLATFORMS = [
+  'darwin-arm64',
+  'darwin-x64',
+  'win32-x64',
+  'win32-arm64',
+  'linux-x64',
+] as const;
+// Runs on macos-15-intel; optional only per scripts/ci/intel-mac-lane-policy.mjs.
+export const INTEL_PACKAGED_PLATFORM = 'darwin-x64';
+
+/** Platforms the full gate must see for an event whose Intel requirement is known. */
+export function expectedPackagedPlatforms(intelRequired: boolean): string[] {
+  return PACKAGED_PLATFORMS.filter(
+    (platform) => intelRequired || platform !== INTEL_PACKAGED_PLATFORM
+  );
+}
+
+function readPlatforms(value: string | undefined): string[] | undefined {
+  try {
+    const parsed: unknown = JSON.parse(value ?? '');
+    return Array.isArray(parsed) && parsed.every((item) => typeof item === 'string')
+      ? parsed
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const SHA = /^[a-f0-9]{40}$/i;
 const ACTIONS = new Set([
   'opened',
@@ -198,6 +227,9 @@ export function assertFullPackagedGate(input: {
   scopeResult: string | undefined;
   packagedResult: string | undefined;
   run?: string;
+  intelRequired: boolean;
+  policyResult: string | undefined;
+  platforms: string | undefined;
 }): void {
   if (
     ['docs', 'assets', 'dmg', 'source'].includes(input.scope ?? '') &&
@@ -212,7 +244,19 @@ export function assertFullPackagedGate(input: {
     input.packagedResult !== 'success'
   ) {
     throw new Error(
-      'Full packaged gate requires FULL scope and successful classification and all five platforms'
+      'Full packaged gate requires FULL scope and successful classification and all selected platforms'
+    );
+  }
+  const platforms = readPlatforms(input.platforms);
+  const expected = expectedPackagedPlatforms(input.intelRequired);
+  if (
+    input.policyResult !== 'success' ||
+    !platforms ||
+    platforms.length !== expected.length ||
+    platforms.some((platform, index) => platform !== expected[index])
+  ) {
+    throw new Error(
+      `Full packaged gate requires the Intel policy result and exactly ${expected.join(', ')}`
     );
   }
 }

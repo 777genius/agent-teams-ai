@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { useGatewayMemberBindings } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
+import { MEMBER_SETTINGS_REFUSAL_KEYS } from '@features/team-provisioning/renderer';
 import { api } from '@renderer/api';
 import { isProjectContextRecoveryError } from '@renderer/components/team/definitionEdit/projectContextRecoveryError';
 import { ProjectContextRecoveryNotice } from '@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice';
@@ -9,8 +11,6 @@ import { MemberDraftRow } from '@renderer/components/team/members/MemberDraftRow
 import {
   buildMembersFromDrafts,
   createMemberDraft,
-  createMemberDraftsFromInputs,
-  filterEditableMemberInputs,
   MembersEditorSection,
   validateMemberNameInline,
 } from '@renderer/components/team/members/MembersEditorSection';
@@ -36,18 +36,26 @@ import {
   displayMemberName,
 } from '@renderer/utils/memberHelpers';
 import { MAX_TEAM_DEFINITION_TEXT_LENGTH } from '@shared/constants/teamLimits';
-import { parseNumericSuffixName } from '@shared/utils/teamMemberName';
 import { Loader2 } from 'lucide-react';
 
 import {
+  applyLiveHostTeamEdit,
+  getLiveRelaunchOnlyMemberNames,
+  LiveHostTeamEditError,
+} from './applyLiveHostTeamEdit';
+import { createEditTeamHostSubmission } from './editTeamHostSubmission';
+import {
   applyRemovedMembersToSnapshot,
-  buildEditTeamMemberRosterSnapshot,
   buildEditTeamSourceSnapshot,
-  getEditTeamConfiguredMember,
-  getLiveRosterIdentityChanges,
-  getMembersRequiringRuntimeRestart,
+  buildEditTeamSubmittedSourceSnapshot,
+  deriveTeammateWorktreeDefault,
+  membersToDrafts,
 } from './editTeamRuntimeChanges';
+import { getInvalidMemberNamesError } from './editTeamValidation';
+import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
+import { useEditTeamLiveChanges } from './useEditTeamLiveChanges';
 
+import type { LiveHostTeamEditFailure } from './applyLiveHostTeamEdit';
 import type { ResolvedTeamMember } from '@shared/types';
 
 const TEAM_COLOR_NAMES = [
@@ -83,19 +91,6 @@ interface EditTeamDialogProps {
   onSaved: () => Promise<void> | void;
 }
 
-function membersToDrafts(members: ResolvedTeamMember[]) {
-  return createMemberDraftsFromInputs(
-    filterEditableMemberInputs(members).map(getEditTeamConfiguredMember)
-  );
-}
-
-function deriveTeammateWorktreeDefault(members: readonly ResolvedTeamMember[]): boolean {
-  const activeTeammates = filterEditableMemberInputs(members).filter((member) => !member.removedAt);
-  return (
-    activeTeammates.length > 0 && activeTeammates.every((member) => member.isolation === 'worktree')
-  );
-}
-
 function useEditTeamErrorReset(
   setError: (value: string | null) => void,
   setSaveOutcomeError: (value: string | null) => void,
@@ -106,41 +101,6 @@ function useEditTeamErrorReset(
     setSaveOutcomeError(null);
     setProjectContextRefused(false);
   };
-}
-
-function getInvalidMemberNamesError(
-  members: readonly {
-    name: string;
-    removedAt?: number | string | null;
-  }[],
-  messages: {
-    empty: string;
-    invalid: string;
-    reserved: (name: string) => string;
-    numericSuffix: (name: string, base: string) => string;
-  }
-): string | null {
-  for (const member of members) {
-    if (member.removedAt) {
-      continue;
-    }
-    const name = member.name.trim();
-    if (!name) {
-      return messages.empty;
-    }
-    if (validateMemberNameInline(name) !== null) {
-      return messages.invalid;
-    }
-    const lower = name.toLowerCase();
-    if (lower === 'user' || lower === 'team-lead') {
-      return messages.reserved(name);
-    }
-    const suffixInfo = parseNumericSuffixName(name);
-    if (suffixInfo && suffixInfo.suffix >= 2) {
-      return messages.numericSuffix(name, suffixInfo.base);
-    }
-  }
-  return null;
 }
 
 export const EditTeamDialog = ({
@@ -175,6 +135,7 @@ export const EditTeamDialog = ({
     mode: 'roster',
   });
   const [saving, setSaving] = useState(false);
+  const [liveProgress, setLiveProgress] = useState<{ done: number; total: number } | null>(null);
   const [pendingSave, setPendingSave] = useState<{
     phase: 'funding' | 'refresh';
     rosterChanged: boolean;
@@ -186,6 +147,14 @@ export const EditTeamDialog = ({
   const initializedTeamNameRef = useRef<string | null>(null);
   const baselineSourceSnapshotRef = useRef<string | null>(null);
   const pendingCommittedSourceSnapshotRef = useRef<string | null>(null);
+  const hostSubmissionRef = useRef<ReturnType<typeof createEditTeamHostSubmission> | null>(null);
+  const dialogActiveRef = useRef(false);
+  useEffect(() => {
+    dialogActiveRef.current = true;
+    return () => {
+      dialogActiveRef.current = false;
+    };
+  }, []);
 
   useFileListCacheWarmer(projectPath ?? null);
   useOpenCodePassiveStatusPrefetch({
@@ -221,6 +190,23 @@ export const EditTeamDialog = ({
     if (open) {
       const shouldInitialize = !wasOpen || initializedTeamNameRef.current !== teamName;
       if (shouldInitialize) {
+        const submission: ReturnType<typeof createEditTeamHostSubmission> | null =
+          isHostTeamSelectionKey(teamName)
+            ? createEditTeamHostSubmission({
+                teams: api.teams,
+                teamName,
+                baseline: {
+                  name: currentName,
+                  description: currentDescription,
+                  color: currentColor,
+                  prompt: currentLeadPrompt,
+                  members: currentMembers,
+                },
+                isCurrent: () =>
+                  dialogActiveRef.current && hostSubmissionRef.current === submission,
+              })
+            : null;
+        hostSubmissionRef.current = submission;
         setName(currentName);
         setDescription(currentDescription);
         setColor(currentColor);
@@ -231,6 +217,7 @@ export const EditTeamDialog = ({
         setSaveOutcomeError(null);
         setProjectContextRefused(false);
         setPendingSave(null);
+        setSaving(false);
         initializedTeamNameRef.current = teamName;
         baselineSourceSnapshotRef.current = buildEditTeamSourceSnapshot({
           name: currentName,
@@ -252,6 +239,7 @@ export const EditTeamDialog = ({
         }
       }
     } else if (wasOpen) {
+      hostSubmissionRef.current = null;
       setPendingSave(null);
       initializedTeamNameRef.current = null;
       baselineSourceSnapshotRef.current = null;
@@ -292,111 +280,38 @@ export const EditTeamDialog = ({
       .filter(Boolean);
     return new Set(names).size !== names.length;
   }, [members]);
-  const membersToRestart = useMemo(
-    () =>
-      isTeamAlive
-        ? getMembersRequiringRuntimeRestart({
-            previousMembers: currentMembers,
-            nextMembers: builtMembers,
-          })
-        : [],
-    [builtMembers, currentMembers, isTeamAlive]
-  );
-  const builtMembersByName = useMemo(
-    () =>
-      new Map(builtMembers.map((member) => [member.name.trim().toLowerCase(), member] as const)),
-    [builtMembers]
-  );
-  const currentMemberRosterSnapshot = useMemo(
-    () => buildEditTeamMemberRosterSnapshot(currentMembers),
-    [currentMembers]
-  );
-  const nextMemberRosterSnapshot = useMemo(
-    () => buildEditTeamMemberRosterSnapshot(builtMembers),
-    [builtMembers]
-  );
-  const hasMemberRosterChanges = currentMemberRosterSnapshot !== nextMemberRosterSnapshot;
-  const currentMembersByName = useMemo(
-    () =>
-      new Map(currentMembers.map((member) => [member.name.trim().toLowerCase(), member] as const)),
-    [currentMembers]
-  );
-  const isLiveMixedOpenCodeSideLaneTeam = useMemo(
-    () =>
-      isTeamAlive &&
-      leadMember?.providerId !== 'opencode' &&
-      currentMembers.some((member) => !member.removedAt && member.providerId === 'opencode'),
-    [currentMembers, isTeamAlive, leadMember?.providerId]
-  );
-  const liveRuntimeRefreshMemberNames = useMemo(
-    () =>
-      Array.from(new Set(membersToRestart.map((memberName) => memberName.trim()).filter(Boolean))),
-    [membersToRestart]
-  );
-  const liveIdentityChanges = useMemo(
-    () =>
-      isTeamAlive
-        ? getLiveRosterIdentityChanges({
-            previousMembers: currentMembers,
-            nextDrafts: members,
-          })
-        : { renamed: [], removed: [] },
-    [currentMembers, isTeamAlive, members]
-  );
-  const hasBlockedLiveIdentityChanges = liveIdentityChanges.renamed.length > 0;
-  const liveRemovedExistingMembers = useMemo(
-    () => (isTeamAlive ? liveIdentityChanges.removed : []),
-    [isTeamAlive, liveIdentityChanges.removed]
-  );
-  const unsupportedLiveMixedPrimaryRuntimeChangeNames = useMemo(() => {
-    if (!isLiveMixedOpenCodeSideLaneTeam) {
-      return [];
+  const {
+    hasMemberRosterChanges,
+    liveRuntimeRefreshMemberNames,
+    liveIdentityChanges,
+    hasBlockedLiveIdentityChanges,
+    liveRemovedExistingMembers,
+    unsupportedLiveMixedPrimaryMutationNames,
+    hasNewLiveTeammates,
+    memberWarningById,
+    liveHostCompound,
+  } = useEditTeamLiveChanges({
+    teamName,
+    isTeamAlive,
+    leadProviderId: leadMember?.providerId,
+    currentMembers,
+    builtMembers,
+    members,
+    memberRestartWarning: t('editTeam.memberRestartWarning'),
+  });
+
+  const liveEditFailureMessage = (failure: LiveHostTeamEditFailure): string => {
+    switch (failure.kind) {
+      case 'changed-elsewhere':
+        return t('editTeam.errors.settingsChanged');
+      case 'relaunch-required':
+        return t('editTeam.errors.liveRelaunchRequired', { names: failure.memberName });
+      case 'refused':
+        return t(MEMBER_SETTINGS_REFUSAL_KEYS[failure.reason]);
+      default:
+        return t('editTeam.errors.saveFailed');
     }
-    return membersToRestart.filter((memberName) => {
-      const nextMember = builtMembersByName.get(memberName.trim().toLowerCase());
-      return nextMember?.providerId !== 'opencode';
-    });
-  }, [builtMembersByName, isLiveMixedOpenCodeSideLaneTeam, membersToRestart]);
-  const unsupportedLiveMixedPrimaryRemovalNames = useMemo(() => {
-    if (!isLiveMixedOpenCodeSideLaneTeam) {
-      return [];
-    }
-    return liveRemovedExistingMembers.filter((memberName) => {
-      const currentMember = currentMembersByName.get(memberName.trim().toLowerCase());
-      return currentMember?.providerId !== 'opencode';
-    });
-  }, [currentMembersByName, isLiveMixedOpenCodeSideLaneTeam, liveRemovedExistingMembers]);
-  const unsupportedLiveMixedPrimaryMutationNames = useMemo(
-    () =>
-      Array.from(
-        new Set([
-          ...unsupportedLiveMixedPrimaryRuntimeChangeNames,
-          ...unsupportedLiveMixedPrimaryRemovalNames,
-        ])
-      ),
-    [unsupportedLiveMixedPrimaryRemovalNames, unsupportedLiveMixedPrimaryRuntimeChangeNames]
-  );
-  const hasNewLiveTeammates = useMemo(
-    () =>
-      isTeamAlive && members.some((member) => !member.removedAt && !member.originalName?.trim()),
-    [isTeamAlive, members]
-  );
-  const memberWarningById = useMemo(() => {
-    const restartNames = new Set(
-      liveRuntimeRefreshMemberNames.map((memberName) => memberName.trim().toLowerCase())
-    );
-    if (restartNames.size === 0) {
-      return undefined;
-    }
-    return Object.fromEntries(
-      members.map((member) => [
-        member.id,
-        restartNames.has(member.name.trim().toLowerCase())
-          ? t('editTeam.memberRestartWarning')
-          : null,
-      ])
-    );
-  }, [liveRuntimeRefreshMemberNames, members, t]);
+  };
 
   const handleSave = (): void => {
     if (saving || gatewayBindings.pending) return;
@@ -414,18 +329,26 @@ export const EditTeamDialog = ({
         setError(t('editTeam.errors.memberNamesUnique'));
         return;
       }
-      const latestSourceSnapshot = buildEditTeamSourceSnapshot({
+      const currentSource = {
         name: currentName,
         description: currentDescription,
         color: currentColor,
         members: currentMembers,
-      });
+      };
+      const latestSourceSnapshot = buildEditTeamSourceSnapshot(currentSource);
       const allowedSourceSnapshots = new Set(
         [baselineSourceSnapshotRef.current, pendingCommittedSourceSnapshotRef.current].filter(
           (value): value is string => value !== null
         )
       );
-      if (allowedSourceSnapshots.size > 0 && !allowedSourceSnapshots.has(latestSourceSnapshot)) {
+      if (
+        allowedSourceSnapshots.size > 0 &&
+        !allowedSourceSnapshots.has(latestSourceSnapshot) &&
+        !(
+          isHostTeamSelectionKey(teamName) &&
+          hostSubmissionRef.current?.matchesSubmittedSource(currentSource)
+        )
+      ) {
         setError(t('editTeam.errors.settingsChanged'));
         return;
       }
@@ -439,6 +362,20 @@ export const EditTeamDialog = ({
       }
       if (isTeamProvisioning) {
         setError(t('editTeam.errors.provisioning'));
+        return;
+      }
+      const relaunchOnlyNames = liveHostCompound
+        ? getLiveRelaunchOnlyMemberNames({
+            previousMembers: currentMembers,
+            nextMembers: builtMembers,
+            changedNames: liveRuntimeRefreshMemberNames,
+            leadProviderId: leadMember?.providerId,
+          })
+        : [];
+      if (relaunchOnlyNames.length > 0) {
+        setError(
+          t('editTeam.errors.liveRelaunchRequired', { names: relaunchOnlyNames.join(', ') })
+        );
         return;
       }
       if (hasNewLiveTeammates) {
@@ -457,61 +394,93 @@ export const EditTeamDialog = ({
     setSaving(true);
     setError(null);
     setSaveOutcomeError(null);
+    const submission = isHostTeamSelectionKey(teamName) ? hostSubmissionRef.current : null;
+    const ownsDialog = () =>
+      !submission || (dialogActiveRef.current && hostSubmissionRef.current === submission);
     const completeSave = async (): Promise<void> => {
       let configSaved = false;
       let membersSaved = pendingSave?.rosterChanged ?? false;
       let committed = pendingSave !== null;
       let committedMembersForSnapshot: ResolvedTeamMember[] = currentMembers;
       try {
+        if (isHostTeamSelectionKey(teamName) && !submission)
+          throw new Error(t('editTeam.errors.savedSettingsUnavailable'));
+        submission?.assertCurrent();
         if (pendingSave?.phase !== 'refresh') {
-          // Roster-mode run reconciles and marks the submitted names after the write.
-          // Retain the accepted write checkpoint if that final funding read fails.
+          // Retain the accepted write checkpoint if its final funding reconciliation fails.
           await gatewayBindings.run(async () => {
             if (committed) return;
-            await api.teams.updateConfig(teamName, {
-              name: name.trim(),
-              description: description.trim(),
-              color,
-              // Only a changed prompt is written, so a prompt edited elsewhere is never overwritten.
-              ...(leadPromptChanged ? { prompt: leadPrompt.trim() } : {}),
-            });
-            configSaved = true;
-            if (hasMemberRosterChanges) {
-              for (const removedMemberName of liveRemovedExistingMembers) {
-                await api.teams.removeMember(teamName, removedMemberName);
-                committedMembersForSnapshot = applyRemovedMembersToSnapshot(
-                  committedMembersForSnapshot,
-                  [removedMemberName]
-                );
-              }
-              await api.teams.replaceMembers(teamName, { members: builtMembers });
+            const prompt = currentLeadPrompt !== undefined ? leadPrompt.trim() : undefined;
+            if (submission && liveHostCompound) {
+              await applyLiveHostTeamEdit({
+                teams: api.teams,
+                teamName,
+                baseline: {
+                  name: currentName,
+                  description: currentDescription,
+                  color: currentColor,
+                  prompt: currentLeadPrompt,
+                  members: currentMembers,
+                },
+                next: { name, description, color, prompt, members: builtMembers },
+                removed: liveRemovedExistingMembers,
+                changed: liveRuntimeRefreshMemberNames,
+                isCurrent: ownsDialog,
+                onProgress: (done, total) => setLiveProgress({ done, total }),
+                onStepSaved: (_step, saved) => {
+                  configSaved = true;
+                  committedMembersForSnapshot = saved as ResolvedTeamMember[];
+                },
+              });
               membersSaved = true;
+            } else if (submission) {
+              await submission.submit({ name, description, color, members: builtMembers, prompt });
+              configSaved = true;
+              membersSaved = true;
+            } else {
+              await api.teams.updateConfig(teamName, {
+                name: name.trim(),
+                description: description.trim(),
+                color,
+                // Only a changed prompt is written, so a prompt edited elsewhere is never overwritten.
+                ...(leadPromptChanged ? { prompt: leadPrompt.trim() } : {}),
+              });
+              configSaved = true;
+              if (hasMemberRosterChanges) {
+                for (const removedMemberName of liveRemovedExistingMembers) {
+                  await api.teams.removeMember(teamName, removedMemberName);
+                  committedMembersForSnapshot = applyRemovedMembersToSnapshot(
+                    committedMembersForSnapshot,
+                    [removedMemberName]
+                  );
+                }
+                await api.teams.replaceMembers(teamName, { members: builtMembers });
+                membersSaved = true;
+              }
             }
-            pendingCommittedSourceSnapshotRef.current = buildEditTeamSourceSnapshot({
-              name: name.trim(),
-              description: description.trim(),
-              color: color.trim(),
-              members: builtMembers.map((member) => ({
-                name: member.name,
-                role: member.role,
-                workflow: member.workflow,
-                providerId: member.providerId,
-                model: member.model,
-                effort: member.effort,
-                isolation: member.isolation,
-                mcpPolicy: member.mcpPolicy,
-              })) as ResolvedTeamMember[],
+            pendingCommittedSourceSnapshotRef.current = buildEditTeamSubmittedSourceSnapshot({
+              name,
+              description,
+              color,
+              members: builtMembers,
             });
             committed = true;
             setPendingSave({ phase: 'funding', rosterChanged: membersSaved });
           });
+          submission?.assertCurrent();
           setPendingSave({ phase: 'refresh', rosterChanged: membersSaved });
         }
         await Promise.resolve(onSaved());
+        submission?.assertCurrent();
         onClose();
       } catch (e) {
+        if (!ownsDialog()) return;
         setProjectContextRefused(isProjectContextRecoveryError(e));
-        const message = e instanceof Error ? e.message : t('editTeam.errors.saveFailed');
+        const message =
+          e instanceof LiveHostTeamEditError
+            ? liveEditFailureMessage(e.failure)
+            : (describeHostTeamOperationError(t, e) ??
+              (e instanceof Error ? e.message : t('editTeam.errors.saveFailed')));
         if (committed) {
           setSaveOutcomeError(
             t(
@@ -547,14 +516,18 @@ export const EditTeamDialog = ({
           setError(message);
         }
       } finally {
-        setSaving(false);
+        if (ownsDialog()) {
+          setSaving(false);
+          setLiveProgress(null);
+        }
       }
     };
     void completeSave();
   };
 
+  // A save in flight keeps the dialog open: closing it would drop the outcome of a half-applied chain.
   return (
-    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && !saving && onClose()}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t('editTeam.title')}</DialogTitle>
@@ -790,7 +763,12 @@ export const EditTeamDialog = ({
             }
           >
             {saving && <Loader2 size={14} className="mr-1.5 animate-spin" />}
-            {t('editTeam.actions.save')}
+            {liveProgress && liveProgress.total > 1
+              ? t('editTeam.actions.savingProgress', {
+                  current: Math.min(liveProgress.done + 1, liveProgress.total),
+                  total: liveProgress.total,
+                })
+              : t('editTeam.actions.save')}
           </Button>
         </DialogFooter>
       </DialogContent>

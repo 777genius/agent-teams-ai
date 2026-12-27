@@ -30,7 +30,17 @@ const child = spawn(
         : ['inherit', 'pipe', 'pipe', 'ipc'],
     // The live supervisor is the sole process that signals its own group.
     detached: process.platform !== 'win32',
-    env: { ...process.env, VITE_AGENT_TEAMS_REACT_DEBUG: noReact ? '0' : '1' },
+    env: {
+      ...process.env,
+      VITE_AGENT_TEAMS_REACT_DEBUG: noReact ? '0' : '1',
+      // Isolated macOS dev profiles have no login keychain; avoid the system dialog.
+      // The app still requires an unpackaged build. An explicit value wins.
+      ...(process.platform === 'darwin' &&
+      process.env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR &&
+      process.env.AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN === undefined
+        ? { AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN: '1' }
+        : {}),
+    },
   }
 );
 let connection: Promise<(() => Promise<void>) | undefined> | undefined;

@@ -10,7 +10,11 @@ export function useModelGridColumnCount(ref: RefObject<HTMLDivElement | null>): 
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return undefined;
-    const updateWidth = (): void => setWidth(element.clientWidth);
+    const updateWidth = (): void => {
+      const { paddingLeft, paddingRight } = window.getComputedStyle(element);
+      const padding = (parseFloat(paddingLeft) || 0) + (parseFloat(paddingRight) || 0);
+      setWidth(element.clientWidth - padding);
+    };
     updateWidth();
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(updateWidth);

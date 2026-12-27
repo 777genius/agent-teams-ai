@@ -10,6 +10,7 @@ import {
   getUniqueProviderRuntimeModels,
 } from '@shared/utils/providerModelVisibility';
 
+import { withAnthropicModelVersion } from './anthropicCatalogLabel';
 import { compareModelReleaseFreshness } from './modelReleaseFreshness';
 import { getCodexChatGptModeUiDisabledReason } from './teamModelCatalogChatGptGate';
 
@@ -541,7 +542,11 @@ export function getRuntimeAwareProviderScopedTeamModelLabel(
 ): string | undefined {
   const trimmed = model?.trim();
   const runtimeModel = getRuntimeCatalogModel(providerId, model, providerStatus);
-  const runtimeLabel = runtimeModel?.displayName?.trim();
+  const displayName = runtimeModel?.displayName?.trim();
+  const runtimeLabel =
+    providerId === 'anthropic'
+      ? withAnthropicModelVersion(displayName, getTeamModelLabel(runtimeModel?.launchModel))
+      : displayName;
   const safeAnthropicAliasLabel =
     providerId === 'anthropic'
       ? getRuntimeSafeAnthropicAliasLabel({ model: trimmed, runtimeLabel })

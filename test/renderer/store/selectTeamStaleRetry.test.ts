@@ -1,6 +1,8 @@
+import { hostTeamRunId, hostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 
+import { projectHostProjectProgress } from '../../../src/features/agent-backend/renderer/hostProjectProvisioningOwner';
 import {
   __resetTeamSliceModuleStateForTests,
   createTeamSlice,
@@ -11,6 +13,7 @@ import {
   SELECT_TEAM_STALE_RETRY_BASE_DELAY_MS,
   SELECT_TEAM_STALE_RETRY_LIMIT,
 } from '../../../src/renderer/store/team/selectTeamLoadLatch';
+import { registerVisiblePhysicalTeam } from '../../../src/renderer/store/team/teamViewVisibility';
 import { clearAllTeamLocalStateEpochs } from '../../../src/renderer/store/team/teamLocalStateEpoch';
 import { invalidateContextScopedRequestEpoch } from '../../../src/renderer/store/utils/contextScopedRequestEpoch';
 
@@ -546,4 +549,100 @@ describe('cancelled provisioning draft selection recovery', () => {
     expect(store.getState().selectedTeamLoading).toBe(true);
     expect(store.getState().currentProvisioningRunIdByTeam[TEAM]).toBe('new-run');
   });
+  it.each(['current', 'foreign'] as const)(
+    'settles physical project selection only for its verified logical ready run (%s)',
+    async (ownership) => {
+      const store = createHarnessStore();
+      const logicalId = 'TEST-logical';
+      const physicalId = 'TEST-physical';
+      const logicalName = hostTeamSelectionKey(logicalId);
+      const physicalName = hostTeamSelectionKey(physicalId);
+      const runId = hostTeamRunId(physicalId, 'TEST-launch', 'TEST-roster');
+      const snapshot = {
+        state: 'ready' as const,
+        bindings: [
+          {
+            handle: { handleId: logicalId },
+            label: 'TEST logical',
+            members: [],
+            projectContextMode: 'per_project' as const,
+            ownerResourceRef: 'TEST-owner',
+            teamResourceRef: 'TEST-logical-resource',
+          },
+          {
+            handle: { handleId: physicalId },
+            label: 'TEST physical',
+            members: [],
+            projectContextMode: 'shared' as const,
+            ownerResourceRef: 'TEST-owner',
+            teamResourceRef: 'TEST-physical-resource',
+            projectContext: {
+              logicalHandleId: logicalId,
+              projectPath: '/TEST/project',
+              workContextId: 'TEST-work',
+            },
+          },
+        ],
+      };
+      const progress = projectHostProjectProgress(
+        {
+          runId,
+          teamName: physicalName,
+          state: 'configuring',
+          message: 'Configuring',
+          startedAt: '2026-12-27T09:42:29.064Z',
+          updatedAt: '2026-12-27T09:42:29.064Z',
+        },
+        snapshot,
+        () => undefined
+      );
+      const newerRunId = hostTeamRunId(physicalId, 'TEST-other-launch', 'TEST-roster');
+      const selectedRunId = ownership === 'current' ? runId : newerRunId;
+      store.setState({
+        currentProvisioningRunIdByTeam: { [logicalName]: runId, [physicalName]: selectedRunId },
+        currentRuntimeRunIdByTeam: { [logicalName]: runId, [physicalName]: selectedRunId },
+        provisioningRuns: {
+          [runId]: progress,
+          ...(ownership === 'foreign' ? { [newerRunId]: { ...progress, runId: newerRunId } } : {}),
+        },
+      });
+      const unmount = registerVisiblePhysicalTeam(physicalName);
+      try {
+        apiMock.teams.getData
+          .mockRejectedValueOnce(new Error('TEAM_PROVISIONING'))
+          .mockResolvedValue(snapshotFor(physicalName));
+        await store.getState().selectTeam(physicalName, { skipProjectAutoSelect: true });
+        expect(store.getState().selectedTeamLoading).toBe(true);
+        const ready = projectHostProjectProgress(
+          {
+            ...progress,
+            teamName: physicalName,
+            state: 'ready',
+            configReady: true,
+            message: 'Team is ready.',
+            updatedAt: '2026-12-27T09:43:41.125Z',
+          },
+          snapshot,
+          () => undefined
+        );
+        store.getState().onProvisioningProgress(ready);
+        if (ownership === 'foreign') {
+          expect(store.getState().selectedTeamLoading).toBe(true);
+          expect(apiMock.teams.getData).toHaveBeenCalledTimes(1);
+          return;
+        }
+        await vi.waitFor(() => expect(store.getState().selectedTeamLoading).toBe(false));
+        expect(store.getState().selectedTeamData?.teamName).toBe(physicalName);
+        expect(store.getState().selectedTeamName).toBe(physicalName);
+        expect(apiMock.teams.getData.mock.calls.map(([name]) => name)).toEqual([
+          physicalName,
+          physicalName,
+        ]);
+        store.getState().onProvisioningProgress(ready);
+        expect(apiMock.teams.getData).toHaveBeenCalledTimes(2);
+      } finally {
+        unmount();
+      }
+    }
+  );
 });

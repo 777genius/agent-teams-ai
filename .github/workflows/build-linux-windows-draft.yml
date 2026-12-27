@@ -27,6 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  AGENT_TEAMS_GETTOK_ORIGIN: ${{ vars.AGENT_TEAMS_GETTOK_ORIGIN }}
   RELEASE_TAG: ${{ inputs.release_tag }}
   APPLICATION_SHA: ${{ inputs.application_sha }}
   BUILD_ONLY: ${{ inputs.build_only }}

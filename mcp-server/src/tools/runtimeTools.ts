@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { getController } from '../controller';
 import { jsonTextContent } from '../utils/format';
 import { assertConfiguredOrDraftTeam, assertConfiguredTeam } from '../utils/teamConfig';
+import { teamCommandSchema } from '../utils/schemas';
 
 const toolContextSchema = {
   teamName: z.string().min(1),
@@ -39,6 +40,14 @@ export function registerRuntimeTools(server: Pick<FastMCP, 'addTool'>) {
     parameters: z.object({
       ...toolContextSchema,
       cwd: z.string().min(1),
+      command: teamCommandSchema.optional(),
+      roster: z.record(z.string(), z.unknown()).optional(),
+      savedSettingsFingerprint: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+      savedRosterCommandId: z.string().min(1).max(256).optional(),
+      modelPreparation: z.record(z.string(), z.unknown()).optional(),
       prompt: z.string().min(1).optional(),
       providerId: providerIdSchema.optional(),
       providerBackendId: z.string().min(1).optional(),
@@ -59,6 +68,11 @@ export function registerRuntimeTools(server: Pick<FastMCP, 'addTool'>) {
       controlUrl,
       waitTimeoutMs,
       cwd,
+      command,
+      roster,
+      savedSettingsFingerprint,
+      savedRosterCommandId,
+      modelPreparation,
       prompt,
       providerId,
       providerBackendId,
@@ -73,10 +87,15 @@ export function registerRuntimeTools(server: Pick<FastMCP, 'addTool'>) {
       allowExperimentalLocalModels,
       waitForReady,
     }) => {
-      assertConfiguredOrDraftTeam(teamName, claudeDir);
+      if (!teamName.startsWith('host-team:')) assertConfiguredOrDraftTeam(teamName, claudeDir);
       return jsonTextContent(
         await getController(teamName, claudeDir).runtime.launchTeam({
           cwd,
+          ...(command ? { command } : {}),
+          ...(roster ? { roster } : {}),
+          ...(savedSettingsFingerprint ? { savedSettingsFingerprint } : {}),
+          ...(savedRosterCommandId ? { savedRosterCommandId } : {}),
+          ...(modelPreparation ? { modelPreparation } : {}),
           ...(prompt ? { prompt } : {}),
           ...(providerId ? { providerId } : {}),
           ...(providerBackendId ? { providerBackendId } : {}),

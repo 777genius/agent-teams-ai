@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openCodeProviderStatus } from './fixtures/openCodeProviderStatus';
 
 vi.mock('@main/services/team/ClaudeBinaryResolver', () => ({
-  ClaudeBinaryResolver: { resolve: vi.fn() },
+  ClaudeBinaryResolver: { resolve: vi.fn(), resolveNative: vi.fn() },
 }));
 
 vi.mock('@main/utils/shellEnv', () => ({
@@ -721,6 +721,7 @@ describe('TeamProvisioningService prepare/auth behavior', () => {
     addTeamNotificationMock.mockResolvedValue(null);
     tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-team-prepare-'));
     vi.mocked(ClaudeBinaryResolver.resolve).mockResolvedValue('/fake/claude');
+    vi.mocked(ClaudeBinaryResolver.resolveNative).mockResolvedValue('/fake/claude');
     vi.mocked(resolveInteractiveShellEnvBestEffort).mockResolvedValue({
       PATH: '/usr/bin',
       SHELL: '/bin/zsh',

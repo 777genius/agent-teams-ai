@@ -60,6 +60,7 @@ import type {
   TeamRuntimePermissionAnswerInput,
   TeamRuntimePermissionListInput,
   TeamRuntimePermissionListResult,
+  TeamRuntimePrepareFailure,
   TeamRuntimePrepareResult,
   TeamRuntimeReconcileInput,
   TeamRuntimeReconcileResult,
@@ -148,6 +149,7 @@ export interface OpenCodeTeamRuntimeMessageInput {
 }
 
 export interface OpenCodeTeamRuntimeMessageResult {
+  runtimeVersion?: string;
   ok: boolean;
   promptNotSubmitted?: true;
   providerId: 'opencode';
@@ -239,6 +241,7 @@ export class OpenCodeTeamRuntimeAdapter implements TeamLaunchRuntimeAdapter {
             : isRetryableReadinessState(readiness.state),
         diagnostics: mergeDiagnostics(readiness.diagnostics, readiness.missing),
         warnings: [],
+        ...buildOpenCodePrepareBlockingReasons(readiness),
         ...(readiness.supportDiagnostics?.length
           ? { supportDiagnostics: [...readiness.supportDiagnostics] }
           : {}),
@@ -761,6 +764,7 @@ export class OpenCodeTeamRuntimeAdapter implements TeamLaunchRuntimeAdapter {
       runtimePid: data.runtimePid,
       prePromptCursor: data.prePromptCursor,
       runtimePromptMessageId: data.runtimePromptMessageId,
+      runtimeVersion: data.runtimeVersion,
       responseObservation: data.responseObservation,
       diagnostics: data.diagnostics.map((diagnostic) =>
         // Only transport/contract failure kinds need a typed rejection category.
@@ -836,6 +840,7 @@ export class OpenCodeTeamRuntimeAdapter implements TeamLaunchRuntimeAdapter {
       sessionId: data.sessionId,
       runtimePid: data.runtimePid,
       runtimePromptMessageId: data.runtimePromptMessageId,
+      runtimeVersion: data.runtimeVersion,
       responseObservation: data.responseObservation,
       diagnostics: data.diagnostics.map((diagnostic) => diagnostic.message),
     };
@@ -1425,6 +1430,18 @@ function isOpenCodePreLaunchCapabilitySnapshotMismatchText(value: string): boole
   return OPEN_CODE_CAPABILITY_SNAPSHOT_PRELAUNCH_MISMATCH_MARKERS.some((marker) =>
     normalized.includes(marker.toLowerCase())
   );
+}
+
+function buildOpenCodePrepareBlockingReasons(
+  readiness: OpenCodeTeamLaunchReadiness
+): Pick<TeamRuntimePrepareFailure, 'blockingReasons'> {
+  // For `mcp_unavailable`, `missing` lists tool names rather than a reason; the
+  // MCP diagnostics already carry the user-facing explanation.
+  if (readiness.state === 'mcp_unavailable') {
+    return {};
+  }
+  const blockingReasons = mergeDiagnostics(readiness.missing, []);
+  return blockingReasons.length > 0 ? { blockingReasons } : {};
 }
 
 function mergeDiagnostics(left: string[], right: string[]): string[] {

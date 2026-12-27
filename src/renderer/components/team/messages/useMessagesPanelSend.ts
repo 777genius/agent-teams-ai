@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { shouldClearPendingReplyForOpenCodeRuntimeDelivery } from '@renderer/utils/openCodeRuntimeDeliveryDiagnostics';
 
 import type { ActionMode } from './ActionModeSelector';
+import type { AutonomousGoalOptions } from '@features/agent-backend/contracts';
 import type {
   AttachmentPayload,
   CrossTeamSendRequest,
@@ -39,7 +40,8 @@ export function useMessagesPanelSend({
     attachments?: AttachmentPayload[],
     actionMode?: ActionMode,
     taskRefs?: TaskRef[],
-    messageId?: string
+    messageId?: string,
+    autonomousGoal?: AutonomousGoalOptions
   ) => Promise<SendMessageResult>;
   handleCrossTeamSend: (
     toTeam: string,
@@ -48,7 +50,8 @@ export function useMessagesPanelSend({
     actionMode?: ActionMode,
     taskRefs?: TaskRef[],
     toMember?: string,
-    messageId?: string
+    messageId?: string,
+    replyMetadata?: { conversationId?: string; replyToConversationId?: string }
   ) => Promise<CrossTeamSendResult | null>;
 } {
   const handleSend = useCallback(
@@ -59,7 +62,8 @@ export function useMessagesPanelSend({
       attachments?: AttachmentPayload[],
       actionMode?: ActionMode,
       taskRefs?: TaskRef[],
-      messageId?: string
+      messageId?: string,
+      autonomousGoal?: AutonomousGoalOptions
     ): Promise<SendMessageResult> => {
       const sentAtMs = Date.now();
       onPendingReplyChange((previous) => ({ ...previous, [member]: sentAtMs }));
@@ -72,6 +76,7 @@ export function useMessagesPanelSend({
           actionMode,
           taskRefs,
           messageId,
+          ...(autonomousGoal ? { autonomousGoal } : {}),
         });
         if (shouldClearPendingReplyForOpenCodeRuntimeDelivery(result.runtimeDelivery)) {
           onPendingReplyChange((previous) => {
@@ -103,12 +108,14 @@ export function useMessagesPanelSend({
       actionMode?: ActionMode,
       taskRefs?: TaskRef[],
       toMember?: string,
-      messageId?: string
+      messageId?: string,
+      replyMetadata?: { conversationId?: string; replyToConversationId?: string }
     ) =>
       sendCrossTeamMessage({
         fromTeam: teamName,
         fromMember: 'user',
         toTeam,
+        ...(replyMetadata ?? {}),
         ...(toMember ? { toMember } : {}),
         text,
         taskRefs,

@@ -74,16 +74,19 @@ function deferred<T>(): {
   return { promise, resolve, reject };
 }
 
-describe('CodexSessionFileRecentProjectsSourceAdapter', () => {
+describe.each(['linux', 'win32'])('Codex session-file discovery on %s', (platform) => {
   let tempDir: string;
+  const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!;
 
   beforeEach(async () => {
+    Object.defineProperty(process, 'platform', { ...platformDescriptor, value: platform });
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'codex-session-files-'));
   });
 
   afterEach(async () => {
-    await fs.rm(tempDir, { recursive: true, force: true });
     vi.restoreAllMocks();
+    Object.defineProperty(process, 'platform', platformDescriptor);
+    await fs.rm(tempDir, { recursive: true, force: true });
   });
 
   it('loads recent interactive Codex projects from session files', async () => {
@@ -802,6 +805,7 @@ describe('CodexSessionFileRecentProjectsSourceAdapter', () => {
       )
     );
     const readdirSpy = vi.spyOn(fs, 'readdir');
+    const opendirSpy = vi.spyOn(fs, 'opendir');
 
     const adapter = new CodexSessionFileRecentProjectsSourceAdapter({
       getActiveContext: () => ({ type: 'local', id: 'local-1' }) as never,
@@ -828,7 +832,85 @@ describe('CodexSessionFileRecentProjectsSourceAdapter', () => {
         skippedUncached: 340,
       })
     );
-    expect(readdirSpy).not.toHaveBeenCalled();
+    if (platform === 'win32') {
+      expect(readdirSpy).toHaveBeenCalledWith(path.join(codexHome, 'sessions'), {
+        encoding: 'utf8',
+        withFileTypes: true,
+      });
+      expect(opendirSpy).not.toHaveBeenCalled();
+    } else {
+      expect(readdirSpy).not.toHaveBeenCalled();
+      expect(opendirSpy).toHaveBeenCalled();
+    }
+  });
+
+  it('preserves depth limits and recency across nested active and archived sessions', async () => {
+    const codexHome = path.join(tempDir, '.codex');
+    const rows = [
+      ['sessions/2026/04/14/nested/older.jsonl', 'alpha', 'old', '2026-04-13'],
+      ['archived_sessions/2026/newer.jsonl', 'alpha', 'new', '2026-04-15'],
+      ['sessions/z-beta.jsonl', 'beta', 'main', '2026-04-14'],
+      ['sessions/2026/04/14/nested/allowed.jsonl', 'gamma', 'depth-four', '2026-04-12'],
+      ['sessions/2026/04/14/nested/deeper/ignored.jsonl', 'too-deep', 'main', '2026-04-16'],
+      ['archived_sessions/2026/deeper/ignored.jsonl', 'archive-too-deep', 'main', '2026-04-17'],
+    ] as const;
+    for (const [relativePath, project, branch, date] of rows) {
+      await writeRollout(
+        path.join(codexHome, relativePath),
+        { cwd: `/Users/test/projects/${project}`, branch },
+        new Date(`${date}T12:00:00.000Z`)
+      );
+    }
+    const adapter = new CodexSessionFileRecentProjectsSourceAdapter({
+      getActiveContext: () => ({ type: 'local', id: 'local-1' }) as never,
+      getLocalContext: () => ({ type: 'local', id: 'local-1' }) as never,
+      identityResolver: {
+        resolve: vi.fn().mockResolvedValue(null),
+      } as unknown as RecentProjectIdentityResolver,
+      logger: createLogger(),
+      codexHome,
+      appDataPath: path.join(tempDir, 'app-data'),
+    });
+
+    const result = await adapter.list();
+
+    expect(result.degraded).toBe(false);
+    expect(
+      result.candidates.map(({ primaryPath, branchName }) => ({ primaryPath, branchName }))
+    ).toEqual([
+      { primaryPath: '/Users/test/projects/alpha', branchName: 'new' },
+      { primaryPath: '/Users/test/projects/beta', branchName: 'main' },
+      { primaryPath: '/Users/test/projects/gamma', branchName: 'depth-four' },
+    ]);
+  });
+
+  it('continues with archived sessions when the active session directory is unreadable', async () => {
+    const codexHome = path.join(tempDir, '.codex');
+    await writeRollout(
+      path.join(codexHome, 'archived_sessions', 'rollout-alpha.jsonl'),
+      { cwd: '/Users/test/projects/alpha' },
+      new Date('2026-04-14T12:00:00.000Z')
+    );
+    const error = Object.assign(new Error('Directory access denied'), { code: 'EACCES' });
+    if (platform === 'win32') vi.spyOn(fs, 'readdir').mockRejectedValueOnce(error);
+    else vi.spyOn(fs, 'opendir').mockRejectedValueOnce(error);
+    const adapter = new CodexSessionFileRecentProjectsSourceAdapter({
+      getActiveContext: () => ({ type: 'local', id: 'local-1' }) as never,
+      getLocalContext: () => ({ type: 'local', id: 'local-1' }) as never,
+      identityResolver: {
+        resolve: vi.fn().mockResolvedValue(null),
+      } as unknown as RecentProjectIdentityResolver,
+      logger: createLogger(),
+      codexHome,
+      appDataPath: path.join(tempDir, 'app-data'),
+    });
+
+    const result = await adapter.list();
+
+    expect(result.degraded).toBe(false);
+    expect(result.candidates.map((candidate) => candidate.primaryPath)).toEqual([
+      '/Users/test/projects/alpha',
+    ]);
   });
 
   it('skips non-interactive and ephemeral sessions', async () => {
@@ -871,6 +953,8 @@ describe('CodexSessionFileRecentProjectsSourceAdapter', () => {
   });
 
   it('returns an empty healthy result when Codex session folders are absent', async () => {
+    const opendirSpy = vi.spyOn(fs, 'opendir');
+    const readdirSpy = vi.spyOn(fs, 'readdir');
     const logger = createLogger();
     const identityResolver = {
       resolve: vi.fn(),
@@ -888,5 +972,12 @@ describe('CodexSessionFileRecentProjectsSourceAdapter', () => {
       candidates: [],
       degraded: false,
     });
+    if (platform === 'win32') {
+      expect(readdirSpy).toHaveBeenCalledTimes(2);
+      expect(opendirSpy).not.toHaveBeenCalled();
+    } else {
+      expect(opendirSpy).toHaveBeenCalledTimes(2);
+      expect(readdirSpy).not.toHaveBeenCalled();
+    }
   });
 });

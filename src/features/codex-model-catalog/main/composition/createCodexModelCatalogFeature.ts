@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import { CodexAccountEnvBuilder } from '@features/codex-account/main/infrastructure/CodexAccountEnvBuilder';
+import { CODEX_MODEL_CATALOG_TTL_MS } from '@features/codex-model-catalog/contracts';
 import { createStaticCodexModelCatalogModels } from '@features/codex-model-catalog/core/domain/codexModelCatalogFallback';
 import { normalizeCodexReasoningEffort } from '@features/codex-model-catalog/core/domain/codexReasoningEffort';
 import { normalizeCodexAppServerModels } from '@features/codex-model-catalog/core/domain/normalizeCodexAppServerModel';
@@ -25,7 +26,6 @@ import type { Logger } from '@shared/utils/logger';
 
 type LoggerPort = Pick<Logger, 'warn'>;
 
-const CATALOG_CACHE_TTL_MS = 10 * 60_000;
 const CATALOG_STALE_TTL_MS = 24 * 60 * 60_000;
 const HASH_SALT = randomBytes(16).toString('hex');
 
@@ -47,7 +47,7 @@ function nowIso(): string {
 }
 
 function staleAtIso(): string {
-  return new Date(Date.now() + CATALOG_CACHE_TTL_MS).toISOString();
+  return new Date(Date.now() + CODEX_MODEL_CATALOG_TTL_MS).toISOString();
 }
 
 function hashValue(value: unknown): string {
@@ -245,7 +245,7 @@ export function createCodexModelCatalogFeature(options: {
     });
 
     if (request.forceRefresh !== true) {
-      const cached = cache.get(preflightCacheKey, CATALOG_CACHE_TTL_MS);
+      const cached = cache.get(preflightCacheKey, CODEX_MODEL_CATALOG_TTL_MS);
       if (cached) {
         return cached;
       }

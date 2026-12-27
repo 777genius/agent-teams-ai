@@ -113,6 +113,7 @@ function normalizeSourceState(value: unknown): TokenUsageGatewaySourceStateDto |
     degraded: record?.degraded === true,
     degradedReason: readDegradedReason(record?.degradedReason),
     lastSuccessfulAt: readString(record?.lastSuccessfulAt),
+    lastSuccessfulBindingReceipt: readString(record?.lastSuccessfulBindingReceipt),
   };
 }
 

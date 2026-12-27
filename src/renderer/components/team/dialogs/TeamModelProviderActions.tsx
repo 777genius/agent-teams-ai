@@ -2,11 +2,7 @@ import { type JSX, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { Button } from '@renderer/components/ui/button';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@renderer/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip';
 import { cn } from '@renderer/lib/utils';
 import { useStore } from '@renderer/store';
 import { MULTIMODEL_PROVIDER_IDS } from '@renderer/store/slices/cliInstallerSlice';
@@ -103,6 +99,9 @@ export const TeamModelProviderActions = ({
       ) {
         setRefreshError(true);
       }
+      // The creation check keeps its last verdict until its provider is invalidated; without this
+      // a refreshed status never re-runs the check for the unchanged form.
+      onManageProviders?.(providerId);
       setRefreshing(false);
     }
   };

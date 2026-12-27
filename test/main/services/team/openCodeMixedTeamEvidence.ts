@@ -4,7 +4,8 @@ type JsonRecord = Record<string, unknown>;
 
 export async function assertOwnedSmokeEnvironment(
   env: NodeJS.ProcessEnv,
-  kind: 'FULL' | 'MIXED'
+  kind: 'FULL' | 'MIXED',
+  site: 'unspecified' | 'setup' | 'before-each' | 'test-entry' = 'unspecified'
 ): Promise<void> {
   // The JS-only runner owns this contract; use a typed dynamic import without a new declaration file.
   const runnerUrl = new URL(
@@ -12,9 +13,9 @@ export async function assertOwnedSmokeEnvironment(
     import.meta.url
   ).href;
   const runner: {
-    assertOwnedSmokeEnvironment: (env: NodeJS.ProcessEnv, kind: string) => void;
+    assertOwnedSmokeEnvironment: (env: NodeJS.ProcessEnv, kind: string, site: string) => void;
   } = await import(runnerUrl);
-  runner.assertOwnedSmokeEnvironment(env, kind);
+  runner.assertOwnedSmokeEnvironment(env, kind, site);
 }
 
 // Read structured assistant tool evidence, never substring-match a user prompt or raw JSON dump.

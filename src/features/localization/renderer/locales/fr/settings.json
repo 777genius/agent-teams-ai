@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "Utilisez votre abonnement Agent Teams AI",
+    "connected": "Connecté à Agent Teams AI",
+    "remainingAllowance": "Il reste {{remaining}} {{unit}}",
+    "signIn": "Se connecter",
+    "unlimitedAllowance": "{{unit}} sans limite"
+  },
   "tabs": {
     "advanced": {
       "description": "Options Power-user : export/import config, réinitialise les paramètres par défaut et édition de configuration brute.",

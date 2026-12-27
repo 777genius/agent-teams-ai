@@ -1,0 +1,232 @@
+--- a/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts
++++ b/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/http-request.ts
+@@ -2,12 +2,31 @@
+ import type { OpenCodeClientRequestContext } from './OpenCodeClientRequestContext.ts'
+ import { DEFAULT_REQUEST_TIMEOUT_MS } from './request-limits.ts'
+ 
++/**
++ * http-request.ts sends bounded OpenCode HTTP requests through the caller's fetch
++ * implementation. Each request combines its endpoint timeout with any remaining
++ * reconciliation budget and caller cancellation, keeping those same controls
++ * until the response body has been read. A failed GET receives one recovery only
++ * when fetch rejected before returning a response with a recognized socket error.
++ *
++ * Permission writes and other mutations remain single attempts because a missing
++ * response does not prove their effect was absent. Body failures, invalid JSON,
++ * HTTP failures, cancellation, and expired deadlines never enter that recovery
++ * path. The ordinary client and V1 custody wire share the socket classification
++ * while retaining their original method, byte-budget, and lifetime guards.
++ */
+ export type OpenCodeRequest = <T>(path: string, init?: RequestInit, timeoutMs?: number,
+   maxItems?: number, responseKind?: 'metadata' | 'transcript') => Promise<T>
+ 
++/**
++ * isOpenCodeConnectionReset identifies the two socket encodings used by Node fetch.
++ * Callers may use this only for rejected fetch promises before a response exists.
++ * This predicate never authorizes mutation replay or restarts a request deadline.
++ */
+ export function isOpenCodeConnectionReset(error: unknown): boolean {
+   const cause = error instanceof TypeError ? error.cause : undefined
+-  return cause !== null && typeof cause === 'object' && 'code' in cause && cause.code === 'ECONNRESET'
++  return cause !== null && typeof cause === 'object' && 'code' in cause
++    && (cause.code === 'ECONNRESET' || cause.code === 'UND_ERR_SOCKET')
+ }
+ 
+ function resolveRequestTimeoutMs(
+--- a/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/client-read-recovery.test.ts
++++ b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/client-read-recovery.test.ts
+@@ -2,6 +2,12 @@
+ import { test } from 'node:test'
+ import { OpenCodeClientFactory } from '../../../../src/opencode.ts'
+ 
++/**
++ * client-read-recovery.test.ts exercises readonly transport recovery through the
++ * public client. Controlled fetch outcomes distinguish an absent response from
++ * an unreadable body, preserve original cancellation and deadlines, and count
++ * permission writes independently from read attempts.
++ */
+ const endpoint = 'http://127.0.0.1:1', id = 'ses_TESTreadiness'
+ const reset = () => new TypeError('TEST reset', { cause: { code: 'ECONNRESET' } })
+ const response = () => new Response(JSON.stringify({ id, directory: '/TEST-only' }), { headers: { 'content-type': 'application/json' } })
+@@ -55,3 +61,74 @@
+     await assert.rejects(client.getSession(id)); assert.equal(calls, 1)
+   })
+ }
++
++
++/** closed supplies the Node fetch wrapper and Undici socket code expected by these transport recovery assertions. */
++const closed = () => new TypeError('TEST peer closed', { cause: { code: 'UND_ERR_SOCKET' } })
++
++// A fetch rejection reports the Undici socket code before any response exists.
++// The client reuses its original request options for one bounded GET recovery.
++test('public client recovers one Undici socket close with the original request controller', async () => {
++  const options: (RequestInit | undefined)[] = []
++  const client = new OpenCodeClientFactory({ fetchImpl: async (_url, init) => {
++    options.push(init)
++    if (options.length === 1) throw closed()
++    return response()
++  } }).create(endpoint)
++  assert.deepEqual(await client.getSession(id), { id, directory: '/TEST-only' })
++  assert.equal(options.length, 2)
++  assert.equal(options[0], options[1])
++  assert.equal(options[0]!.signal, options[1]!.signal)
++})
++
++// The peer closes a permission write before its response can be observed.
++// The client preserves uncertainty and never repeats that potentially applied POST.
++test('public client does not replay a permission POST after an Undici socket close', async () => {
++  let calls = 0
++  const client = new OpenCodeClientFactory({ fetchImpl: async () => {
++    calls++
++    throw closed()
++  } }).create(endpoint)
++  await assert.rejects(client.answerPermission({ requestId: 'per_TEST', sessionId: id, decision: 'allow' }))
++  assert.equal(calls, 1)
++})
++
++// Response headers exist before the body reports a socket closure.
++// The client rejects that incomplete body instead of treating it as a pre-response recovery.
++test('public client does not retry an Undici socket close while reading the response body', async () => {
++  let calls = 0
++  const client = new OpenCodeClientFactory({ fetchImpl: async () => {
++    calls++
++    return new Response(new ReadableStream<Uint8Array>({
++      start(controller) { controller.error(closed()) },
++    }), { headers: { 'content-type': 'application/json' } })
++  } }).create(endpoint)
++  await assert.rejects(client.getSession(id))
++  assert.equal(calls, 1)
++})
++
++// Both attempts fail before response headers with the same socket code.
++// The client stops after one recovery instead of restarting the original request budget.
++test('public client stops after its second pre-response Undici socket close', async () => {
++  let calls = 0
++  const client = new OpenCodeClientFactory({ fetchImpl: async () => {
++    calls++
++    throw closed()
++  } }).create(endpoint)
++  await assert.rejects(client.getSession(id))
++  assert.equal(calls, 2)
++})
++
++// Other fetch failures carry codes that do not establish a closed socket.
++// Each remains a single failed read without receiving the socket recovery allowance.
++for (const code of ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'ECONNREFUSED']) {
++  test('public client excludes ' + code + ' from closed-socket recovery', async () => {
++    let calls = 0
++    const client = new OpenCodeClientFactory({ fetchImpl: async () => {
++      calls++
++      throw new TypeError('TEST transport failure', { cause: { code } })
++    } }).create(endpoint)
++    await assert.rejects(client.getSession(id))
++    assert.equal(calls, 1)
++  })
++}
+--- a/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v1-wire-recovery.test.ts
++++ b/packages/provider-implementations/tests/features/provider-session-implementation/opencode-protocol/v1-wire-recovery.test.ts
+@@ -6,6 +6,19 @@
+ import type { Event, OpenConfig, Session } from '@agent-teams/provider-session-contracts'
+ import type { OpenCodeMessage } from '../../../../src/features/provider-session-implementation/adapters/opencode-protocol/types.ts'
+ 
++/**
++ * v1-wire-recovery.test.ts drives the public V1 session against finite native
++ * protocol facts. Each accepted fixture prompt writes one original user message
++ * and its bound assistant reply. Independent counters distinguish submitted
++ * prompts from transport attempts, so an uncertain network result cannot stand
++ * in for proof that a native effect did or did not occur.
++ *
++ * The cases retain the original input identity while reads recover within their
++ * existing operation budget. Lost write responses, repeated read failures,
++ * cancellation, and unreadable bodies remain uncertain. Cleanup closes every opened driver
++ * and waits for its observable stream to end, which also checks that recovery
++ * leaves no work outside the original session lifetime.
++ */
+ const request: OpenConfig = { tenantId: 'TEST-tenant', projectId: 'TEST-project', sessionId: 'TEST-session', generation: 1, configRevision: 'TEST-r1', requiredCapabilities: ['text'] }
+ const nativeSessionId = 'ses_TESTreset', directory = '/TEST/v1-reset'
+ const reset = () => new TypeError('TEST transport reset', { cause: { code: 'ECONNRESET' } })
+@@ -148,3 +161,84 @@
+     assert.equal(f.submitted.length, 0)
+   } finally { await opened.close() }
+ })
++
++
++/** closed supplies the Node fetch wrapper and Undici socket code expected by these transport recovery assertions. */
++const closed = () => new TypeError('TEST peer closed', { cause: { code: 'UND_ERR_SOCKET' } })
++
++// An original input is accepted before its first message read loses the socket.
++// Recovery rereads native facts and completes that input without another prompt POST.
++test('public V1 recovers a post-handoff Undici message GET close without replaying input', async () => {
++  let posted = false
++  let losses = 0
++  const f = fixture(incoming => {
++    if (incoming.method === 'POST') posted = true
++    if (posted && incoming.method === 'GET' && new URL(incoming.url).pathname.endsWith('/message') && losses++ === 0) throw closed()
++  })
++  const opened = await f.open()
++  try {
++    assert.equal((await opened.driver.submit(input)).ok, true)
++    await until(() => opened.events.some(event => event.kind === 'result'))
++    assert.deepEqual(opened.events.filter(event => event.kind === 'result').map(event => [event.inputId, event.operationRef, event.outcome]), [[input.inputId, input.operationRef, 'succeeded']])
++    assert.equal(f.submitted.length, 1)
++    assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
++  } finally { await opened.close() }
++})
++
++// The first post-handoff read and its recovery both lose their sockets.
++// The driver preserves an unknown outcome after its original single prompt effect.
++test('public V1 remains unknown after two post-handoff Undici GET closes', async () => {
++  let posted = false
++  const f = fixture(incoming => {
++    if (incoming.method === 'POST') posted = true
++    else if (posted) throw closed()
++  })
++  const opened = await f.open()
++  try {
++    assert.equal((await opened.driver.submit(input)).ok, true)
++    await until(() => opened.events.some(event => event.kind === 'result'))
++    const firstPost = f.calls.findIndex(call => call.method === 'POST')
++    assert.equal(f.calls.slice(firstPost + 1).filter(call => call.method === 'GET').length, 2)
++    assert.equal(f.submitted.length, 1)
++    assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
++    assert.ok(opened.events.some(event => event.kind === 'result' && event.outcome === 'unknown'))
++  } finally { await opened.close() }
++})
++
++// The fixture records an effect for a prompt whose response socket is lost.
++// The driver preserves uncertainty and leaves that potentially applied POST unreplayed.
++test('public V1 never replays an Undici prompt POST close', async () => {
++  let effects = 0
++  const f = fixture(incoming => {
++    if (incoming.method === 'POST') {
++      effects++
++      throw closed()
++    }
++  })
++  const opened = await f.open()
++  try {
++    assert.deepEqual(await opened.driver.submit(input), { ok: false, code: 'unknown' })
++    await until(() => opened.events.some(event => event.kind === 'result'))
++    assert.equal(effects, 1)
++    assert.equal(f.calls.filter(call => call.method === 'POST').length, 1)
++  } finally { await opened.close() }
++})
++
++// Caller close aborts the driver while its GET reports an Undici socket failure.
++// Neither recovery nor prompt submission may begin after that original lifetime ends.
++test('public V1 cancellation prevents recovery of an Undici socket close', async () => {
++  let driver: Session | undefined
++  let close: Promise<unknown> | undefined
++  const f = fixture(() => {
++    close = driver!.close()
++    throw closed()
++  })
++  const opened = await f.open()
++  driver = opened.driver
++  try {
++    assert.equal((await driver.submit(input)).ok, false)
++    await close
++    assert.equal(f.calls.length, 1)
++    assert.equal(f.submitted.length, 0)
++  } finally { await opened.close() }
++})

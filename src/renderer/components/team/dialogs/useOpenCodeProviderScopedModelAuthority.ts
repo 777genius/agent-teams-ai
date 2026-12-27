@@ -73,8 +73,11 @@ function pruneExpiredContributions(state: ScopedAuthorityState, now: number): Sc
   return { ...state, contributionsBySourceId, retainedStatusBySourceId };
 }
 
-export function useOpenCodeProviderScopedModelAuthority(projectPath: string | null | undefined) {
-  const scopeKey = projectPath?.trim() ?? '';
+export function useOpenCodeProviderScopedModelAuthority(
+  projectPath: string | null | undefined,
+  connectionContextToken?: string
+) {
+  const scopeKey = JSON.stringify([projectPath?.trim() ?? '', connectionContextToken]);
   const [authorityState, setAuthorityState] = useState<ScopedAuthorityState>(() =>
     createEmptyScopedAuthorityState(scopeKey)
   );
@@ -195,6 +198,8 @@ export function useOpenCodeProviderScopedModelAuthority(projectPath: string | nu
 }
 
 interface OpenCodeProviderScopedDialogModelStateOptions {
+  connectionContextToken?: string;
+  accountDefaultModel?: string | null;
   projectPath: string | null | undefined;
   catalogEnabled?: boolean;
   passiveStatusPrefetchEnabled?: boolean;
@@ -220,6 +225,8 @@ interface OpenCodeProviderScopedDialogModelStateOptions {
 
 export function useOpenCodeProviderScopedDialogModelState({
   projectPath,
+  connectionContextToken,
+  accountDefaultModel,
   catalogEnabled,
   passiveStatusPrefetchEnabled,
   passiveProviderStatus,
@@ -237,16 +244,27 @@ export function useOpenCodeProviderScopedDialogModelState({
   gatewayBindingsPending,
 }: OpenCodeProviderScopedDialogModelStateOptions) {
   useOpenCodePassiveStatusPrefetch({
-    enabled: passiveStatusPrefetchEnabled === true,
+    enabled: passiveStatusPrefetchEnabled === true && !connectionContextToken,
     projectPath,
   });
   const [openCodeProviderScopedStatusBySourceId, handleOpenCodeProviderScopedStatusChange] =
-    useOpenCodeProviderScopedModelAuthority(projectPath);
+    useOpenCodeProviderScopedModelAuthority(projectPath, connectionContextToken);
   const catalogRefreshRevision = useStore((state) => state.cliProviderStatusScopeRevision) ?? 0;
   const openCodeVersion = useStore((state) => state.openCodeRuntimeStatus?.version);
   const openCodeGeneration = getOpenCodeGeneration(openCodeVersion);
   const { t } = useAppTranslation('team');
-  const openCodeProjectDefault = useOpenCodeProjectDefaultModel(passiveProviderStatus, projectPath);
+  const originalDefault = useOpenCodeProjectDefaultModel(passiveProviderStatus, projectPath);
+  const openCodeProjectDefault = useMemo(
+    () =>
+      !connectionContextToken
+        ? originalDefault
+        : accountDefaultModel === undefined
+          ? { state: 'unknown' as const }
+          : accountDefaultModel
+            ? { state: 'available' as const, model: accountDefaultModel }
+            : { state: 'unavailable' as const },
+    [connectionContextToken, accountDefaultModel, originalDefault]
+  );
   const openCodeDefaultSelection = useMemo(() => {
     const scopedMembers = syncModelsWithLead
       ? members.map((member) =>

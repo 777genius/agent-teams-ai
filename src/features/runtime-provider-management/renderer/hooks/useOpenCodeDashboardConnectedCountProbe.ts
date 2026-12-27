@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 
 import { api } from '@renderer/api';
 
-import { isOpenCodeRuntimeUsable } from '../../core/domain';
+import {
+  isOpenCodeRuntimeUsable,
+  resolveOpenCodeQuickConnectRuntimeRevision,
+} from '../../core/domain';
 import { countCompleteDirectoryConnections } from '../connectedCountObservationPolicy';
 import {
   beginRuntimeProviderConnectedCountCheck,
@@ -38,7 +41,7 @@ export function useOpenCodeDashboardConnectedCountProbe({
   const [attemptRevision, retry] = useState(0);
   const revision =
     runtimeStatus?.state === 'ready' && isOpenCodeRuntimeUsable(runtimeStatus)
-      ? JSON.stringify(['ready', runtimeStatus.version ?? null, runtimeStatus.binaryPath ?? null])
+      ? resolveOpenCodeQuickConnectRuntimeRevision({ gate: 'ready', runtimeStatus })
       : null;
   // This changes on invalidation; the Dashboard's existing external-store
   // subscription re-renders the hook even when Unknown stays Unknown.

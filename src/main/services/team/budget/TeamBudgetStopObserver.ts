@@ -3,13 +3,21 @@ import { evaluateTeamBudgetEnforcement } from '@features/token-usage/main';
 
 import type { TokenUsageBudgetStatusDto } from '@features/token-usage/contracts';
 
-export interface TeamBudgetStopPorts {
-  readCurrentStatus(): Promise<TokenUsageBudgetStatusDto>;
+interface TeamBudgetRuntimePorts {
   aliveTeams(): string[];
-  resolveRuntimeNames?(logicalTeamName: string): Promise<readonly string[]>;
   ownsTeam(teamName: string): Promise<boolean>;
   stopTeam(teamName: string): Promise<void>;
   isTeamAlive(teamName: string): boolean | Promise<boolean>;
+}
+
+export interface CapturedTeamBudgetRuntime extends TeamBudgetRuntimePorts {
+  readonly runtimeNames: readonly string[];
+}
+
+export interface TeamBudgetStopPorts extends TeamBudgetRuntimePorts {
+  readCurrentStatus(): Promise<TokenUsageBudgetStatusDto>;
+  resolveRuntimeNames?(logicalTeamName: string): Promise<readonly string[]>;
+  captureRuntime?(logicalTeamName: string): Promise<CapturedTeamBudgetRuntime | undefined>;
   warn(message: string, error: unknown): void;
 }
 
@@ -20,7 +28,10 @@ export interface TeamBudgetStopPorts {
  */
 export class TeamBudgetStopObserver {
   private readonly inFlight = new Set<string>();
-  private readonly unconfirmedStops = new Map<string, Set<string>>();
+  private readonly unconfirmedStops = new Map<
+    string,
+    { names: Set<string>; capturedRuntime?: CapturedTeamBudgetRuntime }
+  >();
 
   constructor(private readonly ports: TeamBudgetStopPorts) {}
 
@@ -37,21 +48,33 @@ export class TeamBudgetStopObserver {
           const current = await this.ports.readCurrentStatus();
           const decision = evaluateTeamBudgetEnforcement(current, teamName);
           if (decision.action !== 'stop_team' || decision.state !== 'exceeded') return;
-          let nativeNames: readonly string[] = [teamName];
-          try {
-            nativeNames = (await this.ports.resolveRuntimeNames?.(teamName)) ?? nativeNames;
-          } catch (error) {
-            // A damaged project index must not hide an independently owned
-            // native team. Never guess any project alias from that index.
-            this.ports.warn(
-              `Budget stop could not enumerate project copies of "${teamName}"`,
-              error
-            );
+          const pending = this.unconfirmedStops.get(teamName);
+          // Unknown Host custody retains the original captured port and command
+          // identities. A later publication cannot redirect that Stop by name.
+          const capturedRuntime = pending
+            ? pending.capturedRuntime
+            : await this.ports.captureRuntime?.(teamName);
+          const runtime = capturedRuntime ?? this.ports;
+          let nativeNames: readonly string[] = capturedRuntime?.runtimeNames ?? [teamName];
+          if (!capturedRuntime) {
+            try {
+              nativeNames = [
+                teamName,
+                ...((await this.ports.resolveRuntimeNames?.(teamName)) ?? []),
+              ];
+            } catch (error) {
+              // Preserve the legacy independently owned native-team fallback;
+              // a selected Host capture failure never reaches this path.
+              this.ports.warn(
+                `Budget stop could not enumerate project copies of "${teamName}"`,
+                error
+              );
+            }
           }
-          const retryNames = this.unconfirmedStops.get(teamName) ?? new Set<string>();
+          const retryNames = pending?.names ?? new Set<string>();
           // Retry only currently enumerated names: a retained failure is not
           // evidence of project ownership after a root or alias change.
-          for (const name of new Set([teamName, ...nativeNames])) {
+          for (const name of new Set(nativeNames)) {
             // A slow stop can overlap a user raising the limit or disabling
             // enforcement. Recheck before stopping each remaining runtime.
             const latest = evaluateTeamBudgetEnforcement(
@@ -60,8 +83,8 @@ export class TeamBudgetStopObserver {
             );
             if (latest.action !== 'stop_team' || latest.state !== 'exceeded') break;
             try {
-              if (!retryNames.has(name) && !this.ports.aliveTeams().includes(name)) continue;
-              if (!(await this.ports.ownsTeam(name))) {
+              if (!retryNames.has(name) && !runtime.aliveTeams().includes(name)) continue;
+              if (!(await runtime.ownsTeam(name))) {
                 throw new Error('Cannot prove runtime ownership for budget stop');
               }
               const confirmed = evaluateTeamBudgetEnforcement(
@@ -73,9 +96,9 @@ export class TeamBudgetStopObserver {
               // it from the logical alive projection. Keep it eligible until
               // the shared stop path and its postcondition both succeed.
               retryNames.add(name);
-              this.unconfirmedStops.set(teamName, retryNames);
-              await this.ports.stopTeam(name);
-              if (await this.ports.isTeamAlive(name)) {
+              this.unconfirmedStops.set(teamName, { names: retryNames, capturedRuntime });
+              await runtime.stopTeam(name);
+              if (await runtime.isTeamAlive(name)) {
                 throw new Error('Stop returned without a confirmed stopped runtime');
               }
               retryNames.delete(name);

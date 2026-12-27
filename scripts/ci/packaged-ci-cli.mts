@@ -10,6 +10,7 @@ import {
 } from './packaged-ci-policy.mts';
 import type { PackagedDecision } from './packaged-ci-policy.mts';
 import { collectChangeScope } from './ci-change-scope.mts';
+import { decideIntelMacLanes } from './intel-mac-lane-policy.mjs';
 
 function git(args: string[], cwd: string): string {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
@@ -69,7 +70,17 @@ function main(): void {
     return;
   }
   if (process.argv[2] === 'gate') {
+    let intelRequired = true;
+    try {
+      const event: unknown = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? '', 'utf8'));
+      intelRequired = decideIntelMacLanes(process.env.GITHUB_EVENT_NAME ?? '', event).required;
+    } catch {
+      // Unreadable event evidence keeps every platform required.
+    }
     assertFullPackagedGate({
+      intelRequired,
+      policyResult: process.env.INTEL_POLICY_RESULT,
+      platforms: process.env.PACKAGED_PLATFORMS,
       scope: process.env.PACKAGED_SCOPE,
       scopeResult: process.env.SCOPE_RESULT,
       packagedResult: process.env.PACKAGED_RESULT,

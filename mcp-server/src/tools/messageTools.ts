@@ -23,6 +23,12 @@ export function registerMessageTools(server: Pick<FastMCP, 'addTool'>) {
       to: z.string().min(1),
       text: z.string().min(1),
       from: z.string().min(1),
+      commandId: z
+        .string()
+        .min(1)
+        .max(256)
+        .optional()
+        .describe('Host writes: stable original command ID; reuse only for this exact retry'),
       summary: z.string().optional(),
       source: z.string().optional(),
       relayOfMessageId: z.string().optional(),

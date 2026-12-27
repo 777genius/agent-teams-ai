@@ -11,6 +11,7 @@ import {
   getOpenCodeRuntimeDeliveryRecordTimeMs,
   isPotentialOpenCodeRuntimeDeliveryError,
   isTerminalSuccessfulOpenCodeDeliveryRecord,
+  parseOpenCodeRetryAt,
 } from './opencode/delivery/OpenCodeRuntimeDeliveryAdvisoryPolicy';
 import {
   type OpenCodeRuntimeDeliveryProofIndex,
@@ -25,7 +26,11 @@ import { withRuntimePlanLimit } from './runtime/RuntimePlanLimitAdvisory';
 import { TeamMemberLogsFinder } from './TeamMemberLogsFinder';
 import { MemberRuntimeAdvisoryRunScope } from './TeamMemberRuntimeAdvisoryRunScope';
 
-import type { MemberLogSummary, MemberRuntimeAdvisory, ResolvedTeamMember } from '@shared/types';
+import type {
+  LegacyMemberLogSummary,
+  MemberRuntimeAdvisory,
+  ResolvedTeamMember,
+} from '@shared/types';
 
 interface RuntimeAdvisoryLogFileRef {
   memberName: string;
@@ -38,7 +43,7 @@ interface RuntimeAdvisoryLogsFinder {
     teamName: string,
     memberName: string,
     mtimeSinceMs?: number | null
-  ): Promise<Pick<MemberLogSummary, 'filePath'>[]>;
+  ): Promise<Pick<LegacyMemberLogSummary, 'filePath'>[]>;
   findRecentMemberLogFileRefsByMember?(
     teamName: string,
     memberNames: readonly string[],
@@ -636,6 +641,20 @@ export class TeamMemberRuntimeAdvisoryService {
       observedAt: decision.observedAt,
       reasonCode: decision.reasonCode,
       message,
+      ...(latestError.groupChatId || latestError.replyRecipient === 'user'
+        ? {
+            openCodeDelivery: {
+              groupChatId: latestError.groupChatId,
+              originalError: latestError.observedError,
+              model: latestError.deliveryModel,
+              runtimeVersion: latestError.runtimeVersion,
+              deliveryState: latestError.responseState,
+              toolNames: latestError.observedToolCallNames
+                .filter((name) => /^[a-zA-Z0-9_.:-]{1,100}$/.test(name))
+                .slice(0, 20),
+            },
+          }
+        : {}),
       ...(retryWindow ? retryWindow : {}),
     };
   }
@@ -650,7 +669,7 @@ export class TeamMemberRuntimeAdvisoryService {
       record.nextAttemptAt,
     ];
     for (const candidate of candidates) {
-      const retryAt = this.parseOpenCodeRetryAt(candidate);
+      const retryAt = parseOpenCodeRetryAt(candidate);
       if (!retryAt || retryAt <= now) {
         continue;
       }
@@ -660,38 +679,6 @@ export class TeamMemberRuntimeAdvisoryService {
       };
     }
     return null;
-  }
-
-  private parseOpenCodeRetryAt(value: string | null | undefined): number | null {
-    const text = value?.trim();
-    if (!text) {
-      return null;
-    }
-    const lowerText = text.toLowerCase();
-    const nextMarker = 'next=';
-    const tokenStart = lowerText.indexOf(nextMarker);
-    const valueStart = tokenStart >= 0 ? tokenStart + nextMarker.length : 0;
-    let valueEnd = valueStart;
-    while (valueEnd < text.length) {
-      const char = text[valueEnd];
-      if (
-        char === ' ' ||
-        char === '\t' ||
-        char === '\n' ||
-        char === '\r' ||
-        char === ',' ||
-        char === ';'
-      ) {
-        break;
-      }
-      valueEnd += 1;
-    }
-    let cleaned = text.slice(valueStart, valueEnd);
-    while (cleaned.endsWith('.') || cleaned.endsWith(')') || cleaned.endsWith(']')) {
-      cleaned = cleaned.slice(0, -1);
-    }
-    const parsed = Date.parse(cleaned);
-    return Number.isFinite(parsed) ? parsed : null;
   }
 
   private isOpenCodeDeliveryAdvisoryCandidate(

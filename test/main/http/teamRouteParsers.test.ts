@@ -19,6 +19,42 @@ function expectBadRequest(fn: () => unknown, message: string): void {
 }
 
 describe('HTTP team route parsers', () => {
+  it('defers only inherited Host effort while keeping the finite union and explicit provider validation', () => {
+    const original = { inheritedEffortFromHostSource: true } as const;
+    expect(
+      parseLaunchRequest(
+        'TEST-team',
+        { cwd: '/TEST/project', effort: 'xhigh' },
+        undefined,
+        original
+      ).effort
+    ).toBe('xhigh');
+    expectBadRequest(
+      () => parseLaunchRequest('TEST-team', { cwd: '/TEST/project', effort: 'xhigh' }),
+      'effort must be one of'
+    );
+    expectBadRequest(
+      () =>
+        parseLaunchRequest(
+          'TEST-team',
+          { cwd: '/TEST/project', providerId: 'anthropic', effort: 'xhigh' },
+          undefined,
+          original
+        ),
+      'effort must be one of'
+    );
+    expectBadRequest(
+      () =>
+        parseLaunchRequest(
+          'TEST-team',
+          { cwd: '/TEST/project', effort: 'TEST-invalid' },
+          undefined,
+          original
+        ),
+      'effort must be one of'
+    );
+  });
+
   it('rejects protected extraCliArgs flags whether space- or =-delimited', () => {
     // Space form was already caught; the =value form must be too (blocklist bypass).
     expectBadRequest(
@@ -44,10 +80,7 @@ describe('HTTP team route parsers', () => {
     );
     // A genuinely user-safe flag (not app-managed) passes through untouched.
     for (const raw of ['--max-turns=', '--max-turns ""', '-p-max-turns=']) {
-      expectBadRequest(
-        () => assertOptionalExtraCliArgs(raw),
-        'ends with --max-turns but no value'
-      );
+      expectBadRequest(() => assertOptionalExtraCliArgs(raw), 'ends with --max-turns but no value');
     }
     expect(assertOptionalExtraCliArgs('--max-turns=5')).toBe('--max-turns=5');
     expect(assertOptionalExtraCliArgs('--max-turns=5 --teammate-mode tmux')).toBe(
@@ -197,7 +230,9 @@ describe('HTTP team route parsers', () => {
       limitContext: false,
     });
 
-    expect(parseCreateTeamRequest({ teamName: 'new-team', projectContextMode: 'shared' })).toMatchObject({
+    expect(
+      parseCreateTeamRequest({ teamName: 'new-team', projectContextMode: 'shared' })
+    ).toMatchObject({
       projectContextMode: 'shared',
     });
     expectBadRequest(
@@ -280,12 +315,24 @@ describe('HTTP team route parsers', () => {
       parseDraftLaunchCreateRequest({ ...savedRequest, allowExperimentalLocalModels: true }, {})
         .allowExperimentalLocalModels
     ).toBeUndefined();
-    expect(parseDraftLaunchCreateRequest({
-      ...savedRequest, projectContextMode: 'per_project',
-    }, {}).projectContextMode).toBe('per_project');
-    expect(parseDraftLaunchCreateRequest({
-      ...savedRequest, projectContextMode: 'shared',
-    }, { projectContextMode: 'per_project' }).projectContextMode).toBe('shared');
+    expect(
+      parseDraftLaunchCreateRequest(
+        {
+          ...savedRequest,
+          projectContextMode: 'per_project',
+        },
+        {}
+      ).projectContextMode
+    ).toBe('per_project');
+    expect(
+      parseDraftLaunchCreateRequest(
+        {
+          ...savedRequest,
+          projectContextMode: 'shared',
+        },
+        { projectContextMode: 'per_project' }
+      ).projectContextMode
+    ).toBe('shared');
 
     expectBadRequest(
       () =>

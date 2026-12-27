@@ -84,11 +84,11 @@ export async function stopTeamWithEvidence(
     codes: readonly string[]
   ) => {
     try {
-      await (
-        window as unknown as {
-          electronAPI: { teams: { stop(name: string): Promise<void> } };
-        }
-      ).electronAPI.teams.stop(teamName);
+      const modulePath = '/api/index.ts';
+      const { api } = (await import(modulePath)) as {
+        api: { teams: { stop(name: string): Promise<void> } };
+      };
+      await api.teams.stop(teamName);
       return { acknowledged: true };
     } catch (error) {
       // Read only an own data property: getters and arbitrary thrown values stay private.

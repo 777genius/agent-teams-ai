@@ -90,6 +90,50 @@ it('resumes a deleted same-name team only after config is materialized again', a
   }
 });
 
+it('retains admitted member-spawn fallback across an async roster read without a source policy', async () => {
+  const rosterStarted = createDeferred();
+  const releaseRoster = createDeferred();
+  const teamName = 'team-spawn-fallback';
+  const feature = createMemberWorkSyncFeature({
+    isManagedByThisProfile: async () => true,
+    lifecycleIdentity: createTestWorkSyncIdentity(),
+    teamsBasePath: path.join(makeTempRoot(), 'teams'),
+    startBackground: false,
+    configReader: {
+      getConfig: vi.fn(async () => {
+        rosterStarted.resolve();
+        await releaseRoster.promise;
+        return { name: teamName, members: [{ name: 'bob' }] };
+      }),
+    } as never,
+    taskReader: { getTasks: vi.fn(async () => []) } as never,
+    kanbanManager: { getState: vi.fn(async () => null) } as never,
+    membersMetaStore: { getMembers: vi.fn(async () => []) } as never,
+  });
+  let fence: ReturnType<typeof feature.captureNativeStopFence> | undefined;
+  try {
+    feature.noteTeamChange({ type: 'member-spawn', teamName });
+    await rosterStarted.promise;
+    fence = feature.captureNativeStopFence(teamName);
+    releaseRoster.resolve();
+    await vi.waitFor(() => expect(feature.getQueueDiagnostics().queued).toBe(1));
+    const before = feature.getQueueDiagnostics();
+    expect(before.queuedItems).toMatchObject([
+      { teamName, memberName: 'bob', triggerReasons: ['member_spawned'] },
+    ]);
+    const item = before.queuedItems[0]!;
+    expect(Date.parse(item.runAt) - Date.parse(item.firstQueuedAt)).toBe(30_000);
+    expect(before.running).toBe(0);
+    feature.noteTeamChange({ type: 'member-spawn', teamName, detail: 'late-member' });
+    expect(feature.getQueueDiagnostics().queuedItems).toEqual(before.queuedItems);
+    expect(feature.getQueueDiagnostics().dropped).toBe(0);
+  } finally {
+    releaseRoster.resolve();
+    fence?.release();
+    await feature.dispose();
+  }
+});
+
 it('replays pending reports when a team process or teammate spawn becomes active', async () => {
   const listPendingReports = vi
     .spyOn(JsonMemberWorkSyncStore.prototype, 'listPendingReports')
@@ -835,7 +879,9 @@ describe('createMemberWorkSyncFeature composition', () => {
       await feature.dispose();
       expect(close).toHaveBeenCalledOnce();
       expect(awaitIdle).toHaveBeenCalledOnce();
-      expect(close.mock.invocationCallOrder[0]!).toBeLessThan(awaitIdle.mock.invocationCallOrder[0]!);
+      expect(close.mock.invocationCallOrder[0]!).toBeLessThan(
+        awaitIdle.mock.invocationCallOrder[0]!
+      );
       await expect(gate.run('team-a', async () => 'late')).rejects.toBeInstanceOf(
         MemberWorkSyncTeamQuiescedError
       );
@@ -2160,6 +2206,67 @@ describe('createMemberWorkSyncFeature composition', () => {
     }
   });
 
+  it('keeps passive unowned history diagnostics free of report credentials and stale writes', async () => {
+    const teamsBasePath = path.join(makeTempRoot(), 'teams');
+    const teamName = 'unowned-history';
+    const memberName = 'bob';
+    const schedulers: MemberWorkSyncNudgeDispatchScheduler[] = [];
+    const schedulerStart = vi.spyOn(MemberWorkSyncNudgeDispatchScheduler.prototype, 'start')
+      .mockImplementation(function (this: MemberWorkSyncNudgeDispatchScheduler) { schedulers.push(this); });
+    const feature = createMemberWorkSyncFeature({
+      teamsBasePath,
+      listLifecycleActiveTeamNames: async () => [teamName],
+      isManagedByThisProfile: async () => true,
+      lifecycleIdentity: createTestWorkSyncIdentity(),
+      startBackground: false,
+      allowAutomaticEvent: () => false,
+      configReader: {
+        getConfig: vi.fn(async () => ({ name: teamName, members: [{ name: memberName }] })),
+      } as never,
+      taskReader: {
+        getTasks: vi.fn(async () => [{
+          id: 'task-1', displayId: '11111111', subject: 'Saved history',
+          status: 'pending', owner: memberName,
+        }]),
+      } as never,
+      kanbanManager: {
+        getState: vi.fn(async () => ({ teamName, reviewers: [], tasks: {} })),
+      } as never,
+      membersMetaStore: { getMembers: vi.fn(async () => []) } as never,
+    });
+    try {
+      const paths = new MemberWorkSyncStorePaths(teamsBasePath);
+      const request = { teamName, memberName };
+      const startupScan = vi.spyOn(MemberWorkSyncTeamChangeRouter.prototype, 'enqueueStartupScan');
+      try {
+        await feature.enqueueStartupScan([teamName]);
+        expect(startupScan).not.toHaveBeenCalled();
+      } finally {
+        startupScan.mockRestore();
+      }
+      const observed = await feature.getStatus(request);
+      expect(observed.reportToken).toBeUndefined();
+      expect(fs.existsSync(paths.getReportTokenSecretPath(teamName))).toBe(false);
+
+      // An explicit refresh remains available, but a later passive read must not
+      // replace its stale stored observation or reissue its original credential.
+      const authored = await feature.refreshStatus(request);
+      const store = new JsonMemberWorkSyncStore(paths);
+      const stale = { ...authored, evaluatedAt: new Date(Date.now() - 6 * 60_000).toISOString() };
+      await store.write(stale);
+      const before = await fs.promises.readFile(paths.getReportTokenSecretPath(teamName), 'utf8');
+      feature.startBackground();
+      expect(schedulers).toHaveLength(1);
+      await schedulers[0]!.runOnce();
+      expect(await feature.getStatus(request)).toEqual(stale);
+      expect(await store.read(request)).toEqual(stale);
+      expect(await fs.promises.readFile(paths.getReportTokenSecretPath(teamName), 'utf8')).toBe(before);
+    } finally {
+      await feature.dispose();
+      schedulerStart.mockRestore();
+    }
+  });
+
   it('observes stale member work before the team is ready for nudge dispatch', async () => {
     const claudeRoot = makeTempRoot();
     setClaudeBasePathOverride(claudeRoot);
@@ -3013,7 +3120,16 @@ describe('createMemberWorkSyncFeature composition', () => {
         );
         expect(nudges).toHaveLength(1);
         expect(nudges[0]?.text).toContain('11111111');
-        expect(nudges[0]?.text).toContain('mcp__agent-teams__member_work_sync_report');
+        expect(nudges[0]?.text).toContain(
+          'Required sync action: call member_work_sync_status using only the arguments declared in its schema, then call member_work_sync_report with the returned agendaFingerprint and reportToken.'
+        );
+        expect(nudges[0]?.text).toContain(
+          `For each tool, include teamName "${teamName}" and memberName "${memberName}" only when that field is declared in its schema; otherwise omit it.`
+        );
+        expect(nudges[0]?.text).toContain(
+          'Use the exact tool names and argument schemas exposed by this session, preserving any server prefix and including commandId when required.'
+        );
+        expect(nudges[0]?.text).not.toMatch(/mcp__(?:agent-teams|team)__/);
         expect(nudgeDeliveryWake.schedule).toHaveBeenCalledWith({
           teamName,
           memberName,
@@ -3139,7 +3255,16 @@ describe('createMemberWorkSyncFeature composition', () => {
         expect(nudges[0]?.text).toContain('Task protocol repair');
         expect(nudges[0]?.text).toContain('task_add_comment');
         expect(nudges[0]?.text).toContain('task_complete');
-        expect(nudges[0]?.text).toContain('mcp__agent-teams__member_work_sync_report');
+        expect(nudges[0]?.text).toContain(
+          'Required sync action: call member_work_sync_status using only the arguments declared in its schema, then call member_work_sync_report with the returned agendaFingerprint and reportToken.'
+        );
+        expect(nudges[0]?.text).toContain(
+          `For each tool, include teamName "${teamName}" and memberName "${memberName}" only when that field is declared in its schema; otherwise omit it.`
+        );
+        expect(nudges[0]?.text).toContain(
+          'Use the exact tool names and argument schemas exposed by this session, preserving any server prefix and including commandId when required.'
+        );
+        expect(nudges[0]?.text).not.toMatch(/mcp__(?:agent-teams|team)__/);
         expect(nudgeDeliveryWake.schedule).toHaveBeenCalledWith({
           teamName,
           memberName,
@@ -8542,7 +8667,7 @@ describe('createMemberWorkSyncFeature composition', () => {
     }
   });
 
-  it('refreshes an expired stored report token before returning status to a teammate', async () => {
+  it.each(['needs_sync', 'inactive'] as const)('refreshes an expired stored %s report token before returning status to a teammate', async (storedState) => {
     const claudeRoot = makeTempRoot();
     setClaudeBasePathOverride(claudeRoot);
     const teamsBasePath = getTeamsBasePath();
@@ -8588,6 +8713,8 @@ describe('createMemberWorkSyncFeature composition', () => {
       const expiredToken = 'wrs:v1.expired-token-for-regression';
       await store.write({
         ...current,
+        state: storedState,
+        ...(storedState === 'inactive' ? { diagnostics: [...current.diagnostics, 'status_snapshot_not_persisted'] } : {}),
         reportToken: expiredToken,
         reportTokenExpiresAt: new Date(Date.now() - 60_000).toISOString(),
       });

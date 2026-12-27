@@ -1,3 +1,5 @@
+import { sanitizeRuntimeDiagnosticText } from '@shared/utils/runtimeDiagnosticText';
+
 import { stableHash } from '../bridge/OpenCodeBridgeCommandContract';
 import { VersionedJsonStore, VersionedJsonStoreError } from '../store/VersionedJsonStore';
 
@@ -48,6 +50,8 @@ export interface OpenCodePromptDeliveryLedgerRecord extends OpenCodeTurnProgress
   lastDeliveryAttemptIdWithAcceptedPrompt?: string | null;
   inboxMessageId: string;
   groupChatId?: string;
+  deliveryModel?: string;
+  runtimeVersion?: string;
   inboxTimestamp: string;
   source: 'watcher' | 'ui-send' | 'manual' | 'watchdog' | 'member-work-sync-review-pickup';
   messageKind: InboxMessageKind | null;
@@ -90,6 +94,7 @@ export interface OpenCodePromptDeliveryLedgerRecord extends OpenCodeTurnProgress
   visibleReplyInbox: string | null;
   visibleReplyCorrelation: OpenCodeDeliveryVisibleReplyCorrelation | null;
   lastReason: string | null;
+  observedError?: string;
   diagnostics: string[];
   createdAt: string;
   updatedAt: string;
@@ -102,6 +107,7 @@ export interface EnsureOpenCodePromptDeliveryInput {
   runId?: string | null;
   inboxMessageId: string;
   groupChatId?: string;
+  deliveryModel?: string;
   inboxTimestamp: string;
   source: OpenCodePromptDeliveryLedgerRecord['source'];
   messageKind?: InboxMessageKind | null;
@@ -115,6 +121,7 @@ export interface EnsureOpenCodePromptDeliveryInput {
 }
 
 export interface ApplyOpenCodePromptDeliveryResultInput {
+  runtimeVersion?: string;
   id: string;
   accepted: boolean;
   promptNotSubmitted?: true;
@@ -217,6 +224,7 @@ export class OpenCodePromptDeliveryLedgerStore {
         lastDeliveryAttemptIdWithAcceptedPrompt: null,
         inboxMessageId: input.inboxMessageId,
         ...(input.groupChatId ? { groupChatId: input.groupChatId } : {}),
+        ...(input.deliveryModel ? { deliveryModel: input.deliveryModel } : {}),
         inboxTimestamp: input.inboxTimestamp,
         source: input.source,
         messageKind: input.messageKind ?? null,
@@ -391,17 +399,24 @@ export class OpenCodePromptDeliveryLedgerStore {
         visibleReplyMessageId: observation?.visibleReplyMessageId ?? record.visibleReplyMessageId,
         visibleReplyCorrelation:
           observation?.visibleReplyCorrelation ?? record.visibleReplyCorrelation,
-        lastReason: input.reason ?? observation?.reason ?? record.lastReason,
+        lastReason: getObservationReason(observation, input.reason) ?? record.lastReason,
         lastSessionRefreshReason: sessionRefreshState
           ? (input.reason ?? observation?.reason ?? record.lastSessionRefreshReason ?? null)
           : (record.lastSessionRefreshReason ?? null),
-        diagnostics: mergeDiagnostics(record.diagnostics, input.diagnostics ?? []),
+        ...getObservedRuntimeVersion(input.runtimeVersion),
+        ...getObservationErrorUpdate(observation),
+        diagnostics: mergeObservationDiagnostics(
+          record.diagnostics,
+          input.diagnostics,
+          observation
+        ),
         updatedAt: input.now,
       };
     });
   }
 
   async applyObservation(input: {
+    runtimeVersion?: string;
     id: string;
     responseObservation: OpenCodeDeliveryResponseObservation;
     sessionId?: string | null;
@@ -495,11 +510,17 @@ export class OpenCodePromptDeliveryLedgerStore {
           input.responseObservation.visibleReplyMessageId ?? record.visibleReplyMessageId,
         visibleReplyCorrelation:
           input.responseObservation.visibleReplyCorrelation ?? record.visibleReplyCorrelation,
-        lastReason: input.responseObservation.reason ?? record.lastReason,
+        lastReason: getObservationReason(input.responseObservation) ?? record.lastReason,
         lastSessionRefreshReason: sessionRefreshState
           ? (input.responseObservation.reason ?? record.lastSessionRefreshReason ?? null)
           : (record.lastSessionRefreshReason ?? null),
-        diagnostics: mergeDiagnostics(record.diagnostics, input.diagnostics ?? []),
+        ...getObservedRuntimeVersion(input.runtimeVersion),
+        ...getObservationErrorUpdate(input.responseObservation),
+        diagnostics: mergeObservationDiagnostics(
+          record.diagnostics,
+          input.diagnostics,
+          input.responseObservation
+        ),
         updatedAt: input.observedAt,
         ...resolveOpenCodeTurnProgress(record, input),
       };
@@ -1111,4 +1132,47 @@ function selectOpenCodeDestinationProofInsufficientReason(
 
 function mergeDiagnostics(existing: string[], next: string[]): string[] {
   return [...new Set([...existing, ...next].filter((item) => item.trim()))];
+}
+
+function mergeObservationDiagnostics(
+  existing: string[],
+  diagnostics: string[] | undefined,
+  observation: OpenCodeDeliveryResponseObservation | undefined
+): string[] {
+  const isError = observation?.state === 'session_error' || observation?.state === 'tool_error';
+  const reason = isError ? getObservationReason(observation) : null;
+  return mergeDiagnostics(
+    existing,
+    reason ? [...(diagnostics ?? []), reason] : (diagnostics ?? [])
+  );
+}
+
+function getObservationReason(
+  observation: OpenCodeDeliveryResponseObservation | undefined,
+  override?: string | null
+): string | null | undefined {
+  const reason = override ?? observation?.reason;
+  if (observation?.state === 'session_error' || observation?.state === 'tool_error') {
+    return sanitizeRuntimeDiagnosticText(reason, 4_000);
+  }
+  return reason;
+}
+
+function getObservationErrorUpdate(
+  observation: OpenCodeDeliveryResponseObservation | undefined
+): Pick<OpenCodePromptDeliveryLedgerRecord, 'observedError'> {
+  if (!observation) return {};
+  const isError = observation.state === 'session_error' || observation.state === 'tool_error';
+  return { observedError: isError ? (getObservationReason(observation) ?? undefined) : undefined };
+}
+
+function getObservedRuntimeVersion(
+  version: string | undefined
+): Pick<OpenCodePromptDeliveryLedgerRecord, 'runtimeVersion'> {
+  const normalized = version?.trim();
+  return normalized &&
+    /^v?\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(normalized) &&
+    normalized.length <= 80
+    ? { runtimeVersion: normalized }
+    : {};
 }

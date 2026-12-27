@@ -135,7 +135,8 @@ export function useOpenCodeLocalProviders({
   /** Bump to re-read after the project scope changed, e.g. its folder was just created. */
   refreshRevision?: number;
 }): UseOpenCodeLocalProvidersResult {
-  const scopeKey = projectPath?.trim() ?? '';
+  const path = projectPath?.trim() ?? '';
+  const scopeKey = path;
   const apiAvailable = Boolean(window.electronAPI) || typeof EventSource !== 'undefined';
   const requestIdRef = useRef(0);
   const [snapshot, setSnapshot] = useState<OpenCodeLocalProviderSnapshot | null>(null);
@@ -160,12 +161,12 @@ export function useOpenCodeLocalProviders({
             scope: 'global',
             projectPath: null,
           }),
-          ...(scopeKey
+          ...(path
             ? [
                 api.runtimeProviderManagement.listLocalProviders({
                   runtimeId: 'opencode' as const,
                   scope: 'project' as const,
-                  projectPath: scopeKey,
+                  projectPath: path,
                 }),
               ]
             : []),
@@ -175,7 +176,9 @@ export function useOpenCodeLocalProviders({
           Promise.allSettled(requests),
           typeof api.runtimeProviderManagement.scanLocalProviders === 'function'
             ? Promise.allSettled([
-                api.runtimeProviderManagement.scanLocalProviders({ runtimeId: 'opencode' }),
+                api.runtimeProviderManagement.scanLocalProviders({
+                  runtimeId: 'opencode',
+                }),
               ]).then((results) => results[0] ?? null)
             : Promise.resolve(null),
         ]);
@@ -202,7 +205,7 @@ export function useOpenCodeLocalProviders({
     };
 
     void loadProviders();
-  }, [apiAvailable, enabled, refreshKey, refreshRevision, scopeKey]);
+  }, [apiAvailable, enabled, path, refreshKey, refreshRevision, scopeKey]);
 
   return useMemo(() => {
     if (!enabled || !apiAvailable) {

@@ -106,7 +106,7 @@ test('each uncancelled event reports the required qualification under its static
   const yaml = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
   assert.match(
     yaml,
-    /\n {2}full-qualification:\n {4}name: Full qualification\n {4}needs: \[[^\]]+\]\n {4}if: always\(\) && !cancelled\(\)\n/
+    /\n {2}full-qualification:\n {4}name: Full qualification\n {4}needs:\s*\[[^\]]+\]\n {4}if: always\(\) && !cancelled\(\)\n/
   );
   assert.doesNotMatch(yaml, /Metadata qualification/);
 });

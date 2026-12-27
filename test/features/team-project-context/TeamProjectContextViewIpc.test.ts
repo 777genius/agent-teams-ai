@@ -121,6 +121,10 @@ describe('project context view IPC (read-only)', () => {
       reason: 'create',
     });
     await registry.confirmReady('builders', f.projectA, reserved.executionTeamName);
+    expect(await f.resolve(f.projectB)).toEqual({
+      success: true,
+      data: { mode: 'per_project', state: 'empty', otherProjectPath: f.projectA },
+    });
     const handlerResult = await (() => {
       const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
       const ipc = {
@@ -154,6 +158,11 @@ describe('project context view IPC (read-only)', () => {
         workContextId: reserved.id,
         projectPath: reserved.projectPath,
       },
+    });
+    // Without a selection, the newest ready project is offered for auto-open.
+    expect(await f.resolve(null)).toEqual({
+      success: true,
+      data: { mode: 'per_project', state: 'needs_project', lastProjectPath: reserved.projectPath },
     });
   });
 
@@ -265,6 +274,7 @@ describe('project context view IPC (read-only)', () => {
       data: {
         mode: 'per_project',
         state: 'empty',
+        otherProjectPath: f.projectB,
       },
     });
   });

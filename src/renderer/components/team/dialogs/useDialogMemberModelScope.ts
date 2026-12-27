@@ -24,7 +24,10 @@ export function useDialogMemberModelScope(
   const openCodeScope = useOpenCodeLocalModelScope(input);
   const scope = useMemo(() => {
     const leadBinding = gatewayBindings.bindings?.find(
-      (binding) => binding.memberName === 'team-lead' && binding.managed?.kind === 'gettok'
+      (binding) =>
+        binding.memberName === 'team-lead' &&
+        binding.managed?.kind === 'gettok' &&
+        !gatewayBindings.isDetachStaged?.(binding)
     );
     return {
       ...openCodeScope,

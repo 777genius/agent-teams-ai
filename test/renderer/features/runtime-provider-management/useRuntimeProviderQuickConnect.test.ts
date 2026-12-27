@@ -75,17 +75,20 @@ describe('useRuntimeProviderQuickConnect', () => {
     refreshKey = 0,
     projectPath = '/tmp/test-project',
     runtimeRevision = null,
+    connectionContextToken,
   }: {
     enabled?: boolean;
     refreshKey?: number;
     projectPath?: string;
     runtimeRevision?: string | null;
+    connectionContextToken?: string;
   }) {
     current = useRuntimeProviderQuickConnect({
       enabled,
       refreshKey,
       projectPath,
       runtimeRevision,
+      connectionContextToken,
     });
     return null;
   }
@@ -123,6 +126,42 @@ describe('useRuntimeProviderQuickConnect', () => {
     current = null;
   });
 
+  it('keeps selected account rows out of native caches and masks the old account during a source change', async () => {
+    const revision = 'TEST-native-runtime';
+    observeRuntimeProviderDirectoryRevision(revision);
+    publishRuntimeProviderDirectoryCache({
+      projectPath: '/tmp/test-project',
+      entries: directoryResponse('native-provider').directory!.entries,
+      fetchedAt: new Date().toISOString(),
+      authoritative: true,
+      runtimeRevision: revision,
+    });
+    loadProviderDirectory.mockResolvedValue(directoryResponse('managed-provider'));
+    await renderHarness({ runtimeRevision: revision, connectionContextToken: 'TEST-managed' });
+    expect(loadProviderDirectory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ connectionContextToken: 'TEST-managed' })
+    );
+    expect(current?.entries[0]?.providerId).toBe('managed-provider');
+    expect(
+      getRuntimeProviderDirectoryCacheSnapshot('/tmp/test-project')?.entries[0]?.providerId
+    ).toBe('native-provider');
+    expect(getRuntimeProviderConnectedCountObservation('/tmp/test-project')).toBeNull();
+    let finish!: (response: RuntimeProviderManagementDirectoryResponse) => void;
+    loadProviderDirectory.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    await renderHarness({ runtimeRevision: revision, connectionContextToken: 'TEST-other' });
+    expect(current?.entries).toEqual([]);
+    expect(loadProviderDirectory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ connectionContextToken: 'TEST-other' })
+    );
+    await act(async () => finish(directoryResponse('other-provider')));
+    expect(current?.entries[0]?.providerId).toBe('other-provider');
+  });
+
   it('revalidates the count when runtime identity settles after the first summary', async () => {
     const connected = directoryResponse();
     connected.directory!.entries[0]!.state = 'connected';
@@ -150,10 +189,12 @@ describe('useRuntimeProviderQuickConnect', () => {
     // The hook mounted during a CLI version check and has no settled identity yet.
     loadProviderDirectory.mockResolvedValue(directoryResponse('new-provider'));
     await act(async () => {
-      root.render(React.createElement(Harness, {
-        enabled: true,
-        runtimeRevision: 'runtime-new',
-      }));
+      root.render(
+        React.createElement(Harness, {
+          enabled: true,
+          runtimeRevision: 'runtime-new',
+        })
+      );
     });
     expect(current?.entries).toEqual([]);
     expect(current?.authoritativeLoaded).toBe(false);
@@ -161,8 +202,9 @@ describe('useRuntimeProviderQuickConnect', () => {
       await vi.advanceTimersByTimeAsync(200);
     });
     expect(current?.entries.map((entry) => entry.providerId)).toEqual(['new-provider']);
-    expect(getRuntimeProviderDirectoryCacheSnapshot('/tmp/test-project')?.runtimeRevision)
-      .toBe('runtime-new');
+    expect(getRuntimeProviderDirectoryCacheSnapshot('/tmp/test-project')?.runtimeRevision).toBe(
+      'runtime-new'
+    );
   });
 
   it('does not seed a new runtime with an old unmounted dashboard snapshot', async () => {
@@ -277,10 +319,15 @@ describe('useRuntimeProviderQuickConnect', () => {
     await renderHarness({ runtimeRevision: revision });
     expect(loadProviderDirectory).toHaveBeenCalledTimes(2);
     expect(loadProviderDirectory.mock.calls[1]?.[0]).toMatchObject({
-      summary: true, filter: 'connected', limit: 100, refresh: false,
+      summary: true,
+      filter: 'connected',
+      limit: 100,
+      refresh: false,
     });
     expect(getRuntimeProviderConnectedCountObservation('/tmp/test-project')).toMatchObject({
-      connected: 1, source: 'summary-connected', runtimeRevision: revision,
+      connected: 1,
+      source: 'summary-connected',
+      runtimeRevision: revision,
     });
     expect(getRuntimeProviderDirectoryCacheSnapshot('/tmp/test-project')?.entries).toMatchObject([
       { providerId: 'openrouter', state: 'available' },
@@ -293,7 +340,8 @@ describe('useRuntimeProviderQuickConnect', () => {
     all.directory!.totalCount = 200;
     all.directory!.nextCursor = '100';
     loadProviderDirectory.mockResolvedValueOnce(all).mockResolvedValueOnce({
-      schemaVersion: 1, runtimeId: 'opencode',
+      schemaVersion: 1,
+      runtimeId: 'opencode',
       error: { code: 'unsupported-action', message: 'Unknown filter', recoverable: true },
     });
     await renderHarness({ runtimeRevision: revision });

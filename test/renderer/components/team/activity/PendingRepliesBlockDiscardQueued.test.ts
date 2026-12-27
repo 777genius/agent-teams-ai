@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { HostTeamOperationError } from '@features/agent-backend/renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -168,7 +169,11 @@ describe('PendingRepliesBlock queued-message discard', () => {
     vi.unstubAllGlobals();
   });
 
-  it('reports the discarded rows to the panel without a follow-up dialog', async () => {
+  it('confirms an identity-only inventory and reports discarded rows without a follow-up dialog', async () => {
+    getQueuedUserMessages.mockResolvedValue({
+      member: 'alice',
+      messages: [{ messageId: 'inbox-0' }, { messageId: 'inbox-1' }],
+    });
     discardQueuedUserMessages.mockResolvedValue({ discarded: 2, remainingQueued: 0 });
     await renderBlock();
 
@@ -188,7 +193,7 @@ describe('PendingRepliesBlock queued-message discard', () => {
     expect(confirmMock.mock.calls[0][0]).toMatchObject({
       title: 'Discard queued messages',
       message:
-        'Discard 2 queued messages for "alice"? They have not been delivered yet and will be removed permanently. Delivered and agent-to-agent messages are not affected.',
+        'Discard 2 queued messages for "alice"? They have not been delivered yet and will be removed permanently. Delivered and agent-to-agent messages are not affected. Task assignment notices waiting in the queue are discarded as well; the tasks themselves stay on the board.',
       variant: 'danger',
     });
     expect(getDiscardButton()?.disabled).toBe(false);
@@ -209,7 +214,7 @@ describe('PendingRepliesBlock queued-message discard', () => {
     expect(getQueuedUserMessages).toHaveBeenCalledWith(TEAM_NAME, 'alice');
     expect(confirmMock.mock.calls[0][0]).toMatchObject({
       message:
-        'Discard 3 queued messages for "alice"? They have not been delivered yet and will be removed permanently. Delivered and agent-to-agent messages are not affected.',
+        'Discard 3 queued messages for "alice"? They have not been delivered yet and will be removed permanently. Delivered and agent-to-agent messages are not affected. Task assignment notices waiting in the queue are discarded as well; the tasks themselves stay on the board.',
     });
     expect(discardQueuedUserMessages).toHaveBeenCalledWith(TEAM_NAME, 'alice', [
       'inbox-0',
@@ -334,6 +339,39 @@ describe('PendingRepliesBlock queued-message discard', () => {
     });
     // A failed attempt has to leave the control usable for a retry.
     expect(getDiscardButton()?.disabled).toBe(false);
+  });
+
+  it('explains a Host refusal in words instead of showing the internal code', async () => {
+    discardQueuedUserMessages.mockRejectedValue(
+      new HostTeamOperationError('hold', 'not-dispatched')
+    );
+    await renderBlock();
+
+    await clickDiscard();
+
+    const failure = String(confirmMock.mock.calls[1][0].message);
+    expect(failure).not.toContain('Host team operation');
+    expect(failure).toContain("can't apply this change right now");
+    expect(failure).toContain('Nothing was changed.');
+  });
+
+  it('tells a changed queue apart from an edit conflict', async () => {
+    discardQueuedUserMessages.mockRejectedValue(
+      new HostTeamOperationError('conflict', 'not-dispatched')
+    );
+    await renderBlock();
+
+    await clickDiscard();
+
+    expect(String(confirmMock.mock.calls[1][0].message)).toContain('The queue changed');
+  });
+
+  it('says that queued task assignment notices are discarded with the messages', async () => {
+    await renderBlock();
+
+    await clickDiscard();
+
+    expect(String(confirmMock.mock.calls[0][0].message)).toContain('Task assignment notices');
   });
 
   it('does not touch the inbox when the user cancels the confirmation', async () => {

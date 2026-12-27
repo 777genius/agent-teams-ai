@@ -17,6 +17,7 @@ import type {
   TeamRuntimeLaunchInput,
   TeamRuntimeLaunchResult,
 } from '../runtime';
+import type { LaunchStateClearOptions } from './TeamProvisioningLaunchStateStoreBoundary';
 import type { OpenCodeAggregateLaunchPromptPorts } from './TeamProvisioningOpenCodeAggregateLaunchPrompt';
 import type { OpenCodeSharedRuntimeFailuresByProject } from './TeamProvisioningOpenCodeSharedRuntimeFailurePolicy';
 import type {
@@ -207,7 +208,7 @@ export interface OpenCodeWorktreeRootAggregateLaunchPorts
     members: string[],
     isAuthorized: () => boolean
   ): Promise<boolean>;
-  clearPersistedLaunchState(teamName: string, options?: { expectedRunId?: string }): Promise<void>;
+  clearPersistedLaunchState(teamName: string, options?: LaunchStateClearOptions): Promise<void>;
   setRun(runId: string, run: OpenCodeAggregateProvisioningRun): void;
   invalidateRuntimeSnapshotCaches(teamName: string): void;
   launchOpenCodeAggregatePrimaryLane(input: {

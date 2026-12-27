@@ -6,6 +6,25 @@ import {
 } from '../../../../src/main/services/team/opencode/delivery/OpenCodeRuntimeDeliveryDiagnostics';
 
 describe('OpenCodeRuntimeDeliveryDiagnostics', () => {
+  it('explains a rejected group reply and prefers a specific provider error when available', () => {
+    const record = {
+      diagnostics: ['OpenCode API error', 'group_reply_tool_rejected'],
+      lastReason: 'group_reply_tool_rejected',
+      responseState: 'tool_error',
+      status: 'failed_terminal',
+    } as Parameters<typeof selectOpenCodeRuntimeDeliveryReason>[0];
+
+    expect(selectOpenCodeRuntimeDeliveryReason(record)).toBe(
+      'An OpenCode tool failed before the agent could reply in the group chat.'
+    );
+    expect(
+      selectOpenCodeRuntimeDeliveryReason({
+        ...record,
+        diagnostics: [...record.diagnostics, 'OpenCode API error: rate limit exceeded'],
+      })
+    ).toContain('rate limit exceeded');
+  });
+
   it('treats OpenRouter key limit errors as action-required delivery failures', () => {
     const reason =
       'Key limit exceeded (total limit). Manage it using https://openrouter.ai/settings/keys';
@@ -210,7 +229,11 @@ describe('OpenCodeRuntimeDeliveryDiagnostics', () => {
 
   it('keeps real failure diagnostics above generic OpenCode API error plus refresh evidence', () => {
     const record = {
-      diagnostics: ['OpenCode API error', 'resolved_behavior_changed:old->new', 'permission denied'],
+      diagnostics: [
+        'OpenCode API error',
+        'resolved_behavior_changed:old->new',
+        'permission denied',
+      ],
       lastReason: 'OpenCode API error',
       responseState: 'not_observed',
       status: 'retry_scheduled',
@@ -271,9 +294,7 @@ describe('OpenCodeRuntimeDeliveryDiagnostics', () => {
 
       const selected = selectOpenCodeRuntimeDeliveryReason(record);
 
-      expect(selected).not.toBe(
-        'OpenCode session changed; refreshing the session before retry.'
-      );
+      expect(selected).not.toBe('OpenCode session changed; refreshing the session before retry.');
       expect(selected).toBeTruthy();
     }
   );
@@ -404,15 +425,13 @@ describe('OpenCodeRuntimeDeliveryDiagnostics', () => {
       diagnostic:
         'OpenCode session is stale (resolved_behavior_changed:old->new); visible_reply_missing_relayofmessageid',
       reason: 'resolved_behavior_changed:old->new visible_reply_missing_relayofmessageid',
-      expected:
-        'OpenCode created a reply without the required relayOfMessageId correlation.',
+      expected: 'OpenCode created a reply without the required relayOfMessageId correlation.',
     },
     {
       diagnostic:
         'OpenCode session is stale (resolved_behavior_changed:old->new); non_visible_tool_without_task_progress',
       reason: 'resolved_behavior_changed:old->new non_visible_tool_without_task_progress',
-      expected:
-        'OpenCode used tools, but did not create a visible reply or task progress proof.',
+      expected: 'OpenCode used tools, but did not create a visible reply or task progress proof.',
     },
   ])('keeps $reason above session_stale fallback', ({ diagnostic, reason, expected }) => {
     const record = {

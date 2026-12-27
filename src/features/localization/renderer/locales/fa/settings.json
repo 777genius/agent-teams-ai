@@ -1,4 +1,11 @@
 {
+  "getTok": {
+    "connect": "از اشتراک Agent Teams AI خود استفاده کنید",
+    "connected": "متصل به Agent Teams AI",
+    "remainingAllowance": "{{remaining}} {{unit}} باقی مانده",
+    "signIn": "ورود",
+    "unlimitedAllowance": "{{unit}} نامحدود"
+  },
   "tabs": {
     "advanced": {
       "description": "گزینه‌های کاربران حرفه‌ای: خروجی/ورودی پیکربندی، بازنشانی پیش‌فرض‌ها و ویرایش پیکربندی خام.",

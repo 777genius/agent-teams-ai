@@ -1,11 +1,16 @@
+import { join } from 'node:path';
+
 import {
   createDesktopExternalAgentConnection,
+  createMcpRegistrationStore,
   ExternalAgentRunService,
   getDesktopMcpChildEnvironment,
   type NativeRendererCdp,
   prepareNativeAgentRun,
 } from '@features/external-agent-connection/main';
 import { buildMemberWorkSyncRuntimeTurnSettledEnvironment } from '@features/member-work-sync/main';
+import { isTrustedRenderer } from '@features/pr-monitor/main';
+import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 import { CodexBinaryResolver } from '@main/services/infrastructure/codexAppServer/CodexBinaryResolver';
 import { ConfigManager } from '@main/services/infrastructure/ConfigManager';
 import { applyAgentTeamsMcpAppContext } from '@main/services/runtime/agentTeamsMcpLaunchEnv';
@@ -41,6 +46,8 @@ export function composeExternalAgentConnection(options: {
   ];
   cdp: NativeRendererCdp;
   getMainContents(): WebContents | null;
+  getRendererUrl(): string | undefined;
+  captureBackendOwner(): { readonly selected: boolean; isCurrent(): boolean } | undefined;
   isLocalContext(): boolean;
   getControlUrl(): string | null;
   startControl(): Promise<void>;
@@ -55,8 +62,14 @@ export function composeExternalAgentConnection(options: {
   let teamPromptManagement: TeamPromptManagement | undefined;
   const connection = createDesktopExternalAgentConnection({
     ...options,
+    isTrustedRenderer: (url) => isTrustedRenderer(url, options.getRendererUrl()),
     hasTeamManagement: () => Boolean(teamPromptManagement),
     userDataPath: app.getPath('userData'),
+    mcpCredentials: createMcpRegistrationStore(
+      new ApiKeyService(join(app.getPath('userData'), 'external-agent-connection-credentials'), {
+        requireSecureBackend: true,
+      })
+    ),
     getRoot: getClaudeBasePath,
     getCdpEnabled: () => configManager.getConfig().general.externalAgentCdpEnabled === true,
     getAppVersion: () => app.getVersion(),

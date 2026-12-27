@@ -13,6 +13,17 @@ function areResolvedMembersEqual(
     const nextMember = next[i];
     if (
       prevMember.name !== nextMember.name ||
+      prevMember.runtimeOwner !== nextMember.runtimeOwner ||
+      prevMember.hostMemberId !== nextMember.hostMemberId ||
+      prevMember.configuredSettingsFingerprint !== nextMember.configuredSettingsFingerprint ||
+      prevMember.nativeInboxAttachmentsSupported !== nextMember.nativeInboxAttachmentsSupported ||
+      prevMember.nativeInboxTextAttachmentsSupported !==
+        nextMember.nativeInboxTextAttachmentsSupported ||
+      !areNativeMediaTransportsEqual(
+        prevMember.nativeMediaTransport,
+        nextMember.nativeMediaTransport
+      ) ||
+      !areSessionCommandsEqual(prevMember.sessionCommands, nextMember.sessionCommands) ||
       prevMember.agentId !== nextMember.agentId ||
       prevMember.joinedAt !== nextMember.joinedAt ||
       prevMember.status !== nextMember.status ||
@@ -45,12 +56,56 @@ function areResolvedMembersEqual(
       prevMember.runtimeAdvisory?.retryUntil !== nextMember.runtimeAdvisory?.retryUntil ||
       prevMember.runtimeAdvisory?.retryDelayMs !== nextMember.runtimeAdvisory?.retryDelayMs ||
       prevMember.runtimeAdvisory?.reasonCode !== nextMember.runtimeAdvisory?.reasonCode ||
-      prevMember.runtimeAdvisory?.message !== nextMember.runtimeAdvisory?.message
+      prevMember.runtimeAdvisory?.message !== nextMember.runtimeAdvisory?.message ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.groupChatId !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.groupChatId ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.originalError !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.originalError ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.model !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.model ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.runtimeVersion !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.runtimeVersion ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.deliveryState !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.deliveryState ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.toolNames?.join(',') !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.toolNames?.join(',')
     ) {
       return false;
     }
   }
   return true;
+}
+
+function areNativeMediaTransportsEqual(
+  prev: ResolvedTeamMember['nativeMediaTransport'],
+  next: ResolvedTeamMember['nativeMediaTransport']
+): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  return (
+    prev.revision === next.revision &&
+    prev.maxBytes === next.maxBytes &&
+    prev.maxCount === next.maxCount &&
+    prev.maxTotalBytes === next.maxTotalBytes &&
+    prev.videos === next.videos &&
+    prev.mimeTypes.length === next.mimeTypes.length &&
+    prev.mimeTypes.every((mime, index) => mime === next.mimeTypes[index])
+  );
+}
+
+function areSessionCommandsEqual(
+  prev: ResolvedTeamMember['sessionCommands'],
+  next: ResolvedTeamMember['sessionCommands']
+): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  return (
+    prev.length === next.length &&
+    prev.every(
+      (command, index) =>
+        command.name === next[index].name && command.description === next[index].description
+    )
+  );
 }
 
 function areMemberMcpPoliciesEqual(

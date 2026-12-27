@@ -32,6 +32,8 @@ export interface LocalModelConfigMetadata {
 }
 
 export interface LocalProviderConfigWriteInput {
+  /** Original Main owner guard, retained through every artifact publication. */
+  readonly assertCurrent?: () => void;
   readonly gatewayOwner?: OpenCodeGatewayProviderTarget;
   readonly scope: RuntimeLocalProviderScopeDto;
   readonly projectPath?: string | null;

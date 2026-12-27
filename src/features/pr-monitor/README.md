@@ -29,12 +29,13 @@ The existing metadata transport owns URL, DNS, redirect, credential and body-siz
 checks; no image layers are downloaded.
 
 An authenticated GitHub CLI account is preferred and needs no additional App.
-The optional serverless Device Flow reuses the existing Review Router GitHub App;
-it talks directly to GitHub and does not depend on a Review Router server. This
-App's existing permissions include writes, which the sign-in UI discloses; the
-monitor itself issues only restricted reads. The owner must enable Device Flow
-on that registration before this fallback can be used. Hosts can supply another
-approved registration or disable the fallback through the existing configuration.
+The optional serverless Device Flow uses the shared Agent Teams Connect GitHub
+App with read-only permissions. It talks directly to GitHub without a custom
+backend. The shared App path intentionally omits private workflow-definition
+reads and deployment reports; those views require an authenticated GitHub CLI
+account. Device Flow must be enabled on that registration before this fallback
+can be used. Hosts can supply another approved registration or disable the
+fallback through the existing configuration.
 
 Device-issued GitHub App tokens follow GitHub's documented
 [client-secret exception for refresh](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens).

@@ -17,6 +17,10 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      '@agent-teams/legacy-agent-host/runtime-compatibility': resolve(
+        __dirname,
+        'packages/legacy-agent-host/src/runtimeCompatibility.ts'
+      ),
       '@features': resolve(__dirname, 'src/features'),
       '@shared': resolve(__dirname, 'src/shared'),
       '@main': resolve(__dirname, 'src/main'),

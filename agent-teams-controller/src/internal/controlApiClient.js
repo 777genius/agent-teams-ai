@@ -137,14 +137,13 @@ async function requestJson(baseUrl, pathname, options = {}) {
         payload && typeof payload.error === 'string' && payload.error.trim()
           ? payload.error.trim()
           : `${response.status} ${response.statusText}`.trim();
-      if (isRetryableStatusCode(response.status)) {
-        throw makeRetryableControlError(
-          `Team control API ${response.status} at ${baseUrl}${pathname}: ${detail || 'request failed'}`,
-          undefined,
-          { kind: 'status', statusCode: response.status }
-        );
-      }
-      const failure = new Error(detail || 'Team control API request failed');
+      const failure = isRetryableStatusCode(response.status)
+        ? makeRetryableControlError(
+            `Team control API ${response.status} at ${baseUrl}${pathname}: ${detail || 'request failed'}`,
+            undefined,
+            { kind: 'status', statusCode: response.status }
+          )
+        : new Error(detail || 'Team control API request failed');
       // A structured refusal (for example an incomplete stop) keeps its machine-readable
       // parts for programmatic callers; the message already names what went wrong.
       // `appRefusal` tells it from any other error with a code (an MCP server shows it to the client).
@@ -152,8 +151,22 @@ async function requestJson(baseUrl, pathname, options = {}) {
         failure.code = payload.code;
         Object.defineProperty(failure, 'appRefusal', { value: true });
       }
-      if (payload && payload.outcome && typeof payload.outcome === 'object') {
+      if (
+        payload &&
+        payload.outcome &&
+        (typeof payload.outcome === 'object' ||
+          ['not-dispatched', 'rejected', 'unknown'].includes(payload.outcome))
+      ) {
         failure.outcome = payload.outcome;
+      }
+      if (
+        payload &&
+        typeof payload.commandId === 'string' &&
+        payload.commandId.trim() &&
+        payload.commandId.length <= 256 &&
+        !/[\0\r\n]/u.test(payload.commandId)
+      ) {
+        failure.commandId = payload.commandId;
       }
       throw failure;
     }
@@ -207,8 +220,11 @@ async function requestJsonWithFallback(baseUrls, pathname, options = {}) {
         (options.shouldFallback && !options.shouldFallback(error)) ||
         index === baseUrls.length - 1
       ) {
-        if (options.preferStatusError && statusError &&
-            (error?.retryableKind === 'network' || error?.retryableKind === 'timeout')) {
+        if (
+          options.preferStatusError &&
+          statusError &&
+          (error?.retryableKind === 'network' || error?.retryableKind === 'timeout')
+        ) {
           throw statusError;
         }
         throw error;

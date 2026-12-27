@@ -49,10 +49,10 @@ function mapOutsideRanges(
 export function mapMarkdownOutsideCode(
   text: string,
   transform: (prose: string, sourceOffset: number) => string,
-  options: { handleInlineTaskReferences?: boolean } = {}
+  options: { handleInlineTaskReferences?: boolean; maxInputChars?: number } = {}
 ): string {
   if (!/[`~\t]| {4}/.test(text)) return transform(text, 0);
-  if (text.length > MAX_MARKDOWN_CHARS) return text;
+  if (text.length > (options.maxInputChars ?? MAX_MARKDOWN_CHARS)) return text;
 
   // Task linkification handles inline chips and link labels itself.
   const ranges = getCodeRanges(markdownParser.parse(text), options.handleInlineTaskReferences);

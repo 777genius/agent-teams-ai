@@ -35,13 +35,13 @@ export function isMultimodelCliStatus(
 export function settleCliProviderStatusLoading(
   currentLoading: Partial<Record<CliProviderId, boolean>>,
   providerId: CliProviderId,
-  options: { silent: boolean; projectPath?: string | null }
+  options: { visible: boolean; pending: boolean }
 ): Partial<Record<CliProviderId, boolean>> {
-  return options.silent && !options.projectPath
+  return !options.visible
     ? currentLoading
     : {
         ...currentLoading,
-        [providerId]: false,
+        [providerId]: options.pending,
       };
 }
 
@@ -201,6 +201,33 @@ export function reconcileCliProviderSnapshot(
       ...currentProvider,
       teamLaunchAuthorityRestriction: undefined,
     });
+  }
+  if (
+    incomingProvider.providerId === 'codex' &&
+    incomingProvider.supported &&
+    !incomingProvider.capabilities.teamLaunch &&
+    incomingProvider.statusCheckErrorCode == null &&
+    (incomingProvider.statusCheckOutcome === 'model_only' ||
+      hasAuthoritativeProviderStatusEvidence(incomingProvider)) &&
+    typeof incomingProvider.catalogScope === 'string' &&
+    /^[a-f0-9]{64}$/.test(incomingProvider.catalogScope) &&
+    incomingProvider.modelCatalog?.source === 'app-server' &&
+    isProviderModelCatalogExactReady(incomingProvider)
+  ) {
+    // Fresh native metadata is display evidence independent of execution readiness.
+    return {
+      ...revokeProviderLaunchAuthority(incomingProvider),
+      ...selectProviderModelDisplayPair(incomingProvider, undefined, true),
+      modelCatalog: incomingProvider.modelCatalog,
+      modelCatalogRefreshState: 'ready',
+    };
+  }
+  if (
+    currentProvider &&
+    currentProvider.catalogScope !== incomingProvider.catalogScope &&
+    (currentProvider.catalogScope || incomingProvider.catalogScope)
+  ) {
+    return revokeProviderLaunchAuthority(incomingProvider);
   }
   const mergedProvider = currentProvider
     ? mergeProviderCatalogCache(incomingProvider, currentProvider)

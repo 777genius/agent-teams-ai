@@ -9,6 +9,28 @@ export interface FixtureCdp {
   on(method: string, callback: (params: unknown) => void): void;
 }
 
+/** A normal native quit can close the renderer before its IPC reply reaches CDP. */
+export async function requestFixtureAppQuit(
+  client: Pick<FixtureCdp, 'evaluate'>
+): Promise<'acknowledged' | 'target-closed-before-reply'> {
+  try {
+    await client.evaluate('window.electronAPI.windowControls.close()');
+    return 'acknowledged';
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      [
+        'CDP connection closed',
+        'Execution context was destroyed.',
+        'Cannot find context with specified id',
+      ].includes(error.message)
+    ) {
+      return 'target-closed-before-reply';
+    }
+    throw error;
+  }
+}
+
 /** Validate the public shape of the unchanged shared JavaScript CDP transport. */
 export async function connectFixtureCdp(url: string): Promise<FixtureCdp> {
   const moduleUrl = new URL('../comment-notification/cdp.mjs', import.meta.url);

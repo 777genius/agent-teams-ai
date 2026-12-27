@@ -86,7 +86,14 @@ async function exactNameInProject(
         'and this projectPath, or without projectPath.'
     );
   }
-  const context = assertReadyProjectCopy(ports, logicalTeamName, projectPath, named);
+  // Only the copy's own runtime names a copy exactly (callers outside it use the team name). While
+  // its launch runs, that runtime is what the launch waits for: refusing it as "pending" would make
+  // a teammate retry until its startup times out. A copy that is not being launched is checked
+  // as for any other caller.
+  const ownLaunchInFlight = named.state !== 'ready' && ports.isLaunching?.(teamName) === true;
+  const context = ownLaunchInFlight
+    ? named
+    : assertReadyProjectCopy(ports, logicalTeamName, projectPath, named);
   return { teamName, logicalTeamName, projectPath: context.projectPath };
 }
 

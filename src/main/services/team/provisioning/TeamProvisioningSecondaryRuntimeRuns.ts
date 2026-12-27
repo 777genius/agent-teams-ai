@@ -30,6 +30,8 @@ export interface MixedSecondaryRuntimeLaneState {
   diagnostics: string[];
   launchScheduled?: boolean;
   launchAttempt?: OpenCodeSecondaryLaneLaunchAttempt;
+  /** Confirmed retirement of only the previous snapshot target, consumed by the next setup. */
+  retiredSnapshot?: { rootRunId: string; teamName: string; laneId: string; runId: string };
   queuedAtMs?: number;
   launchStartedAtMs?: number;
   launchFinishedAtMs?: number;

@@ -901,7 +901,7 @@ describe('ProvisioningProviderStatusList', () => {
       availableBackends: [],
     };
 
-    expect(getProvisioningProviderBackendSummary(directProvider)).toBe('Anthropic API');
+    expect(getProvisioningProviderBackendSummary(directProvider)).toBeNull();
     expect(
       getProvisioningProviderBackendSummary({
         ...directProvider,

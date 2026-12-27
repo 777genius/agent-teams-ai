@@ -242,7 +242,7 @@ export const MemberDetailDialog = ({
     hasMemberLaunchDiagnosticsError(launchDiagnosticsPayload) &&
     hasMemberLaunchDiagnosticsDetails(launchDiagnosticsPayload);
   const launchErrorMessage = launchDiagnosticsPayload
-    ? getMemberLaunchDiagnosticsErrorMessage(launchDiagnosticsPayload)
+    ? getMemberLaunchDiagnosticsErrorMessage(launchDiagnosticsPayload, t)
     : undefined;
   const openCodeBootstrapStalled =
     member?.providerId === 'opencode' && spawnEntry?.bootstrapStalled === true;
@@ -291,7 +291,10 @@ export const MemberDetailDialog = ({
     error: statsError,
   } = useMemberStats(teamName, member?.name ?? null);
 
-  const totalTokens = memberStats ? memberStats.inputTokens + memberStats.outputTokens : null;
+  const totalTokens =
+    memberStats && memberStats.inputTokens !== null && memberStats.outputTokens !== null
+      ? memberStats.inputTokens + memberStats.outputTokens
+      : null;
 
   if (!member) return null;
 

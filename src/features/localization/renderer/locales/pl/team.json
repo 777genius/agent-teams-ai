@@ -83,6 +83,7 @@
         "action": "Odrzuć oczekujące wiadomości",
         "alreadyDelivered": "Nic nie zostało odrzucone: te wiadomości zostały już dostarczone do \"{{member}}\".",
         "cancelLabel": "Anuluj",
+        "changed": "Kolejka zmieniła się, zanim wiadomości zdążyły zostać usunięte. Zamknij to, sprawdź kolejkę i spróbuj ponownie.",
         "confirmLabel": "Odrzuć",
         "count": "{{count}} w kolejce",
         "count_few": "{{count}} w kolejce",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Odrzucono: {{discarded}}. Nadal w kolejce: {{remaining}}.",
         "resultTitle": "Oczekujące wiadomości",
+        "taskNote": "Usuwane są także oczekujące w kolejce powiadomienia o przypisaniu zadań; same zadania zostają na tablicy.",
         "title": "Odrzuć oczekujące wiadomości",
         "tooltip": "Odrzuć oczekujące wiadomości tego członka"
       }
@@ -124,7 +126,8 @@
       "finishSetup": "Zakończ konfigurację zespołu",
       "creating": "Tworzenie...",
       "openExisting": "Otwórz istniejący zespół",
-      "skipPreflightAndCreate": "Pomiń sprawdzenie wstępne i utwórz"
+      "skipPreflightAndCreate": "Pomiń sprawdzenie wstępne i utwórz",
+      "queued": "Sprawdzanie ustawień, potem tworzenie..."
     },
     "conflict": {
       "description": "Uruchamianie dwóch zespołów w tym samym katalogu jest ryzykowne - mogą one kolidować przy edycji tych samych plików. Rozważ użycie innego katalogu lub git worktree dla izolacji.",
@@ -139,7 +142,8 @@
       "nameExists": "Nazwa zespołu już istnieje",
       "nameLaunching": "Zespół o tej nazwie jest obecnie uruchamiany",
       "createConfigFailed": "Nie udało się utworzyć konfiguracji zespołu",
-      "loadProjectsFailed": "Nie udało się załadować projektów"
+      "loadProjectsFailed": "Nie udało się załadować projektów",
+      "contextChanged": "Przełączono obszar roboczy podczas tworzenia zespołu. Wróć do niego i sprawdź listę zespołów, zanim spróbujesz ponownie."
     },
     "fields": {
       "color": "Kolor (opcjonalnie)",
@@ -187,6 +191,8 @@
     "prepare": {
       "unsupportedPreload": "Bieżąca wersja preload nie obsługuje team:prepareProvisioning. Uruchom ponownie aplikację deweloperską.",
       "selectWorkingDirectory": "Wybierz katalog roboczy, aby zweryfikować środowisko uruchamiania.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "Niektórzy wybrani dostawcy wymagają uwagi.",
       "readyWithNotes": "Wszyscy wybrani dostawcy są gotowi, z uwagami.",
       "ready": "Wszyscy wybrani dostawcy są gotowi.",
@@ -234,17 +240,24 @@
     "defaultWorkflows": {
       "reviewer": "Review every completed task in the project. Read the code changes, check for correctness, style, and potential issues. Approve the task or request changes with clear feedback."
     },
-    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort."
+    "memberModelLockReason": "This teammate is synced with the lead model. Turn off sync to set a custom provider, model, or effort.",
+    "partial": {
+      "title": "Zespół zapisany",
+      "message": "Zespół został zapisany, ale jego uruchomienie nie zostało potwierdzone. Otwórz zespół, sprawdź jego stan i w razie potrzeby uruchom go.",
+      "open": "Otwórz zespół"
+    }
   },
   "editTeam": {
     "actions": {
       "cancel": "Anuluj",
-      "save": "Zapisz"
+      "save": "Zapisz",
+      "savingProgress": "Zapisywanie {{current}} z {{total}}..."
     },
     "addMemberLockReason": "Użyj dedykowanego okna Dodaj członka, aby dodać nowych członków zespołu, gdy zespół jest aktywny.",
     "description": "Zmień nazwę zespołu, opis i kolor",
     "errors": {
       "changesSavedRefreshFailed": "Zmiany zespołu zostały zapisane, ale nie udało się odświeżyć najnowszego widoku: {{message}}",
+      "liveRelaunchRequired": "Zmiana {{names}} wymaga ponownego uruchomienia całego zespołu. Zatrzymaj zespół i zapisz ponownie.",
       "liveRenameBlocked": "Istniejących członków zespołu nie można zmieniać nazwy, gdy zespół jest aktywny. zmieniono nazwę: {{names}}",
       "memberNameEmpty": "Nazwa członka nie może być pusta",
       "memberNameInvalid": "Nazwa członka musi zaczynać się od znaku alfanumerycznego, używać tylko [a-zA-Z0-9._-], maks. 128 znaków",
@@ -264,12 +277,38 @@
       "unsupportedMixedPrimaryMutation": "Edycje na żywo członków zespołu należących do głównego procesu w mieszanych zespołach OpenCode nie są jeszcze obsługiwane. Zatrzymaj zespół, edytuj skład, a następnie uruchom ponownie. Dotyczy: {{names}}",
       "refusedProjectCopy": "To jest kopia zespołu dla jednego projektu. Zmieniaj ustawienia w samym zespole.",
       "refusedProjectUnreconciled": "Projekt tego zespołu jest jeszcze przygotowywany lub jego ostatnie uruchomienie zostało przerwane. Uruchom zespół w tym projekcie ponownie, a potem go edytuj.",
-      "refusedTeamUnreadable": "Nie można odczytać zapisanych ustawień tego zespołu, więc nic nie zostało zmienione."
+      "refusedTeamUnreadable": "Nie można odczytać zapisanych ustawień tego zespołu, więc nic nie zostało zmienione.",
+      "savedSettingsUnavailable": "Nie udało się wczytać zapisanych ustawień tego zespołu. Zamknij to okno i otwórz je ponownie."
     },
     "fields": {
       "colorOptional": "Kolor (opcjonalnie)",
       "description": "Opis",
       "name": "Nazwa"
+    },
+    "leadRestartWarning": "Zapisanie uruchomi ponownie lidera, aby zastosować nowy model lub effort. Procesy członków zespołu będą nadal działać. Jeśli aplikacja zostanie zamknięta, zanim lider będzie gotowy, pozostaną poprzednie ustawienia.",
+    "leadTeamRelaunchWarning": "Zapisanie zatrzyma i ponownie uruchomi cały zespół, aby zastosować nowy model lub effort lidera. Każdy agent rozpocznie nową rozmowę. Zadania i wiadomości na tablicy zostaną zachowane.",
+    "memberTeamRelaunchWarning": "Zapisanie zatrzyma i ponownie uruchomi cały zespół, aby zastosować nowe ustawienia tego członka zespołu. Każdy agent rozpocznie nową rozmowę. Zadania i wiadomości na tablicy zostaną zachowane.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Lider teraz pracuje. Spróbuj ponownie, gdy będzie wolny.",
+      "leadRestartRolledBack": "Lider nie uruchomił się z nowymi ustawieniami, więc zachowano poprzednie. Jeśli lider jest zatrzymany, uruchom go ponownie.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Zespół nie może przyjąć tej zmiany, gdy działa. Zatrzymaj zespół, wprowadź zmianę i uruchom go ponownie.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
     },
     "memberRestartWarning": "Zapisanie spowoduje ponowne uruchomienie tego członka zespołu, aby zastosować zmiany roli, przepływu pracy, izolacji worktree, dostawcy, modelu, wysiłku lub dostępu MCP.",
     "displayedRuntimeHint": "Na karcie członka: {{runtime}}. Zapisane ustawienia są inne.",
@@ -358,7 +397,11 @@
     },
     "addMembers": {
       "title": "Dodaj członków",
-      "description": "Dodaj nowych członków do {{teamName}}"
+      "description": "Dodaj nowych członków do {{teamName}}",
+      "errorEmpty": "Dodaj co najmniej jednego członka",
+      "submitOne": "Dodaj członka",
+      "submitMany": "Dodaj członków: {{count}}",
+      "progress": "Dodawanie {{current}} z {{count}}..."
     },
     "placeholders": {
       "name": "nazwa-czlonka",
@@ -386,7 +429,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "Dane zespołu zmieniły się podczas ładowania. Spróbuj ponownie."
     }
   },
   "detail": {
@@ -433,6 +477,12 @@
     "stopUnknown": {
       "title": "Nie można potwierdzić zatrzymania",
       "message": "Nie otrzymano odpowiedzi środowiska wykonawczego. Odśwież stan zespołu przed ponowną próbą."
+    },
+    "hostUnavailable": {
+      "title": "Usługa zespołów działająca w tle zatrzymała się",
+      "message": "Kliknij „Uruchom ponownie”, aby ją przywrócić. Zespoły nie wznowią pracy same: po ponownym uruchomieniu uruchom je jeszcze raz. Agenci uruchomieni wcześniej mogą jeszcze kończyć swoją pracę.",
+      "restart": "Uruchom ponownie",
+      "restartFailed": "Nie udało się ponownie uruchomić usługi w tle. Spróbuj jeszcze raz lub uruchom ponownie aplikację."
     },
     "invalidTab": "Nieprawidłowa karta zespołu",
     "kanbanSafeData": "Nie udało się w pełni załadować tablicy Kanban. Wyświetlanie bezpiecznych danych.",
@@ -737,7 +787,8 @@
         "medium": "Średnia pewność",
         "low": "Niska pewność",
         "bestEffort": "Najlepsze możliwe"
-      }
+      },
+      "changesMayBeIncomplete": "Zmiany mogą być niekompletne"
     },
     "shortcuts": {
       "title": "Skróty klawiszowe",
@@ -903,6 +954,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Przeglądanie {{provider}} nie wyłącza finansowania Agent Teams AI. Potwierdź zmianę dostawcy.",
+    "getTokOrdinaryActivate": "Użyj {{provider}}",
     "codexCatalogFallbackMessage": "Wyświetlana jest zastępcza lista modeli. Może brakować modeli przypisanych do konta i niedawno wydanych.",
     "codexCatalogFallbackTitle": "Modele Codex na żywo są niedostępne",
     "badges": {
@@ -1004,6 +1057,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "Konfiguracja OpenCode",
       "builtinFree": "Darmowe wbudowane",
@@ -1031,7 +1085,11 @@
     "multimodelOff": "Wielomodelowy wył.",
     "unavailableInRuntime": "Niedostępne w bieżącym środowisku uruchomieniowym",
     "defaultWithResolved": "Domyślny - {{model}}",
-    "explicitChoice": "Jawny wybór - {{model}}"
+    "explicitChoice": "Jawny wybór - {{model}}",
+    "getTokFundingCheckRequired": "Przed wyborem modelu trzeba sprawdzić finansowanie uczestnika. Odśwież i spróbuj ponownie.",
+    "getTokFundingChangeBlocked": "Przed zmianą tego uczestnika trzeba sprawdzić finansowanie z subskrypcji Agent Teams AI. Odśwież i spróbuj ponownie.",
+    "getTokNameRequired": "Nadaj nazwę zespołowi i uczestnikowi przed wyborem modelu.",
+    "getTokRecoveryNeeded": "Konfigurację modelu z subskrypcji Agent Teams AI trzeba odzyskać. Najpierw odśwież finansowanie uczestnika."
   },
   "taskDetail": {
     "actions": {
@@ -1455,7 +1513,9 @@
       "relaunching": "Ponowne uruchamianie...",
       "saveChanges": "Zapisz zmiany",
       "saving": "Zapisywanie...",
-      "skipPreflightAndLaunch": "Pomiń kontrolę wstępną i uruchom"
+      "skipPreflightAndLaunch": "Pomiń kontrolę wstępną i uruchom",
+      "queuedLaunch": "Sprawdzanie ustawień, potem uruchamianie...",
+      "queuedRelaunch": "Sprawdzanie ustawień, potem ponowne uruchamianie..."
     },
     "workspaceTrust": {
       "description": "Podczas uruchamiania zespołu mogą zostać uruchomione polecenia projektu i serwery MCP."
@@ -1515,6 +1575,7 @@
       "labelPlaceholder": "np. Codzienny przegląd kodu, Nocne testy...",
       "maxBudgetUsd": "Maks. budżet (USD)",
       "maxTurns": "Maks. tur",
+      "executionLimitsNote": "Te limity dotyczą tylko samodzielnych uruchomień jednorazowych. Nie dotyczą zadań przypisywanych już działającemu zespołowi.",
       "noLimit": "Bez limitu",
       "noMatches": "Żaden zespół nie pasuje do Twojego wyszukiwania.",
       "noTeams": "Brak dostępnych zespołów. Najpierw utwórz zespół.",
@@ -1548,20 +1609,51 @@
       "loadProjectsFailed": "Nie udało się załadować projektów",
       "saveScheduleFailed": "Nie udało się zapisać harmonogramu",
       "relaunchFailed": "Nie udało się ponownie uruchomić zespołu",
-      "launchFailed": "Nie udało się uruchomić zespołu"
+      "launchFailed": "Nie udało się uruchomić zespołu",
+      "launchUnconfirmed": "Zespół został zapisany, ale jego uruchomienie nie zostało potwierdzone. Otwórz zespół i sprawdź jego stan przed ponownym uruchomieniem.",
+      "savedSettingsUnavailable": "Nie udało się wczytać zapisanych ustawień tego zespołu. Zamknij to okno i ponownie otwórz Uruchom.",
+      "stoppedTeamUnavailable": "Nie udało się wczytać tego zespołu. Spróbuj wybrać go ponownie.",
+      "openTeam": "Otwórz zespół"
     },
     "validation": {
       "openCodeLeadModelRequired": "Lider OpenCode wymaga wybranego modelu.",
       "openCodeTeammateRequired": "Lider OpenCode wymaga co najmniej jednego członka zespołu OpenCode.",
       "selectWorkingDirectory": "Wybierz katalog roboczy (cwd)",
+      "workingDirectoryRequired": "Wybierz folder projektu, w którym uruchomić zespół.",
       "fixMemberNames": "Popraw nazwy członków przed uruchomieniem",
-      "memberNamesUnique": "Nazwy członków muszą być unikalne przed uruchomieniem"
+      "memberNamesUnique": "Nazwy członków muszą być unikalne przed uruchomieniem",
+      "projectFolderMissing": "Wybrany folder projektu już nie istnieje.",
+      "projectFolderUnavailable": "Folder projektu jest niedostępny."
     },
     "optionalSettings": {
       "relaunchTitle": "Ustawienia ponownego uruchomienia",
       "title": "Opcjonalne ustawienia uruchamiania",
       "relaunchDescription": "Przejrzyj skład i środowisko uruchomieniowe lidera przed ponownym uruchomieniem zespołu.",
       "description": "Utrzymuj przepływ uruchamiania skupiony na ścieżce projektu i rozwijaj to tylko wtedy, gdy chcesz dodatkowej kontroli."
+    },
+    "hostResume": {
+      "waiting": "Członek zespołu jeszcze się zatrzymuje. Uruchom teraz, a zespół ruszy, gdy tylko się zatrzyma.",
+      "stuck": "Zatrzymanie się nie zakończyło. Ponów zatrzymanie albo zacznij od czystej karty.",
+      "unavailable": "Brak poprzedniej rozmowy zespołu. Zespół zacznie od nowa.",
+      "edited": "Zmieniono ustawienia, więc zespół zacznie od nowa, bez poprzedniej rozmowy.",
+      "membersFailed": "Niektórzy członkowie zespołu nie uruchomili się. Sprawdź diagnostykę uruchamiania zespołu.",
+      "stillStarting": "Zespół wciąż się uruchamia. Uruchom ponownie, aby sprawdzić jego stan.",
+      "continuing": "Kontynuujemy poprzednią rozmowę.",
+      "startFresh": "Zacznij od czystej karty",
+      "queued": "Czekamy na zatrzymanie i kontynuujemy",
+      "retryStop": "Ponów zatrzymanie",
+      "waitingEdited": "Członek zespołu jeszcze się zatrzymuje. Zmieniono ustawienia, więc po zatrzymaniu zespół ruszy od nowa, bez poprzedniej rozmowy.",
+      "waitingFresh": "Członek zespołu jeszcze się zatrzymuje. Uruchom teraz, a zespół zacznie od nowa, gdy tylko się zatrzyma.",
+      "queuedFresh": "Czekamy na zatrzymanie i zaczynamy od nowa",
+      "queueDropped": "Nic nie zostało uruchomione: uruchomienie zmieniło się z kontynuacji rozmowy na start od zera. Przeczytaj uwagę powyżej i uruchom ponownie.",
+      "changed": "Nic nie zostało uruchomione, bo zmienił się stan uruchamiania. Sprawdź uwagę powyżej i uruchom ponownie.",
+      "inProgress": "Uruchamianie już trwa. Poczekaj na jego zakończenie lub je anuluj.",
+      "memberHold": "{{member}} – nie uruchomiono: zespół jest zajęty inną operacją. Poczekaj chwilę i uruchom ponownie.",
+      "memberConflict": "{{member}} – nie uruchomiono: zapisany stan w międzyczasie się zmienił. Uruchom ponownie.",
+      "memberRefused": "{{member}} – nie uruchomiono: usługa zespołu odmówiła przywrócenia. Uruchom ponownie.",
+      "memberTimeout": "{{member}} – nie uruchomiono: usługa zespołu nie odpowiedziała na czas. Uruchom ponownie, aby sprawdzić zespół.",
+      "interrupted": "Poprzednie uruchomienie zostało przerwane, a zespół nie został jeszcze zwolniony. Niczego nie uruchomiono. Zatrzymaj zespół i uruchom ponownie.",
+      "refused": "Nie udało się przywrócić poprzedniej rozmowy. Uruchom ponownie, aby zacząć bez niej."
     }
   },
   "teamImport": {
@@ -1695,6 +1787,26 @@
       "title": "Nie udało się usunąć zespołu",
       "fallbackMessage": "Wystąpił nieoczekiwany błąd",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Nie wszystko się wczytało",
+      "teamsDescription": "Niektórych zespołów nie udało się wczytać, więc lista i liczby mogą być niepełne. Kliknij Odśwież, aby spróbować ponownie.",
+      "tasksDescription": "Niektórych zadań nie udało się wczytać, więc lista i liczby mogą być niepełne. Kliknij Odśwież, aby spróbować ponownie.",
+      "staleDescription": "Nie udało się odświeżyć. Widzisz ostatnio wczytane dane, które mogą być nieaktualne. Kliknij Odśwież, aby spróbować ponownie.",
+      "unavailableTeams": "Te zespoły się nie wczytały:",
+      "loadedCount": "Wczytano: {{count}}",
+      "loadedTasks": "Wczytane zadania",
+      "unknown": "Nieznane",
+      "unknownTasks": "Zadania nie wczytane",
+      "emptyTeams": "Żaden wczytany zespół nie pasuje do tego widoku.",
+      "emptyTasks": "Żadne wczytane zadanie nie pasuje do tego widoku.",
+      "openTeam": "Otwórz {{name}}",
+      "refresh": "Odśwież"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -1962,7 +2074,11 @@
       "removedCount": "Usunięci ({{count}})",
       "removedModelLockReason": "Usunięci członkowie są zachowywani na potrzeby historii miękkiego usuwania. Przywróć ich, aby edytować ustawienia.",
       "memberNamesUnique": "Nazwy członków muszą być unikalne",
-      "worktreeDescription": "Zaznaczone: oddzielne worktree dla wszystkich członków zespołu. Stan mieszany: tylko dla wybranych członków. Odznaczone: współdzielony obszar roboczy projektu. Wyłączenie tej opcji zachowuje istniejące worktree na dysku."
+      "worktreeDescription": "Zaznaczone: oddzielne worktree dla wszystkich członków zespołu. Stan mieszany: tylko dla wybranych członków. Odznaczone: współdzielony obszar roboczy projektu. Wyłączenie tej opcji zachowuje istniejące worktree na dysku.",
+      "nameTaken": "Ta nazwa jest już zajęta przez obecnego członka.",
+      "nameReserved": "Nazwa \"{{name}}\" jest zarezerwowana.",
+      "nameDuplicate": "Ta nazwa występuje na liście więcej niż raz.",
+      "nameRemoved": "Członek został usunięty. Przywróć go z listy usuniętych członków."
     },
     "stats": {
       "computing": "Obliczanie statystyk...",
@@ -1981,7 +2097,11 @@
       "footer_one": "{{count}} sesja · obliczono {{computedAgo}}",
       "footer_few": "{{count}} sesje · obliczono {{computedAgo}}",
       "footer_many": "{{count}} sesji · obliczono {{computedAgo}}",
-      "footer_other": "{{count}} sesji · obliczono {{computedAgo}}"
+      "footer_other": "{{count}} sesji · obliczono {{computedAgo}}",
+      "tokensIn": "Tokeny wejściowe",
+      "tokensOut": "Tokeny wyjściowe",
+      "cost": "Koszt",
+      "messages": "Wiadomości"
     },
     "logs": {
       "searching": "Wyszukiwanie logów...",
@@ -2150,7 +2270,9 @@
     "status": {
       "active": "Aktywny",
       "paused": "Wstrzymany",
-      "disabled": "Wyłączony"
+      "disabled": "Wyłączony",
+      "hostUnsupported": "Harmonogram Host jest niedostępny",
+      "saved": "Zapisano"
     },
     "runStatus": {
       "pending": "Oczekujące",
@@ -2186,7 +2308,9 @@
     "removeFilter": "Usuń filtr",
     "filterBySession": "Filtruj wg tej sesji",
     "openSession": "Otwórz sesję",
-    "title": "Sesje"
+    "title": "Sesje",
+    "previous": "Poprzednia",
+    "next": "Następna"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2354,6 +2478,17 @@
         "teammatesStillJoining_many": "{{count}} członków zespołu wciąż dołącza",
         "teammatesStillJoining_other": "{{count}} członków zespołu wciąż dołącza",
         "teammatesConfirmedRatio": "{{count}}/{{total}} członków zespołu potwierdzonych"
+      },
+      "progress": {
+        "starting": "Uruchamianie procesów agentów...",
+        "awaitingReadiness": "Oczekiwanie, aż członkowie będą gotowi i otrzymają kontekst zespołu.",
+        "awaitingDecision": "Oczekiwanie na zgodę na użycie narzędzia lub odpowiedź.",
+        "ready": "Zespół jest gotowy.",
+        "failed": "Nie udało się uruchomić niektórych członków zespołu.",
+        "partialFailure": "Nie udało się uruchomić niektórych członków; pozostali nadal się uruchamiają.",
+        "stopped": "Zatrzymano uruchamianie zespołu.",
+        "partialStop": "Zatrzymano niektórych członków zespołu.",
+        "unobservable": "Nie udało się ustalić stanu niektórych członków zespołu."
       },
       "ready": {
         "leadOnline": "Lider online",
@@ -2597,7 +2732,8 @@
     "openInBrowser": "Otwórz w przeglądarce",
     "open": "Otwórz",
     "pid": "PID{{pid}}",
-    "title": "Procesy CLI"
+    "title": "Procesy CLI",
+    "checkingStop": "Sprawdzanie zatrzymania..."
   },
   "taskActivity": {
     "loadingDetails": "Ładowanie szczegółów aktywności...",
@@ -2683,6 +2819,7 @@
     "actions": {
       "openDashboard": "Otwórz panel",
       "openTeam": "Otwórz zespół",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Anuluj"
     },
     "membersJson": {
@@ -3315,10 +3452,107 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Ten zespół nie został jeszcze uruchomiony w żadnym projekcie. Wybierz projekt, aby go tam uruchomić.",
+    "chooseProject": "Wybierz projekt",
     "incomplete": "Uruchomienie zespołu w projekcie „{{project}}” nie zostało ukończone. Spróbuj ponownie.",
     "unknown": "Nie potwierdzono zatrzymania poprzedniego uruchomienia w projekcie „{{project}}”. Sprawdź jego stan przed ponownym uruchomieniem.",
     "retryLaunch": "Uruchom ponownie",
     "recoveryProject": "Sprawdź nieukończone uruchomienie w projekcie „{{project}}” przed edycją zespołu.",
-    "openProject": "Otwórz projekt"
+    "openProject": "Otwórz projekt",
+    "runningElsewhere": "Ten zespół działa w projekcie „{{project}}”."
+  },
+  "queuedSubmit": {
+    "draftChanged": "Zmieniono formularz, więc oczekiwanie zostało przerwane. Kliknij ponownie, gdy będziesz gotowy.",
+    "timeout": "Sprawdzanie ustawień trwało zbyt długo, więc oczekiwanie zostało przerwane. Kliknij ponownie, aby spróbować jeszcze raz."
+  },
+  "hostActivity": {
+    "partial": "Część historii jest niedostępna",
+    "changed": "Historia się zmieniła. Odśwież, aby zobaczyć najnowszą.",
+    "unavailable": "Ta aktywność nie jest już dostępna."
+  },
+  "autonomousGoal": {
+    "title": "Kontynuuj do skutku",
+    "toggle": "Cel",
+    "toggleOn": "Cel · Wł.",
+    "description": "Pracuj nad tym zgłoszeniem, dopóki nie zostanie ukończone, nie będzie potrzebna Twoja odpowiedź lub nie zostanie osiągnięty limit.",
+    "limitsInvalid": "Wybierz od 1 do {{maxHours}} godzin i od 1 do {{maxAttempts}} automatycznych prób.",
+    "sharedNote": "Limity są wspólne dla całego zespołu. Nie zamykaj aplikacji. Uprawnienia narzędzi i dostawców nadal obowiązują.",
+    "fields": {
+      "hours": "Godziny",
+      "attempts": "Automatyczne próby",
+      "hoursFromNow": "Godzin od teraz",
+      "totalAttempts": "Łącznie automatycznych prób"
+    },
+    "state": {
+      "active": "Praca trwa",
+      "finalizing": "Sprawdzanie wyniku",
+      "publishing": "Publikowanie wyniku",
+      "stopped": "Kontynuacja zatrzymana",
+      "completed": "Ukończono",
+      "timeUp": "Osiągnięto limit czasu",
+      "attemptsUsedUp": "Automatyczne próby wyczerpane"
+    },
+    "attempts": "Automatyczne próby: {{used}}/{{limit}}",
+    "until": "Do {{time}}",
+    "reason": {
+      "deadlineReached": "Osiągnięto limit czasu. Wydłuż go, aby kontynuować, lub zamknij ten cel.",
+      "attemptLimitReached": "Wykorzystano wszystkie automatyczne próby. Zwiększ limit, aby kontynuować, lub zamknij ten cel.",
+      "stoppedByUser": "Zatrzymano automatyczną pracę. Wznów ją lub zamknij cel, aby zacząć nowy.",
+      "runtimeStopped": "Zespół został zatrzymany. Uruchom zespół ponownie, aby wznowić, lub zamknij ten cel.",
+      "verificationChanged": "Praca zmieniła się podczas końcowego sprawdzania. Zespół sprawdza ją ponownie.",
+      "verificationWaiting": "Oczekiwanie na wymagane sprawdzenie przed przyjęciem wyniku.",
+      "waitingForInputSettlement": "Oczekiwanie na zakończenie bieżącej pracy przed przyjęciem wyniku.",
+      "other": "Zespół wymaga uwagi, zanim będzie mógł kontynuować. Szczegóły znajdziesz w wiadomościach zespołu."
+    },
+    "updating": "Aktualizowanie…",
+    "actions": {
+      "stop": "Zatrzymaj kontynuację",
+      "resume": "Wznów kontynuację",
+      "close": "Zamknij",
+      "extend": "Zwiększ limity",
+      "applyExtension": "Zastosuj",
+      "checkOriginal": "Sprawdź pierwotne żądanie",
+      "refreshStatus": "Odśwież status"
+    },
+    "extendHint": "Ustaw późniejszy termin i wyższy łączny limit prób. Wykorzystane próby są zachowywane.",
+    "extendNoChange": "Aby zastosować, wybierz więcej godzin lub więcej prób niż obecne limity.",
+    "errors": {
+      "refreshFailed": "Nie udało się odświeżyć statusu zespołu. Spróbuj ponownie.",
+      "appliedRefreshFailed": "Zmiana została zastosowana, ale nie udało się odświeżyć statusu zespołu.",
+      "refused": "Nie udało się zastosować zmiany. Odśwież status przed ponowną próbą.",
+      "unconfirmed": "Zmiana nie jest potwierdzona. Sprawdź pierwotne żądanie przed wprowadzeniem kolejnej zmiany.",
+      "closeWaiting": "Zamknięcie czeka na zakończenie pierwotnego żądania. Jeśli zespół jest zatrzymany, a żądanie jeszcze do niego nie dotarło, uruchom zespół, aby zostało dostarczone, i sprawdź ponownie."
+    },
+    "restriction": {
+      "restoreOriginal": "Przywróć niezmieniony pierwotny cel, aby sprawdzić jego dostarczenie.",
+      "chooseMode": "Wybierz Do lub Delegate, aby kontynuować do skutku.",
+      "objectiveExists": "Ten zespół ma już cel. Najpierw go zamknij lub wyłącz tę opcję.",
+      "needsLead": "Potrzebny jest działający zespół i bezpośrednia wiadomość do jego lidera."
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "Przenoszenie zespołu do Host zostało przerwane",
+    "retryMessage": "Przenoszenie tego zespołu do Host zatrzymało się przed zakończeniem. Spróbować ponownie? Pliki zespołu pozostają bez zmian.",
+    "retryConfirm": "Spróbuj ponownie",
+    "retryCancel": "Zamknij",
+    "outcomeUnknown": "Nie udało się potwierdzić, czy zespół został przeniesiony do Host. Nic nie zostało uruchomione. Otwórz ponownie okno uruchamiania, aby sprawdzić.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Tego zespołu nie można jeszcze przenieść do Host: poprzednie uruchomienie może być nadal aktywne, może być otwarte inne okno Agent Teams albo nie udało się sprawdzić działających procesów. Poczekaj, aż zespół zakończy pracę, zamknij inne okna aplikacji i uruchom go ponownie.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
+    "held": {
+      "unsupported": "Tego zespołu nie można przenieść do Host, ponieważ część jego danych nie jest jeszcze obsługiwana. Pliki zespołu pozostają bez zmian.",
+      "invalid": "Tego zespołu nie można przenieść do Host, ponieważ niektóre jego pliki są uszkodzone lub niekompletne. Pliki zespołu pozostają bez zmian.",
+      "sourceChanged": "Pliki zespołu zmieniły się podczas przenoszenia do Host. Otwórz ponownie okno uruchamiania, aby spróbować jeszcze raz.",
+      "ownerActive": "Host wciąż kończy inną operację dla tego zespołu. Poczekaj chwilę, a następnie ponownie otwórz okno uruchamiania.",
+      "commandUnknown": "Host nie znalazł wcześniejszego przenoszenia tego zespołu. Otwórz ponownie okno uruchamiania, aby sprawdzić jego stan.",
+      "sourceUnreadable": "Nie udało się odczytać plików zespołu. Upewnij się, że są dostępne, a następnie ponownie otwórz okno uruchamiania.",
+      "paused": "Przenoszenie tego zespołu do Host jest wstrzymane. Otwórz ponownie okno uruchamiania, aby sprawdzić jego stan.",
+      "unknown": "Podczas przenoszenia tego zespołu do Host coś poszło nie tak. Pliki zespołu pozostają bez zmian. Otwórz ponownie okno uruchamiania, aby spróbować jeszcze raz."
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

@@ -11,8 +11,10 @@ export function createTeamSetupCompletion(input: {
   cwd?: string;
   t: ReturnType<typeof useAppTranslation>['t'];
   onComplete: (name: string, cwd?: string) => Promise<void>;
+  assertCurrent(): void;
 }): () => Promise<void> {
   return async () => {
+    input.assertCurrent();
     await assignCreatedTeamToOrganization({
       placement: input.placement,
       teamName: input.request.teamName,
@@ -26,6 +28,7 @@ export function createTeamSetupCompletion(input: {
       }),
       acknowledgeLabel: input.t('create.placementFailure.acknowledge', { defaultValue: 'Got it' }),
     });
+    input.assertCurrent();
     await input.onComplete(input.request.teamName, input.cwd);
   };
 }

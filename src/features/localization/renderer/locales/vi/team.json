@@ -83,6 +83,7 @@
         "action": "Xóa các tin nhắn đang chờ",
         "alreadyDelivered": "Không có gì bị xóa: những tin nhắn đó đã được chuyển đến \"{{member}}\".",
         "cancelLabel": "Hủy bỏ",
+        "changed": "Hàng đợi đã thay đổi trước khi các tin nhắn kịp bị hủy. Hãy đóng lại, kiểm tra hàng đợi rồi thử lại.",
         "confirmLabel": "Xóa",
         "count": "{{count}} đang chờ",
         "count_few": "{{count}} đang chờ",
@@ -99,6 +100,7 @@
         "okLabel": "OK",
         "remaining": "Đã xóa {{discarded}}. Vẫn đang chờ: {{remaining}}.",
         "resultTitle": "Tin nhắn đang chờ",
+        "taskNote": "Thông báo giao việc đang chờ trong hàng đợi cũng bị hủy; bản thân các công việc vẫn nằm trên bảng.",
         "title": "Xóa các tin nhắn đang chờ",
         "tooltip": "Xóa các tin nhắn đang chờ của thành viên này"
       }
@@ -124,7 +126,8 @@
       "finishSetup": "Hoàn tất thiết lập nhóm",
       "creating": "Đang tạo...",
       "openExisting": "Mở đội ngũ hiện có",
-      "skipPreflightAndCreate": "Bỏ qua kiểm tra trước và tạo"
+      "skipPreflightAndCreate": "Bỏ qua kiểm tra trước và tạo",
+      "queued": "Đang kiểm tra thiết lập, sau đó sẽ tạo..."
     },
     "conflict": {
       "description": "Chạy hai đội ngũ trong cùng một thư mục là rủi ro - chúng có thể xung đột khi chỉnh sửa cùng các tệp. Hãy cân nhắc dùng một thư mục khác hoặc một git worktree để cô lập.",
@@ -139,7 +142,8 @@
       "nameExists": "Tên đội ngũ đã tồn tại",
       "nameLaunching": "Một đội ngũ với tên này đang khởi chạy",
       "createConfigFailed": "Không thể tạo cấu hình đội ngũ",
-      "loadProjectsFailed": "Không thể tải dự án"
+      "loadProjectsFailed": "Không thể tải dự án",
+      "contextChanged": "Bạn đã chuyển không gian làm việc trong lúc đang tạo nhóm. Hãy quay lại và kiểm tra danh sách nhóm trước khi thử lại."
     },
     "fields": {
       "color": "Màu (tùy chọn)",
@@ -187,6 +191,8 @@
     "prepare": {
       "unsupportedPreload": "Phiên bản preload hiện tại không hỗ trợ team:prepareProvisioning. Hãy khởi động lại ứng dụng dev.",
       "selectWorkingDirectory": "Chọn một thư mục làm việc để xác thực môi trường khởi chạy.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "Một số nhà cung cấp đã chọn cần được chú ý.",
       "readyWithNotes": "Tất cả nhà cung cấp đã chọn đều sẵn sàng, kèm ghi chú.",
       "ready": "Tất cả nhà cung cấp đã chọn đều sẵn sàng.",
@@ -234,17 +240,24 @@
     "defaultWorkflows": {
       "reviewer": "Projede tamamlanan her gorevi incele. Kod degisikliklerini oku, dogruluk, stil ve olasi sorunlari kontrol et. Gorevi onayla veya net geri bildirimle degisiklik iste."
     },
-    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat."
+    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat.",
+    "partial": {
+      "title": "Đã lưu nhóm",
+      "message": "Nhóm đã được lưu, nhưng chưa xác nhận được việc khởi chạy. Mở nhóm để kiểm tra trạng thái và khởi chạy nếu cần.",
+      "open": "Mở nhóm"
+    }
   },
   "editTeam": {
     "actions": {
       "cancel": "Hủy",
-      "save": "Lưu"
+      "save": "Lưu",
+      "savingProgress": "Đang lưu {{current}}/{{total}}..."
     },
     "addMemberLockReason": "Hãy dùng hộp thoại Thêm thành viên riêng để thêm thành viên mới khi đội ngũ đang hoạt động.",
     "description": "Thay đổi tên, mô tả và màu của đội ngũ",
     "errors": {
       "changesSavedRefreshFailed": "Các thay đổi của đội ngũ đã được lưu, nhưng không thể làm mới chế độ xem mới nhất: {{message}}",
+      "liveRelaunchRequired": "Thay đổi {{names}} cần khởi chạy lại toàn bộ nhóm. Hãy dừng nhóm rồi lưu lại.",
       "liveRenameBlocked": "Không thể đổi tên các thành viên hiện có khi đội ngũ đang hoạt động. Đã đổi tên: {{names}}",
       "memberNameEmpty": "Tên thành viên không được để trống",
       "memberNameInvalid": "Tên thành viên phải bắt đầu bằng ký tự chữ và số, chỉ dùng [a-zA-Z0-9._-], tối đa 128 ký tự",
@@ -264,12 +277,38 @@
       "unsupportedMixedPrimaryMutation": "Chỉnh sửa trực tiếp các thành viên do tiến trình chính sở hữu trong các đội ngũ OpenCode hỗn hợp chưa được hỗ trợ. Hãy dừng đội ngũ, chỉnh sửa danh sách, rồi khởi chạy lại. Bị ảnh hưởng: {{names}}",
       "refusedProjectCopy": "Đây là bản sao dự án của một nhóm. Hãy thay đổi cài đặt trong chính nhóm đó.",
       "refusedProjectUnreconciled": "Một dự án của nhóm này vẫn đang được chuẩn bị, hoặc lần khởi động gần nhất đã bị gián đoạn. Hãy khởi chạy lại nhóm trong dự án đó, rồi chỉnh sửa.",
-      "refusedTeamUnreadable": "Không đọc được cài đặt đã lưu của nhóm này, nên không có gì thay đổi."
+      "refusedTeamUnreadable": "Không đọc được cài đặt đã lưu của nhóm này, nên không có gì thay đổi.",
+      "savedSettingsUnavailable": "Không tải được cài đặt đã lưu của nhóm này. Đóng cửa sổ này rồi mở lại."
     },
     "fields": {
       "colorOptional": "Màu (tùy chọn)",
       "description": "Mô tả",
       "name": "Tên"
+    },
+    "leadRestartWarning": "Khi lưu, trưởng nhóm sẽ khởi động lại để áp dụng mô hình hoặc effort mới. Tiến trình của các thành viên vẫn tiếp tục chạy. Nếu ứng dụng đóng trước khi trưởng nhóm sẵn sàng, cài đặt trước đó được giữ nguyên.",
+    "leadTeamRelaunchWarning": "Khi lưu, toàn bộ nhóm sẽ dừng và khởi chạy lại để áp dụng mô hình hoặc effort mới của trưởng nhóm. Mỗi tác nhân sẽ bắt đầu cuộc trò chuyện mới. Nhiệm vụ và tin nhắn trên bảng được giữ nguyên.",
+    "memberTeamRelaunchWarning": "Khi lưu, toàn bộ nhóm sẽ dừng và khởi chạy lại để áp dụng cài đặt mới của thành viên này. Mỗi tác nhân sẽ bắt đầu cuộc trò chuyện mới. Nhiệm vụ và tin nhắn trên bảng được giữ nguyên.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Trưởng nhóm đang làm việc. Hãy thử lại khi trưởng nhóm rảnh.",
+      "leadRestartRolledBack": "Trưởng nhóm không khởi động được với cài đặt mới nên cài đặt trước đó được giữ lại. Nếu trưởng nhóm đã dừng, hãy khởi động lại.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Nhóm không thể nhận thay đổi này khi đang chạy. Hãy dừng nhóm, thực hiện thay đổi rồi khởi chạy lại.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
     },
     "memberRestartWarning": "Việc lưu sẽ khởi động lại thành viên này để áp dụng các thay đổi về vai trò, quy trình, cô lập worktree, nhà cung cấp, mô hình, mức độ nỗ lực hoặc quyền truy cập MCP.",
     "displayedRuntimeHint": "Trên thẻ thành viên: {{runtime}}. Cài đặt đã lưu khác với thông tin này.",
@@ -358,7 +397,11 @@
     },
     "addMembers": {
       "title": "Thêm thành viên",
-      "description": "Thêm thành viên mới vào {{teamName}}"
+      "description": "Thêm thành viên mới vào {{teamName}}",
+      "errorEmpty": "Hãy thêm ít nhất một thành viên",
+      "submitOne": "Thêm thành viên",
+      "submitMany": "Thêm {{count}} thành viên",
+      "progress": "Đang thêm {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "ten-thanh-vien",
@@ -386,7 +429,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "Dữ liệu nhóm đã thay đổi khi đang tải. Hãy thử lại."
     }
   },
   "detail": {
@@ -433,6 +477,12 @@
     "stopUnknown": {
       "title": "Không thể xác nhận đã dừng",
       "message": "Không nhận được phản hồi từ runtime. Hãy làm mới trạng thái nhóm trước khi thử lại."
+    },
+    "hostUnavailable": {
+      "title": "Dịch vụ nhóm chạy nền đã dừng",
+      "message": "Nhấn “Khởi động lại” để khôi phục dịch vụ. Các nhóm sẽ không tự tiếp tục: hãy chạy lại chúng sau khi khởi động lại. Các tác nhân đã chạy trước đó có thể vẫn đang hoàn tất công việc.",
+      "restart": "Khởi động lại",
+      "restartFailed": "Không thể khởi động lại dịch vụ chạy nền. Hãy thử lại hoặc khởi động lại ứng dụng."
     },
     "invalidTab": "Tab đội ngũ không hợp lệ",
     "kanbanSafeData": "Không thể tải đầy đủ kanban. Đang hiển thị dữ liệu an toàn.",
@@ -737,7 +787,8 @@
         "medium": "Độ tin cậy trung bình",
         "low": "Độ tin cậy thấp",
         "bestEffort": "Nỗ lực tối đa"
-      }
+      },
+      "changesMayBeIncomplete": "Các thay đổi có thể chưa đầy đủ"
     },
     "shortcuts": {
       "title": "Phím tắt",
@@ -903,6 +954,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Xem {{provider}} không tắt nguồn chi trả Agent Teams AI. Hãy xác nhận đổi nhà cung cấp.",
+    "getTokOrdinaryActivate": "Dùng {{provider}}",
     "codexCatalogFallbackMessage": "Đang hiển thị danh sách mô hình dự phòng. Các mô hình dành riêng cho tài khoản và mới phát hành có thể bị thiếu.",
     "codexCatalogFallbackTitle": "Không thể sử dụng các mô hình Codex trực tiếp",
     "badges": {
@@ -1004,6 +1057,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "Cấu hình OpenCode",
       "builtinFree": "Tích hợp sẵn miễn phí",
@@ -1031,7 +1085,11 @@
     "multimodelOff": "Đa mô hình tắt",
     "unavailableInRuntime": "Không khả dụng trong runtime hiện tại",
     "defaultWithResolved": "Mặc định - {{model}}",
-    "explicitChoice": "Lựa chọn rõ ràng - {{model}}"
+    "explicitChoice": "Lựa chọn rõ ràng - {{model}}",
+    "getTokFundingCheckRequired": "Cần kiểm tra nguồn tài trợ của người tham gia trước khi chọn mô hình. Hãy làm mới và thử lại.",
+    "getTokFundingChangeBlocked": "Cần kiểm tra nguồn tài trợ từ gói đăng ký Agent Teams AI trước khi thay đổi người tham gia này. Hãy làm mới và thử lại.",
+    "getTokNameRequired": "Hãy đặt tên cho nhóm và người tham gia trước khi chọn mô hình.",
+    "getTokRecoveryNeeded": "Cần khôi phục thiết lập mô hình của gói đăng ký Agent Teams AI. Hãy làm mới nguồn tài trợ của người tham gia trước."
   },
   "taskDetail": {
     "actions": {
@@ -1455,7 +1513,9 @@
       "relaunching": "Đang khởi chạy lại...",
       "saveChanges": "Lưu thay đổi",
       "saving": "Đang lưu...",
-      "skipPreflightAndLaunch": "Bỏ qua kiểm tra trước và khởi chạy"
+      "skipPreflightAndLaunch": "Bỏ qua kiểm tra trước và khởi chạy",
+      "queuedLaunch": "Đang kiểm tra thiết lập, sau đó sẽ khởi chạy...",
+      "queuedRelaunch": "Đang kiểm tra thiết lập, sau đó sẽ khởi chạy lại..."
     },
     "workspaceTrust": {
       "description": "Các lệnh của dự án và máy chủ MCP có thể chạy khi nhóm khởi động."
@@ -1515,6 +1575,7 @@
       "labelPlaceholder": "vd: Xem xét mã hàng ngày, Kiểm thử ban đêm...",
       "maxBudgetUsd": "Ngân sách tối đa (USD)",
       "maxTurns": "Số lượt tối đa",
+      "executionLimitsNote": "Các giới hạn này chỉ áp dụng cho lần chạy độc lập một lần. Chúng không áp dụng cho tác vụ được giao cho nhóm đang hoạt động.",
       "noLimit": "Không giới hạn",
       "noMatches": "Không có đội ngũ nào khớp với tìm kiếm của bạn.",
       "noTeams": "Không có đội ngũ nào khả dụng. Hãy tạo một đội ngũ trước.",
@@ -1548,20 +1609,51 @@
       "loadProjectsFailed": "Không thể tải dự án",
       "saveScheduleFailed": "Không thể lưu lịch",
       "relaunchFailed": "Không thể khởi chạy lại đội ngũ",
-      "launchFailed": "Không thể khởi chạy đội ngũ"
+      "launchFailed": "Không thể khởi chạy đội ngũ",
+      "launchUnconfirmed": "Nhóm đã được lưu, nhưng chưa xác nhận được việc khởi chạy. Mở nhóm và kiểm tra trạng thái trước khi khởi chạy lại.",
+      "savedSettingsUnavailable": "Không tải được cài đặt đã lưu của nhóm này. Đóng cửa sổ này rồi mở lại Khởi chạy.",
+      "stoppedTeamUnavailable": "Không tải được nhóm này. Hãy thử chọn lại.",
+      "openTeam": "Mở nhóm"
     },
     "validation": {
       "openCodeLeadModelRequired": "Trưởng nhóm OpenCode yêu cầu một mô hình được chọn.",
       "openCodeTeammateRequired": "Trưởng nhóm OpenCode yêu cầu ít nhất một thành viên OpenCode.",
       "selectWorkingDirectory": "Chọn thư mục làm việc (cwd)",
+      "workingDirectoryRequired": "Chọn thư mục dự án để khởi chạy nhóm.",
       "fixMemberNames": "Sửa tên thành viên trước khi khởi chạy",
-      "memberNamesUnique": "Tên thành viên phải là duy nhất trước khi khởi chạy"
+      "memberNamesUnique": "Tên thành viên phải là duy nhất trước khi khởi chạy",
+      "projectFolderMissing": "Thư mục dự án đã chọn không còn tồn tại.",
+      "projectFolderUnavailable": "Thư mục dự án không khả dụng."
     },
     "optionalSettings": {
       "relaunchTitle": "Cài đặt khởi chạy lại",
       "title": "Cài đặt khởi chạy tùy chọn",
       "relaunchDescription": "Xem lại danh sách và runtime của trưởng nhóm trước khi khởi động lại đội ngũ.",
       "description": "Giữ luồng khởi chạy tập trung vào đường dẫn dự án và chỉ mở rộng phần này khi bạn muốn kiểm soát thêm."
+    },
+    "hostResume": {
+      "waiting": "Một thành viên vẫn đang dừng. Hãy chạy ngay, nhóm sẽ tiếp tục ngay khi thành viên đó dừng xong.",
+      "stuck": "Việc dừng chưa hoàn tất. Hãy thử dừng lại, hoặc bắt đầu lại từ đầu.",
+      "unavailable": "Không có cuộc trò chuyện trước đó của nhóm. Nhóm sẽ bắt đầu lại từ đầu.",
+      "edited": "Bạn đã thay đổi cài đặt, nên nhóm sẽ bắt đầu lại từ đầu, không có cuộc trò chuyện trước đó.",
+      "membersFailed": "Một số thành viên nhóm không khởi động được. Hãy xem chẩn đoán khởi chạy nhóm.",
+      "stillStarting": "Nhóm vẫn đang khởi động. Hãy khởi chạy lại để kiểm tra trạng thái.",
+      "continuing": "Cuộc trò chuyện trước sẽ được tiếp tục.",
+      "startFresh": "Bắt đầu lại từ đầu",
+      "queued": "Chờ dừng xong rồi tiếp tục",
+      "retryStop": "Thử dừng lại",
+      "waitingEdited": "Một thành viên vẫn đang dừng. Bạn đã đổi cài đặt, nên sau khi dừng nhóm sẽ bắt đầu lại, không có cuộc trò chuyện trước.",
+      "waitingFresh": "Một thành viên vẫn đang dừng. Hãy chạy ngay, nhóm sẽ bắt đầu lại ngay khi thành viên đó dừng xong.",
+      "queuedFresh": "Chờ dừng xong rồi bắt đầu lại",
+      "queueDropped": "Chưa có gì được chạy: việc chạy đã đổi từ tiếp tục cuộc trò chuyện sang bắt đầu lại. Xem ghi chú ở trên và chạy lại.",
+      "changed": "Chưa có gì được khởi chạy vì trạng thái khởi chạy đã thay đổi. Xem ghi chú ở trên rồi khởi chạy lại.",
+      "inProgress": "Việc khởi chạy đang diễn ra. Hãy chờ hoàn tất hoặc hủy.",
+      "memberHold": "{{member}} chưa khởi động: nhóm đang bận thao tác khác. Hãy đợi một lát rồi khởi chạy lại.",
+      "memberConflict": "{{member}} chưa khởi động: trạng thái đã lưu đã thay đổi trong lúc đó. Hãy khởi chạy lại.",
+      "memberRefused": "{{member}} chưa khởi động: dịch vụ nhóm từ chối khôi phục. Hãy khởi chạy lại.",
+      "memberTimeout": "{{member}} chưa khởi động: dịch vụ nhóm không phản hồi kịp thời. Hãy khởi chạy lại để kiểm tra nhóm.",
+      "interrupted": "Lần khởi chạy trước bị gián đoạn và nhóm chưa được giải phóng. Chưa có gì được khởi động. Hãy dừng nhóm rồi khởi chạy lại.",
+      "refused": "Không thể khôi phục cuộc trò chuyện trước. Hãy khởi chạy lại để bắt đầu nhóm mà không có nó."
     }
   },
   "teamImport": {
@@ -1695,6 +1787,26 @@
       "title": "Không thể xóa đội ngũ",
       "fallbackMessage": "Đã xảy ra lỗi không mong muốn",
       "confirmLabel": "OK"
+    },
+    "aggregate": {
+      "title": "Chưa tải được hết",
+      "teamsDescription": "Một số nhóm không tải được, nên danh sách và số liệu có thể chưa đầy đủ. Nhấn Làm mới để thử lại.",
+      "tasksDescription": "Một số nhiệm vụ không tải được, nên danh sách và số liệu có thể chưa đầy đủ. Nhấn Làm mới để thử lại.",
+      "staleDescription": "Không thể làm mới. Bạn đang xem dữ liệu tải gần nhất, có thể đã cũ. Nhấn Làm mới để thử lại.",
+      "unavailableTeams": "Các nhóm này không tải được:",
+      "loadedCount": "Đã tải {{count}}",
+      "loadedTasks": "Nhiệm vụ đã tải",
+      "unknown": "Không xác định",
+      "unknownTasks": "Chưa tải được nhiệm vụ",
+      "emptyTeams": "Không có nhóm đã tải nào khớp với chế độ xem này.",
+      "emptyTasks": "Không có nhiệm vụ đã tải nào khớp với chế độ xem này.",
+      "openTeam": "Mở {{name}}",
+      "refresh": "Làm mới"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -1962,7 +2074,11 @@
       "removedCount": "Đã xóa ({{count}})",
       "removedModelLockReason": "Các thành viên đã xóa được giữ lại cho lịch sử xóa mềm. Hãy khôi phục họ để chỉnh sửa cài đặt.",
       "memberNamesUnique": "Tên thành viên phải là duy nhất",
-      "worktreeDescription": "Đã chọn: worktree riêng cho tất cả thành viên. Một phần: chỉ dành cho các thành viên đã chọn. Bỏ chọn: không gian làm việc chung của dự án. Việc tắt tùy chọn này vẫn giữ các worktree hiện có trên đĩa."
+      "worktreeDescription": "Đã chọn: worktree riêng cho tất cả thành viên. Một phần: chỉ dành cho các thành viên đã chọn. Bỏ chọn: không gian làm việc chung của dự án. Việc tắt tùy chọn này vẫn giữ các worktree hiện có trên đĩa.",
+      "nameTaken": "Tên này đã được một thành viên hiện tại sử dụng.",
+      "nameReserved": "Tên \"{{name}}\" đã được dành riêng.",
+      "nameDuplicate": "Tên này xuất hiện nhiều lần trong danh sách.",
+      "nameRemoved": "Thành viên đã bị gỡ. Hãy khôi phục từ danh sách thành viên đã gỡ."
     },
     "stats": {
       "computing": "Đang tính toán thống kê...",
@@ -1981,7 +2097,11 @@
       "footer_one": "{{count}} phiên · tính lúc {{computedAgo}}",
       "footer_few": "{{count}} phiên · tính lúc {{computedAgo}}",
       "footer_many": "{{count}} phiên · tính lúc {{computedAgo}}",
-      "footer_other": "{{count}} phiên · tính lúc {{computedAgo}}"
+      "footer_other": "{{count}} phiên · tính lúc {{computedAgo}}",
+      "tokensIn": "Token đầu vào",
+      "tokensOut": "Token đầu ra",
+      "cost": "Chi phí",
+      "messages": "Tin nhắn"
     },
     "logs": {
       "searching": "Đang tìm nhật ký...",
@@ -2150,7 +2270,9 @@
     "status": {
       "active": "Đang hoạt động",
       "paused": "Đã tạm dừng",
-      "disabled": "Đã tắt"
+      "disabled": "Đã tắt",
+      "hostUnsupported": "Không có tính năng lên lịch cho Host",
+      "saved": "Đã lưu"
     },
     "runStatus": {
       "pending": "Đang chờ",
@@ -2186,7 +2308,9 @@
     "removeFilter": "Xóa bộ lọc",
     "filterBySession": "Lọc theo phiên này",
     "openSession": "Mở phiên",
-    "title": "Phiên"
+    "title": "Phiên",
+    "previous": "Trước",
+    "next": "Tiếp"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2354,6 +2478,17 @@
         "teammatesStillJoining_many": "{{count}} thành viên vẫn đang tham gia",
         "teammatesStillJoining_other": "{{count}} thành viên vẫn đang tham gia",
         "teammatesConfirmedRatio": "{{count}}/{{total}} thành viên đã được xác nhận"
+      },
+      "progress": {
+        "starting": "Đang khởi động tiến trình của tác nhân...",
+        "awaitingReadiness": "Đang chờ các thành viên sẵn sàng và nhận ngữ cảnh của nhóm.",
+        "awaitingDecision": "Đang chờ quyền dùng công cụ hoặc câu trả lời của bạn.",
+        "ready": "Nhóm đã sẵn sàng.",
+        "failed": "Một số thành viên trong nhóm không khởi động được.",
+        "partialFailure": "Một số thành viên không khởi động được; những thành viên khác vẫn đang khởi động.",
+        "stopped": "Đã dừng khởi chạy nhóm.",
+        "partialStop": "Một số thành viên trong nhóm đã bị dừng.",
+        "unobservable": "Không xác định được trạng thái của một số thành viên trong nhóm."
       },
       "ready": {
         "leadOnline": "Trưởng nhóm trực tuyến",
@@ -2597,7 +2732,8 @@
     "openInBrowser": "Mở trong trình duyệt",
     "open": "Mở",
     "pid": "PID{{pid}}",
-    "title": "Tiến trình CLI"
+    "title": "Tiến trình CLI",
+    "checkingStop": "Đang kiểm tra việc dừng..."
   },
   "taskActivity": {
     "loadingDetails": "Đang tải chi tiết hoạt động...",
@@ -2683,6 +2819,7 @@
     "actions": {
       "openDashboard": "Mở Bảng điều khiển",
       "openTeam": "Mở đội ngũ",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "Hủy"
     },
     "membersJson": {
@@ -3315,10 +3452,107 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Nhóm này chưa được khởi chạy trong dự án nào. Hãy chọn một dự án để khởi chạy nhóm ở đó.",
+    "chooseProject": "Chọn dự án",
     "incomplete": "Nhóm chưa khởi chạy xong trong dự án “{{project}}”. Hãy thử khởi chạy lại.",
     "unknown": "Chưa xác nhận lần chạy trước trong dự án “{{project}}” đã dừng. Kiểm tra trạng thái trước khi khởi chạy lại.",
     "retryLaunch": "Thử khởi chạy lại",
     "recoveryProject": "Kiểm tra lần khởi chạy chưa hoàn tất trong dự án “{{project}}” trước khi chỉnh sửa nhóm.",
-    "openProject": "Mở dự án"
+    "openProject": "Mở dự án",
+    "runningElsewhere": "Nhóm này đang chạy trong dự án “{{project}}”."
+  },
+  "queuedSubmit": {
+    "draftChanged": "Bạn đã thay đổi biểu mẫu nên chúng tôi đã dừng chờ. Nhấn lại khi bạn sẵn sàng.",
+    "timeout": "Việc kiểm tra thiết lập mất quá lâu nên chúng tôi đã dừng chờ. Nhấn lại để thử lại."
+  },
+  "hostActivity": {
+    "partial": "Một phần lịch sử không khả dụng",
+    "changed": "Lịch sử đã thay đổi. Làm mới để xem bản mới nhất.",
+    "unavailable": "Hoạt động này không còn khả dụng."
+  },
+  "autonomousGoal": {
+    "title": "Tiếp tục đến khi xong",
+    "toggle": "Mục tiêu",
+    "toggleOn": "Mục tiêu · Bật",
+    "description": "Tiếp tục làm yêu cầu này cho đến khi hoàn tất, cần bạn phản hồi hoặc chạm giới hạn.",
+    "limitsInvalid": "Chọn 1–{{maxHours}} giờ và 1–{{maxAttempts}} lần thử tự động.",
+    "sharedNote": "Giới hạn được dùng chung cho cả nhóm. Hãy giữ ứng dụng chạy. Quyền của công cụ và nhà cung cấp vẫn được áp dụng.",
+    "fields": {
+      "hours": "Giờ",
+      "attempts": "Lần thử tự động",
+      "hoursFromNow": "Số giờ tính từ bây giờ",
+      "totalAttempts": "Tổng số lần thử tự động"
+    },
+    "state": {
+      "active": "Đang tiếp tục làm việc",
+      "finalizing": "Đang kiểm tra kết quả",
+      "publishing": "Đang đăng kết quả",
+      "stopped": "Đã dừng tiếp tục",
+      "completed": "Đã hoàn tất",
+      "timeUp": "Đã hết thời gian",
+      "attemptsUsedUp": "Đã dùng hết lần thử tự động"
+    },
+    "attempts": "Lần thử tự động: {{used}}/{{limit}}",
+    "until": "Đến {{time}}",
+    "reason": {
+      "deadlineReached": "Đã hết thời gian. Hãy gia hạn để tiếp tục, hoặc đóng mục tiêu này.",
+      "attemptLimitReached": "Đã dùng hết lần thử tự động. Hãy tăng giới hạn để tiếp tục, hoặc đóng mục tiêu này.",
+      "stoppedByUser": "Bạn đã dừng công việc tự động. Hãy tiếp tục lại, hoặc đóng mục tiêu để bắt đầu mục tiêu mới.",
+      "runtimeStopped": "Nhóm đã dừng. Hãy khởi động lại nhóm để tiếp tục, hoặc đóng mục tiêu này.",
+      "verificationChanged": "Công việc đã thay đổi trong lúc kiểm tra cuối. Nhóm đang kiểm tra lại.",
+      "verificationWaiting": "Đang chờ một bước kiểm tra bắt buộc trước khi chấp nhận kết quả.",
+      "waitingForInputSettlement": "Đang chờ công việc đang chạy hoàn tất trước khi chấp nhận kết quả.",
+      "other": "Nhóm cần bạn chú ý trước khi có thể tiếp tục. Xem tin nhắn của nhóm để biết chi tiết."
+    },
+    "updating": "Đang cập nhật…",
+    "actions": {
+      "stop": "Dừng tiếp tục",
+      "resume": "Tiếp tục lại",
+      "close": "Đóng",
+      "extend": "Tăng giới hạn",
+      "applyExtension": "Áp dụng",
+      "checkOriginal": "Kiểm tra yêu cầu ban đầu",
+      "refreshStatus": "Làm mới trạng thái"
+    },
+    "extendHint": "Đặt hạn chót muộn hơn và tổng giới hạn lần thử lớn hơn. Các lần thử đã dùng vẫn được giữ.",
+    "extendNoChange": "Chọn nhiều giờ hơn hoặc nhiều lần thử hơn giới hạn hiện tại để áp dụng.",
+    "errors": {
+      "refreshFailed": "Không thể làm mới trạng thái nhóm. Hãy thử lại.",
+      "appliedRefreshFailed": "Thay đổi đã được áp dụng, nhưng không thể làm mới trạng thái nhóm.",
+      "refused": "Không thể áp dụng thay đổi. Hãy làm mới trạng thái trước khi thử lại.",
+      "unconfirmed": "Thay đổi chưa được xác nhận. Hãy kiểm tra yêu cầu ban đầu trước khi thay đổi khác.",
+      "closeWaiting": "Việc đóng đang chờ yêu cầu ban đầu hoàn tất. Nếu nhóm đã dừng và yêu cầu chưa tới được nhóm, hãy khởi động nhóm để yêu cầu được gửi, rồi kiểm tra lại."
+    },
+    "restriction": {
+      "restoreOriginal": "Khôi phục mục tiêu ban đầu chưa chỉnh sửa để kiểm tra việc gửi.",
+      "chooseMode": "Chọn Do hoặc Delegate để tiếp tục đến khi xong.",
+      "objectiveExists": "Nhóm này đã có mục tiêu. Hãy đóng nó trước, hoặc tắt tùy chọn này.",
+      "needsLead": "Cần một nhóm đang chạy và một tin nhắn trực tiếp tới trưởng nhóm."
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "Việc chuyển đội ngũ sang Host đã bị gián đoạn",
+    "retryMessage": "Việc chuyển đội ngũ này sang Host đã dừng trước khi hoàn tất. Thử lại? Các tệp của đội ngũ vẫn giữ nguyên.",
+    "retryConfirm": "Thử lại",
+    "retryCancel": "Đóng",
+    "outcomeUnknown": "Không thể xác nhận đội ngũ đã được chuyển sang Host hay chưa. Chưa có gì được khởi chạy. Hãy mở lại Khởi chạy để kiểm tra.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Chưa thể chuyển đội ngũ này sang Host: lần chạy trước có thể vẫn đang hoạt động, có thể đang mở một cửa sổ Agent Teams khác, hoặc không thể kiểm tra các tiến trình đang chạy. Hãy đợi đội ngũ hoàn tất, đóng các cửa sổ ứng dụng khác rồi khởi chạy lại.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
+    "held": {
+      "unsupported": "Không thể chuyển đội ngũ này sang Host vì một số dữ liệu của nó chưa được hỗ trợ. Các tệp của đội ngũ vẫn giữ nguyên.",
+      "invalid": "Không thể chuyển đội ngũ này sang Host vì một số tệp của nó bị hỏng hoặc không đầy đủ. Các tệp của đội ngũ vẫn giữ nguyên.",
+      "sourceChanged": "Các tệp của đội ngũ đã thay đổi trong khi đang chuyển sang Host. Hãy mở lại Khởi chạy để thử lại.",
+      "ownerActive": "Host vẫn đang hoàn tất một thao tác khác cho đội ngũ này. Hãy đợi một chút rồi mở lại Khởi chạy.",
+      "commandUnknown": "Host không tìm thấy lần chuyển trước đó của đội ngũ này. Hãy mở lại Khởi chạy để kiểm tra trạng thái.",
+      "sourceUnreadable": "Không thể đọc các tệp của đội ngũ. Hãy đảm bảo có thể truy cập chúng rồi mở lại Khởi chạy.",
+      "paused": "Việc chuyển đội ngũ này sang Host đang tạm dừng. Hãy mở lại Khởi chạy để kiểm tra trạng thái.",
+      "unknown": "Đã xảy ra sự cố khi chuyển đội ngũ này sang Host. Các tệp của đội ngũ vẫn giữ nguyên. Hãy mở lại Khởi chạy để thử lại."
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

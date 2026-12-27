@@ -5,6 +5,16 @@ import { runProviderPrepareDiagnostics } from './providerPrepareDiagnostics';
 
 import type { TeamProvisioningPrepareResult } from '@shared/types';
 
+function runOneModelPrepareDiagnostics(modelId: string, prepared: TeamProvisioningPrepareResult) {
+  const prepareProvisioning = vi.fn(async () => prepared);
+  return runProviderPrepareDiagnostics({
+    cwd: '/workspace/test-project',
+    providerId: 'opencode',
+    selectedModelIds: [modelId],
+    prepareProvisioning,
+  }).then((result) => ({ result, prepareProvisioning }));
+}
+
 describe('runProviderPrepareDiagnostics', () => {
   it.each(['compatible', 'deferred'] as const)(
     'requires OpenCode %s status to pass deep verification',
@@ -208,6 +218,103 @@ describe('runProviderPrepareDiagnostics', () => {
     expect(result.modelResultsById[modelId]).toMatchObject({
       status: 'failed',
       experimentalOverrideAvailable: true,
+    });
+  });
+
+  describe('captured Launch proof', () => {
+    const modelId = 'TEST-provider/remote-model';
+    const capturedTeamReadiness = {
+      handleId: 'TEST-handle',
+      preparationId: 'TEST-preparation',
+      launchId: 'TEST-launch',
+      rosterRevision: 'TEST-roster',
+      selectionSignature: 'TEST-signature',
+      expiresAt: Date.now() + 60_000,
+    };
+    const run = (prepared: TeamProvisioningPrepareResult) =>
+      runOneModelPrepareDiagnostics(modelId, prepared);
+
+    it('never turns a proof on a result that is not ready into a verified model', async () => {
+      const { result } = await run({
+        ready: false,
+        message: 'The requested model is not available.',
+        capturedTeamReadiness,
+      });
+      expect(result.modelResultsById[modelId]?.status).toBe('failed');
+      expect(result.status).toBe('failed');
+      expect(result.capturedTeamReadiness).toBeUndefined();
+    });
+
+    it('keeps a model warning visible next to a proof', async () => {
+      const { result, prepareProvisioning } = await run({
+        ready: true,
+        message: '',
+        details: [`Selected model ${modelId} could not be verified. TEST warning.`],
+        capturedTeamReadiness,
+      });
+      expect(prepareProvisioning).toHaveBeenCalledTimes(1);
+      expect(result.modelResultsById[modelId]).toMatchObject({
+        status: 'notes',
+        line: expect.stringContaining('check failed'),
+      });
+      expect(result.warnings).toEqual([result.modelResultsById[modelId]?.line]);
+      expect(result.capturedTeamReadiness).toBeUndefined();
+    });
+  });
+
+  describe('Host Create proof', () => {
+    const modelId = 'TEST-provider/local-model';
+    const createdTeamReadiness = {
+      preparationId: 'TEST-preparation',
+      selectionSignature: 'TEST-signature',
+      draftDigest: 'a'.repeat(64),
+      expiresAt: Date.now() + 60_000,
+    };
+    const run = (prepared: TeamProvisioningPrepareResult) =>
+      runOneModelPrepareDiagnostics(modelId, prepared);
+
+    it('ends with the one completed Host check instead of a second deep check', async () => {
+      const { result, prepareProvisioning } = await run({
+        ready: true,
+        message: 'All selected providers are ready.',
+        createdTeamReadiness,
+      });
+      expect(prepareProvisioning).toHaveBeenCalledTimes(1);
+      expect(result.modelResultsById[modelId]?.status).toBe('ready');
+      expect(result.status).toBe('ready');
+      expect(result.createdTeamReadiness).toEqual(createdTeamReadiness);
+    });
+
+    it.each(['anthropic', 'codex'] as const)(
+      'ends a %s row of a mixed form with the one Host check instead of a second deep check',
+      async (providerId) => {
+        const prepareProvisioning = vi.fn(async () => ({
+          ready: true,
+          message: 'All selected providers are ready.',
+          createdTeamReadiness,
+        }));
+        const result = await runProviderPrepareDiagnostics({
+          cwd: '/workspace/test-project',
+          providerId,
+          selectedModelIds: ['TEST-model'],
+          prepareProvisioning,
+        });
+        expect(prepareProvisioning).toHaveBeenCalledTimes(1);
+        expect(result.status).toBe('ready');
+        expect(result.createdTeamReadiness).toEqual(createdTeamReadiness);
+      }
+    );
+
+    it('keeps a model warning visible next to a Create proof and drops the proof', async () => {
+      const { result, prepareProvisioning } = await run({
+        ready: true,
+        message: '',
+        details: [`Selected model ${modelId} could not be verified. TEST warning.`],
+        createdTeamReadiness,
+      });
+      expect(prepareProvisioning).toHaveBeenCalledTimes(1);
+      expect(result.modelResultsById[modelId]?.status).toBe('notes');
+      expect(result.createdTeamReadiness).toBeUndefined();
     });
   });
 });

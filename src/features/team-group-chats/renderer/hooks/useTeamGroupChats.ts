@@ -1,85 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { api } from '@renderer/api';
 
 import { DEFAULT_TEAM_GROUP_CHAT_ID } from '../../contracts';
 
+import {
+  getTeamGroupCatalog,
+  refreshTeamGroupCatalog,
+  subscribeTeamGroupCatalog,
+  teamGroupCatalogKey,
+  upsertTeamGroupCatalog,
+} from './teamGroupCatalogStore';
+
 import type { GroupChatCreateRequest, TeamGroupChatDTO } from '../../contracts';
 
 export function useTeamGroupChats(teamName: string, contextId: string, rosterKey: string) {
-  const [catalog, setCatalog] = useState<{
-    identity: string;
-    groups: TeamGroupChatDTO[];
-    loaded: boolean;
-  }>({ identity: '', groups: [], loaded: false });
-  const [error, setError] = useState<string | null>(null);
-  const identity = JSON.stringify([contextId, teamName]);
-  const currentIdentity = useRef(identity);
-  currentIdentity.current = identity;
-  const pending = useRef(new Map<string, { promise: Promise<void>; refreshAgain: boolean }>());
+  const key = teamGroupCatalogKey(contextId, teamName);
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeTeamGroupCatalog(key, teamName, listener),
+    [key, teamName]
+  );
+  const catalog = useSyncExternalStore(subscribe, () => getTeamGroupCatalog(key));
   const refresh = useCallback(
-    (refreshAfterPending = false): Promise<void> => {
-      const existing = pending.current.get(identity);
-      if (existing) {
-        if (refreshAfterPending) existing.refreshAgain = true;
-        return existing.promise;
-      }
-      const entry = { promise: Promise.resolve(), refreshAgain: false };
-      entry.promise = (async () => {
-        do {
-          entry.refreshAgain = false;
-          try {
-            const result = await api.teamGroupChats.list({ teamName });
-            if (currentIdentity.current === identity) {
-              setCatalog({ identity, groups: result, loaded: true });
-              setError(null);
-            }
-          } catch (cause) {
-            if (currentIdentity.current === identity)
-              setError(cause instanceof Error ? cause.message : String(cause));
-          }
-        } while (entry.refreshAgain && currentIdentity.current === identity);
-      })().finally(() => {
-        if (pending.current.get(identity) === entry) pending.current.delete(identity);
-      });
-      pending.current.set(identity, entry);
-      return entry.promise;
-    },
-    [identity, teamName]
+    (refreshAfterPending = false): Promise<void> =>
+      refreshTeamGroupCatalog(key, refreshAfterPending),
+    [key]
   );
+  // The shared catalog loads when first subscribed; a roster change reads it again.
+  const roster = useRef<{ key: string; rosterKey: string } | null>(null);
   useEffect(() => {
-    setCatalog({ identity, groups: [], loaded: false });
-    setError(null);
-  }, [identity]);
-  useEffect(() => {
-    void refresh(true);
-  }, [refresh, rosterKey]);
-  useEffect(
-    () =>
-      api.teams.onTeamChange?.((_event, change) => {
-        if (change.teamName === teamName && (change.type === 'config' || change.type === 'inbox'))
-          void refresh(true);
-      }),
-    [refresh, teamName]
-  );
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh();
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
+    const previous = roster.current;
+    roster.current = { key, rosterKey };
+    if (previous?.key === key && previous.rosterKey !== rosterKey) void refresh(true);
+  }, [key, rosterKey, refresh]);
   const upsert = useCallback(
-    (group: TeamGroupChatDTO) => {
-      if (currentIdentity.current !== identity) return;
-      setCatalog((previous) => ({
-        identity,
-        loaded: true,
-        groups: previous.groups.some((item) => item.id === group.id)
-          ? previous.groups.map((item) => (item.id === group.id ? group : item))
-          : [...previous.groups, group],
-      }));
-    },
-    [identity]
+    (group: TeamGroupChatDTO) => upsertTeamGroupCatalog(key, group),
+    [key]
   );
   const create = useCallback(
     async (request: GroupChatCreateRequest) => {
@@ -96,13 +52,13 @@ export function useTeamGroupChats(teamName: string, contextId: string, rosterKey
     },
     [teamName, upsert]
   );
-  const groups = catalog.identity === identity ? catalog.groups : [];
+  const groups = catalog.groups;
   return {
     allGroups: groups,
-    loading: catalog.identity !== identity || !catalog.loaded,
+    loading: !catalog.loaded,
     groups: groups.filter((group) => group.id !== DEFAULT_TEAM_GROUP_CHAT_ID),
     defaultGroup: groups.find((group) => group.id === DEFAULT_TEAM_GROUP_CHAT_ID),
-    error: catalog.identity === identity ? error : null,
+    error: catalog.error,
     refresh,
     create,
     setArchived,

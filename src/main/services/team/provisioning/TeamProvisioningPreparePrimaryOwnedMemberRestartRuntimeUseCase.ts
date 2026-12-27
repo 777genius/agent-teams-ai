@@ -124,14 +124,25 @@ function readRestartProcessCommandByPid(pid: number): string | null {
     ).trim();
   } catch (error) {
     // Never copy native stdout/stderr or the command itself into the error.
-    throw new Error(processProbeDiagnostic(
-      'windows_restart_pid_command', startedAt, timeoutMs, 'probe failed', error
-    ));
+    throw new Error(
+      processProbeDiagnostic(
+        'windows_restart_pid_command',
+        startedAt,
+        timeoutMs,
+        'probe failed',
+        error
+      )
+    );
   }
   if (!command) {
-    throw new Error(processProbeDiagnostic(
-      'windows_restart_pid_command', startedAt, timeoutMs, 'empty native command'
-    ));
+    throw new Error(
+      processProbeDiagnostic(
+        'windows_restart_pid_command',
+        startedAt,
+        timeoutMs,
+        'empty native command'
+      )
+    );
   }
   return command;
 }

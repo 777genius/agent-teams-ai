@@ -11,6 +11,7 @@ const mockResolveInteractiveShellEnvBestEffort =
   vi.fn<(options?: unknown) => Promise<NodeJS.ProcessEnv>>();
 const mockGetConfiguredCliFlavor = vi.fn<() => 'claude' | 'agent_teams_orchestrator'>();
 const mockGetDoctorInvokedCandidates = vi.fn<(commandName: string) => Promise<string[]>>();
+const mockResolveBuiltinClaudeBinary = vi.fn();
 
 const accessMock = vi.fn<(filePath: PathLike, mode?: number) => Promise<void>>();
 const statMock = vi.fn<(filePath: PathLike) => Promise<{ isFile: () => boolean }>>();
@@ -35,6 +36,9 @@ vi.mock('@main/services/team/cliFlavor', () => ({
 
 vi.mock('@main/services/team/ClaudeDoctorProbe', () => ({
   getDoctorInvokedCandidates: (commandName: string) => mockGetDoctorInvokedCandidates(commandName),
+}));
+vi.mock('@main/services/infrastructure/builtinClaudeBinary', () => ({
+  resolveBuiltinClaudeBinary: () => mockResolveBuiltinClaudeBinary(),
 }));
 
 vi.mock('fs', () => ({
@@ -61,6 +65,7 @@ describe('ClaudeBinaryResolver', () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+    mockResolveBuiltinClaudeBinary.mockResolvedValue(null);
     mockBuildMergedCliPath.mockReturnValue(['/usr/local/bin', '/usr/bin'].join(path.delimiter));
     mockGetShellPreferredHome.mockReturnValue('/Users/tester');
     mockGetClaudeBasePath.mockReturnValue('/Users/tester/.claude');
@@ -95,6 +100,31 @@ describe('ClaudeBinaryResolver', () => {
       writable: true,
     });
     vi.unstubAllEnvs();
+  });
+
+  it('uses the SDK executable for native Claude when no user CLI exists', async () => {
+    accessMock.mockRejectedValue(new Error('ENOENT'));
+    mockResolveBuiltinClaudeBinary.mockResolvedValue({
+      path: '/app/sdk/claude',
+      sdkVersion: '0.3.305',
+    });
+    const { ClaudeBinaryResolver } = await import('@main/services/team/ClaudeBinaryResolver');
+    await expect(ClaudeBinaryResolver.resolveNative()).resolves.toBe('/app/sdk/claude');
+    expect(mockResolveBuiltinClaudeBinary).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the user native CLI ahead of the SDK executable', async () => {
+    const userCli = path.join('/usr/local/bin', 'claude');
+    accessMock.mockImplementation((file) =>
+      file === userCli ? Promise.resolve() : Promise.reject(new Error('ENOENT'))
+    );
+    mockResolveBuiltinClaudeBinary.mockResolvedValue({
+      path: '/app/sdk/claude',
+      sdkVersion: '0.3.305',
+    });
+    const { ClaudeBinaryResolver } = await import('@main/services/team/ClaudeBinaryResolver');
+    await expect(ClaudeBinaryResolver.resolveNative()).resolves.toBe(userCli);
+    expect(mockResolveBuiltinClaudeBinary).not.toHaveBeenCalled();
   });
 
   it('ignores legacy CLAUDE_CLI_PATH when the bundled orchestrator is available', async () => {

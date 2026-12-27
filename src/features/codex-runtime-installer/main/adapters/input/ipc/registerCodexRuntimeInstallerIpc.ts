@@ -6,7 +6,10 @@ import {
 import { getErrorMessage } from '@shared/utils/errorHandling';
 import { createLogger } from '@shared/utils/logger';
 
-import type { CodexRuntimeInstallerFeatureFacade } from '../../../composition/createCodexRuntimeInstallerFeature';
+import type {
+  CodexRuntimeInstallerFeatureFacade,
+  CodexRuntimeInstallRequest,
+} from '../../../composition/createCodexRuntimeInstallerFeature';
 import type { CodexRuntimeStatus } from '@features/codex-runtime-installer/contracts';
 import type { IpcResult } from '@shared/types';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
@@ -15,23 +18,33 @@ const logger = createLogger('Feature:codex-runtime-installer:ipc');
 
 export function registerCodexRuntimeInstallerIpc(
   ipcMain: IpcMain,
-  feature: CodexRuntimeInstallerFeatureFacade
+  feature: CodexRuntimeInstallerFeatureFacade,
+  capture?: (
+    event: IpcMainInvokeEvent
+  ) => CodexRuntimeInstallRequest | undefined | Promise<CodexRuntimeInstallRequest | undefined>
 ): void {
   ipcMain.handle(
     CODEX_RUNTIME_GET_STATUS,
     (_event: IpcMainInvokeEvent): Promise<IpcResult<CodexRuntimeStatus>> =>
-      withIpcResult(() => feature.getStatus())
+      withIpcResult(async () => {
+        const captured = await capture?.(_event);
+        return captured ? feature.getStatus(captured) : feature.getStatus();
+      })
   );
   ipcMain.handle(
     CODEX_RUNTIME_INSTALL,
     (_event: IpcMainInvokeEvent): Promise<IpcResult<CodexRuntimeStatus>> =>
-      withIpcResult(() => feature.install())
+      withIpcResult(async () => {
+        const captured = await capture?.(_event);
+        return captured ? feature.install(captured) : feature.install();
+      })
   );
   ipcMain.handle(
     CODEX_RUNTIME_INVALIDATE_STATUS,
-    (_event: IpcMainInvokeEvent): IpcResult<void> =>
-      withSyncIpcResult(() => {
-        feature.invalidateStatus();
+    (_event: IpcMainInvokeEvent): Promise<IpcResult<void>> =>
+      withIpcResult(async () => {
+        const captured = await capture?.(_event);
+        await feature.invalidateStatus(captured);
         return undefined;
       })
   );
@@ -48,15 +61,6 @@ export function removeCodexRuntimeInstallerIpc(ipcMain: IpcMain): void {
 async function withIpcResult<T>(work: () => Promise<T>): Promise<IpcResult<T>> {
   try {
     return { success: true, data: await work() };
-  } catch (error) {
-    const message = getErrorMessage(error);
-    return { success: false, error: message };
-  }
-}
-
-function withSyncIpcResult<T>(work: () => T): IpcResult<T> {
-  try {
-    return { success: true, data: work() };
   } catch (error) {
     const message = getErrorMessage(error);
     return { success: false, error: message };

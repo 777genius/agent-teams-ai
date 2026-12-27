@@ -31,7 +31,7 @@ vi.mock('@renderer/api', () => ({
   },
 }));
 
-vi.mock('@renderer/components/team/members/MembersEditorSection', () => ({
+vi.mock('@renderer/components/team/members/MembersEditorSection', async () => ({
   MembersEditorSection: vi.fn(
     ({
       members,
@@ -172,7 +172,7 @@ vi.mock('@renderer/components/team/members/MembersEditorSection', () => ({
             onClick: () =>
               onChange(
                 members.map((member, index) =>
-                  index === 0 ? { ...member, roleSelection: 'developer' } : member
+                  index === 0 ? { ...member, roleSelection: 'Developer' } : member
                 )
               ),
           },
@@ -210,31 +210,11 @@ vi.mock('@renderer/components/team/members/MembersEditorSection', () => ({
           : null
       )
   ),
-  buildMembersFromDrafts: vi.fn((members) =>
-    (
-      members as Array<{
-        name: string;
-        roleSelection?: string;
-        customRole?: string;
-        providerId?: string;
-        model?: string;
-        effort?: string;
-        mcpPolicy?: { mode: 'appOnly' };
-      }>
-    ).map((member) => ({
-      name: member.name,
-      role:
-        member.roleSelection === 'developer'
-          ? 'Developer'
-          : member.roleSelection === 'reviewer'
-            ? 'Reviewer'
-            : member.customRole || undefined,
-      providerId: member.providerId,
-      model: member.model,
-      effort: member.effort,
-      mcpPolicy: member.mcpPolicy,
-    }))
-  ),
+  buildMembersFromDrafts: (
+    await vi.importActual<typeof import('@renderer/components/team/members/membersEditorUtils')>(
+      '@renderer/components/team/members/membersEditorUtils'
+    )
+  ).buildMembersFromDrafts,
   createMemberDraftsFromInputs: vi.fn((members) =>
     (
       members as Array<{

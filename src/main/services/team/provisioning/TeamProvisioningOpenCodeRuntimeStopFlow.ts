@@ -121,7 +121,10 @@ export async function stopSingleMixedSecondaryRuntimeLane(
   reason: TeamRuntimeStopInput['reason'],
   ports: SingleMixedSecondaryRuntimeLaneStopPorts
 ): Promise<void> {
+  delete lane.retiredSnapshot;
   const targetRunId = lane.runId;
+  const targetLaneId = lane.laneId;
+  const targetTeamName = run.teamName;
   const targetCwd = lane.member.cwd?.trim() || run.request.cwd;
   if (!targetRunId) {
     return;
@@ -219,6 +222,20 @@ export async function stopSingleMixedSecondaryRuntimeLane(
     lane.warnings = [];
     lane.diagnostics = [];
     clearedOwnedLane = true;
+    if (
+      reason === 'relaunch' &&
+      rootRunId &&
+      !storageOnly &&
+      lane.laneId === targetLaneId &&
+      run.teamName === targetTeamName
+    ) {
+      lane.retiredSnapshot = {
+        rootRunId,
+        teamName: targetTeamName,
+        laneId: targetLaneId,
+        runId: targetRunId,
+      };
+    }
     keepStopFence = false;
   } catch (error) {
     if (keepStopFence && operation) {

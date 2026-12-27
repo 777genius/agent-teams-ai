@@ -83,6 +83,7 @@
         "action": "Kuyruktaki mesajları sil",
         "alreadyDelivered": "Hiçbir şey silinmedi: bu mesajlar \"{{member}}\" üyesine zaten teslim edilmişti.",
         "cancelLabel": "İptal",
+        "changed": "Mesajlar silinemeden kuyruk değişti. Bunu kapatıp kuyruğu kontrol edin ve tekrar deneyin.",
         "confirmLabel": "Sil",
         "count": "kuyrukta {{count}}",
         "count_few": "kuyrukta {{count}}",
@@ -99,6 +100,7 @@
         "okLabel": "Tamam",
         "remaining": "{{discarded}} silindi. Kuyrukta kalan: {{remaining}}.",
         "resultTitle": "Kuyruktaki mesajlar",
+        "taskNote": "Kuyrukta bekleyen görev atama bildirimleri de silinir; görevlerin kendisi panoda kalır.",
         "title": "Kuyruktaki mesajları sil",
         "tooltip": "Bu üyenin kuyruktaki mesajlarını sil"
       }
@@ -124,7 +126,8 @@
       "finishSetup": "Ekip kurulumunu tamamla",
       "creating": "Oluşturuluyor...",
       "openExisting": "Mevcut Ekibi Aç",
-      "skipPreflightAndCreate": "Ön kontrolü atla ve oluştur"
+      "skipPreflightAndCreate": "Ön kontrolü atla ve oluştur",
+      "queued": "Kurulum kontrol ediliyor, ardından oluşturulacak..."
     },
     "conflict": {
       "description": "Aynı dizinde iki ekip çalıştırmak risklidir - aynı dosyaları düzenlerken çakışabilirler. Yalıtım için farklı bir dizin veya bir git worktree kullanmayı düşünün.",
@@ -139,7 +142,8 @@
       "nameExists": "Ekip adı zaten mevcut",
       "nameLaunching": "Bu ada sahip bir ekip şu anda başlatılıyor",
       "createConfigFailed": "Ekip yapılandırması oluşturulamadı",
-      "loadProjectsFailed": "Projeler yüklenemedi"
+      "loadProjectsFailed": "Projeler yüklenemedi",
+      "contextChanged": "Ekip oluşturulurken çalışma alanını değiştirdiniz. Tekrar denemeden önce geri dönün ve ekip listesini kontrol edin."
     },
     "fields": {
       "color": "Renk (isteğe bağlı)",
@@ -187,6 +191,8 @@
     "prepare": {
       "unsupportedPreload": "Geçerli preload sürümü team:prepareProvisioning öğesini desteklemiyor. Geliştirme uygulamasını yeniden başlatın.",
       "selectWorkingDirectory": "Başlatma ortamını doğrulamak için bir çalışma dizini seçin.",
+      "capturedVerificationIncomplete": "Captured Host model verification did not complete successfully. Refresh the unchanged form.",
+      "capturedVerificationTimedOut": "Captured Host model verification timed out. Refresh status before retrying.",
       "someProvidersNeedAttention": "Seçili bazı sağlayıcıların ilgilenilmesi gerekiyor.",
       "readyWithNotes": "Seçili tüm sağlayıcılar hazır, notlarla birlikte.",
       "ready": "Seçili tüm sağlayıcılar hazır.",
@@ -234,17 +240,24 @@
     "defaultWorkflows": {
       "reviewer": "Projede tamamlanan her gorevi incele. Kod degisikliklerini oku, dogruluk, stil ve olasi sorunlari kontrol et. Gorevi onayla veya net geri bildirimle degisiklik iste."
     },
-    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat."
+    "memberModelLockReason": "Bu ekip uyesi lead modeliyle senkronize. Ozel saglayici, model veya effort ayarlamak icin senkronizasyonu kapat.",
+    "partial": {
+      "title": "Ekip kaydedildi",
+      "message": "Ekip kaydedildi ancak başlatıldığı doğrulanamadı. Durumunu kontrol etmek için ekibi açın ve gerekirse başlatın.",
+      "open": "Ekibi aç"
+    }
   },
   "editTeam": {
     "actions": {
       "cancel": "İptal",
-      "save": "Kaydet"
+      "save": "Kaydet",
+      "savingProgress": "Kaydediliyor {{current}}/{{total}}..."
     },
     "addMemberLockReason": "Ekip canlıyken yeni takım arkadaşları eklemek için özel Üye ekle iletişim kutusunu kullanın.",
     "description": "Ekip adını, açıklamasını ve rengini değiştir",
     "errors": {
       "changesSavedRefreshFailed": "Ekip değişiklikleri kaydedildi, ancak en son görünüm yenilenemedi: {{message}}",
+      "liveRelaunchRequired": "{{names}} değişikliği için tüm ekibin yeniden başlatılması gerekir. Ekibi durdurup tekrar kaydedin.",
       "liveRenameBlocked": "Mevcut takım arkadaşları ekip canlıyken yeniden adlandırılamaz. yeniden adlandırılan: {{names}}",
       "memberNameEmpty": "Üye adı boş olamaz",
       "memberNameInvalid": "Üye adı alfasayısal ile başlamalı, yalnızca [a-zA-Z0-9._-] kullanmalı, en fazla 128 karakter olmalıdır",
@@ -264,12 +277,38 @@
       "unsupportedMixedPrimaryMutation": "Karışık OpenCode ekiplerinde birincil sahipli takım arkadaşlarında canlı düzenlemeler henüz desteklenmiyor. Ekibi durdurun, kadroyu düzenleyin, ardından yeniden başlatın. Etkilenenler: {{names}}",
       "refusedProjectCopy": "Bu, bir ekibin proje kopyasıdır. Ayarlarını ekibin kendisinde değiştirin.",
       "refusedProjectUnreconciled": "Bu ekibin bir projesi hâlâ hazırlanıyor veya son başlatması yarıda kesildi. Ekibi o projede yeniden başlatın, ardından düzenleyin.",
-      "refusedTeamUnreadable": "Bu ekibin kayıtlı ayarları okunamıyor, bu yüzden hiçbir şey değiştirilmedi."
+      "refusedTeamUnreadable": "Bu ekibin kayıtlı ayarları okunamıyor, bu yüzden hiçbir şey değiştirilmedi.",
+      "savedSettingsUnavailable": "Bu ekibin kayıtlı ayarları yüklenemedi. Bu pencereyi kapatıp yeniden açın."
     },
     "fields": {
       "colorOptional": "Renk (isteğe bağlı)",
       "description": "Açıklama",
       "name": "Ad"
+    },
+    "leadRestartWarning": "Kaydetmek, yeni modeli veya effort ayarını uygulamak için lideri yeniden başlatır. Üyelerin işlemleri çalışmaya devam eder. Lider hazır olmadan uygulama kapanırsa önceki ayarlar kalır.",
+    "leadTeamRelaunchWarning": "Kaydetmek, liderin yeni modelini veya effort ayarını uygulamak için tüm ekibi durdurup yeniden başlatır. Her ajan yeni bir konuşma başlatır. Panodaki görevler ve mesajlar korunur.",
+    "memberTeamRelaunchWarning": "Kaydetmek, bu üyenin yeni ayarlarını uygulamak için tüm ekibi durdurup yeniden başlatır. Her ajan yeni bir konuşma başlatır. Panodaki görevler ve mesajlar korunur.",
+    "hostErrors": {
+      "budgetBlocked": "The usage budget blocked this change. Check the usage limits and try again.",
+      "busy": "The team is busy with another operation. Wait for it to finish and try again.",
+      "conflict": "The team changed while you were editing. Reopen this dialog to see the latest state, then try again.",
+      "contextChanged": "The team or project changed while saving. Reopen this dialog and check the team before trying again.",
+      "forbidden": "You don't have permission to change this team.",
+      "generic": "The team could not apply this change. Try again, or stop the team first.",
+      "hold": "The team can't apply this change right now. Wait a moment and try again, or stop the team first.",
+      "invalid": "These changes are not valid for this team. Check the teammates and try again.",
+      "invalidResult": "The team service sent an unexpected response.",
+      "leadBusy": "Lider şu anda çalışıyor. Boşta olduğunda tekrar deneyin.",
+      "leadRestartRolledBack": "Lider yeni ayarlarla başlamadı, bu yüzden önceki ayarlar korundu. Lider durmuşsa yeniden başlatın.",
+      "notApplied": "Nothing was changed.",
+      "outcomeUnknown": "The result is unknown, so check the team before trying again.",
+      "refused": "The team refused this change.",
+      "saveUnresolved": "The previous save has not finished. Retry it with the same settings before making another change.",
+      "savedConfigChanged": "The saved team configuration changed. Reopen this dialog before editing.",
+      "shuttingDown": "The app is shutting down.",
+      "stopRequired": "Takım çalışırken bu değişiklik uygulanamaz. Takımı durdurun, değişikliği yapın ve yeniden başlatın.",
+      "unavailable": "The team service is not available right now. Try again in a moment.",
+      "unsupported": "This change is not supported for this team yet."
     },
     "memberRestartWarning": "Kaydetme; rol, iş akışı, worktree yalıtımı, sağlayıcı, model, çaba veya MCP erişim değişikliklerini uygulamak için bu takım arkadaşını yeniden başlatacak.",
     "displayedRuntimeHint": "Üye kartında: {{runtime}}. Kayıtlı ayarlar farklı.",
@@ -358,7 +397,11 @@
     },
     "addMembers": {
       "title": "Üye Ekle",
-      "description": "{{teamName}} ekibine yeni üyeler ekle"
+      "description": "{{teamName}} ekibine yeni üyeler ekle",
+      "errorEmpty": "En az bir üye ekleyin",
+      "submitOne": "Üye ekle",
+      "submitMany": "{{count}} üye ekle",
+      "progress": "Ekleniyor {{current}}/{{count}}..."
     },
     "placeholders": {
       "name": "uye-adi",
@@ -386,7 +429,8 @@
       "renamedHint": "Renaming a teammate removes the gateway binding. After saving, bind again manually with a new key — the previous key keeps its historical owner.",
       "title": "Gateway provider",
       "unbindButton": "Unbind",
-      "unavailable": "The gateway is unavailable right now."
+      "unavailable": "The gateway is unavailable right now.",
+      "staleSnapshot": "Ekip verileri yüklenirken değişti. Tekrar deneyin."
     }
   },
   "detail": {
@@ -433,6 +477,12 @@
     "stopUnknown": {
       "title": "Durdurma doğrulanamadı",
       "message": "Çalışma zamanından yanıt alınamadı. Yeniden denemeden önce ekip durumunu yenileyin."
+    },
+    "hostUnavailable": {
+      "title": "Arka plandaki ekip hizmeti durdu",
+      "message": "Geri getirmek için “Yeniden başlat”a basın. Ekipler kendiliğinden devam etmez: yeniden başlatmadan sonra onları tekrar başlatın. Daha önce başlatılan ajanlar işlerini hâlâ bitiriyor olabilir.",
+      "restart": "Yeniden başlat",
+      "restartFailed": "Arka plan hizmeti yeniden başlatılamadı. Tekrar deneyin veya uygulamayı yeniden başlatın."
     },
     "invalidTab": "Geçersiz ekip sekmesi",
     "kanbanSafeData": "Kanban tam olarak yüklenemedi. Güvenli veri gösteriliyor.",
@@ -737,7 +787,8 @@
         "medium": "Orta güven",
         "low": "Düşük güven",
         "bestEffort": "En iyi çaba"
-      }
+      },
+      "changesMayBeIncomplete": "Değişiklikler eksik olabilir"
     },
     "shortcuts": {
       "title": "Klavye Kısayolları",
@@ -903,6 +954,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "{{provider}} sağlayıcısını incelemek Agent Teams AI finansmanını kaldırmaz. Sağlayıcı değişikliğini onaylayın.",
+    "getTokOrdinaryActivate": "{{provider}} kullan",
     "codexCatalogFallbackMessage": "Yedek model listesi gösteriliyor. Hesabınıza özel ve yeni yayınlanan modeller eksik olabilir.",
     "codexCatalogFallbackTitle": "Canlı Codex modelleri kullanılamıyor",
     "badges": {
@@ -1004,6 +1057,7 @@
     "placeholders": {
       "customModelId": "openai/gpt-oss-20b"
     },
+    "refreshNeeded": "Refresh needed",
     "routeGroups": {
       "openCodeConfig": "OpenCode yapılandırması",
       "builtinFree": "Ücretsiz yerleşik",
@@ -1031,7 +1085,11 @@
     "multimodelOff": "Çoklu model kapalı",
     "unavailableInRuntime": "Geçerli çalışma zamanında kullanılamıyor",
     "defaultWithResolved": "Varsayılan - {{model}}",
-    "explicitChoice": "Açık seçim - {{model}}"
+    "explicitChoice": "Açık seçim - {{model}}",
+    "getTokFundingCheckRequired": "Model seçmeden önce katılımcının finansmanı kontrol edilmelidir. Yenileyip tekrar deneyin.",
+    "getTokFundingChangeBlocked": "Bu katılımcıyı değiştirmeden önce Agent Teams AI aboneliğinin finansmanı kontrol edilmelidir. Yenileyip tekrar deneyin.",
+    "getTokNameRequired": "Model seçmeden önce ekibe ve katılımcıya ad verin.",
+    "getTokRecoveryNeeded": "Agent Teams AI aboneliğinin model kurulumunun kurtarılması gerekiyor. Önce katılımcı finansmanını yenileyin."
   },
   "taskDetail": {
     "actions": {
@@ -1455,7 +1513,9 @@
       "relaunching": "Yeniden başlatılıyor...",
       "saveChanges": "Değişiklikleri Kaydet",
       "saving": "Kaydediliyor...",
-      "skipPreflightAndLaunch": "Ön kontrolü atla ve başlat"
+      "skipPreflightAndLaunch": "Ön kontrolü atla ve başlat",
+      "queuedLaunch": "Kurulum kontrol ediliyor, ardından başlatılacak...",
+      "queuedRelaunch": "Kurulum kontrol ediliyor, ardından yeniden başlatılacak..."
     },
     "workspaceTrust": {
       "description": "Ekip başladığında proje komutları ve MCP sunucuları çalışabilir."
@@ -1515,6 +1575,7 @@
       "labelPlaceholder": "ör. Günlük kod incelemesi, Gece testleri...",
       "maxBudgetUsd": "Maks. bütçe (USD)",
       "maxTurns": "Maks. tur",
+      "executionLimitsNote": "Bu sınırlar yalnızca bağımsız tek seferlik çalıştırmalar için geçerlidir. Zaten çalışan bir ekibe atanan görevler için geçerli değildir.",
       "noLimit": "Limit yok",
       "noMatches": "Aramanızla eşleşen ekip yok.",
       "noTeams": "Kullanılabilir ekip yok. Önce bir ekip oluşturun.",
@@ -1548,20 +1609,51 @@
       "loadProjectsFailed": "Projeler yüklenemedi",
       "saveScheduleFailed": "Zamanlama kaydedilemedi",
       "relaunchFailed": "Ekip yeniden başlatılamadı",
-      "launchFailed": "Ekip başlatılamadı"
+      "launchFailed": "Ekip başlatılamadı",
+      "launchUnconfirmed": "Ekip kaydedildi ancak başlatıldığı doğrulanamadı. Yeniden başlatmadan önce ekibi açın ve durumunu kontrol edin.",
+      "savedSettingsUnavailable": "Bu ekibin kayıtlı ayarları yüklenemedi. Bu pencereyi kapatın ve Başlat’ı yeniden açın.",
+      "stoppedTeamUnavailable": "Bu ekip yüklenemedi. Yeniden seçmeyi deneyin.",
+      "openTeam": "Ekibi aç"
     },
     "validation": {
       "openCodeLeadModelRequired": "OpenCode lideri seçili bir model gerektirir.",
       "openCodeTeammateRequired": "OpenCode lideri en az bir OpenCode takım arkadaşı gerektirir.",
       "selectWorkingDirectory": "Çalışma dizinini seçin (cwd)",
+      "workingDirectoryRequired": "Ekibi başlatmak için bir proje klasörü seçin.",
       "fixMemberNames": "Başlatmadan önce üye adlarını düzeltin",
-      "memberNamesUnique": "Başlatmadan önce üye adları benzersiz olmalıdır"
+      "memberNamesUnique": "Başlatmadan önce üye adları benzersiz olmalıdır",
+      "projectFolderMissing": "Seçilen proje klasörü artık yok.",
+      "projectFolderUnavailable": "Proje klasörü kullanılamıyor."
     },
     "optionalSettings": {
       "relaunchTitle": "Yeniden başlatma ayarları",
       "title": "İsteğe bağlı başlatma ayarları",
       "relaunchDescription": "Ekibi yeniden başlatmadan önce kadroyu ve lider çalışma zamanını gözden geçirin.",
       "description": "Başlatma akışını proje yoluna odaklı tutun ve yalnızca ekstra kontrol istediğinizde bunu genişletin."
+    },
+    "hostResume": {
+      "waiting": "Bir üye hâlâ duruyor. Şimdi başlatın, durur durmaz ekip devam edecek.",
+      "stuck": "Durdurma tamamlanmadı. Durdurmayı yeniden deneyin veya temiz bir sayfayla başlayın.",
+      "unavailable": "Ekibin önceki konuşması yok. Ekip baştan başlayacak.",
+      "edited": "Ayarları değiştirdiniz, bu yüzden ekip önceki konuşması olmadan baştan başlayacak.",
+      "membersFailed": "Bazı ekip üyeleri başlatılamadı. Ekip başlatma tanılamasını inceleyin.",
+      "stillStarting": "Ekip hâlâ başlatılıyor. Durumunu kontrol etmek için yeniden başlatın.",
+      "continuing": "Önceki konuşmaya devam edilecek.",
+      "startFresh": "Temiz bir sayfayla başla",
+      "queued": "Durmasını bekleyip devam edeceğiz",
+      "retryStop": "Durdurmayı yeniden dene",
+      "waitingEdited": "Bir üye hâlâ duruyor. Ayarları değiştirdiniz, bu yüzden durduktan sonra ekip önceki konuşma olmadan baştan başlayacak.",
+      "waitingFresh": "Bir üye hâlâ duruyor. Şimdi başlatın, durur durmaz ekip baştan başlayacak.",
+      "queuedFresh": "Durmasını bekleyip baştan başlayacağız",
+      "queueDropped": "Hiçbir şey başlatılmadı: başlatma, konuşmaya devam etmekten temiz bir başlangıca dönüştü. Yukarıdaki nota bakıp yeniden başlatın.",
+      "changed": "Başlatma durumu değiştiği için hiçbir şey başlatılmadı. Yukarıdaki nota bakın ve yeniden başlatın.",
+      "inProgress": "Başlatma zaten sürüyor. Bitmesini bekleyin veya iptal edin.",
+      "memberHold": "{{member}} başlatılamadı: ekip başka bir işlemle meşgul. Biraz bekleyip yeniden başlatın.",
+      "memberConflict": "{{member}} başlatılamadı: kayıtlı durumu bu sırada değişti. Yeniden başlatın.",
+      "memberRefused": "{{member}} başlatılamadı: ekip hizmeti geri yüklemeyi reddetti. Yeniden başlatın.",
+      "memberTimeout": "{{member}} başlatılamadı: ekip hizmeti zamanında yanıt vermedi. Ekibi kontrol etmek için yeniden başlatın.",
+      "interrupted": "Önceki başlatma yarıda kesildi ve ekip henüz serbest bırakılmadı. Hiçbir şey başlatılmadı. Ekibi durdurup yeniden başlatın.",
+      "refused": "Önceki konuşma geri yüklenemedi. Ekibi onsuz başlatmak için yeniden başlatın."
     }
   },
   "teamImport": {
@@ -1695,6 +1787,26 @@
       "title": "Ekip silinemedi",
       "fallbackMessage": "Beklenmeyen bir hata oluştu",
       "confirmLabel": "Tamam"
+    },
+    "aggregate": {
+      "title": "Her şey yüklenmedi",
+      "teamsDescription": "Bazı ekipler yüklenemedi, bu yüzden liste ve sayılar eksik olabilir. Tekrar denemek için Yenile’ye tıklayın.",
+      "tasksDescription": "Bazı görevler yüklenemedi, bu yüzden liste ve sayılar eksik olabilir. Tekrar denemek için Yenile’ye tıklayın.",
+      "staleDescription": "Yenilenemedi. Son yüklenen verileri görüyorsunuz, bunlar güncel olmayabilir. Tekrar denemek için Yenile’ye tıklayın.",
+      "unavailableTeams": "Bu ekipler yüklenmedi:",
+      "loadedCount": "{{count}} yüklendi",
+      "loadedTasks": "Yüklenen görevler",
+      "unknown": "Bilinmiyor",
+      "unknownTasks": "Görevler yüklenmedi",
+      "emptyTeams": "Bu görünüme uyan yüklenmiş ekip yok.",
+      "emptyTasks": "Bu görünüme uyan yüklenmiş görev yok.",
+      "openTeam": "{{name}} aç",
+      "refresh": "Yenile"
+    },
+    "copyFailed": {
+      "title": "Couldn't copy the team",
+      "message": "This team's settings couldn't be read, so it can't be copied automatically. Its files stay in the team folder.",
+      "close": "Close"
     }
   },
   "messageComposer": {
@@ -1962,7 +2074,11 @@
       "removedCount": "Kaldırıldı ({{count}})",
       "removedModelLockReason": "Kaldırılan üyeler yumuşak silme geçmişi için korunur. Ayarları düzenlemek için onları geri yükleyin.",
       "memberNamesUnique": "Üye adları benzersiz olmalıdır",
-      "worktreeDescription": "İşaretli: tüm takım arkadaşları için ayrı worktree'ler. Karma: yalnızca seçili takım arkadaşları için. İşaretli değil: paylaşılan proje çalışma alanı. Bu seçenek kapatıldığında mevcut worktree'ler diskte tutulur."
+      "worktreeDescription": "İşaretli: tüm takım arkadaşları için ayrı worktree'ler. Karma: yalnızca seçili takım arkadaşları için. İşaretli değil: paylaşılan proje çalışma alanı. Bu seçenek kapatıldığında mevcut worktree'ler diskte tutulur.",
+      "nameTaken": "Bu ad zaten mevcut bir üye tarafından kullanılıyor.",
+      "nameReserved": "\"{{name}}\" adı ayrılmıştır.",
+      "nameDuplicate": "Bu ad listede birden fazla kez geçiyor.",
+      "nameRemoved": "Üye kaldırılmış. Kaldırılan üyeler listesinden geri yükleyin."
     },
     "stats": {
       "computing": "İstatistikler hesaplanıyor...",
@@ -1981,7 +2097,11 @@
       "footer_one": "{{count}} oturum · {{computedAgo}} hesaplandı",
       "footer_few": "{{count}} oturum · {{computedAgo}} hesaplandı",
       "footer_many": "{{count}} oturum · {{computedAgo}} hesaplandı",
-      "footer_other": "{{count}} oturum · {{computedAgo}} hesaplandı"
+      "footer_other": "{{count}} oturum · {{computedAgo}} hesaplandı",
+      "tokensIn": "Giriş tokenları",
+      "tokensOut": "Çıkış tokenları",
+      "cost": "Maliyet",
+      "messages": "Mesajlar"
     },
     "logs": {
       "searching": "Günlükler aranıyor...",
@@ -2150,7 +2270,9 @@
     "status": {
       "active": "Etkin",
       "paused": "Duraklatıldı",
-      "disabled": "Devre dışı"
+      "disabled": "Devre dışı",
+      "hostUnsupported": "Host zamanlaması kullanılamıyor",
+      "saved": "Kaydedildi"
     },
     "runStatus": {
       "pending": "Beklemede",
@@ -2186,7 +2308,9 @@
     "removeFilter": "Filtreyi kaldır",
     "filterBySession": "Bu oturuma göre filtrele",
     "openSession": "Oturumu aç",
-    "title": "Oturumlar"
+    "title": "Oturumlar",
+    "previous": "Önceki",
+    "next": "Sonraki"
   },
   "provisioning": {
     "pid": "PID {{pid}}",
@@ -2354,6 +2478,17 @@
         "teammatesStillJoining_many": "{{count}} takım arkadaşı hâlâ katılıyor",
         "teammatesStillJoining_other": "{{count}} takım arkadaşı hâlâ katılıyor",
         "teammatesConfirmedRatio": "{{count}}/{{total}} takım arkadaşı onaylandı"
+      },
+      "progress": {
+        "starting": "Ajan süreçleri başlatılıyor...",
+        "awaitingReadiness": "Üyelerin hazır olması ve ekip bağlamını alması bekleniyor.",
+        "awaitingDecision": "Araç izni veya yanıtınız bekleniyor.",
+        "ready": "Ekip hazır.",
+        "failed": "Bazı ekip üyeleri başlatılamadı.",
+        "partialFailure": "Bazı üyeler başlatılamadı; diğerleri hâlâ başlatılıyor.",
+        "stopped": "Ekibin başlatılması durduruldu.",
+        "partialStop": "Bazı ekip üyeleri durduruldu.",
+        "unobservable": "Bazı ekip üyelerinin durumu belirlenemedi."
       },
       "ready": {
         "leadOnline": "Lider çevrimiçi",
@@ -2597,7 +2732,8 @@
     "openInBrowser": "Tarayıcıda aç",
     "open": "Aç",
     "pid": "PID{{pid}}",
-    "title": "CLI Süreçleri"
+    "title": "CLI Süreçleri",
+    "checkingStop": "Durdurma kontrol ediliyor..."
   },
   "taskActivity": {
     "loadingDetails": "Etkinlik ayrıntıları yükleniyor...",
@@ -2683,6 +2819,7 @@
     "actions": {
       "openDashboard": "Panoyu Aç",
       "openTeam": "Ekibi aç",
+      "openTeamFailed": "Couldn't open this team. Try again in a moment.",
       "cancel": "İptal"
     },
     "membersJson": {
@@ -3315,10 +3452,107 @@
     }
   },
   "projectContextView": {
+    "neverLaunched": "Bu ekip henüz hiçbir projede başlatılmadı. Orada başlatmak için bir proje seçin.",
+    "chooseProject": "Proje seç",
     "incomplete": "“{{project}}” projesinde ekip başlatılamadı. Yeniden başlatmayı deneyin.",
     "unknown": "“{{project}}” projesindeki önceki çalışmanın durduğu doğrulanmadı. Yeniden başlatmadan önce durumunu kontrol edin.",
     "retryLaunch": "Yeniden başlatmayı dene",
     "recoveryProject": "Bu ekibi düzenlemeden önce “{{project}}” projesindeki tamamlanmamış başlatmayı kontrol edin.",
-    "openProject": "Projeyi aç"
+    "openProject": "Projeyi aç",
+    "runningElsewhere": "Bu ekip “{{project}}” projesinde çalışıyor."
+  },
+  "queuedSubmit": {
+    "draftChanged": "Formu değiştirdiniz, bu yüzden beklemeyi durdurduk. Hazır olduğunuzda tekrar tıklayın.",
+    "timeout": "Kurulum kontrolü çok uzun sürdü, bu yüzden beklemeyi durdurduk. Tekrar denemek için yeniden tıklayın."
+  },
+  "hostActivity": {
+    "partial": "Geçmişin bir kısmı kullanılamıyor",
+    "changed": "Geçmiş değişti. En güncelini görmek için yenileyin.",
+    "unavailable": "Bu etkinlik artık kullanılamıyor."
+  },
+  "autonomousGoal": {
+    "title": "Bitene kadar devam et",
+    "toggle": "Hedef",
+    "toggleOn": "Hedef · Açık",
+    "description": "Bu istek tamamlanana, yanıtınız gerekene veya bir sınıra ulaşılana kadar üzerinde çalışmaya devam et.",
+    "limitsInvalid": "1–{{maxHours}} saat ve 1–{{maxAttempts}} otomatik deneme seçin.",
+    "sharedNote": "Sınırlar tüm ekip için ortaktır. Uygulamayı açık tutun. Araç ve sağlayıcı izinleri geçerli olmaya devam eder.",
+    "fields": {
+      "hours": "Saat",
+      "attempts": "Otomatik denemeler",
+      "hoursFromNow": "Şu andan itibaren saat",
+      "totalAttempts": "Toplam otomatik deneme"
+    },
+    "state": {
+      "active": "Çalışma sürüyor",
+      "finalizing": "Sonuç kontrol ediliyor",
+      "publishing": "Sonuç yayımlanıyor",
+      "stopped": "Devam etme durduruldu",
+      "completed": "Tamamlandı",
+      "timeUp": "Süre sınırına ulaşıldı",
+      "attemptsUsedUp": "Otomatik denemeler bitti"
+    },
+    "attempts": "Otomatik denemeler: {{used}}/{{limit}}",
+    "until": "{{time}} tarihine kadar",
+    "reason": {
+      "deadlineReached": "Süre sınırına ulaşıldı. Devam etmek için süreyi uzatın veya bu hedefi kapatın.",
+      "attemptLimitReached": "Tüm otomatik denemeler kullanıldı. Devam etmek için sınırı artırın veya bu hedefi kapatın.",
+      "stoppedByUser": "Otomatik çalışmayı durdurdunuz. Sürdürün veya yeni bir hedef başlatmak için bu hedefi kapatın.",
+      "runtimeStopped": "Ekip durduruldu. Sürdürmek için ekibi yeniden başlatın veya bu hedefi kapatın.",
+      "verificationChanged": "Son kontroller sırasında çalışma değişti. Ekip yeniden kontrol ediyor.",
+      "verificationWaiting": "Sonucu kabul etmeden önce gerekli bir kontrol bekleniyor.",
+      "waitingForInputSettlement": "Sonucu kabul etmeden önce süren çalışmanın bitmesi bekleniyor.",
+      "other": "Ekibin devam edebilmesi için ilgilenmeniz gerekiyor. Ayrıntılar için ekip mesajlarına bakın."
+    },
+    "updating": "Güncelleniyor…",
+    "actions": {
+      "stop": "Devam etmeyi durdur",
+      "resume": "Devam etmeyi sürdür",
+      "close": "Kapat",
+      "extend": "Sınırları artır",
+      "applyExtension": "Uygula",
+      "checkOriginal": "Asıl isteği kontrol et",
+      "refreshStatus": "Durumu yenile"
+    },
+    "extendHint": "Daha geç bir bitiş zamanı ve daha yüksek bir toplam deneme sınırı belirleyin. Kullanılan denemeler korunur.",
+    "extendNoChange": "Uygulamak için mevcut sınırlardan daha fazla saat veya deneme seçin.",
+    "errors": {
+      "refreshFailed": "Ekip durumu yenilenemedi. Tekrar deneyin.",
+      "appliedRefreshFailed": "Değişiklik uygulandı ancak ekip durumu yenilenemedi.",
+      "refused": "Değişiklik uygulanamadı. Tekrar denemeden önce durumu yenileyin.",
+      "unconfirmed": "Değişiklik onaylanmadı. Başka bir değişiklik yapmadan önce asıl isteği kontrol edin.",
+      "closeWaiting": "Kapatma, asıl isteğin bitmesini bekliyor. Ekip durdurulduysa ve istek henüz ona ulaşmadıysa, teslim edilebilmesi için ekibi başlatın, ardından tekrar kontrol edin."
+    },
+    "restriction": {
+      "restoreOriginal": "Teslimatını kontrol etmek için değiştirilmemiş asıl hedefi geri yükleyin.",
+      "chooseMode": "Bitene kadar devam etmek için Do veya Delegate seçin.",
+      "objectiveExists": "Bu ekibin zaten bir hedefi var. Önce onu kapatın veya bu seçeneği kapatın.",
+      "needsLead": "Bunun için çalışan bir ekip ve ekip liderine doğrudan bir mesaj gerekir."
+    }
+  },
+  "stoppedImport": {
+    "retryTitle": "Ekibin Host'a taşınması yarıda kesildi",
+    "retryMessage": "Bu ekibin Host'a taşınması tamamlanmadan durdu. Tekrar denensin mi? Ekibin dosyaları değişmeden kalır.",
+    "retryConfirm": "Tekrar dene",
+    "retryCancel": "Kapat",
+    "outcomeUnknown": "Ekibin Host'a taşınıp taşınmadığı doğrulanamadı. Hiçbir şey başlatılmadı. Kontrol etmek için Başlat'ı yeniden açın.",
+    "liveProcess": {
+      "appInstance": "Another Agent Teams window may own this team. Close the other window, then launch it again.",
+      "generic": "Bu ekip henüz Host'a taşınamıyor: önceki çalışması hâlâ etkin olabilir, başka bir Agent Teams penceresi açık olabilir veya çalışan işlemler kontrol edilemedi. Ekibin bitirmesini bekleyin, diğer uygulama pencerelerini kapatın ve ardından ekibi yeniden başlatın.",
+      "processTable": "Couldn't check whether this team is still running. Try launching it again in a moment.",
+      "teamProcess": "This team is still running. Stop it from the team page or wait for it to finish, then launch it again."
+    },
+    "held": {
+      "unsupported": "Bu ekip Host'a taşınamıyor çünkü bazı verileri henüz desteklenmiyor. Ekibin dosyaları değişmeden kalır.",
+      "invalid": "Bu ekip Host'a taşınamıyor çünkü bazı dosyaları hasarlı veya eksik. Ekibin dosyaları değişmeden kalır.",
+      "sourceChanged": "Ekibin dosyaları Host'a taşınırken değişti. Yeniden denemek için Başlat'ı tekrar açın.",
+      "ownerActive": "Host bu ekip için hâlâ başka bir işlemi tamamlıyor. Biraz bekleyin, ardından Başlat'ı yeniden açın.",
+      "commandUnknown": "Host bu ekibin önceki taşınmasını bulamadı. Durumunu kontrol etmek için Başlat'ı yeniden açın.",
+      "sourceUnreadable": "Ekibin dosyaları okunamadı. Erişilebilir olduklarından emin olun, ardından Başlat'ı yeniden açın.",
+      "paused": "Bu ekibin Host'a taşınması duraklatıldı. Durumunu kontrol etmek için Başlat'ı yeniden açın.",
+      "unknown": "Bu ekip Host'a taşınırken bir sorun oluştu. Ekibin dosyaları değişmeden kalır. Yeniden denemek için Başlat'ı tekrar açın."
+    },
+    "recreateNote": "You can create the team again with the same settings. Its tasks and messages stay in the old team.",
+    "recreateConfirm": "Create again"
   }
 }

@@ -15,10 +15,7 @@ import {
 } from '@renderer/utils/chipUtils';
 import { handleComposerEnterKey } from '@renderer/utils/composerEnterKey';
 import { isImeComposing } from '@renderer/utils/imeComposition';
-import {
-  doesSuggestionMatchQuery,
-  getSuggestionInsertionText,
-} from '@renderer/utils/mentionSuggestions';
+import { doesSuggestionMatchQuery } from '@renderer/utils/mentionSuggestions';
 import { nameColorSet } from '@renderer/utils/projectColor';
 import { findTaskReferenceMatches } from '@renderer/utils/taskReferenceUtils';
 import {
@@ -31,11 +28,13 @@ import { getKnownSlashCommand, parseStandaloneSlashCommand } from '@shared/utils
 import { AutoResizeTextarea } from './auto-resize-textarea';
 import { ChipInteractionLayer } from './ChipInteractionLayer';
 import { CodeChipBadge } from './CodeChipBadge';
+import { parseMentionSegments } from './mentionableSegments';
 import { MentionInteractionLayer } from './MentionInteractionLayer';
 import { MentionSuggestionsPopup } from './MentionSuggestionsPopup';
 import { SlashCommandInteractionLayer } from './SlashCommandInteractionLayer';
 import { TaskReferenceInteractionLayer } from './TaskReferenceInteractionLayer';
 import { UrlInteractionLayer } from './UrlInteractionLayer';
+import { useComposerTips } from './useComposerTips';
 
 import type { AutoResizeTextareaProps } from './auto-resize-textarea';
 import type { InlineChip } from '@renderer/types/inlineChip';
@@ -85,80 +84,6 @@ type Segment =
   | UrlSegment
   | ChipSegment
   | SlashCommandSegment;
-
-// Mention segment parsing (splits text into plain text + @mention segments)
-
-/**
- * Splits text into alternating text / @mention segments.
- *
- * Rules:
- * - `@` must be at start of text or preceded by whitespace
- * - The name after `@` must exactly match a suggestion name (case-insensitive)
- * - The character after the name must be whitespace, punctuation, or end-of-text
- * - Longer names are tried first (greedy matching)
- */
-function parseMentionSegments(text: string, suggestions: MentionSuggestion[]): Segment[] {
-  if (!text || suggestions.length === 0) return [{ type: 'text', value: text }];
-
-  // Sort by name length descending for greedy matching
-  const sorted = [...suggestions]
-    .filter((suggestion) => suggestion.type !== 'task')
-    .sort((a, b) => b.name.length - a.name.length);
-
-  const segments: Segment[] = [];
-  let i = 0;
-  let textStart = 0;
-
-  while (i < text.length) {
-    if (text[i] !== '@') {
-      i++;
-      continue;
-    }
-
-    // @ must be at start or after whitespace
-    if (i > 0) {
-      const ch = text[i - 1];
-      if (ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r') {
-        i++;
-        continue;
-      }
-    }
-
-    let matched = false;
-    for (const suggestion of sorted) {
-      const insertionText = getSuggestionInsertionText(suggestion);
-      const end = i + 1 + insertionText.length;
-      if (end > text.length) continue;
-      if (text.slice(i + 1, end).toLowerCase() !== insertionText.toLowerCase()) continue;
-
-      // Character after name must be boundary
-      if (end < text.length) {
-        const after = text[end];
-        // eslint-disable-next-line no-useless-escape -- escaped chars needed for regex character class
-        if (!/[\s,.:;!?\)\]\}\-]/.test(after)) continue;
-      }
-
-      // Flush preceding text
-      if (i > textStart) {
-        segments.push({ type: 'text', value: text.slice(textStart, i) });
-      }
-
-      segments.push({ type: 'mention', value: text.slice(i, end), suggestion });
-      i = end;
-      textStart = i;
-      matched = true;
-      break;
-    }
-
-    if (!matched) i++;
-  }
-
-  if (textStart < text.length) {
-    segments.push({ type: 'text', value: text.slice(textStart) });
-  }
-
-  return segments;
-}
 
 function parseSuggestionSegments(
   text: string,
@@ -354,6 +279,9 @@ interface MentionableTextareaProps extends Omit<
   onQueue?: () => void;
   /** Called when Shift+Tab is pressed. */
   onShiftTab?: () => void;
+  /** Optional last-priority native follow-up accept; cannot override editor menus or IME. */
+  onNativeNextPromptTab?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  onNativeNextPromptEscape?: () => boolean;
   /** Ref that receives the dismiss callback to close mention dropdown from outside */
   dismissMentionsRef?: React.MutableRefObject<(() => void) | null>;
   /** Additional rotating tips to append after the defaults */
@@ -387,6 +315,8 @@ export const MentionableTextarea = React.forwardRef<HTMLTextAreaElement, Mention
       onModEnter,
       onQueue,
       onShiftTab,
+      onNativeNextPromptTab,
+      onNativeNextPromptEscape,
       dismissMentionsRef,
       extraTips = [],
       style,
@@ -933,12 +863,30 @@ export const MentionableTextarea = React.forwardRef<HTMLTextAreaElement, Mention
           return;
         }
         // When the suggestion dropdown is open, let it consume Enter/Arrow keys first
-        if (isOpen && effectiveSuggestions.length > 0) {
-          mentionHandleKeyDown(e, effectiveSuggestions.length, (index) => {
-            const next = effectiveSuggestions[index];
-            if (next) handleActiveSelect(next);
-          });
-          if (e.defaultPrevented) return;
+        mentionHandleKeyDown(e, effectiveSuggestions.length, (index) => {
+          const next = effectiveSuggestions[index];
+          if (next) handleActiveSelect(next);
+        });
+        if (isOpen && effectiveSuggestions.length > 0 && e.defaultPrevented) return;
+        // Native follow-up accepts only an empty editor with no active menu or
+        // chip. No listener means unchanged native browser Tab navigation.
+        if (
+          e.key === 'Tab' &&
+          !e.shiftKey &&
+          !e.altKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !isOpen &&
+          value.length === 0 &&
+          chips.length === 0 &&
+          onNativeNextPromptTab?.(e)
+        ) {
+          e.preventDefault();
+          return;
+        }
+        if (e.key === 'Escape' && !isOpen && onNativeNextPromptEscape?.()) {
+          e.preventDefault();
+          return;
         }
         // Shift+Tab → cycle action mode
         if (e.key === 'Tab' && e.shiftKey && onShiftTab) {
@@ -957,6 +905,10 @@ export const MentionableTextarea = React.forwardRef<HTMLTextAreaElement, Mention
         onQueue,
         suggestionPlacement,
         onShiftTab,
+        onNativeNextPromptTab,
+        onNativeNextPromptEscape,
+        value,
+        chips.length,
         handleChipKeyDown,
         mentionHandleKeyDown,
         isOpen,
@@ -1070,15 +1022,7 @@ export const MentionableTextarea = React.forwardRef<HTMLTextAreaElement, Mention
       : style;
 
     // --- Rotating tips ---
-    const rotatingTips = React.useMemo(
-      () => [
-        'Tip: Use @ for members/files and # for tasks',
-        'Tip: Mention "create a task" to add it to the kanban',
-        "Tip: Don't overload the team lead with tasks — ask them to delegate to teammates",
-        ...extraTips,
-      ],
-      [extraTips]
-    );
+    const rotatingTips = useComposerTips(extraTips);
     const [tipIndex, setTipIndex] = React.useState(0);
     const [tipVisible, setTipVisible] = React.useState(true);
 
@@ -1343,9 +1287,9 @@ export const MentionableTextarea = React.forwardRef<HTMLTextAreaElement, Mention
           <AutoResizeTextarea
             ref={setRefs}
             value={value}
-            onChange={composedHandleChange}
-            onKeyDown={composedHandleKeyDown}
-            onSelect={composedHandleSelect}
+            onChange={textareaProps.readOnly ? undefined : composedHandleChange}
+            onKeyDown={textareaProps.readOnly ? undefined : composedHandleKeyDown}
+            onSelect={textareaProps.readOnly ? undefined : composedHandleSelect}
             {...textareaProps}
             className={cn(className, hasCornerActions && cornerInsetClass)}
             onScroll={handleScroll}
@@ -1414,7 +1358,7 @@ export const MentionableTextarea = React.forwardRef<HTMLTextAreaElement, Mention
         <MentionSuggestionsPopup
           placement={suggestionPlacement}
           anchorRef={surfaceShellRef}
-          open={isOpen}
+          open={isOpen && !textareaProps.readOnly}
           top={dropdownPosition?.top}
           dismiss={dismiss}
           suggestions={effectiveSuggestions}

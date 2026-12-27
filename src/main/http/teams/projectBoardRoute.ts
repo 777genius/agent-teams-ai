@@ -16,22 +16,24 @@ import { createLogger } from '@shared/utils/logger';
 
 import { exactTeamName } from '../teamRouteParsers';
 
+import { hostTeamHttpFailure } from './createHostTeamHttp';
 import { createProjectContextHttp } from './projectContextHttp';
 
 import type { HttpServices } from '../index';
+import type { HostTeamHttp } from './createHostTeamHttp';
 import type { FastifyInstance } from 'fastify';
 
 const logger = createLogger('HTTP:projectBoard');
 
 export function registerProjectBoardRoute(
   app: FastifyInstance,
-  services: Pick<HttpServices, 'projectContext' | 'teamApis'>
+  services: Pick<HttpServices, 'projectContext' | 'teamApis'>,
+  host?: HostTeamHttp
 ): void {
   app.get<{ Params: { teamName: string }; Querystring: { projectPath?: unknown } }>(
     '/api/teams/:teamName/board-target',
     async (request, reply) => {
-      const teamName = exactTeamName(request.params.teamName);
-      if (!teamName) return reply.code(400).send({ error: 'Exact teamName is required' });
+      const teamName = request.params.teamName;
       const { projectPath } = request.query;
       if (
         projectPath !== undefined &&
@@ -42,6 +44,12 @@ export function registerProjectBoardRoute(
           .send({ error: 'projectPath must be the absolute path of a project folder' });
       }
       try {
+        if (host) {
+          const result = await host.board(teamName, projectPath);
+          if (result !== undefined) return reply.send(result);
+        }
+        if (!exactTeamName(teamName))
+          return reply.code(400).send({ error: 'Exact teamName is required' });
         const projectContext = createProjectContextHttp(services.projectContext);
         // A pending copy is being launched while a launch of it is in flight or its team runs.
         const runtime = services.teamApis?.runtime;
@@ -50,6 +58,11 @@ export function registerProjectBoardRoute(
         );
         return reply.send(await projectContext.boardTarget(teamName, projectPath, isLaunching));
       } catch (error) {
+        const hostFailure = hostTeamHttpFailure(error);
+        if (hostFailure) {
+          const { statusCode, ...body } = hostFailure;
+          return reply.code(statusCode).send(body);
+        }
         if (
           error instanceof ProjectContextRefusalError ||
           error instanceof TeamMetadataUnreadableError

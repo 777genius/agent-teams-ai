@@ -57,6 +57,7 @@ export function maskRuntimeProviderStateForScope(
     savingProviderId: null,
     loading: false,
     warningMessage: null,
+    completedConnection: null,
     successMessage: null,
     error: null,
     errorDiagnostics: null,

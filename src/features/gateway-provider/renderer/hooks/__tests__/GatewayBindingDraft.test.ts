@@ -208,11 +208,11 @@ describe('gateway binding draft ownership', () => {
       teamName: 'team',
       memberName: 'new',
       discardDraft: true,
+      retireSaved: true,
       expectedBinding: {
         gatewayUsageRef: committed.gatewayUsageRef,
         boundAt: committed.boundAt,
       },
-      retireSaved: true,
     });
   });
 
@@ -235,7 +235,8 @@ describe('gateway binding draft ownership', () => {
         modelId: 'first',
       },
     };
-    await draft.runBinding(async () => saved);
+    const response = deferred<GatewayMemberBindingDto>();
+    const registering = draft.runBinding(() => response.promise);
     const external = {
       ...saved,
       gatewayUsageRef: 'newer-external-source',
@@ -243,17 +244,20 @@ describe('gateway binding draft ownership', () => {
       managed: { ...saved.managed, bindingId: 'external-binding', modelId: 'second' },
     };
     draft.observe('team', [external]);
+    // The older committed response arrives after the newer list observation.
+    response.resolve(saved);
+    await registering;
     draft.update({ teamName: 'team', memberNames: [], mode: 'roster' });
     await draft.run(async () => undefined);
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: 'team',
       memberName: 'new',
       discardDraft: true,
+      retireSaved: true,
       expectedBinding: {
         gatewayUsageRef: external.gatewayUsageRef,
         boundAt: external.boundAt,
       },
-      retireSaved: true,
     });
   });
 
@@ -446,6 +450,23 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).not.toHaveBeenCalled();
   });
 
+  it('reports failed disposal when an authoritative read replaces the DTO for the same receipt', async () => {
+    const candidate = { ...binding(), managedDraftChange: 'replacement' as const };
+    const { draft, unbind } = setup();
+    draft.register(candidate);
+    const gate = deferred<void>();
+    unbind.mockImplementationOnce(() => gate.promise);
+    const disposal = draft.discardBinding(candidate);
+    const result = expect(disposal).rejects.toThrow('still requires cleanup');
+    await vi.waitFor(() => expect(unbind).toHaveBeenCalledOnce());
+    draft.observe('team', [{ ...candidate }]);
+    gate.reject(new Error('TEST cleanup unavailable'));
+    await result;
+    expect(draft.getCleanupState('team').error).toBe('TEST cleanup unavailable');
+    await draft.retryCleanup('team');
+    expect(draft.getCleanupState('team').error).toBeNull();
+  });
+
   it('retains failed exact cleanup for retry without reporting a canceled receipt as retired', async () => {
     const { draft, unbind, report } = setup();
     const receipt = await draft.runBinding(async () => binding());
@@ -579,6 +600,57 @@ describe('gateway binding draft ownership', () => {
     await saving;
     await cleanup;
     expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('retires the exact owned receipt when roster save observes a list copy during cleanup', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const receipt = await draft.runBinding(async () => ({
+      ...original,
+      gatewayUsageRef: 'replacement-usage',
+      boundAt: '2026-10-21T00:00:00.000Z',
+    }));
+    draft.observe('team', [{ ...receipt }]);
+    draft.update({ teamName: 'team', memberNames: [], mode: 'roster' });
+    const gate = deferred<void>();
+    const saving = draft.run(() => gate.promise);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    gate.resolve();
+    await saving;
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: receipt.teamName,
+      memberName: receipt.memberName,
+      discardDraft: true,
+      expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+    });
+  });
+
+  it('retires both the provisional receipt and a distinct stale list receipt after roster removal', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const provisional = await draft.runBinding(async () => ({
+      ...original,
+      gatewayUsageRef: 'new-provisional',
+      boundAt: '2026-10-21T00:00:00.000Z',
+    }));
+    // Main's list still shows the original saved source.
+    draft.observe('team', [original]);
+    draft.update({ teamName: 'team', memberNames: [], mode: 'roster' });
+    const gate = deferred<void>();
+    const saving = draft.run(() => gate.promise);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    gate.resolve();
+    await saving;
+    expect(unbind).toHaveBeenCalledTimes(2);
+    for (const receipt of [original, provisional])
+      expect(unbind).toHaveBeenCalledWith({
+        teamName: receipt.teamName,
+        memberName: receipt.memberName,
+        discardDraft: true,
+        expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+      });
   });
 
   it('cleans an unsaved receipt when the overlapping save fails', async () => {

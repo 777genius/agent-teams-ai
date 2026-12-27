@@ -175,7 +175,7 @@ describe('legacy pre-sqlite archive recovery', () => {
     const harness = await makeHarness();
     await writeFile(`${harness.filePath}.pre-sqlite`, '[]');
     await writeFile(`${harness.filePath}.pre-sqlite-10`, '[]');
-    await writeFile(harness.filePath, '[]');
+    await writeFile(harness.filePath, '[{"id":"a","value":"newer"}]');
 
     await archiveFileWithGenerations(harness.filePath);
 
@@ -183,5 +183,31 @@ describe('legacy pre-sqlite archive recovery', () => {
     await expect(access(`${harness.filePath}.pre-sqlite-2`)).rejects.toMatchObject({
       code: 'ENOENT',
     });
+  });
+
+  it('does not add a generation when a recreated file repeats the newest archive bytes', async () => {
+    const harness = await makeHarness();
+    const snapshot = JSON.stringify([{ id: 'a', value: 'same' }]);
+    await writeFile(`${harness.filePath}.pre-sqlite`, '[]');
+    await writeFile(`${harness.filePath}.pre-sqlite-2`, snapshot);
+
+    // Every JSON fallback session republishes the same state; each later import archives it.
+    for (let session = 0; session < 3; session += 1) {
+      await writeFile(harness.filePath, snapshot);
+      await archiveFileWithGenerations(harness.filePath);
+      await expect(access(harness.filePath)).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+
+    await expect(access(`${harness.filePath}.pre-sqlite-3`)).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(harness.source.readArchives('demo')).resolves.toEqual([
+      { id: 'a', value: 'same' },
+    ]);
+
+    // Bytes equal only to an older generation still change overlay order: keep them.
+    await writeFile(harness.filePath, '[]');
+    await archiveFileWithGenerations(harness.filePath);
+    await expect(access(`${harness.filePath}.pre-sqlite-3`)).resolves.toBeUndefined();
   });
 });
