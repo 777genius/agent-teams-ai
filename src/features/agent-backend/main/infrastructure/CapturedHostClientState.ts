@@ -23,6 +23,30 @@ export interface NativeRequest {
   admittedHint?: { hint: HostCustodyHint; sent: boolean };
 }
 
+/** Build an admitted request from the clocks sampled when its frame reached Main. */
+export function createNativeRequest(
+  call: HostCustodyCall,
+  remainingMs: number,
+  expiresAtNs: string,
+  receivedAt: number,
+  receivedAtNs: bigint
+): NativeRequest {
+  // Sample local time first: transit or a sampling pause cannot renew the Host cutoff.
+  const carried = BigInt(expiresAtNs) - receivedAtNs,
+    bounded = BigInt(remainingMs) * 1_000_000n;
+  if (receivedAtNs <= 0n) throw new Error('Native clock');
+  const remaining = carried <= 0n ? 0 : Number(carried < bounded ? carried : bounded) / 1_000_000;
+  const entry: NativeRequest = { call, deadline: receivedAt + remaining, reserved: false };
+  if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS === '1') {
+    entry.transportTiming = {
+      receivedAt,
+      // The Host samples whole milliseconds before sending. A sub-ms negative error is rounding.
+      dispatchToReceiveMs: Math.max(0, Math.round(remainingMs - Number(carried) / 1_000_000)),
+    };
+  }
+  return entry;
+}
+
 export interface PendingRequest {
   maxFrameBytes: number;
   resolve: (value: JsonValue) => void;

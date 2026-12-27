@@ -44,7 +44,7 @@ import {
   acceptCapturedHostFrame,
   isHostProtocolRecord as isRecord,
 } from './acceptCapturedHostFrame';
-import { capturedHostEnded } from './CapturedHostClientState';
+import { capturedHostEnded, createNativeRequest } from './CapturedHostClientState';
 import { CapturedHostNotificationBuffer } from './CapturedHostNotificationBuffer';
 import { captureNativePromptSettings } from './CapturedNativePromptOptions';
 import { captureReviewFlowDefaultsEnvironment } from './CapturedReviewFlowOptions';
@@ -480,19 +480,7 @@ export class CapturedHostClient {
       this.replyNative(id, { status: 'refused' });
       return;
     }
-    // Sample local time first: transit or a sampling pause cannot renew the Host cutoff.
-    const carried = BigInt(expiresAtNs) - receivedAtNs,
-      bounded = BigInt(remainingMs) * 1_000_000n;
-    if (receivedAtNs <= 0n) throw new Error('Native clock');
-    const remaining = carried <= 0n ? 0 : Number(carried < bounded ? carried : bounded) / 1_000_000;
-    const entry: NativeRequest = { call, deadline: receivedAt + remaining, reserved: false };
-    if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS === '1') {
-      entry.transportTiming = {
-        receivedAt,
-        // The Host samples whole milliseconds before sending. A sub-ms negative error is rounding.
-        dispatchToReceiveMs: Math.max(0, Math.round(remainingMs - Number(carried) / 1_000_000)),
-      };
-    }
+    const entry = createNativeRequest(call, remainingMs, expiresAtNs, receivedAt, receivedAtNs);
     this.nativePending.set(id, entry);
     entry.timer = setTimeout(
       () => {
