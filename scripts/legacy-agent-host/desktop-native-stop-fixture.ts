@@ -687,19 +687,6 @@ export async function captureDesktopOpenCodeGlobalMetadata(cdp: Pick<DesktopCdpP
   return { captured, source, runtimeDigest: digest };
 }
 
-/** Capture the already loaded global and project owners without issuing another catalog read. */
-export async function captureDesktopOpenCodeLaunchMetadata(fixture: MetadataFixture, group: number,
-  projectPath: string, budget: MetadataObservationBudget) {
-  const { host } = readDesktopNativeHostProcesses(fixture, group);
-  const sources = await Promise.all([null, projectPath].map(path => readDesktopOpenCodeMetadataSource(fixture.root, path)));
-  const { captured } = await captureReadyMetadata(fixture, group, sources, host, budget);
-  const metadataSources = sources.map(source => ({
-    ...source, process: desktopMetadataProcess(captured, desktopMetadataProfileHash(source)),
-  }));
-  assertDesktopOpenCodeMetadataSources(metadataSources, captured);
-  return { captured, metadataSources };
-}
-
 /** Preserve the full original lineage and correlate both captured scopes with their actual native owners. */
 export async function captureDesktopOpenCodeProjectMetadata(fixture: MetadataFixture, group: number,
   global: GlobalMetadata, budget?: MetadataObservationBudget) {
@@ -771,4 +758,17 @@ export function captureDesktopNativeStopPresence(setup: unknown) {
     capturedPids: captured,
     presentPids: captured.filter((pid) => current.some((row) => row.pid === pid)),
   };
+}
+
+/** Capture the already loaded global and project owners without issuing another catalog read. */
+export async function captureDesktopOpenCodeLaunchMetadata(fixture: MetadataFixture, group: number,
+  projectPath: string, budget: MetadataObservationBudget) {
+  const { host } = readDesktopNativeHostProcesses(fixture, group);
+  const sources = await Promise.all([null, projectPath].map(path => readDesktopOpenCodeMetadataSource(fixture.root, path)));
+  const { captured } = await captureReadyMetadata(fixture, group, sources, host, budget);
+  const metadataSources = sources.map(source => ({
+    ...source, process: desktopMetadataProcess(captured, desktopMetadataProfileHash(source)),
+  }));
+  assertDesktopOpenCodeMetadataSources(metadataSources, captured);
+  return { captured, metadataSources };
 }
