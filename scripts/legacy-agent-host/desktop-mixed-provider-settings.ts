@@ -182,8 +182,13 @@ export async function createMixedProviderSettingsProof(options: {
     options.assertCurrent();
     assertNoBusinessInputs();
   };
-  const wait = async <T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string) => {
-    const deadline = Date.now() + 30_000;
+  const wait = async <T>(
+    read: () => Promise<T>,
+    accept: (value: T) => boolean,
+    label: string,
+    timeoutMs = 30_000
+  ) => {
+    const deadline = Date.now() + timeoutMs;
     do {
       options.assertCurrent();
       try {
@@ -230,14 +235,16 @@ export async function createMixedProviderSettingsProof(options: {
     models.settingsProbes.begin(step); // One intent, before the original physical click.
     await ui.scrollTo(selector, label, text);
     await ui.click(selector, label, text);
+    // Match the existing Settings action deadline. Catalog/source capture is
+    // part of this original click and happens before the native model probe.
     const receipt = await wait(async () => {
       const rows = await journal(root);
       const selected = rows.filter(row => !before.has(row.command.commandId) &&
         row.command.kind === 'model.probe' && row.command.providerId === models.openCodeProviderId);
       assert.ok(selected.length <= 1, 'one original OpenCode verification command per Settings action');
       return selected[0]?.command as StoredModelProbe | undefined;
-    }, row => row?.phase === 'completed' && row.ok && !row.resourceHeld, label + ' actual completion');
-    assert.ok(receipt);
+    }, row => row?.phase === 'completed' && !row.resourceHeld, label + ' actual completion', 250_000);
+    assert.ok(receipt?.ok, label + ' original model verification succeeded');
     const source = await sourceIndex(root);
     const selected = source.records.filter(row =>
       receipt.profileId === 'runtime-source:' + row.revision &&
