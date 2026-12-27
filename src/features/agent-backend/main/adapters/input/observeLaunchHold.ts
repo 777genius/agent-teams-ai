@@ -12,6 +12,8 @@ const OBSERVED_OPERATIONS = new Set([
   'team.launch.start',
   'team.launch.retry',
   'team.launch.probe.start',
+  // A member open is a launch too; its Main hold otherwise reaches callers only as `hold/unknown`.
+  'runtime.open',
 ]);
 const TOKEN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;

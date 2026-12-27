@@ -225,6 +225,27 @@ describe('original packaged Windows durable failure diagnostics', () => {
     assert.equal(JSON.stringify(result).includes(secret), false);
   }));
 
+  it('retains closed Main and Host launch holds of a member open, never their private fields', () => diagnosticFixture((userData, logs) => {
+    const secret = 'TEST-PRIVATE-PAYLOAD';
+    const main = { operation: 'runtime.open', source: 'routing', name: 'BackendRoutingError', code: 'hold',
+      outcome: 'unknown', message: null, frames: ['prepareCapturedRuntimeTransport', 'BackendOwnerRouter.request'] };
+    const host = { operation: 'runtime.open', source: 'host', reason: 'runtime-release-unproven', outcome: 'unknown' };
+    const hold = (value: unknown) => diagnosticLine('Feature:AgentBackendLaunchHold', 'Launch operation held ', value);
+    writeFileSync(join(logs, 'app-errors.ndjson'), [
+      hold(main), hold(host),
+      hold({ ...main, operation: 'runtime.read' }), hold({ ...main, message: secret }),
+      hold({ ...main, frames: [secret + ' /x'] }), hold({ ...main, path: secret }),
+      hold({ ...host, reason: secret + ' /x' }),
+    ].join(''));
+    const result = collectNativeWindowsAppDiagnostics(userData, 1000, () => 0);
+    assert.deepEqual(result.records.map(row => row.value), [
+      { ...main, reason: null },
+      { operation: 'runtime.open', source: 'host', name: null, code: null, reason: 'runtime-release-unproven',
+        outcome: 'unknown', message: null, frames: [] },
+    ]);
+    assert.equal(JSON.stringify(result).includes(secret), false);
+  }));
+
   it('keeps only the last 128 closed observations across the two original files', () => diagnosticFixture((userData, logs) => {
     writeFileSync(join(logs, 'app-errors.1.ndjson'), Array.from({ length: 10 }, (_, i) =>
       windowsLine({ phase: 'admitted', elapsedMs: i })).join(''));
