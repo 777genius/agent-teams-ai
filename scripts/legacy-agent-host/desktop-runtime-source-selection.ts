@@ -302,15 +302,18 @@ export async function runDesktopRuntimeSourceSelection(input: {
         }
       };
       const card = '[data-testid="provider-settings-page"] div.grid:has(> div > div > button[data-testid="runtime-manage-opencode"])';
-      const maintenance = async (label: string, repairRevision?: string) => {
+      const maintenance = async (label: string, repairRevision?: string, updateRevision?: string) => {
         let repairObservation: Record<string, unknown> | null = null;
+        const observedRevision = repairRevision ?? updateRevision;
         try {
           await ui.scrollTo(card + ' button', 'original OpenCode maintenance control', label, 12,
-            repairRevision ? { repairRevision, observe: facts => { repairObservation = projectRepairPassiveObservation(facts); } } : {});
+            observedRevision ? { repairRevision: observedRevision, observe: facts => { repairObservation = projectRepairPassiveObservation(facts); } } : {});
         } catch (error) {
-          if (repairRevision && error instanceof Error &&
-              error.message === 'UI read timed out: original OpenCode maintenance control; no mutation retry')
-            phase.repairPassiveObservation = repairObservation;
+          if (observedRevision && error instanceof Error &&
+              error.message === 'UI read timed out: original OpenCode maintenance control; no mutation retry') {
+            if (repairRevision) phase.repairPassiveObservation = repairObservation;
+            else phase.updatePassiveObservation = repairObservation;
+          }
           throw error;
         }
         await ui.click(card + ' button', 'one original OpenCode maintenance action', label);
@@ -681,7 +684,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const aInputs = rows(teamA.runtime.inputs);
         await openSettings();
         await assertOpenCodeNpmLatestCurrent(v2 ? '@opencode/cli' : 'opencode-ai', versionC);
-        await maintenance(`Update v${versionA} → v${versionC}`);
+        await maintenance(`Update v${versionA} → v${versionC}`, undefined, selectedA.selected.revision);
         const selectedB = await selection(versionC, v2 ? 3 : 2); phase.publicationB = selectedB;
         assert.deepEqual(selectedB.index.records.slice(0, selectedA.index.records.length), selectedA.index.records);
         assert.equal(selectedB.selected.previousRevision, selectedA.selected.revision);

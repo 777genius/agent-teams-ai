@@ -21,7 +21,8 @@ test('Repair passive observation shares target reads and preserves deadline/refu
           document: { querySelectorAll: () => [] },
           window: { __agentTeamsDevStore: { getState() {
             samples++;
-            return { openCodeRuntimeStatusLoading: true, openCodeRuntimeStatus: {
+            return { openCodeRuntimeStatusLoading: true, openCodeRuntimeInstallInFlight: false, openCodeRuntimeStatus: {
+              installed: true, updateAvailable: true, latestVersion: '3.0.0',
               state: 'ready', source: 'app-managed', version: '2.6.6', compatibleV2Version: '2.1.4',
               sourceRevision: revision, v2Support: 'ready', secret: 'PRIVATE-NEVER-RETURN',
             } };
@@ -36,7 +37,8 @@ test('Repair passive observation shares target reads and preserves deadline/refu
       repairRevision: revision, observe: facts => { last = projectRepairPassiveObservation(facts); },
     }), { message: 'UI read timed out: TEST-repair; no mutation retry' });
     assert.equal(reads, 1); assert.equal(samples, 1); assert.equal(effects, 0);
-    assert.deepEqual(last, { present: true, loading: true, state: 'ready', source: 'app-managed',
+    assert.deepEqual(last, { matches: 0, present: true, loading: true, inFlight: false, installed: true,
+      updateAvailable: true, latestVersion: '3.0.0', state: 'ready', source: 'app-managed',
       version: '2.6.6', compatibleV2Version: '2.1.4', support: 'ready', revisionPresent: true, revisionMatches: true });
     assert.doesNotMatch(JSON.stringify(last), /PRIVATE|aaaaaaaa/);
   } finally { t.mock.restoreAll(); t.mock.timers.reset(); }

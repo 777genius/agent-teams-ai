@@ -5,12 +5,15 @@ export function repairPassiveExpression(expectedRevision: string): string {
     const own=(o,k)=>o!==null&&(typeof o==='object'||typeof o==='function')?Object.getOwnPropertyDescriptor(o,k)?.value:undefined;
     const store=own(window,'__agentTeamsDevStore'), getState=own(store,'getState');
     const state=typeof getState==='function'?getState.call(store):undefined, s=own(state,'openCodeRuntimeStatus');
-    const loading=own(state,'openCodeRuntimeStatusLoading'), status=own(s,'state'), source=own(s,'source');
+    const loading=own(state,'openCodeRuntimeStatusLoading'), inFlight=own(state,'openCodeRuntimeInstallInFlight'), status=own(s,'state'), source=own(s,'source');
+    const installed=own(s,'installed'), updateAvailable=own(s,'updateAvailable'), latestVersion=own(s,'latestVersion');
     const version=own(s,'version'), compatible=own(s,'compatibleV2Version'), support=own(s,'v2Support'), revision=own(s,'sourceRevision');
     const allowed=(v,values)=>typeof v==='string'&&values.includes(v)?v:null;
     const ver=v=>typeof v==='string'&&/^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$/.test(v)?v:null;
     const present=s!==null&&typeof s==='object'&&!Array.isArray(s);
     facts.repair={present,loading:typeof loading==='boolean'?loading:null,
+      inFlight:typeof inFlight==='boolean'?inFlight:null, installed:typeof installed==='boolean'?installed:null,
+      updateAvailable:typeof updateAvailable==='boolean'?updateAvailable:null, latestVersion:ver(latestVersion),
       state:allowed(status,['idle','checking','downloading','installing','ready','failed']),
       source:allowed(source,['missing','path','override','app-managed','captured-host']),
       version:ver(version),compatibleV2Version:ver(compatible), support:allowed(support,['ready','required']),
@@ -28,7 +31,10 @@ export function projectRepairPassiveObservation(value: unknown): Record<string, 
   const boolean = (key: string) => { const v = get(raw, key); return typeof v === 'boolean' ? v : null; };
   const choice = (key: string, values: string[]) => { const v = get(raw, key); return typeof v === 'string' && values.includes(v) ? v : null; };
   const version = (key: string) => { const v = get(raw, key); return typeof v === 'string' && /^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$/.test(v) ? v : null; };
-  return { present: boolean('present'), loading: boolean('loading'),
+  const matches = get(value, 'matches');
+  return { matches: Number.isSafeInteger(matches) && Number(matches) >= 0 && Number(matches) <= 256 ? matches : null,
+    present: boolean('present'), loading: boolean('loading'), inFlight: boolean('inFlight'),
+    installed: boolean('installed'), updateAvailable: boolean('updateAvailable'), latestVersion: version('latestVersion'),
     state: choice('state', ['idle','checking','downloading','installing','ready','failed']),
     source: choice('source', ['missing','path','override','app-managed','captured-host']),
     version: version('version'), compatibleV2Version: version('compatibleV2Version'),
