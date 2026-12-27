@@ -205,7 +205,7 @@ const build = () => {
       return;
     }
 
-    const start = `top ${(1 - threshold) * 100}%`;
+    const start = scrub ? `top ${(1 - threshold) * 100}%` : 'top bottom+=200px';
 
     if (scrub) {
       ScrollTrigger.create({

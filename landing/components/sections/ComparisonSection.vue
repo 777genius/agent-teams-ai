@@ -25,8 +25,8 @@ function note(text: string): string {
 
 const sourcesPrefix = computed(() => (
   locale.value === 'ru'
-    ? 'База сравнения от 6 ноября 2026, документация Muse Code и OpenAI Dots проверена 27 декабря 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor и Claude Code — официальная документация. Grok Build Projects и OpenRig Studio сверены по более свежей документации. Экспериментальные функции отмечены отдельно. Источники:'
-    : 'Comparison baseline November 6, 2026; Muse Code and OpenAI Dots documentation reviewed December 27, 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor and Claude Code official docs. Grok Build Projects and OpenRig Studio reflect newer documentation. Experimental features are marked separately. Sources:'
+    ? 'Источники проверены 27 декабря 2026: Gas Town v1.2.1, Paperclip v2026.1221.0, OpenRig v0.8.4, Claude Code v2.1.358, Grok Build, Meta Muse и OpenAI Dots. Прежние версии отмечены как исторические. Возможности основаны на документации, а не на практическом тесте. Источники:'
+    : 'Sources reviewed December 27, 2026: Gas Town v1.2.1, Paperclip v2026.1221.0, OpenRig v0.8.4, Claude Code v2.1.358, Grok Build, Meta Muse, and OpenAI Dots. Older versions are marked as historical. Capabilities reflect documentation, not hands-on tests. Sources:'
 ))
 
 const autonomyRatingNote = computed(() => (
@@ -44,7 +44,7 @@ const competitors = [
   { key: 'cursor', name: 'Grok Build (formerly Cursor)' },
   { key: 'claudeCli', name: 'Claude Code CLI' },
   { key: 'openrig', name: 'OpenRig' },
-  { key: 'muse', name: 'Meta Muse Code' },
+  { key: 'muse', name: 'Meta Muse' },
   { key: 'dots', name: 'OpenAI Dots' },
 ]
 
