@@ -4824,16 +4824,19 @@ describe('TeamDataService', () => {
     }
   });
 
-  it('reconciles pending_send journal rows without resending when the inbox already contains the message', async () => {
+  it.each(['teammate', 'disagreement'] as const)('reconciles pending %s without resending when the inbox already contains the message', async (kind) => {
+    const requestId = 'ec6c813f-8715-4638-9362-629c2f5e4dd2';
+    const commentId = kind === 'disagreement' ? `clarification-disagreement-${requestId}-1` : 'comment-1';
+    const messageId = `task-comment-forward:my-team:task-1:${commentId}`;
     const previous = process.env[TASK_COMMENT_FORWARDING_ENV];
     process.env[TASK_COMMENT_FORWARDING_ENV] = 'on';
     const journalEntries: Array<Record<string, unknown>> = [
       {
-        key: 'task-1:comment-1',
+        key: `task-1:${commentId}`,
         taskId: 'task-1',
-        commentId: 'comment-1',
-        author: 'alice',
-        messageId: 'task-comment-forward:my-team:task-1:comment-1',
+        commentId,
+        author: kind === 'disagreement' ? 'user' : 'alice',
+        messageId,
         state: 'pending_send',
         createdAt: '2026-03-14T10:00:00.000Z',
         updatedAt: '2026-03-14T10:00:00.000Z',
@@ -4879,8 +4882,9 @@ describe('TeamDataService', () => {
               owner: 'alice',
               comments: [
                 {
-                  id: 'comment-1',
-                  author: 'alice',
+                  id: commentId,
+                  author: kind === 'disagreement' ? 'user' : 'alice',
+                  ...(kind === 'disagreement' ? { clarificationDisagreement: { requestId, questionId: '1' } } : {}),
                   text: 'Recovered after restart.',
                   createdAt: '2026-03-14T10:00:00.000Z',
                   type: 'regular',
@@ -4899,7 +4903,7 @@ describe('TeamDataService', () => {
               text: 'Existing notification',
               timestamp: '2026-03-14T10:00:01.000Z',
               read: false,
-              messageId: 'task-comment-forward:my-team:task-1:comment-1',
+              messageId,
             },
           ]),
         } as never,
@@ -4920,7 +4924,7 @@ describe('TeamDataService', () => {
       expect(inboxWriter.sendMessage).not.toHaveBeenCalled();
       expect(journalEntries[0]).toMatchObject({
         state: 'sent',
-        messageId: 'task-comment-forward:my-team:task-1:comment-1',
+        messageId,
       });
     } finally {
       if (previous === undefined) delete process.env[TASK_COMMENT_FORWARDING_ENV];
@@ -4928,16 +4932,19 @@ describe('TeamDataService', () => {
     }
   });
 
-  it('retries pending_send journal rows during startup recovery when inbox does not contain the message', async () => {
+  it.each(['teammate', 'disagreement'] as const)('retries pending %s during startup recovery when inbox does not contain the message', async (kind) => {
+    const requestId = 'ec6c813f-8715-4638-9362-629c2f5e4dd2';
+    const commentId = kind === 'disagreement' ? `clarification-disagreement-${requestId}-1` : 'comment-1';
+    const messageId = `task-comment-forward:my-team:task-1:${commentId}`;
     const previous = process.env[TASK_COMMENT_FORWARDING_ENV];
     process.env[TASK_COMMENT_FORWARDING_ENV] = 'on';
     const journalEntries: Array<Record<string, unknown>> = [
       {
-        key: 'task-1:comment-1',
+        key: `task-1:${commentId}`,
         taskId: 'task-1',
-        commentId: 'comment-1',
-        author: 'alice',
-        messageId: 'task-comment-forward:my-team:task-1:comment-1',
+        commentId,
+        author: kind === 'disagreement' ? 'user' : 'alice',
+        messageId,
         state: 'pending_send',
         createdAt: '2026-03-14T10:00:00.000Z',
         updatedAt: '2026-03-14T10:00:00.000Z',
@@ -4946,7 +4953,7 @@ describe('TeamDataService', () => {
     const inboxWriter = {
       sendMessage: vi.fn(async () => ({
         deliveredToInbox: true,
-        messageId: 'task-comment-forward:my-team:task-1:comment-1',
+        messageId,
       })),
     };
     const journal = {
@@ -4988,8 +4995,9 @@ describe('TeamDataService', () => {
               owner: 'alice',
               comments: [
                 {
-                  id: 'comment-1',
-                  author: 'alice',
+                  id: commentId,
+                  author: kind === 'disagreement' ? 'user' : 'alice',
+                  ...(kind === 'disagreement' ? { clarificationDisagreement: { requestId, questionId: '1' } } : {}),
                   text: 'Recovered after restart and resend.',
                   createdAt: '2026-03-14T10:00:00.000Z',
                   type: 'regular',
@@ -5018,9 +5026,10 @@ describe('TeamDataService', () => {
       await service.initializeTaskCommentNotificationState();
 
       expect(inboxWriter.sendMessage).toHaveBeenCalledTimes(1);
+      expect(inboxWriter.sendMessage).toHaveBeenCalledWith('my-team', expect.objectContaining({ member: 'team-lead', commentId }));
       expect(journalEntries[0]).toMatchObject({
         state: 'sent',
-        messageId: 'task-comment-forward:my-team:task-1:comment-1',
+        messageId,
       });
     } finally {
       if (previous === undefined) delete process.env[TASK_COMMENT_FORWARDING_ENV];
