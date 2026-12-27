@@ -64,6 +64,7 @@ export const ClarificationQuestionsDialog = ({
   >({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
+  const [saveConfirmed, setSaveConfirmed] = useState(false);
   const [index, setIndex] = useState(0);
   const [exitAction, setExitAction] = useState<'close' | 'task' | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -118,6 +119,7 @@ export const ClarificationQuestionsDialog = ({
     savingRef.current = true;
     setSaving(true);
     setError(false);
+    setSaveConfirmed(false);
     try {
       const result = await onSave({
         requestId: saved.requestId,
@@ -125,6 +127,7 @@ export const ClarificationQuestionsDialog = ({
         answers: edits,
       });
       setSaved(result);
+      setSaveConfirmed(true);
       const submittedIds = new Set(edits.map((edit) => edit.questionId));
       setDraft((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !submittedIds.has(id))));
       setChoiceDraft((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !submittedIds.has(id))));
@@ -410,6 +413,11 @@ export const ClarificationQuestionsDialog = ({
               {t('attention.questionSets.saveFailed')}
             </p>
           )}
+          <p role="status" aria-live="polite" className="text-sm text-text-secondary">
+            {!completed && saveConfirmed && !edits.length && !saving
+              ? t('attention.questionSets.saved')
+              : ''}
+          </p>
           {!completed && (
             <p className="text-xs text-text-secondary">{t('attention.questionSets.saveHint')}</p>
           )}

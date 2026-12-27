@@ -77,6 +77,7 @@ it('sends only edited answers and restores a saved partial answer when reopened'
       revision: 0,
       answers: [{ questionId: '1', text: 'EU' }],
     });
+    expect([...document.querySelectorAll('[role="status"]')].some((node) => node.textContent === 'attention.questionSets.saved')).toBe(true);
     act(() => render(partial));
     expect(document.querySelector('textarea')?.value).toBe('EU');
     act(() => {

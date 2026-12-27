@@ -1059,6 +1059,7 @@
       "optional": "optional",
       "missing": "No question text is available. Open the task for context.",
       "save": "Save answers",
+      "saved": "Answers saved.",
       "saving": "Saving answers…",
       "saveHint": "You can save answers as you go. The request closes once every required question has an answer.",
       "resolved": "Answers saved. The request is closed.",

@@ -94,6 +94,7 @@ export default interface Resources {
         "save": "Save answers",
         "saveFailed": "Answers could not be saved. If the request has changed, reopen it to see the latest questions and saved answers.",
         "saveHint": "You can save answers as you go. The request closes once every required question has an answer.",
+        "saved": "Answers saved.",
         "saving": "Saving answers…"
       },
       "refresh": "Refresh attention status",
