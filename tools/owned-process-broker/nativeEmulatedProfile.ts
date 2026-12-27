@@ -271,7 +271,10 @@ export async function prepareEmulatedProfile(
       LEGACY_AGENT_HOST_PROFILE_SHA256: fileHash(source),
     },
     startupTimeoutMs: 10000,
-    requestTimeoutMs: 15000,
+    // OpenCode runtime.open prepares, launches and opens one native member inside this single request; on
+    // hosted Windows runners it takes 13-16 s, so 15 s alone times out. Match the OpenCode source profile
+    // budget (emulatedSourceOpenCodeRequestTimeoutMs in nativeEmulatedSourceReadiness.ts).
+    requestTimeoutMs: provider === 'opencode' ? 60_000 : 15000,
     writeTimeoutMs: 5000,
     shutdownTimeoutMs: 1000,
   };
