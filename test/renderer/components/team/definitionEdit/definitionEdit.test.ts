@@ -22,10 +22,9 @@ vi.mock('@renderer/store', () => ({
 }));
 
 import { buildChangeRuntimeLaunchState } from '@renderer/components/team/definitionEdit/changeRuntimeLaunch';
-import { routeMemberActions } from '@renderer/components/team/definitionEdit/definitionEditActions';
 import { getDefinitionEditAccess } from '@renderer/components/team/definitionEdit/definitionEditAccess';
+import { routeMemberActions } from '@renderer/components/team/definitionEdit/definitionEditActions';
 import { buildDefinitionEditorInput } from '@renderer/components/team/definitionEdit/definitionEditorInput';
-
 import { saveLaunchRoster } from '@renderer/components/team/dialogs/launchRosterPersistence';
 
 import type { TeamCreateRequest } from '@shared/types';
@@ -110,6 +109,19 @@ describe('buildDefinitionEditorInput', () => {
     });
   });
 
+  it('names a Host team by its listed name, never by its selection key', () => {
+    const key = 'host-team:7a176716-08e5-5f22-8ae4-2f5068c4ff9e';
+    const unsaved = { ...saved, teamName: key, displayName: undefined };
+    expect(buildDefinitionEditorInput(unsaved, key, 'mixed team', 'mixed').currentName).toBe(
+      'mixed team'
+    );
+    expect(buildDefinitionEditorInput(unsaved, key, undefined, 'mixed').currentName).toBe('mixed');
+    // A key saved as the name by an earlier edit is replaced by the listed name.
+    expect(
+      buildDefinitionEditorInput({ ...unsaved, displayName: key }, key, key, 'mixed').currentName
+    ).toBe('mixed');
+  });
+
   it('shows the lead with the team-level runtime, and falls back to the team name', () => {
     const input = buildDefinitionEditorInput({ ...saved, displayName: undefined }, 'builders');
     expect(input.currentName).toBe('builders');
@@ -176,17 +188,30 @@ describe('change runtime for a per-project team', () => {
           memberSettingsDraft: draft,
           baselineMembers,
         })
-      ).toMatchObject({ open: true, mode: 'relaunch', memberSettingsDraft: draft, baselineMembers, memberSettingsCommandId: expect.any(String) });
+      ).toMatchObject({
+        open: true,
+        mode: 'relaunch',
+        memberSettingsDraft: draft,
+        baselineMembers,
+        memberSettingsCommandId: expect.any(String),
+      });
     }
   });
 
   it('keeps the existing behavior for an ordinary team', () => {
-    const input = { logicalTeamName: undefined, isProvisioning: false, memberSettingsDraft: draft, baselineMembers };
+    const input = {
+      logicalTeamName: undefined,
+      isProvisioning: false,
+      memberSettingsDraft: draft,
+      baselineMembers,
+    };
     expect(buildChangeRuntimeLaunchState({ ...input, isAlive: false })).toMatchObject({
       mode: 'launch',
       memberSettingsDraft: draft,
     });
-    expect(buildChangeRuntimeLaunchState({ ...input, isAlive: true })).toMatchObject({ mode: 'relaunch' });
+    expect(buildChangeRuntimeLaunchState({ ...input, isAlive: true })).toMatchObject({
+      mode: 'relaunch',
+    });
   });
 });
 

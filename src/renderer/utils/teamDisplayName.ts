@@ -1,3 +1,5 @@
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+
 import type { TeamSummary } from '@shared/types';
 
 /**
@@ -11,7 +13,8 @@ export function resolveTeamDisplayName(
 ): string {
   for (const candidate of candidates) {
     const trimmed = candidate?.trim();
-    if (trimmed) return trimmed;
+    // A Host selection key is an id, never a name, even when it was saved as one.
+    if (trimmed && !isHostTeamSelectionKey(trimmed)) return trimmed;
   }
   return teamName;
 }
