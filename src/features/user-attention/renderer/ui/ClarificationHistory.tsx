@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { Button } from '@renderer/components/ui/button';
@@ -23,8 +23,19 @@ export const ClarificationHistory = ({
   teamName: string;
 }): React.JSX.Element | null => {
   const { t } = useAppTranslation('common');
-  const [selected, setSelected] = useState<ClarificationQuestionSet | null>(null);
-  const { canSave, open, openError, save, disagree, reloadRound } = useClarificationAnswers(() => undefined);
+  const [selection, setSelection] = useState<{
+    round: ClarificationQuestionSet; epoch: number; teamName: string; taskId: string; projectPath?: string;
+  } | null>(null);
+  const { epoch, canSave, open, openError, save, disagree, reloadRound } = useClarificationAnswers(() => undefined);
+  const scope = useRef(0);
+  useEffect(() => {
+    scope.current += 1;
+    setSelection(null);
+  }, [epoch, teamName, task.id, task.projectPath]);
+  const selected = selection?.epoch === epoch && selection.teamName === teamName &&
+    selection.taskId === task.id && selection.projectPath === task.projectPath ? selection.round : null;
+  const selectRound = (round: ClarificationQuestionSet) =>
+    setSelection({ round, epoch, teamName, taskId: task.id, projectPath: task.projectPath });
   const current = getOpenClarificationQuestionSet(task);
   const rounds = useMemo(() => {
     const found = new Map<string, ClarificationQuestionSet>();
@@ -56,11 +67,12 @@ export const ClarificationHistory = ({
           size="sm"
           onClick={() => {
             if (round.requestId === current?.requestId) {
+              const openingScope = scope.current;
               void open({ ...candidate, questionSet: current }).then((fresh) => {
-                if (fresh?.questionSet) setSelected(fresh.questionSet);
+                if (fresh?.questionSet && openingScope === scope.current) selectRound(fresh.questionSet);
               });
             } else
-              setSelected(
+              selectRound(
                 round.resolvedAt ? round : { ...round, resolvedAt: new Date(0).toISOString() }
               );
           }}
@@ -83,8 +95,8 @@ export const ClarificationHistory = ({
               )
               .map((comment) => [comment.clarificationDisagreement!.questionId, comment.text])
           )}
-          onClose={() => setSelected(null)}
-          onOpenTask={() => setSelected(null)}
+          onClose={() => setSelection(null)}
+          onOpenTask={() => setSelection(null)}
           onSave={(request) => save(candidate, request)}
           onReload={(requestId) => reloadRound(candidate, requestId)}
           onDisagree={(questionId, text) =>
