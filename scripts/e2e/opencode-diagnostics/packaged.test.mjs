@@ -1535,6 +1535,29 @@ test('measured UI requires all actual fresh pages, matching sources and complete
   );
 });
 
+test('the passive Dashboard connected-count read is not measured refresh evidence', async () => {
+  const records = [
+    uiDirectory([{ providerId: 'opencode' }]),
+    uiRecord('loadModels', modelPage(['one'], null, null, 1)),
+  ];
+  const completed = { state: 'ready', models: ['opencode/one'] };
+  const passive = uiRecord('loadProviderDirectory', records[0].response, {
+    filter: 'connected',
+    refresh: false,
+    limit: 100,
+    query: null,
+  });
+  assert.deepEqual(
+    (await qualifyUIRefresh([records[0], passive, records[1]], completed)).modelIds,
+    completed.models
+  );
+  for (const patch of [{ refresh: true }, { filter: 'all', refresh: false }, { cursor: '100' }]) {
+    await assert.rejects(
+      qualifyUIRefresh([records[0], { ...passive, input: { ...passive.input, ...patch } }, records[1]], completed)
+    );
+  }
+});
+
 test('empty successful inventory is transport evidence; freshness and source checks still apply', async () => {
   const completed = { state: 'ready', models: [] };
   assert.deepEqual(await qualifyUIRefresh([uiDirectory([])], completed), {
