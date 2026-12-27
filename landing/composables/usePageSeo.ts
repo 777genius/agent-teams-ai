@@ -1,7 +1,6 @@
 import { isGuideLocale } from '~/data/guidePages';
 import { computed } from 'vue';
 import { supportedLocales, defaultLocale, getLocaleMeta } from '~/data/i18n';
-import { getContent } from '~/data/content';
 import type { LocaleCode } from '~/data/i18n';
 
 type PageSeoImage = {
@@ -29,6 +28,7 @@ export const usePageSeo = (
   options: PageSeoOptions = {},
 ) => {
   const { t, locale } = useI18n();
+  const { content } = useLandingContent();
   const route = useRoute();
   const config = useRuntimeConfig();
   const siteUrl = ((config.public.canonicalSiteUrl as string) || 'https://agentteams.live').replace(/\/+$/, '');
@@ -201,7 +201,7 @@ export const usePageSeo = (
     }
 
     // FAQ rich snippets - Google показывает их прямо в выдаче
-    const faq = isHome ? getContent(locale.value as LocaleCode).faq : options.faq;
+    const faq = isHome ? content.value.faq : options.faq;
     if (faq?.length) {
       jsonLd.push({
         '@context': 'https://schema.org',
