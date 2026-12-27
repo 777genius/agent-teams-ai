@@ -199,8 +199,11 @@ export async function waitForDesktopOpenCodePreflight(cdp: UiCdpPort, options: {
   await observationUi.waitRead(expression, 'one original OpenCode preflight command', acquisitionTimeoutMs,
     value => { currentForm(value); return original !== undefined; }, { deadline: acquisitionDeadline, beforeRead });
   assert.ok(original);
-  await observationUi.waitRead(expression, 'original OpenCode preflight within its immutable cutoff',
-    original.deadline - Date.now(), value => currentForm(value).ready === true, { deadline: original.deadline, beforeRead });
+  // Launch stays clickable while checks run, so an enabled button is not a finished preflight. On a loaded
+  // runner the native probe needs most of its window; wait for its own completed, released receipt.
+  await observationUi.waitRead(expression, 'original OpenCode preflight completed within its immutable cutoff',
+    original.deadline - Date.now(), value => currentForm(value).ready === true && completedEnvelope !== undefined,
+    { deadline: original.deadline, beforeRead });
   await beforeRead(); // A late DOM result cannot outlive the original receipt or owner.
   assertWithin();
   const assertCurrent = (): void => {
