@@ -102,8 +102,11 @@ export function desktopF08ReadFaultExpression(handleId: string, selection: strin
       loading:s.selectedTeamLoading,nonce:s.selectedTeamLoadNonce,contextId:s.activeContextId};};
     const f={records:[],ignored:[],events:[],observerReads:[],observerErrors:[],transitions:[],pendingObserverReads:0,
       holdArmed:false,staleArmed:false,staleProductArmed:false,stalePending:false,lossArmed:false,gapArmed:false,recoveryPending:false,observerInstalledAfterMutation:false,releases:[],original,backend,selected,
-      selection:${desktopJsLiteral(selection)},handleId:${desktopJsLiteral(handleId)},priorNonce:null,watchTarget:null,violations:[]};
+      selection:${desktopJsLiteral(selection)},handleId:${desktopJsLiteral(handleId)},priorNonce:null,watchTarget:null,finalOpenTeamIdentity:null,violations:[]};
     window.__TEST_f08=f;
+    const dialogIdentity=()=>{const s=state(),d=s.globalTaskDetail;
+      return d&&d.contextId===s.activeContextId?{contextId:d.contextId,teamName:d.teamName,taskId:d.taskId}:null;};
+    f.dialogIdentity=dialogIdentity;
     const stopStore=window.__agentTeamsDevStore.subscribe(()=>{
       const s=selected();if(f.transitions.length<128)f.transitions.push(s);
       if(f.watchTarget&&(s.team!==f.watchTarget||s.dataTeam!==null&&s.dataTeam!==f.watchTarget))f.violations.push(s);
@@ -135,6 +138,11 @@ export function desktopF08ReadFaultExpression(handleId: string, selection: strin
         else if(f.gapArmed){kind='shared-feed-cursor-loss';f.gapArmed=false;}
         else if(f.recoveryPending){kind='shared-feed-after-loss';f.recoveryPending=false;}
       }
+      if(!kind&&same&&request.operation==='team.project-context.read'&&f.finalOpenTeamIdentity&&
+        JSON.stringify(dialogIdentity())===JSON.stringify(f.finalOpenTeamIdentity)&&
+        stack.includes('readOpenTeamDestination')&&Object.keys(request.payload??{}).length===0){
+        kind='final-open-team-hold';f.finalOpenTeamIdentity=null;
+      }
       if(!kind&&same&&request.operation==='team.roster.read'&&/getData/.test(stack)&&!f.tailTracked&&
         f.records.some(record=>record.kind==='selected-snapshot-hold'&&record.status==='released')){
         kind='selected-getData-tail';f.tailTracked=true;
@@ -150,7 +158,7 @@ export function desktopF08ReadFaultExpression(handleId: string, selection: strin
       const result=await Reflect.apply(original,backend,[sent]);
       if(!record)return result;
       record.result=result;record.resultJson=JSON.stringify(result);record.status='received';
-      if(kind==='selected-snapshot-hold'||kind==='same-A-stale-feed'||kind==='same-A-stale-product-snapshot'||kind==='shared-feed-response-loss'){
+      if(kind==='selected-snapshot-hold'||kind==='final-open-team-hold'||kind==='same-A-stale-feed'||kind==='same-A-stale-product-snapshot'||kind==='shared-feed-response-loss'){
         record.status='held';await new Promise(resolve=>{record.release=resolve;f.releases.push(resolve);});
         if(record.result!==result||record.resultJson!==JSON.stringify(result))throw Error('F08 original read result changed');
         if(kind==='shared-feed-response-loss'){
@@ -710,9 +718,45 @@ export async function runDesktopF08ReadTimingProof(
       [],
       'no intervening selected peer rollback'
     );
-    await cdp.evaluate('window.__TEST_f08.watchTarget=null;true');
-    await ui.clickSidebar(options.seed.subject, { waitForRenderFrames: true });
+    const contextId = row(input.identity).contextId;
+    assert.ok(typeof contextId === 'string' && contextId);
+    const finalIdentity = {
+      contextId,
+      teamName: selection,
+      taskId: options.seed.taskId,
+    };
+    assert.deepEqual(input.identity, finalIdentity);
+    const finalIdentityLiteral = desktopJsLiteral(finalIdentity);
+    const expectedOpenTeamDialog = `(() => {
+      const expected=${finalIdentityLiteral};
+      const f=window.__TEST_f08;
+      if(JSON.stringify(f.dialogIdentity())!==JSON.stringify(expected))return null;
+      const owner=${desktopTaskCommentInputExpression(options.handleId, options.seed.taskId)};
+      if(owner?.identity.contextId!==expected.contextId)return null;
+      return document.querySelector(owner.selector)?.closest('[role="dialog"]')??null;
+    })()`;
+    await cdp.evaluate(`(() => {
+      const f=window.__TEST_f08;f.watchTarget=null;f.finalOpenTeamIdentity=${finalIdentityLiteral};
+      return true;
+    })()`);
+    await ui.clickSidebar(options.seed.subject, { waitForRenderFrames: true, expectedOpenTeamDialog });
     try {
+      const openTeam = row(await ui.waitRead(
+        fault('final-open-team-hold', 'held'),
+        'one original source Open team project-context read held'
+      ));
+      assert.equal(openTeam.physicalCalls, 1);
+      assert.equal(row(openTeam.result).ok, true);
+      assert.equal(row(row(openTeam.result).value).kind, 'team-project-context');
+      proof.finalOpenTeamRead = {
+        identity: await cdp.evaluate(`(() => {
+          const f=window.__TEST_f08,identity=f.dialogIdentity();
+          if(!${expectedOpenTeamDialog}||!${state(targetSelection)})throw Error('F08 source dialog or selected peer changed before release');
+          f.records.find(r=>r.kind==='final-open-team-hold').release();
+          return identity;
+        })()`),
+        request: openTeam.request,
+      };
       await ui.waitRead(state(selection), 'source remains readable through original Team controls');
     } catch (error) {
       // Passive: "Open team" shows a short refusal code on its button when the read was refused.

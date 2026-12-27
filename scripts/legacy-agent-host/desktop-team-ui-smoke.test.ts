@@ -2521,7 +2521,7 @@ function originalSidebarRevealFixture(t: import('node:test').TestContext, visibl
   const originalKey = JSON.stringify(['TEST team "quoted" \\ name', 'TEST-task']);
   const state = { top: visible ? 200 : 900, key: originalKey, subject, duplicate: false,
     ownerCurrent: true, covered: false, hitRow: false, wheels: 0, rowPresses: 0, rowReleases: 0,
-    dialogPresses: 0, dialogReleases: 0, dialogOpen: false };
+    dialogPresses: 0, dialogReleases: 0, dialogOpen: false, expectedDialogMatches: false };
   const refusal = new Error('TEST original sidebar owner revoked');
   const commands: Record<string, unknown>[] = [], steps: Record<string, unknown>[] = [], reads: string[] = [];
   const hooks: { afterRead?(kind: string): void; afterInput?(type: string): void } = {};
@@ -2565,7 +2565,7 @@ function originalSidebarRevealFixture(t: import('node:test').TestContext, visibl
             if (state.covered) return {};
             return y >= 80 && y <= 680 && y >= state.top && y <= state.top + 60 ? (state.hitRow ? row : span) : null;
           } },
-        window: { __TEST_desktopInputEvents: [] },
+        window: { __TEST_desktopInputEvents: [], expectedOpenTeamDialog: state.expectedDialogMatches ? dialog : {} },
       });
       reads.push(kind); hooks.afterRead?.(kind); return value;
     },
@@ -2600,6 +2600,25 @@ for (const visible of [false, true]) {
     } finally { t.mock.restoreAll(); t.mock.timers.reset(); }
   });
 }
+
+test('original sidebar waits for its scoped Open team dialog before clicking once', { timeout: 5000 }, async t => {
+  const f = originalSidebarRevealFixture(t, true);
+  let staleReads = 0;
+  f.hooks.afterInput = type => {
+    if (type === 'mouseMoved' && f.state.dialogOpen)
+      assert.ok(f.state.expectedDialogMatches, 'a visible Open team button cannot qualify the wrong dialog');
+  };
+  f.hooks.afterRead = kind => {
+    if (kind !== 'dialog' || f.state.expectedDialogMatches) return;
+    assert.equal(f.state.dialogPresses, 0, 'a visible Open team button cannot qualify the wrong dialog');
+    if (++staleReads === 2) f.state.expectedDialogMatches = true;
+  };
+  try {
+    await f.ui.clickSidebar(f.subject, { expectedOpenTeamDialog: 'window.expectedOpenTeamDialog' });
+    assert.equal(staleReads, 2);
+    assert.deepEqual([f.state.rowPresses, f.state.rowReleases, f.state.dialogPresses, f.state.dialogReleases], [1, 1, 1, 1]);
+  } finally { t.mock.restoreAll(); t.mock.timers.reset(); }
+});
 
 test('original sidebar retains whole-row hit eligibility for a wrapped subject', { timeout: 5000 }, async t => {
   const f = originalSidebarRevealFixture(t, true); f.state.hitRow = true;

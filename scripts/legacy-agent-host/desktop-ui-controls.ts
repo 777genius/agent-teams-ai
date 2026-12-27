@@ -231,9 +231,10 @@ export function createDesktopUiControls(
     } catch { return null; }
   })()`;
   // Each expression is a read-only DOM lookup returning at most one exact target.
-  const target = (selector: string, text?: DesktopTargetText, requiredContent?: string, createDiagnostics = false): string => `(() => {
+  const target = (selector: string, text?: DesktopTargetText, requiredContent?: string, createDiagnostics = false, expectedDialog?: string): string => `(() => {
+    ${expectedDialog === undefined ? '' : `const expectedDialog=${expectedDialog};if(!expectedDialog)return null;`}
     const elements = [...document.querySelectorAll(${desktopJsLiteral(selector)})].filter(e => {
-      const r=e.getBoundingClientRect(); return r.width>0&&r.height>0${text === undefined ? '' : Array.isArray(text) ? `&&${desktopJsLiteral(text)}.includes(e.textContent.trim())` : `&&e.textContent.trim()===${desktopJsLiteral(text)}`};
+      const r=e.getBoundingClientRect(); return r.width>0&&r.height>0${expectedDialog === undefined ? '' : "&&e.closest('[role=dialog]')===expectedDialog"}${text === undefined ? '' : Array.isArray(text) ? `&&${desktopJsLiteral(text)}.includes(e.textContent.trim())` : `&&e.textContent.trim()===${desktopJsLiteral(text)}`};
     });
     if(elements.length!==1)return {unavailableTarget:true,matches:Math.min(elements.length,256)};${requiredContent === undefined ? '' : `
     if(!elements[0].textContent.includes(${desktopJsLiteral(requiredContent)}))return {unavailableTarget:true,matches:1};`}
@@ -707,7 +708,7 @@ export function createDesktopUiControls(
     return {key:found[0].getAttribute('data-task-key')};
   })()`;
   // Subject span selection is exact, and the click targets its ordinary button.
-  const clickSidebar = async (subject: string, readiness?: { waitForRenderFrames: true },
+  const clickSidebar = async (subject: string, readiness?: { waitForRenderFrames?: true; expectedOpenTeamDialog?: string },
     timing?: DesktopActionTiming): Promise<void> => {
     let facts: Record<string, unknown> | undefined;
     const observe = (value: unknown): void => { facts = projectDesktopSidebarFacts(value); };
@@ -790,7 +791,9 @@ export function createDesktopUiControls(
           '({focused:document.hasFocus(),visibility:document.visibilityState,events:window.__TEST_desktopInputEvents})'
         ),
       });
-      await clickExpression(target('[role="dialog"] button', 'Open team'), 'Open team', '[role="dialog"] button', 'Open team', readiness, timing);
+      const openTeam = '[role="dialog"] button';
+      await clickExpression(target(openTeam, 'Open team', undefined, false, readiness?.expectedOpenTeamDialog),
+        'Open team', openTeam, 'Open team', readiness, timing);
     } catch (error) {
       try { step({ observation: 'last sidebar target observation before failure', facts: facts ?? null }); } catch { /* Preserve the original failure. */ }
       throw error;
