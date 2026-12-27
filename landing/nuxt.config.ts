@@ -2,8 +2,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import englishCopy from "./locales/en.json";
 import vuetify from "vite-plugin-vuetify";
-import { guidePages } from "./data/guidePages";
-import { generateI18nRoutes, supportedLocales } from "./data/i18n";
+import { englishOnlyComparisonPages, guideLocales, localizedGuidePages } from "./data/guidePages";
+import { generateI18nRoutes, getLocalizedPagePath, supportedLocales } from "./data/i18n";
 
 declare const process: {
   env: Record<string, string | undefined>;
@@ -126,7 +126,8 @@ export default defineNuxtConfig({
       ],
       routes: [
         ...generateI18nRoutes(),
-        ...guidePages.map((page) => page.path),
+        ...englishOnlyComparisonPages.map(page => page.path),
+        ...localizedGuidePages.flatMap(({ path }) => guideLocales.map(code => getLocalizedPagePath(path, code))),
         "/privacy",
         "/sitemap.xml",
         "/robots.txt",

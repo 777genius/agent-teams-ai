@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { isGuideLocale, localizedComparisonPages } from "~/data/guidePages";
+import { defaultLocale, getLocalizedPagePath } from "~/data/i18n";
 import { comparisonRuNotes as ruNotes } from "~/data/comparisonNotes";
 import { createComparisonRows, type CellValue, type ComparisonRow } from "~/data/comparisonRows";
 import robotAvatarCyan from "~/assets/images/hero/robots/robot-avatar-cyan-v1.webp";
@@ -45,8 +47,8 @@ function note(text: string): string {
 
 const sourcesPrefix = computed(() => (
   locale.value === 'ru'
-    ? 'Исследование обновлено 6 ноября 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor и Claude Code — официальная документация. Экспериментальные функции отмечены отдельно. Источники:'
-    : 'Research refreshed November 6, 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor and Claude Code official docs. Experimental features are marked separately. Sources:'
+    ? 'Исследование обновлено 6 ноября 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor и Claude Code — официальная документация. Grok Build Projects и OpenRig Studio сверены по более свежей документации. Экспериментальные функции отмечены отдельно. Источники:'
+    : 'Research refreshed November 6, 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor and Claude Code official docs. Grok Build Projects and OpenRig Studio reflect newer documentation. Experimental features are marked separately. Sources:'
 ))
 
 const autonomyRatingNote = computed(() => (
@@ -123,12 +125,19 @@ const competitors = [
   { key: 'us', name: 'Agent Teams', highlight: true },
   { key: 'gastown', name: 'Gas Town' },
   { key: 'paperclip', name: 'Paperclip' },
-  { key: 'cursor', name: 'Cursor' },
+  { key: 'cursor', name: 'Grok Build (formerly Cursor)' },
   { key: 'claudeCli', name: 'Claude Code CLI' },
   { key: 'openrig', name: 'OpenRig' },
 ]
 
+const comparisonLocale = computed(() => isGuideLocale(locale.value) ? locale.value : defaultLocale)
+const comparisonPaths = computed(() => new Map<string, string>(
+  localizedComparisonPages.map(({ tableKey, path }) => [tableKey, getLocalizedPagePath(path, comparisonLocale.value)]),
+))
+
 const sourceLinks = [
+  { label: 'OpenRig v0.8.4 Studio documentation', href: 'https://github.com/mvschwarz/openrig/blob/v0.8.4/README.md' },
+  { label: 'Grok Build agent documentation', href: 'https://docs.grok.com/build/agents-window/agent/overview' },
   { label: 'Updated research November 6, 2026', href: 'https://github.com/777genius/agent-teams-ai/blob/main/docs/research/desktop-comparison-2026-11-06.md' },
   { label: 'Agent Teams v2.18.6 release', href: 'https://github.com/777genius/agent-teams-ai/releases/tag/v2.18.6' },
   { label: 'Gas Town v1.2.1 release and desktop binaries', href: 'https://github.com/gastownhall/gastown/releases/tag/v1.2.1' },
@@ -361,7 +370,10 @@ function getPowerLabel(power: number): string {
                 class="comparison-table__th"
                 :class="{ 'comparison-table__th--highlight': comp.highlight }"
               >
-                {{ comp.name }}
+                <NuxtLink v-if="comparisonPaths.has(comp.key)" class="comparison-table__product-link" :to="comparisonPaths.get(comp.key)" :hreflang="comparisonLocale">
+                  {{ comp.name }}
+                </NuxtLink>
+                <template v-else>{{ comp.name }}</template>
               </th>
             </tr>
           </thead>
@@ -678,6 +690,12 @@ function getPowerLabel(power: number): string {
   white-space: nowrap;
   font-family: var(--at-font-mono);
   background: rgb(10, 10, 15);
+}
+
+.comparison-table__product-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .comparison-table__th--feature {

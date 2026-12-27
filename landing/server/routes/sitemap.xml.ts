@@ -1,4 +1,4 @@
-import { guidePages } from "~/data/guidePages";
+import { englishOnlyComparisonPages, guideLocales, localizedGuidePages } from "~/data/guidePages";
 import { defaultLocale, getLocalizedPagePath, sitemapPages, supportedLocales } from "~/data/i18n";
 import { screenshots } from "~/data/screenshots";
 
@@ -47,7 +47,11 @@ ${entries
     }
   )
   .join("\n")}
-${[...guidePages.map((page) => page.path), "/privacy"]
+${[
+  ...englishOnlyComparisonPages.map(page => page.path),
+  ...localizedGuidePages.flatMap(({ path }) => guideLocales.map(code => getLocalizedPagePath(path, code))),
+  "/privacy",
+]
   .map((path) => `  <url>\n    <loc>${escapeXml(toSiteUrl(path))}</loc>\n  </url>`)
   .join("\n")}
 </urlset>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import robotLeadLounge from "~/assets/images/footer/robot-lead-lounge-v1.webp";
-import { guidePages } from "~/data/guidePages";
+import { getGuideUi } from "~/data/guideUi";
 import { buildDocsHref } from "~/utils/docsUrl";
 
 const { t, locale } = useI18n();
@@ -8,12 +8,12 @@ const { repoUrl } = useGithubRepo();
 const runtimeConfig = useRuntimeConfig();
 const { baseURL } = runtimeConfig.app;
 const year = new Date().getFullYear();
-const authorLabel = computed(() => locale.value === 'ru' ? 'Автор' : 'Author');
-const docsHref = computed(() => buildDocsHref({
-  locale: locale.value,
+const ui = computed(() => getGuideUi(locale.value));
+const docsRoot = buildDocsHref({
   docsSiteUrl: runtimeConfig.public.docsSiteUrl,
   embeddedBaseURL: baseURL,
-}));
+});
+const docsHref = computed(() => ui.value.locale === 'en' ? docsRoot : `${docsRoot}${ui.value.locale}/`);
 </script>
 
 <template>
@@ -32,8 +32,8 @@ const docsHref = computed(() => buildDocsHref({
       >
     </div>
     <v-container class="app-footer__guides">
-      <nav aria-label="Guides" lang="en" dir="ltr">
-        <NuxtLink v-for="page in guidePages" :key="page.path" class="app-footer__link" :to="page.path">{{ page.label }}</NuxtLink>
+      <nav :aria-label="ui.guides" :lang="ui.locale" dir="ltr">
+        <NuxtLink v-for="page in ui.pages" :key="page.path" class="app-footer__link" :to="page.path">{{ page.label }}</NuxtLink>
       </nav>
     </v-container>
     <v-container class="app-footer__inner">
@@ -41,13 +41,13 @@ const docsHref = computed(() => buildDocsHref({
         >{{ t('footer.copyright', { year }) }} · {{ t('footer.tagline') }}</span
       >
       <div class="app-footer__links">
-        <a class="app-footer__link" href="https://github.com/777genius" target="_blank">{{ authorLabel }}</a>
+        <a class="app-footer__link" href="https://github.com/777genius" target="_blank">{{ ui.author }}</a>
         <span class="app-footer__divider" />
         <a class="app-footer__link" :href="repoUrl" target="_blank">GitHub</a>
         <span class="app-footer__divider" />
         <a class="app-footer__link" :href="docsHref">{{ t('footer.links.docs') }}</a>
         <span class="app-footer__divider" />
-        <NuxtLink class="app-footer__link" to="/privacy" lang="en">Privacy</NuxtLink>
+        <NuxtLink class="app-footer__link" to="/privacy" :lang="ui.locale">{{ ui.privacy }}</NuxtLink>
       </div>
     </v-container>
   </footer>
