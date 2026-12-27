@@ -17,6 +17,8 @@ export function resolveTeamDisplayName(
 }
 
 /** Use the owner-observed name for Create validation, including after a stopped legacy import. */
-export function resolveTeamCreateName(team: Pick<TeamSummary, 'teamName' | 'budgetTeamName'>): string {
+export function resolveTeamCreateName(
+  team: Pick<TeamSummary, 'teamName' | 'budgetTeamName'>
+): string {
   return team.budgetTeamName ?? team.teamName;
 }
