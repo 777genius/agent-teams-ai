@@ -165,6 +165,11 @@ for (const code of partnershipLocales) {
   assert.equal(links.filter(tag => attr(tag, "hreflang")).length, 3);
   assert(sitemap.includes(`<loc>${url}</loc>`), `${path}: absent from sitemap`);
   assert(html.includes('href="mailto:iliya@agentteams.live"'), `${path}: missing partnership contact`);
+  for (const sponsor of ["https://go.open-design.ai/", "https://bf16.ai/"]) {
+    assert(tags(html, "a").some(tag =>
+      attr(tag, "href")?.startsWith(sponsor) && attr(tag, "rel")?.split(/\s+/).includes("sponsored")
+    ), `${path}: missing sponsored link to ${sponsor}`);
+  }
 }
 
 const guideTitles = new Set<string>();

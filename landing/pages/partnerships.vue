@@ -12,6 +12,14 @@ const copy = computed(() => partnershipMetadata[language.value]);
 
 // Only versioned content enters the renderer, with raw HTML disabled.
 const renderer = new MarkdownIt({ html: false });
+renderer.renderer.rules.link_open = (tokens, index, options, _env, self) => {
+  const link = tokens[index];
+  const href = link.attrGet('href');
+  if (href?.startsWith('https://go.open-design.ai/') || href?.startsWith('https://bf16.ai/')) {
+    link.attrSet('rel', 'sponsored');
+  }
+  return self.renderToken(tokens, index, options);
+};
 const body = computed(() => renderer.render(language.value === 'ru' ? russian : english));
 
 usePageSeo(
