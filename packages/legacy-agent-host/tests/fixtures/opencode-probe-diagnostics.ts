@@ -16,6 +16,9 @@ const phases = new Set([
   'first-submit',
   'first-submit-current-returned',
   'first-submit-returned',
+  'observe-first-event',
+  'observe-text',
+  'observe-result',
   ...['session', 'permissions', 'plugins', 'mcp'].flatMap((name) =>
     ['start', 'settled'].map((stage) => `driver-readiness-${name}-${stage}`)
   ),

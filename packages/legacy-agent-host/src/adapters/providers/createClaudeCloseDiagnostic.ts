@@ -297,7 +297,8 @@ export type OpenCodeProbePhase = OpenCodeV2GraphPhase | OpenCodeCurrentnessPhase
   | 'credential-returned' | 'catalog-read-returned' | 'catalog-current-returned' | 'catalog-repeat'
   | 'attestation-observe-returned' | 'session-current-returned' | 'session-create-returned'
   | 'native-ready' | 'credential' | 'attestation' | 'attestation-returned' | 'session-create' | 'driver-open' | 'first-submit'
-  | 'driver-open-returned' | 'first-submit-current-returned' | 'first-submit-returned';
+  | 'driver-open-returned' | 'first-submit-current-returned' | 'first-submit-returned'
+  | 'observe-first-event' | 'observe-text' | 'observe-result';
 const probePhases = new Set<OpenCodeProbePhase>(['run', 'graph-start', 'graph-done', 'native-launch',
   'graph-manifest-verified', 'graph-inventory-indexed', 'graph-census-returned',
   'graph-files-quarter', 'graph-files-half', 'graph-files-three-quarters', 'graph-files-returned',
@@ -317,7 +318,8 @@ const probePhases = new Set<OpenCodeProbePhase>(['run', 'graph-start', 'graph-do
   'catalog-read-returned', 'catalog-current-returned', 'catalog-repeat',
   'attestation-observe-returned', 'session-current-returned', 'session-create-returned',
   'native-ready', 'credential', 'attestation', 'attestation-returned', 'session-create', 'driver-open', 'first-submit',
-  'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned']);
+  'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned',
+  'observe-first-event', 'observe-text', 'observe-result']);
 const currentnessPhases = new Set<OpenCodeProbePhase>(['identity-currentness-summary',
   'catalog-1-currentness-summary', 'catalog-2-currentness-summary', 'catalog-3-currentness-summary',
   'credential-catalog-currentness-summary', 'credential-directory-currentness-summary', 'credential-connect-currentness-summary',
