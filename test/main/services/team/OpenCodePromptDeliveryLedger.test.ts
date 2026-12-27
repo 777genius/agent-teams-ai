@@ -92,6 +92,53 @@ describe('OpenCodePromptDeliveryLedger', () => {
     return store;
   }
 
+  it('retains the runtime version, delivery model and redacted error after a group rejection', async () => {
+    const store = createStore();
+    const now = '2026-04-25T10:00:00.000Z';
+    const pending = await store.ensurePending({
+      teamName: 'team-a',
+      memberName: 'jack',
+      laneId: 'secondary:opencode:jack',
+      inboxMessageId: 'group-delivery-1',
+      groupChatId: 'group-1',
+      deliveryModel: 'opencode-go/model',
+      inboxTimestamp: now,
+      source: 'watcher',
+      replyRecipient: 'user',
+      payloadHash: 'sha256:group-delivery',
+      now,
+    });
+    const observed = await store.applyObservation({
+      id: pending.id,
+      runtimeVersion: '2.4.1',
+      observedAt: now,
+      responseObservation: {
+        state: 'tool_error',
+        deliveredUserMessageId: 'runtime-message-1',
+        assistantMessageId: 'assistant-message-1',
+        toolCallNames: ['message_send'],
+        visibleMessageToolCallId: null,
+        visibleReplyMessageId: null,
+        visibleReplyCorrelation: null,
+        latestAssistantPreview: null,
+        reason: 'Request rejected by OpenCode Go (503), api_key=synthetic-secret',
+      },
+    });
+    const failure = await store.markFailedTerminal({
+      id: observed.id,
+      reason: 'group_reply_tool_rejected',
+      diagnostics: observed.diagnostics,
+      failedAt: now,
+    });
+
+    expect(failure).toMatchObject({
+      deliveryModel: 'opencode-go/model',
+      runtimeVersion: '2.4.1',
+      observedError: expect.stringContaining('Request rejected by OpenCode Go (503)'),
+    });
+    expect(await fs.readFile(ledgerPath(), 'utf8')).not.toContain('synthetic-secret');
+  });
+
   it('is idempotent for the same inbox message and payload hash', async () => {
     const store = createStore();
     const payloadHash = hashOpenCodePromptDeliveryPayload({
@@ -1294,9 +1341,13 @@ describe('OpenCodePromptDeliveryLedger', () => {
       payloadHash: 'sha256:group',
       now: '2026-04-25T10:00:00.000Z',
     });
-    const marker = await store.markNextAttemptScheduled({ id: record.id, status: 'accepted',
-      nextAttemptAt: '2026-04-25T10:00:00.000Z', scheduledAt: '2026-04-25T10:00:00.000Z',
-      reason: 'group_handoff_started_acceptance_unknown' });
+    const marker = await store.markNextAttemptScheduled({
+      id: record.id,
+      status: 'accepted',
+      nextAttemptAt: '2026-04-25T10:00:00.000Z',
+      scheduledAt: '2026-04-25T10:00:00.000Z',
+      reason: 'group_handoff_started_acceptance_unknown',
+    });
     expect(marker.acceptanceUnknown).toBe(true);
     expect(marker.runtimePromptMessageId).toBeNull();
     await store.markFailedTerminal({

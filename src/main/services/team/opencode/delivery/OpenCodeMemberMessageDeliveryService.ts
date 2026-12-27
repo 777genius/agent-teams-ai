@@ -606,6 +606,7 @@ export class OpenCodeMemberMessageDeliveryService {
           runId: runtimeRunId ?? null,
           inboxMessageId: messageId,
           groupChatId: input.groupChatId,
+          deliveryModel,
           inboxTimestamp: input.inboxTimestamp ?? now,
           source: input.source ?? 'manual',
           replyRecipient: input.replyRecipient ?? 'user',
@@ -849,6 +850,7 @@ export class OpenCodeMemberMessageDeliveryService {
               observed.diagnostics[0] ?? null
             ),
           sessionId: observed.sessionId,
+          runtimeVersion: observed.runtimeVersion,
           runtimePromptMessageId: observed.runtimePromptMessageId,
           diagnostics: observed.diagnostics,
           turnUsedTokens,
@@ -1318,6 +1320,7 @@ export class OpenCodeMemberMessageDeliveryService {
         attempted: true,
         responseObservation,
         sessionId: result.sessionId,
+        runtimeVersion: result.runtimeVersion,
         runtimePromptMessageId: result.runtimePromptMessageId,
         deliveryAttemptId,
         prePromptCursor: result.prePromptCursor,

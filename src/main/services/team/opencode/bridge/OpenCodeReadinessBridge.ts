@@ -582,9 +582,11 @@ export class OpenCodeReadinessBridge implements OpenCodeTeamRuntimeBridgePort {
     }
 
     if (result.ok) {
-      return usedObservedFallback
-        ? withOpenCodeObservedFallbackDiagnostic(result.data)
-        : result.data;
+      const data = {
+        ...result.data,
+        runtimeVersion: result.runtime.version ?? undefined,
+      };
+      return usedObservedFallback ? withOpenCodeObservedFallbackDiagnostic(data) : data;
     }
     if (
       !isOpenCodePromptNotSubmittedFailure(result) &&
@@ -683,7 +685,7 @@ export class OpenCodeReadinessBridge implements OpenCodeTeamRuntimeBridgePort {
             },
           ],
         };
-      return result.data;
+      return { ...result.data, runtimeVersion: result.runtime.version ?? undefined };
     }
     return {
       observed: false,

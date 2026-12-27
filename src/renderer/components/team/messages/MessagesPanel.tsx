@@ -34,6 +34,7 @@ import {
   setTeamMessagesSidebarUiState,
 } from '../sidebar/teamSidebarUiState';
 
+import { ChatOpenCodeDeliveryErrors } from './ChatOpenCodeDeliveryErrors';
 import { MessageHistoryNotice } from './MessageHistoryNotice';
 import { MessagesConversationList } from './MessagesConversationList';
 import {
@@ -1069,6 +1070,7 @@ export const MessagesPanel = memo(function MessagesPanel({
         </p>
       ) : null}
       <MessageHistoryNotice error={messagesError} />
+      <ChatOpenCodeDeliveryErrors scope={scope} members={members} />
       <MessagesTimelineSection
         messages={activityTimelineMessages}
         loading={loadingInitialMessages}
