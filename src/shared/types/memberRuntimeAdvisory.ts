@@ -19,4 +19,12 @@ export interface MemberRuntimeAdvisory {
   message?: string;
   statusCode?: number;
   planLimit?: RuntimePlanLimit;
+  openCodeDelivery?: {
+    groupChatId?: string;
+    originalError?: string;
+    model?: string;
+    runtimeVersion?: string;
+    toolNames?: readonly string[];
+    deliveryState?: string;
+  };
 }

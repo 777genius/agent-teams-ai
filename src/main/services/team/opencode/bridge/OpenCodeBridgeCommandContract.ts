@@ -260,6 +260,7 @@ export interface OpenCodeDeliveryResponseObservation {
 }
 
 export interface OpenCodeSendMessageCommandData {
+  runtimeVersion?: string;
   accepted: boolean;
   /** Runtime confirmed failure before the prompt operation began. */
   promptNotSubmitted?: true;
@@ -330,6 +331,7 @@ export interface OpenCodeObserveMessageDeliveryCommandBody extends OpenCodeGroup
 }
 
 export interface OpenCodeObserveMessageDeliveryCommandData {
+  runtimeVersion?: string;
   observed: boolean;
   sessionId?: string;
   memberName: string;

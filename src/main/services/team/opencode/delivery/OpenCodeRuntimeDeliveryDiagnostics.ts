@@ -48,11 +48,15 @@ export function isGenericOpenCodeRuntimeDeliveryDiagnostic(message: string): boo
   return classifyRuntimeDiagnostic(message).generic;
 }
 
+const GROUP_REPLY_TOOL_REJECTED_REASON = 'group_reply_tool_rejected';
+
 export function selectOpenCodeRuntimeDeliveryReason(
   record: OpenCodePromptDeliveryLedgerRecord
 ): string | null {
   const candidates = [...record.diagnostics.slice().reverse(), record.lastReason].filter(
-    (diagnostic) => !isInformationalOpenCodeRuntimeDeliveryDiagnostic(diagnostic)
+    (diagnostic) =>
+      !isInformationalOpenCodeRuntimeDeliveryDiagnostic(diagnostic) &&
+      diagnostic?.trim() !== GROUP_REPLY_TOOL_REJECTED_REASON
   );
   const selected = selectRuntimeDiagnosticClassification(candidates);
   const fallback = getOpenCodeRuntimeDeliveryStateFallback(record);
@@ -186,6 +190,9 @@ function getOpenCodeRuntimeDeliveryStateFallback(
   const hasCleanSessionRefreshDiagnostic = diagnostics.some(
     isOpenCodeRuntimeDeliveryCleanSessionRefreshDiagnostic
   );
+  if (normalizedReason === GROUP_REPLY_TOOL_REJECTED_REASON) {
+    return 'An OpenCode tool failed before the agent could reply in the group chat.';
+  }
   if (state === 'empty_assistant_turn' || normalizedReason === 'empty_assistant_turn') {
     return 'OpenCode returned an empty assistant turn.';
   }

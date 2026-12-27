@@ -452,6 +452,7 @@ export class OpenCodePromptDeliveryWatchdogCoordinator {
           reason: observed.diagnostics[0] ?? null,
         },
         sessionId: observed.sessionId,
+        runtimeVersion: observed.runtimeVersion,
         runtimePromptMessageId: observed.runtimePromptMessageId,
         diagnostics: [
           `opencode_direct_user_delivery_inline_observe_attempt_${inlineObserveAttempt}`,

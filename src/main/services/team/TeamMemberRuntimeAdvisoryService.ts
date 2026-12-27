@@ -641,6 +641,20 @@ export class TeamMemberRuntimeAdvisoryService {
       observedAt: decision.observedAt,
       reasonCode: decision.reasonCode,
       message,
+      ...(latestError.groupChatId || latestError.replyRecipient === 'user'
+        ? {
+            openCodeDelivery: {
+              groupChatId: latestError.groupChatId,
+              originalError: latestError.observedError,
+              model: latestError.deliveryModel,
+              runtimeVersion: latestError.runtimeVersion,
+              deliveryState: latestError.responseState,
+              toolNames: latestError.observedToolCallNames
+                .filter((name) => /^[a-zA-Z0-9_.:-]{1,100}$/.test(name))
+                .slice(0, 20),
+            },
+          }
+        : {}),
       ...(retryWindow ? retryWindow : {}),
     };
   }

@@ -149,6 +149,7 @@ export interface OpenCodeTeamRuntimeMessageInput {
 }
 
 export interface OpenCodeTeamRuntimeMessageResult {
+  runtimeVersion?: string;
   ok: boolean;
   promptNotSubmitted?: true;
   providerId: 'opencode';
@@ -763,6 +764,7 @@ export class OpenCodeTeamRuntimeAdapter implements TeamLaunchRuntimeAdapter {
       runtimePid: data.runtimePid,
       prePromptCursor: data.prePromptCursor,
       runtimePromptMessageId: data.runtimePromptMessageId,
+      runtimeVersion: data.runtimeVersion,
       responseObservation: data.responseObservation,
       diagnostics: data.diagnostics.map((diagnostic) =>
         // Only transport/contract failure kinds need a typed rejection category.
@@ -838,6 +840,7 @@ export class OpenCodeTeamRuntimeAdapter implements TeamLaunchRuntimeAdapter {
       sessionId: data.sessionId,
       runtimePid: data.runtimePid,
       runtimePromptMessageId: data.runtimePromptMessageId,
+      runtimeVersion: data.runtimeVersion,
       responseObservation: data.responseObservation,
       diagnostics: data.diagnostics.map((diagnostic) => diagnostic.message),
     };
