@@ -24,7 +24,7 @@ export interface SelectTeamLoadOptions {
   allowReloadWhileProvisioning?: boolean;
   /** Internal: set by the bounded stale-read retry so it keeps its budget. */
   staleReadRetry?: boolean;
-  /** Internal: do not join a read that predates settled provisioning cancellation. */
+  /** Internal: do not join a read that predates a terminal provisioning transition. */
   forceFreshSnapshot?: true;
 }
 
