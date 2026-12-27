@@ -21,7 +21,8 @@ vi.mock('@renderer/components/common/ProviderBrandLogo', () => ({
 }));
 
 vi.mock('@renderer/components/team/dialogs/EffortLevelSelector', () => ({
-  EffortLevelSelector: () => React.createElement('div', null, 'effort-selector'),
+  EffortLevelSelector: ({ id }: { id?: string }) =>
+    React.createElement('div', { id }, 'effort-selector'),
 }));
 
 vi.mock('@renderer/components/team/dialogs/LimitContextCheckbox', () => ({
@@ -421,6 +422,23 @@ describe('LeadModelRow', () => {
     );
     expect(host.textContent).not.toContain('global/wrong-default');
     expect(host.textContent).not.toContain('project-a/model');
+    act(() => root.unmount());
+  });
+
+  it('hides the configured editor without unmounting it on collapse', () => {
+    const { host, root } = renderLeadModelRow();
+    const trigger = host.querySelector<HTMLButtonElement>(
+      '[aria-label="anthropic provider, opus"]'
+    )!;
+    act(() => trigger.click());
+    const effort = host.querySelector('#lead-effort');
+    expect(effort).not.toBeNull();
+    expect(effort?.closest('[hidden]')).toBeNull();
+
+    act(() => trigger.click());
+
+    expect(host.querySelector('#lead-effort')).toBe(effort);
+    expect(effort?.closest('[hidden]')).not.toBeNull();
     act(() => root.unmount());
   });
 

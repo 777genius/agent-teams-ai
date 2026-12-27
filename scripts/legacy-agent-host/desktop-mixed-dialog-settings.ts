@@ -88,7 +88,7 @@ export async function configureMixedCreateSettings(cdp: UiCdpPort, ui: Controls)
     '[data-testid="create-team-page"] button[aria-label*=" provider,"]',
     'original explicit lead model'
   );
-  if (!(await cdp.evaluate(`Boolean(document.querySelector('[data-testid="create-team-page"] #lead-effort'))`)))
+  if (!(await cdp.evaluate(`(()=>{const effort=document.querySelector('[data-testid="create-team-page"] #lead-effort');return Boolean(effort&&!effort.closest('[hidden]'))})()`)))
     await ui.click(
       '[data-testid="create-team-page"] button[aria-label*=" provider,"]',
       'expand original lead model'
@@ -115,7 +115,7 @@ export async function configureMixedCreateSettings(cdp: UiCdpPort, ui: Controls)
   await ui.scrollTo(leadSelector, 'original configured lead model toggle');
   await ui.click(leadSelector, 'collapse original configured lead model');
   await ui.waitRead(
-    `!document.querySelector('[data-testid="create-team-page"] #lead-effort')`,
+    `Boolean(document.querySelector('[data-testid="create-team-page"] #lead-effort')?.closest('[hidden]'))`,
     'original lead model accordion closed'
   );
   assert.equal(await cdp.evaluate(leadIdentity), true, 'collapsed original lead binding retained');
@@ -224,7 +224,7 @@ export async function assertMixedLaunchHydration(
     `Boolean(document.querySelector(${desktopJsLiteral(lead)}))`,
     'saved lead model hydrated'
   );
-  if (!(await cdp.evaluate(`Boolean(document.querySelector('[role="dialog"] #lead-effort'))`))) {
+  if (!(await cdp.evaluate(`(()=>{const effort=document.querySelector('[role="dialog"] #lead-effort');return Boolean(effort&&!effort.closest('[hidden]'))})()`))) {
     await ui.scrollTo(lead, 'saved lead model controls');
     await ui.click(lead, 'expand saved lead model controls');
   }
