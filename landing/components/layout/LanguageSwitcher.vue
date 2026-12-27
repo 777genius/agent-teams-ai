@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { englishOnlyComparisonPages, localizedGuidePages, isGuideLocale } from "~/data/guidePages";
+import { isPartnershipLocale, partnershipPath } from "~/data/partnerships";
 import { supportedLocales } from "~/data/i18n";
 import type { LocaleCode } from "~/data/i18n";
 import { useLocaleStore } from "~/stores/locale";
@@ -34,8 +35,9 @@ const route = useRoute();
 const isGuide = computed(() => localizedGuidePages.some(({ path }) => route.path.replace(/\/+$/, '').endsWith(path)));
 
 const isComparison = computed(() => englishOnlyComparisonPages.some(({ path }) => route.path.replace(/\/+$/, '') === path));
+const isPartnership = computed(() => route.path.replace(/\/+$/, "").endsWith(partnershipPath));
 const items = computed(() =>
-  supportedLocales.filter(item => !isGuide.value || isGuideLocale(item.code)).map((item) => ({
+  supportedLocales.filter(item => isPartnership.value ? isPartnershipLocale(item.code) : !isGuide.value || isGuideLocale(item.code)).map((item) => ({
     title: item.name,
     value: item.code as LocaleCode,
     flagIcon: flagIconMap[item.code] ?? "circle-flags:xx"

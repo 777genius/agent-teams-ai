@@ -18,13 +18,14 @@ type PageSeoOptions = {
   image?: PageSeoImage;
   /** Guide copy is already translated and only available for a subset of locales. */
   guide?: 'localized' | 'comparison';
+  locales?: readonly LocaleCode[];
   /** Questions shown on the page, published as FAQPage. The home page uses its own content. */
   faq?: { question: string; answer: string }[];
 };
 
 export const usePageSeo = (
-  titleKey: string,
-  descriptionKey: string,
+  titleKey: string | (() => string),
+  descriptionKey: string | (() => string),
   options: PageSeoOptions = {},
 ) => {
   const { t, locale } = useI18n();
@@ -34,10 +35,10 @@ export const usePageSeo = (
   const siteName = 'Agent Teams';
   const switchLocale = useSwitchLocalePath();
 
-  const title = computed(() => (options.guide ? titleKey : t(titleKey)));
-  const description = computed(() =>
-    options.guide ? descriptionKey : t(descriptionKey),
-  );
+  const copy = (key: string | (() => string)) =>
+    typeof key === 'function' ? key() : options.guide ? key : t(key);
+  const title = computed(() => copy(titleKey));
+  const description = computed(() => copy(descriptionKey));
 
   // Static routes and the sitemap use slashless page URLs. Keep the same
   // canonical after client hydration when a visitor opens a trailing-slash URL.
@@ -97,7 +98,11 @@ export const usePageSeo = (
     const currentLocale = getLocaleMeta(
       options.guide === 'comparison' ? defaultLocale : (locale.value as LocaleCode),
     );
-    const pageLocales = options.guide === 'comparison' ? [] : options.guide ? supportedLocales.filter(item => isGuideLocale(item.code)) : supportedLocales;
+    const pageLocales = supportedLocales.filter(({ code }) => {
+      if (options.locales) return options.locales.includes(code);
+      if (options.guide === 'comparison') return false;
+      return !options.guide || isGuideLocale(code);
+    });
     const links: { rel: string; hreflang?: string; href: string }[] = pageLocales.map(
       (locale) => {
         const path = switchLocale(locale.code) || canonicalPath.value;

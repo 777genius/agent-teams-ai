@@ -611,7 +611,7 @@ By opening a pull request you agree to the [Contributor License Agreement](.gith
 
 ## Partnerships
 
-We are open to partnerships and collaboration opportunities. If you see a way to create value together, we are ready to discuss mutually beneficial terms.
+We welcome partnerships with model and API providers, sponsorship, advertising, and joint projects. See [partnership options](https://agentteams.live/partnerships) for integrations, placements, and our planned Agent Teams subscription.
 
 Contact: [iliya@agentteams.live](mailto:iliya@agentteams.live)
 

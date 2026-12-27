@@ -4,6 +4,8 @@ import { join, relative, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { englishOnlyComparisonPages, guideLocales, localizedGuidePages } from "../data/guidePages.ts";
 import { defaultLocale, getLocaleMeta, getLocalizedPagePath, supportedLocales } from "../data/i18n.ts";
+import { getHeroFeatureCopy } from "../data/heroFeatureCopy.ts";
+import { isPartnershipLocale, partnershipLocales, partnershipMetadata, partnershipPath } from "../data/partnerships.ts";
 
 // Inspect the actual static output, not source-only helpers. The same generated
 // docs are served on the standalone docs host and the GitHub Pages /docs/ mirror.
@@ -102,7 +104,22 @@ for (const locale of supportedLocales) {
   for (const page of ["/", "/download"] as const) {
     const route = getLocalizedPagePath(page, locale.code);
     const name = join(route.replace(/^\//, ""), "index.html");
-    const html = read(join(outDir, name)).split("</head>")[0];
+    const document = read(join(outDir, name));
+    const html = document.split("</head>")[0];
+    if (page === "/") {
+      const titles = [...document.matchAll(/<[^>]*class="[^"]*cyber-feature-rail__title[^"]*"[^>]*>([^<]+)</g)]
+        .map(match => decodeHtml(match[1].trim()));
+      assert.deepEqual(titles, getHeroFeatureCopy(locale.code).cards.map(card => card.title), `${name}: wrong localized workflow cards`);
+      if (locale.code !== defaultLocale) {
+        assert.notDeepEqual(titles, getHeroFeatureCopy(defaultLocale).cards.map(card => card.title), `${name}: English workflow fallback`);
+      }
+      const footer = document.match(/<footer\b[^>]*class="[^"]*app-footer[^"]*"[^>]*>[\s\S]*?<\/footer>/)?.[0] ?? "";
+      for (const id of ["footer-product", "footer-guides", "footer-comparisons", "footer-collaboration"]) {
+        assert(tags(footer, "nav").some(tag => attr(tag, "aria-labelledby") === id), `${name}: missing footer group ${id}`);
+      }
+      const partnership = getLocalizedPagePath(partnershipPath, isPartnershipLocale(locale.code) ? locale.code : defaultLocale);
+      assert(tags(footer, "a").some(tag => attr(tag, "href") === appBase + partnership.slice(1)), `${name}: missing partnership link`);
+    }
     const key = page === "/" ? "home" : "download";
     const title = copy.meta[`${key}Title`];
     const description = copy.meta[`${key}Description`];
@@ -130,6 +147,31 @@ for (const locale of supportedLocales) {
 // Check the rendered URLs independently of the page's own locale switcher.
 const sitemap = read(join(outDir, "sitemap.xml"));
 const landingLlms = read(join(outDir, "llms.txt"));
+for (const code of partnershipLocales) {
+  const path = getLocalizedPagePath(partnershipPath, code);
+  const url = `${canonicalLandingUrl}${path}`;
+  const html = read(join(outDir, path, "index.html"));
+  const head = html.split("</head>")[0];
+  const copy = partnershipMetadata[code];
+  verifySocial(head, path, copy.title, copy.description, getLocaleMeta(code).iso.replaceAll("-", "_"));
+  const links = tags(head, "link");
+  assert.deepEqual(links.filter(tag => attr(tag, "rel") === "canonical").map(tag => attr(tag, "href")), [url]);
+  for (const language of [...partnershipLocales, "x-default"] as const) {
+    const alternate = getLocalizedPagePath(partnershipPath, language === "x-default" ? defaultLocale : language);
+    assert.deepEqual(links.filter(tag => attr(tag, "hreflang") === language).map(tag => attr(tag, "href")), [
+      `${canonicalLandingUrl}${alternate}`,
+    ]);
+  }
+  assert.equal(links.filter(tag => attr(tag, "hreflang")).length, 3);
+  assert(sitemap.includes(`<loc>${url}</loc>`), `${path}: absent from sitemap`);
+  assert(html.includes('href="mailto:iliya@agentteams.live"'), `${path}: missing partnership contact`);
+  for (const sponsor of ["https://go.open-design.ai/", "https://bf16.ai/"]) {
+    assert(tags(html, "a").some(tag =>
+      attr(tag, "href")?.startsWith(sponsor) && attr(tag, "rel")?.split(/\s+/).includes("sponsored")
+    ), `${path}: missing sponsored link to ${sponsor}`);
+  }
+}
+
 const guideTitles = new Set<string>();
 const guideDescriptions = new Set<string>();
 for (const code of guideLocales) {

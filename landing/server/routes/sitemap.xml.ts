@@ -1,3 +1,4 @@
+import { partnershipLocales, partnershipPath } from "~/data/partnerships";
 import { englishOnlyComparisonPages, guideLocales, localizedGuidePages } from "~/data/guidePages";
 import { defaultLocale, getLocalizedPagePath, sitemapPages, supportedLocales } from "~/data/i18n";
 import { screenshots } from "~/data/screenshots";
@@ -49,6 +50,7 @@ ${entries
   .join("\n")}
 ${[
   ...englishOnlyComparisonPages.map(page => page.path),
+  ...partnershipLocales.map(code => getLocalizedPagePath(partnershipPath, code)),
   ...localizedGuidePages.flatMap(({ path }) => guideLocales.map(code => getLocalizedPagePath(path, code))),
   "/privacy",
 ]
