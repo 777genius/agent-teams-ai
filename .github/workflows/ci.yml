@@ -897,11 +897,11 @@ jobs:
         shell: bash
     env:
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
-      CODEX_LOGIN_SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+      CODEX_LOGIN_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
