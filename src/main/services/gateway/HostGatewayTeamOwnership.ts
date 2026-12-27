@@ -506,6 +506,21 @@ export async function observeHostRosterLaunch(
 }
 
 /** Select the original Host-owned members before gateway credential preparation. */
+/** Only a Team with Desktop saved settings can name Gateway-managed members; a Host profile Team cannot. */
+export async function hostTeamHasSavedGatewaySettings(
+  operation: HostTeamOperation,
+  captureHost: CaptureHostTeamReads
+): Promise<boolean> {
+  if (!operation.handle) return true;
+  const reads = await captureHost();
+  // An unavailable owner keeps the ordinary path, which refuses with its own reason.
+  if (!reads || reads.contextId !== operation.contextId) return true;
+  const connection = reads.connection(hostTeamSelectionKey(operation.handle.handleId));
+  if (connection.ownerResourceRef !== operation.ownerResourceRef) return true;
+  const logical = reads.logicalConnection(connection);
+  return reads.hasSavedSettings(hostTeamSelectionKey(logical.handle.handleId));
+}
+
 export async function selectHostGatewayMembers(
   operation: HostTeamOperation,
   deps: {

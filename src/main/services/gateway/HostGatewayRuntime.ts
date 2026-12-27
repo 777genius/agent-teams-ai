@@ -34,6 +34,7 @@ import { withHostGatewaySavedCreation } from './HostGatewaySavedCreation';
 import {
   createHostGatewayTeamOwnership,
   createRosterCaptureObserver,
+  hostTeamHasSavedGatewaySettings,
   observeHostRosterLaunch,
   readHostLaunchConfiguration,
   selectHostGatewayMembers,
@@ -408,6 +409,7 @@ export function createHostGatewayRuntime(deps: {
         await metadataOperation(false, () => reconcile(operation));
       return result;
     }
+    if (!(await hostTeamHasSavedGatewaySettings(operation, deps.captureHost))) return dispatch();
     const fingerprint = digest({
       handle: operation.handle,
       method: operation.method,
