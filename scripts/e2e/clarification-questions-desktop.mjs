@@ -273,6 +273,12 @@ async function clickByText(text) {
   await until(() => cdp.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.getClientRects().length && b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled)`), text);
   await cdp.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length && b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled).click()`);
 }
+async function activateByKeyboard(text) {
+  await until(() => cdp.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.getClientRects().length && b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled)`), text);
+  await cdp.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length && b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled).focus()`);
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+}
 async function fill(selector, value) {
   const expression = `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`;
   await until(() => cdp.evaluate(expression), 'input ' + selector);
@@ -321,7 +327,7 @@ async function checkClarifications(env) {
     const taskLabel = `Answer questions for CLARIFICATION_E2E_TASK in ${first}`;
     await until(() => cdp.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.getClientRects().length && b.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)}))`), 'question task in Attention');
     await cdp.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length && b.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)})).click()`);
-    await clickByText('Next');
+    await activateByKeyboard('Next');
     await fill('[role=dialog] textarea', 'Northern region');
     await clickByText('Save answers');
     await until(async () => (await call('task_get', { taskId: task.id })).clarificationQuestionSet.questions[1].answer === 'Northern region', 'partial answer in MCP task_get');
