@@ -140,7 +140,8 @@ async function registrySelection() {
     for await (const chunk of response.body) { bytes += chunk.length; assert.ok(bytes <= 1024 * 1024); chunks.push(chunk); }
     return record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))));
   };
-  const root = await read('https://registry.npmjs.org/%40openai%2Fcodex/latest');
+  // The installer selects the qualified version, independent of npm's latest dist-tag.
+  const root = await read('https://registry.npmjs.org/%40openai%2Fcodex/0.169.0');
   const platform = await read('https://registry.npmjs.org/%40openai%2Fcodex/0.169.0-darwin-arm64');
   assert.equal(root.name, '@openai/codex'); assert.equal(root.version, '0.169.0');
   assert.equal(record(root.optionalDependencies)['@openai/codex-darwin-arm64'], 'npm:@openai/codex@0.169.0-darwin-arm64');
