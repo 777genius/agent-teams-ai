@@ -1,3 +1,4 @@
+import { isTaskWaitingForClarification } from '@shared/utils/clarificationQuestions';
 import { isTeamTaskBlockedByUnfinishedDependency } from '@shared/utils/teamTaskState';
 
 import { getOpenCodeWeakStartStallThresholdMs } from './featureGates';
@@ -420,7 +421,7 @@ export class TeamTaskStallPolicy {
     if (isTeamTaskBlockedByUnfinishedDependency(task, snapshot.allTasksById)) {
       return skip(task.id, 'Task is blocked', 'task_blocked');
     }
-    if (task.needsClarification) {
+    if (isTaskWaitingForClarification(task)) {
       return skip(task.id, 'Task is waiting for clarification', 'needs_clarification');
     }
 
@@ -594,7 +595,7 @@ export class TeamTaskStallPolicy {
     if (task.reviewState !== 'review') {
       return skip(task.id, 'Task is not in an open review window', 'review_terminal');
     }
-    if (task.needsClarification) {
+    if (isTaskWaitingForClarification(task)) {
       return skip(task.id, 'Task is waiting for clarification', 'needs_clarification');
     }
 

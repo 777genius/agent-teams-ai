@@ -1,3 +1,4 @@
+import { isTaskWaitingForClarification } from '@shared/utils/clarificationQuestions';
 import { isTeamTaskBlockedByUnfinishedDependency } from '@shared/utils/teamTaskState';
 
 import {
@@ -163,7 +164,7 @@ export function evaluatePendingPickupTask(args: {
   if (normalizeMemberKey(task.owner) === normalizeMemberKey(snapshot.leadName)) {
     return skip(task.id, 'Task owner is the lead', 'owner_is_lead');
   }
-  if (task.needsClarification) {
+  if (isTaskWaitingForClarification(task)) {
     return skip(task.id, 'Task is waiting for clarification', 'needs_clarification');
   }
   if (isTeamTaskBlockedByUnfinishedDependency(task, snapshot.allTasksById)) {

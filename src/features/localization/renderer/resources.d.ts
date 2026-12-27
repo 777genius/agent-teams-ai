@@ -60,6 +60,29 @@ export default interface Resources {
       "openTask": "Open task: {{subject}} in {{team}}",
       "partial": "Some teams could not be loaded. Counts may be incomplete.",
       "questionSets": {
+        "clearChoice": string;
+        "clearFailed": string;
+        "viewQuestions": string;
+        "historyRound": string;
+        "disagree": string;
+        "disagreeHint": string;
+        "sendDisagreement": string;
+        "openQuestions": string;
+        "allAttention": string;
+        "customAnswer": string;
+        "step": string;
+        "previous": string;
+        "next": string;
+        "blocks": string;
+        "investigating": string;
+        "agentResolved": string;
+        "discardTitle": string;
+        "discardText": string;
+        "discard": string;
+        "optionalTitle": string;
+        "optionalText": string;
+        "closeRequest": string;
+        "reviewOptional": string;
         "missing": "No question text is available. Open the task for context.",
         "open": "Answer questions for {{subject}} in {{team}}",
         "openTask": "Open task",

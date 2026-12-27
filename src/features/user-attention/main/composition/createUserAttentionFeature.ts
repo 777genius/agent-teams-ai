@@ -14,11 +14,19 @@ export function createUserAttentionFeature(deps: {
     TeamDataService,
     'listTeams' | 'getUserAttentionTasks' | 'getMessageFeed'
   > &
-    Partial<Pick<TeamDataService, 'saveTaskClarificationAnswers'>>;
+    Partial<Pick<TeamDataService, 'saveTaskClarificationAnswers' | 'disagreeTaskClarification'>>;
 }): UserAttentionFeatureFacade {
   const source = new TeamDataAttentionSource(deps);
   const snapshot = new GetAttentionSnapshot(source);
   return {
+    disagreeClarification: (request) => {
+      const isCurrent = () => deps.getContextId() === request.contextId;
+      if (!isCurrent()) throw new Error('The task workspace changed');
+      const data = deps.getTeamDataService();
+      if (!data.disagreeTaskClarification)
+        throw new Error('Clarification disagreement unavailable');
+      return data.disagreeTaskClarification(request, isCurrent);
+    },
     getUserAttentionSnapshot: (teamName) => snapshot.getUserAttentionSnapshot(teamName),
     saveClarificationAnswers: (request) => {
       const isCurrent = () => deps.getContextId() === request.contextId;

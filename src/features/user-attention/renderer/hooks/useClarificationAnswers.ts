@@ -7,6 +7,7 @@ import {
   isContextScopedRequestEpochCurrent,
   subscribeContextScopedRequestEpoch,
 } from '@renderer/store/utils/contextScopedRequestEpoch';
+import { readClarificationQuestionSet } from '@shared/utils/clarificationQuestions';
 
 import type { AttentionTaskCandidate } from '../../contracts';
 import type { SaveClarificationAnswersRequest } from '@shared/types/clarification';
@@ -82,6 +83,39 @@ export function useClarificationAnswers(refresh: () => void) {
       if (isCurrent()) refresh();
     }
   };
+  const reloadRound = async (task: AttentionTaskCandidate, requestId: string) => {
+    if (!isCurrent()) throw new Error('The task workspace changed');
+    const latest = await api.teams.getTask(task.teamName, task.taskId);
+    if (!isCurrent() || !latest) throw new Error('The task is unavailable');
+    const direct = readClarificationQuestionSet(latest.clarificationQuestionSet);
+    if (direct?.requestId === requestId) return direct;
+    for (const comment of latest.comments ?? []) {
+      const archived = readClarificationQuestionSet(comment.clarificationQuestionSet);
+      if (archived?.requestId === requestId) return archived.resolvedAt ? archived : { ...archived, resolvedAt: comment.createdAt };
+    }
+    throw new Error('Clarification round is unavailable');
+  };
+  const disagree = async (
+    task: AttentionTaskCandidate,
+    requestId: string,
+    questionId: string,
+    text: string
+  ) => {
+    if (!api.disagreeClarification || !isCurrent())
+      throw new Error('Clarification disagreement unavailable');
+    try {
+      return await api.disagreeClarification({
+        contextId,
+        teamName: task.teamName,
+        taskId: task.taskId,
+        requestId,
+        questionId,
+        text,
+      });
+    } finally {
+      if (isCurrent()) refresh();
+    }
+  };
   return {
     epoch,
     canSave: isElectronMode() && typeof api.saveClarificationAnswers === 'function',
@@ -90,5 +124,7 @@ export function useClarificationAnswers(refresh: () => void) {
     opening: openingEpoch === epoch,
     openError: errorEpoch === epoch ? 'Unable to load clarification questions' : null,
     save,
+    disagree,
+    reloadRound,
   };
 }

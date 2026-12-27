@@ -1,5 +1,6 @@
 const kanbanStore = require('./kanbanStore.js');
 const taskStore = require('./taskStore.js');
+const { isWaitingForUser } = require('./taskClarificationQuestions.js');
 const runtimeHelpers = require('./runtimeHelpers.js');
 const reviewStateHelpers = require('./reviewState.js');
 const leadSignoff = require('./agendaLeadSignoff.js');
@@ -385,7 +386,7 @@ function buildAgendaItem(task, boardState) {
     reasonCode = 'terminal_deleted';
   } else if (reviewStateResult.state === 'approved') {
     reasonCode = 'terminal_approved';
-  } else if (task.needsClarification === 'user') {
+  } else if (isWaitingForUser(task)) {
     actionOwner = { kind: 'user' };
     nextAction = 'clarify_with_user';
     queueCategory = 'waiting';

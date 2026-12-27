@@ -8,12 +8,24 @@ import { useEffect, useId, useMemo, useState } from 'react';
 
 import { GetTokSubscriptionIndicator } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
-import { useAttentionInbox } from '@features/user-attention/renderer';
-import { isElectronMode } from '@renderer/api';
+import {
+  countOpenQuestions,
+  requestQuestionsView,
+  useAttentionInbox,
+} from '@features/user-attention/renderer';
+import { api, isElectronMode } from '@renderer/api';
 import { Badge } from '@renderer/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip';
 import { useStore } from '@renderer/store';
-import { AlertCircle, Bell, Inbox, Loader2, MessageCircle, PanelRight } from 'lucide-react';
+import {
+  AlertCircle,
+  Bell,
+  HelpCircle,
+  Inbox,
+  Loader2,
+  MessageCircle,
+  PanelRight,
+} from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { MoreMenu } from './MoreMenu';
@@ -28,6 +40,7 @@ export const TabBarActions = (): React.JSX.Element => {
   const { t } = useAppTranslation('common');
   const { model: attentionModel, supported: attentionSupported } = useAttentionInbox();
   const attentionCountDescriptionId = useId();
+  const questionCount = countOpenQuestions(attentionModel);
   const {
     unreadCount,
     openNotificationsTab,
@@ -225,6 +238,37 @@ export const TabBarActions = (): React.JSX.Element => {
           </TooltipContent>
         </Tooltip>
       )}
+
+      {attentionSupported &&
+        isElectronMode() &&
+        typeof api.saveClarificationAnswers === 'function' &&
+        questionCount > 0 && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-2 text-text-muted hover:bg-surface-raised hover:text-text"
+                aria-label={t('attention.questionSets.openQuestions', { count: questionCount })}
+                onClick={() => {
+                  const state = useStore.getState();
+                  const focused = state.paneLayout.panes.find(
+                    (pane) => pane.id === state.paneLayout.focusedPaneId
+                  );
+                  const existing = focused?.tabs.find((tab) => tab.type === 'attention');
+                  if (existing) state.setActiveTab(existing.id);
+                  else state.openTab({ type: 'attention', label: t('attention.tab') });
+                  requestQuestionsView(state.activeContextId);
+                }}
+              >
+                <HelpCircle className="size-4" aria-hidden="true" />
+                <span>{questionCount > 99 ? '99+' : questionCount}</span>
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {t('attention.questionSets.openQuestions', { count: questionCount })}
+            </TooltipContent>
+          </Tooltip>
+        )}
 
       {/* GitHub link */}
       <Tooltip>

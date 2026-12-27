@@ -6,6 +6,7 @@ import type { InboxMessage } from '@shared/types/team';
 
 export const USER_ATTENTION_CHANNEL = 'user-attention:get-snapshot';
 export const USER_ATTENTION_HTTP_ROUTE = '/api/user-attention';
+export const DISAGREE_CLARIFICATION_CHANNEL = 'user-attention:disagree-clarification';
 export const SAVE_CLARIFICATION_ANSWERS_CHANNEL = 'user-attention:save-clarification-answers';
 
 /** The backend does not expose this feature, as distinct from a transient read failure. */
@@ -53,6 +54,7 @@ export interface AttentionSnapshot {
 }
 
 export interface UserAttentionApi {
+  disagreeClarification?(request: import('@shared/types/clarification').ClarificationDisagreementRequest): Promise<import('@shared/types/team').TaskComment>;
   getUserAttentionSnapshot(teamName?: string): Promise<AttentionSnapshot>;
   saveClarificationAnswers?(
     request: SaveClarificationAnswersRequest

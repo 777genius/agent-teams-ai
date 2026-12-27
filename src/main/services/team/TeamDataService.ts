@@ -96,6 +96,8 @@ import {
 import {
   buildTaskCommentNotificationText,
   isAcknowledgementOnlyTaskComment,
+  isStructuredClarificationHandoff,
+  logTaskCommentNotificationSkip,
 } from './teamTaskCommentNotificationContent';
 import { TeamTaskCommentNotificationJournal } from './TeamTaskCommentNotificationJournal';
 import { TeamTaskReader } from './TeamTaskReader';
@@ -208,6 +210,7 @@ interface EligibleTaskCommentNotification {
   key: string;
   recipientName: string;
   isUserAnswer: boolean;
+  isDurableHandoff: boolean;
   messageId: string;
   task: TeamTask;
   comment: TaskComment;
@@ -2479,9 +2482,10 @@ export class TeamDataService {
   async setTaskNeedsClarification(
     teamName: string,
     taskId: string,
-    value: 'lead' | 'user' | null
+    value: 'lead' | 'user' | null,
+    expected?: { requestId: string; revision: number }
   ): Promise<void> {
-    this.getTaskBoard(teamName).setNeedsClarification(taskId, value);
+    this.getTaskBoard(teamName).setNeedsClarification(taskId, value, undefined, expected);
     this.invalidateGlobalTaskProjectionCache();
   }
 
@@ -2568,6 +2572,18 @@ export class TeamDataService {
     this.invalidateGlobalTaskProjectionCache();
     if (set.resolvedAt) await this.deliverClarificationHandoff(request.teamName, request.taskId);
     return set;
+  }
+
+  async disagreeTaskClarification(request: import('@shared/types/clarification').ClarificationDisagreementRequest, isCurrent: () => boolean): Promise<TaskComment> {
+    if (!(await this.isTeamManagedByThisProfile(request.teamName)) || !isCurrent()) {
+      throw new Error('Cannot respond outside the active team workspace');
+    }
+    const board = this.getTaskBoard(request.teamName);
+    if (!board.disagreeWithClarification) throw new Error('Clarification disagreement unavailable');
+    const comment = board.disagreeWithClarification(request.taskId, { requestId: request.requestId, questionId: request.questionId, text: request.text }) as TaskComment;
+    this.invalidateGlobalTaskProjectionCache();
+    await this.deliverClarificationHandoff(request.teamName, request.taskId);
+    return comment;
   }
 
   private async deliverClarificationHandoff(teamName: string, taskId: string): Promise<void> {
@@ -2859,18 +2875,6 @@ export class TeamDataService {
     };
   }
 
-  private logTaskCommentNotificationSkip(
-    teamName: string,
-    task: Pick<TeamTask, 'id' | 'displayId'>,
-    reason: string,
-    comment?: Pick<TaskComment, 'id'>
-  ): void {
-    const commentSuffix = comment ? `:${comment.id}` : '';
-    logger.info(
-      `[TeamDataService] Skipped task comment notification for ${teamName}#${this.getTaskLabel(task)}${commentSuffix} (${reason})`
-    );
-  }
-
   private getEligibleTaskCommentNotifications(
     teamName: string,
     task: TeamTask,
@@ -2878,7 +2882,7 @@ export class TeamDataService {
     leadSessionId?: string
   ): EligibleTaskCommentNotification[] {
     if (task.status === 'deleted') {
-      this.logTaskCommentNotificationSkip(teamName, task, 'task deleted');
+      logTaskCommentNotificationSkip(teamName, task, 'task deleted');
       return [];
     }
     const owner = task.owner?.trim() ?? '';
@@ -2889,7 +2893,7 @@ export class TeamDataService {
 
     for (const comment of comments) {
       if (comment.type !== 'regular') {
-        this.logTaskCommentNotificationSkip(
+        logTaskCommentNotificationSkip(
           teamName,
           task,
           `comment type ${comment.type}`,
@@ -2899,7 +2903,7 @@ export class TeamDataService {
       }
       const author = comment.author?.trim() ?? '';
       if (!author) {
-        this.logTaskCommentNotificationSkip(teamName, task, 'comment author missing', comment);
+        logTaskCommentNotificationSkip(teamName, task, 'comment author missing', comment);
         continue;
       }
       // Only explicit, persisted user answers receive durable handoff
@@ -2909,24 +2913,25 @@ export class TeamDataService {
         /^clarification-(?:questions-)?answer-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
           comment.id
         );
-      if (author.toLowerCase() === 'user' && !isUserAnswer) {
-        this.logTaskCommentNotificationSkip(teamName, task, 'comment author is user', comment);
+      const isDurableHandoff = isUserAnswer || isStructuredClarificationHandoff(comment);
+      if (author.toLowerCase() === 'user' && !isDurableHandoff) {
+        logTaskCommentNotificationSkip(teamName, task, 'comment author is user', comment);
         continue;
       }
-      if (!isUserAnswer && !owner) {
-        this.logTaskCommentNotificationSkip(teamName, task, 'task has no owner', comment);
+      if (!isDurableHandoff && !owner) {
+        logTaskCommentNotificationSkip(teamName, task, 'task has no owner', comment);
         continue;
       }
-      if (!isUserAnswer && this.isLeadOwner(owner, leadName)) {
-        this.logTaskCommentNotificationSkip(teamName, task, 'task owner is lead', comment);
+      if (!isDurableHandoff && this.isLeadOwner(owner, leadName)) {
+        logTaskCommentNotificationSkip(teamName, task, 'task owner is lead', comment);
         continue;
       }
-      if (this.isLeadOwner(author, leadName)) {
-        this.logTaskCommentNotificationSkip(teamName, task, 'comment author is lead', comment);
+      if (!isDurableHandoff && this.isLeadOwner(author, leadName)) {
+        logTaskCommentNotificationSkip(teamName, task, 'comment author is lead', comment);
         continue;
       }
       if (comment.id.startsWith('msg-')) {
-        this.logTaskCommentNotificationSkip(
+        logTaskCommentNotificationSkip(
           teamName,
           task,
           'comment is mirrored inbox artifact',
@@ -2934,8 +2939,8 @@ export class TeamDataService {
         );
         continue;
       }
-      if (!isUserAnswer && isAcknowledgementOnlyTaskComment(comment.text)) {
-        this.logTaskCommentNotificationSkip(
+      if (!isDurableHandoff && isAcknowledgementOnlyTaskComment(comment.text)) {
+        logTaskCommentNotificationSkip(
           teamName,
           task,
           'comment is acknowledgement-only',
@@ -2960,6 +2965,7 @@ export class TeamDataService {
             ? owner
             : leadName,
         isUserAnswer,
+        isDurableHandoff,
         leadName,
         leadSessionId,
         taskRef,
@@ -3107,7 +3113,7 @@ export class TeamDataService {
               );
               // Even on the very first journal initialization, an unforwarded
               // committed user answer is actionable, not historical lead chatter.
-              const seedThisEntry = shouldSeedHistorical && !notification.isUserAnswer;
+              const seedThisEntry = shouldSeedHistorical && !notification.isDurableHandoff;
               if (!existing) {
                 entries.push({
                   key: notification.key,

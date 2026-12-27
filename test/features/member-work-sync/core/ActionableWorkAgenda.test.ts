@@ -1,6 +1,8 @@
 import { buildActionableWorkAgenda } from '@features/member-work-sync/core/domain';
 import { describe, expect, it } from 'vitest';
 
+import type { ClarificationQuestionSet } from '@shared/types/clarification';
+
 const hash = (value: string) => `h${value.length}`;
 
 describe('buildActionableWorkAgenda', () => {
@@ -936,4 +938,30 @@ describe('buildActionableWorkAgenda', () => {
     expect(first.fingerprint).toBe(second.fingerprint);
     expect(first.fingerprint).not.toBe(third.fingerprint);
   });
+});
+
+it('preserves actionable work for nonblocking questions and waits only for unresolved blockers', () => {
+  const requestId = '6d4a9eb2-e553-4e16-a64b-567b43de431c';
+  const base = { id: 'task-1', subject: 'Work', status: 'in_progress', owner: 'bob',
+    needsClarification: 'user' as const, clarificationRequestId: requestId };
+  const set: ClarificationQuestionSet = { requestId, revision: 0, requestedBy: 'lead', questions: [
+    { id: '1', prompt: 'Blocker?', required: true, blocksProgress: false },
+    { id: '2', prompt: 'Optional?', required: false, blocksProgress: false },
+  ] };
+  const build = (questionSet: typeof set) => buildActionableWorkAgenda({ teamName: 'team', memberName: 'bob', generatedAt: '2026-04-29T00:00:00.000Z', members: [{ name: 'bob' }], tasks: [{ ...base, clarificationQuestionSet: questionSet }], hash });
+  const active = build(set);
+  expect(active.items).toHaveLength(1);
+  const partial = build({ ...set, revision: 1, questions: [set.questions[0], { ...set.questions[1], answer: 'Optional result' }] });
+  expect(partial.fingerprint).toBe(active.fingerprint);
+  const blocked = build({ ...set, questions: [{ ...set.questions[0], blocksProgress: true }, set.questions[1]] });
+  expect(blocked.items).toHaveLength(0);
+  const resolvedBlocker = build({ ...set, questions: [
+    { ...set.questions[0], blocksProgress: true, agentResolution: {
+      actor: 'bob', text: 'Verified', resolvedAt: '2026-04-29T00:00:00.000Z',
+    } },
+    { id: '2', prompt: 'Still open?', required: true, blocksProgress: false },
+  ] });
+  expect(resolvedBlocker.items).toHaveLength(1);
+  const legacy = build({ ...set, questions: [{ id: '1', prompt: 'Old?', required: true }, set.questions[1]] });
+  expect(legacy.items).toHaveLength(0);
 });

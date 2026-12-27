@@ -9246,3 +9246,58 @@ describe('TeamDataService', () => {
     });
   });
 });
+
+it('recovers a clarification disagreement to the lead instead of seeding it as historical', async () => {
+  const previous = process.env[TASK_COMMENT_FORWARDING_ENV];
+  process.env[TASK_COMMENT_FORWARDING_ENV] = 'on';
+  try {
+    const requestId = 'ec6c813f-8715-4638-9362-629c2f5e4dd2';
+    const id = `clarification-disagreement-${requestId}-1`;
+    const { journalEntries, journal } = createForwardingJournalStore([], false);
+    const inboxWriter = { sendMessage: vi.fn()
+      .mockResolvedValueOnce({ deliveredToInbox: false, messageId: 'not-written' })
+      .mockResolvedValue({ deliveredToInbox: true, messageId: 'written' }) };
+    const { service } = createTaskCommentForwardingService({ journal, inboxWriter,
+      members: [{ name: 'team-lead', role: 'Lead' }, { name: 'bob' }],
+      tasks: [{ id: '1', subject: 'Decision', status: 'pending', owner: 'bob', comments: [{
+        id, author: 'user', text: 'Use a different approach', type: 'regular',
+        createdAt: '2026-11-24T16:20:00Z', clarificationDisagreement: { requestId, questionId: '1' },
+      }] }],
+    });
+    await service.notifyLeadOnTeammateTaskComment('my-team', '1');
+    expect(journalEntries[0]).toMatchObject({ commentId: id, state: 'pending_send' });
+    await service.notifyLeadOnTeammateTaskComment('my-team', '1');
+    expect(journalEntries[0]).toMatchObject({ commentId: id, state: 'sent' });
+    expect(inboxWriter.sendMessage).toHaveBeenCalledTimes(2);
+    expect(inboxWriter.sendMessage).toHaveBeenLastCalledWith('my-team', expect.objectContaining({ member: 'team-lead', commentId: id }));
+  } finally {
+    if (previous === undefined) delete process.env[TASK_COMMENT_FORWARDING_ENV];
+    else process.env[TASK_COMMENT_FORWARDING_ENV] = previous;
+  }
+});
+
+it('forwards an agent-resolved clarification to the lead during journal initialization', async () => {
+  const previous = process.env[TASK_COMMENT_FORWARDING_ENV];
+  process.env[TASK_COMMENT_FORWARDING_ENV] = 'on';
+  try {
+    const requestId = 'ec6c813f-8715-4638-9362-629c2f5e4dd2';
+    const id = `clarification-questions-answer-${requestId}`;
+    const { journalEntries, journal } = createForwardingJournalStore([], false);
+    const { service, inboxWriter } = createTaskCommentForwardingService({ journal,
+      members: [{ name: 'team-lead', role: 'Lead' }, { name: 'bob' }],
+      tasks: [{ id: '1', subject: 'Decision', status: 'pending', owner: 'bob', comments: [{
+        id, author: 'bob', text: 'Resolved with evidence', type: 'regular', createdAt: '2026-11-24T16:20:00Z',
+        clarificationQuestionSet: { requestId, revision: 1, requestedBy: 'team-lead', resolvedAt: '2026-11-24T16:20:00Z',
+          questions: [{ id: '1', prompt: 'Decision?', required: true, agentResolution: { actor: 'bob', text: 'Resolved', resolvedAt: '2026-11-24T16:20:00Z' } }] },
+      }] }],
+    });
+    await service.notifyLeadOnTeammateTaskComment('my-team', '1');
+    expect(journalEntries[0]).toMatchObject({ commentId: id, state: 'sent' });
+    expect(inboxWriter.sendMessage).toHaveBeenCalledWith('my-team', expect.objectContaining({ member: 'team-lead', commentId: id }));
+    await service.notifyLeadOnTeammateTaskComment('my-team', '1');
+    expect(inboxWriter.sendMessage).toHaveBeenCalledTimes(1);
+  } finally {
+    if (previous === undefined) delete process.env[TASK_COMMENT_FORWARDING_ENV];
+    else process.env[TASK_COMMENT_FORWARDING_ENV] = previous;
+  }
+});

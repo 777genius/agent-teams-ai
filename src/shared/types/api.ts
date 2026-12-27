@@ -538,7 +538,8 @@ export interface TeamsAPI
   setTaskClarification: (
     teamName: string,
     taskId: string,
-    value: 'lead' | 'user' | null
+    value: 'lead' | 'user' | null,
+    expected?: { requestId: string; revision: number }
   ) => Promise<void>;
   getProjectBranch: (projectPath: string) => Promise<string | null>;
   setProjectBranchTracking: (projectPath: string, enabled: boolean) => Promise<void>;

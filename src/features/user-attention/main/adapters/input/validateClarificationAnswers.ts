@@ -37,12 +37,22 @@ export function validateClarificationAnswers(value: unknown): SaveClarificationA
       typeof answer.questionId !== 'string' ||
       !/^(?:[1-9]|1[0-2])$/.test(answer.questionId) ||
       ids.has(answer.questionId) ||
-      typeof answer.text !== 'string' ||
-      answer.text.length > MAX_CLARIFICATION_ANSWER_LENGTH
+      (typeof answer.text === 'string'
+        ? answer.text.length > MAX_CLARIFICATION_ANSWER_LENGTH || answer.selection !== undefined
+        : !answer.selection ||
+          !Array.isArray(answer.selection.optionIds) ||
+          answer.selection.optionIds.length > 8 ||
+          answer.selection.optionIds.some(
+            (id) => typeof id !== 'string' || !id.trim() || id.length > 128
+          ) ||
+          typeof answer.selection.customText !== 'string' ||
+          answer.selection.customText.length > MAX_CLARIFICATION_ANSWER_LENGTH)
     )
       throw new Error('Invalid clarification question or answer');
     ids.add(answer.questionId);
-    return { questionId: answer.questionId, text: answer.text };
+    return typeof answer.text === 'string'
+      ? { questionId: answer.questionId, text: answer.text }
+      : { questionId: answer.questionId, selection: answer.selection! };
   });
   return {
     contextId,

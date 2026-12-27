@@ -38,17 +38,91 @@ export function readClarificationQuestionSet(value: unknown): ClarificationQuest
       !question.prompt.trim() ||
       question.prompt.length > 400 ||
       typeof question.required !== 'boolean' ||
+      (question.blocksProgress !== undefined && typeof question.blocksProgress !== 'boolean') ||
+      (question.blocksProgress === true && !question.required) ||
+      (question.investigatingBy !== undefined &&
+        (typeof question.investigatingBy !== 'string' ||
+          !question.investigatingBy.trim() ||
+          question.investigatingBy.length > 128)) ||
+      (question.agentResolution !== undefined &&
+        (!question.agentResolution ||
+          typeof question.agentResolution.actor !== 'string' ||
+          !question.agentResolution.actor.trim() ||
+          question.agentResolution.actor.length > 128 ||
+          typeof question.agentResolution.text !== 'string' ||
+          !question.agentResolution.text.trim() ||
+          question.agentResolution.text.length > MAX_CLARIFICATION_ANSWER_LENGTH ||
+          typeof question.agentResolution.resolvedAt !== 'string' ||
+          !Number.isFinite(Date.parse(question.agentResolution.resolvedAt)))) ||
       (question.answer !== undefined &&
         (typeof question.answer !== 'string' ||
           question.answer.length > MAX_CLARIFICATION_ANSWER_LENGTH))
     )
       return undefined;
+    if (
+      question.mode !== undefined ||
+      question.options !== undefined ||
+      question.selection !== undefined
+    ) {
+      if (
+        (question.mode !== 'single' && question.mode !== 'multiple') ||
+        !Array.isArray(question.options) ||
+        question.options.length < 2 ||
+        question.options.length > 8 ||
+        question.answer !== undefined
+      )
+        return undefined;
+      const optionIds = new Set<string>();
+      const labels = new Set<string>();
+      for (const option of question.options) {
+        if (
+          !option ||
+          typeof option.id !== 'string' ||
+          !option.id.trim() ||
+          option.id.length > 128 ||
+          typeof option.label !== 'string' ||
+          !option.label.trim() ||
+          option.label.length > 120 ||
+          (option.description !== undefined &&
+            (typeof option.description !== 'string' || option.description.length > 400)) ||
+          optionIds.has(option.id) ||
+          labels.has(option.label.toLocaleLowerCase())
+        )
+          return undefined;
+        optionIds.add(option.id);
+        labels.add(option.label.toLocaleLowerCase());
+      }
+      if (question.selection !== undefined) {
+        const selection = question.selection;
+        if (
+          !selection ||
+          !Array.isArray(selection.optionIds) ||
+          typeof selection.customText !== 'string' ||
+          selection.customText.length > MAX_CLARIFICATION_ANSWER_LENGTH ||
+          new Set(selection.optionIds).size !== selection.optionIds.length ||
+          selection.optionIds.some((id) => typeof id !== 'string' || !optionIds.has(id)) ||
+          (question.mode === 'single' &&
+            selection.optionIds.length + (selection.customText.trim() ? 1 : 0) > 1)
+        )
+          return undefined;
+      }
+    }
     ids.add(question.id);
     questions.push({
       id: question.id,
       prompt: question.prompt,
       required: question.required,
+      ...(question.blocksProgress !== undefined ? { blocksProgress: question.blocksProgress } : {}),
+      ...(question.investigatingBy !== undefined
+        ? { investigatingBy: question.investigatingBy }
+        : {}),
+      ...(question.agentResolution !== undefined
+        ? { agentResolution: question.agentResolution }
+        : {}),
       answer: question.answer,
+      ...(question.mode
+        ? { mode: question.mode, options: question.options, selection: question.selection }
+        : {}),
     });
   }
   if (!questions.some((question) => question.required)) return undefined;
@@ -76,4 +150,36 @@ export function getLegacyClarificationRequestId(task: TeamTask | null | undefine
   return task?.needsClarification === 'user' && !getOpenClarificationQuestionSet(task)
     ? task.clarificationRequestId
     : undefined;
+}
+
+/** A saved user answer or agent resolution closes this individual question. */
+export function hasClarificationOutcome(question: ClarificationQuestion): boolean {
+  return Boolean(question.answer || question.agentResolution ||
+    question.selection?.optionIds.length || question.selection?.customText);
+}
+
+/** Whether clarification prevents the task from progressing under the current request. */
+export function isTaskWaitingForClarification(task: {
+  needsClarification?: 'lead' | 'user' | null;
+  clarificationRequestId?: string;
+  clarificationQuestionSet?: ClarificationQuestionSet;
+}): boolean {
+  if (task.needsClarification === 'lead') return true;
+  if (task.needsClarification !== 'user') return false;
+  const set = task.clarificationQuestionSet;
+  if (!set || set.resolvedAt || set.requestId !== task.clarificationRequestId) return true;
+  return set.questions.some(
+    (question) =>
+      !hasClarificationOutcome(question) &&
+      (question.blocksProgress === true ||
+        (question.blocksProgress === undefined && question.required))
+  );
+}
+
+export function isValidClarificationVersion(value: unknown): value is { requestId: string; revision: number } | undefined {
+  if (value === undefined) return true;
+  if (!value || typeof value !== 'object') return false;
+  const { requestId, revision } = value as { requestId?: unknown; revision?: unknown };
+  return typeof requestId === 'string' && CLARIFICATION_REQUEST_ID_PATTERN.test(requestId) &&
+    typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0;
 }

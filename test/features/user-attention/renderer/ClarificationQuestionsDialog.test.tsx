@@ -79,7 +79,10 @@ it('sends only edited answers and restores a saved partial answer when reopened'
     });
     act(() => render(partial));
     expect(document.querySelector('textarea')?.value).toBe('EU');
-    act(() => enterAnswer(1, 'PostgreSQL'));
+    act(() => {
+      Array.from(document.querySelectorAll('button')).find((button) => button.textContent === 'attention.questionSets.next')?.click();
+    });
+    act(() => enterAnswer(0, 'PostgreSQL'));
     await act(async () => {
       document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
       await Promise.resolve();
@@ -129,6 +132,133 @@ it('keeps a failed answer draft and clears the failure when the user edits it', 
     act(() => enterAnswer(0, 'US'));
     expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(document.querySelector('textarea')?.value).toBe('US');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('sends a structured choice without treating punctuation as a separator', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const onSave = vi.fn().mockResolvedValue(questionSet);
+  const choiceSet: ClarificationQuestionSet = {
+    ...questionSet,
+    questions: [{ id: '1', prompt: 'Pick?', required: true, mode: 'multiple', options: [
+      { id: 'a', label: 'Alpha, beta' }, { id: 'b', label: 'Gamma' },
+    ] }],
+  };
+  try {
+    act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={choiceSet} onClose={() => {}} onOpenTask={() => {}} onSave={onSave} />));
+    act(() => document.querySelector<HTMLButtonElement>('[role="checkbox"]')?.click());
+    act(() => enterAnswer(0, 'Custom'));
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+      await Promise.resolve();
+    });
+    expect(onSave).toHaveBeenCalledWith({ requestId: choiceSet.requestId, revision: 0, answers: [
+      { questionId: '1', selection: { optionIds: ['a'], customText: 'Custom' } },
+    ] });
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps a human draft when the agent resolves the question during save', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const latest: ClarificationQuestionSet = { ...questionSet, revision: 1, questions: [
+    { ...questionSet.questions[0], blocksProgress: true, agentResolution: { actor: 'bob', text: 'Already decided', resolvedAt: '2026-01-01T00:00:00.000Z' } },
+    questionSet.questions[1],
+  ] };
+  const onDisagree = vi.fn().mockResolvedValue({});
+  try {
+    act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={questionSet} onClose={() => {}} onOpenTask={() => {}}
+      onSave={vi.fn().mockRejectedValue(new Error('changed'))} onReload={vi.fn().mockResolvedValue(latest)} onDisagree={onDisagree} />));
+    act(() => enterAnswer(0, 'My preference'));
+    await act(async () => { document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain('Already decided');
+    expect(document.body.textContent).not.toContain('attention.questionSets.blocks');
+    expect(document.querySelector('textarea')).toBeNull();
+    const disagree = [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.disagree');
+    act(() => disagree?.click());
+    expect(document.querySelector<HTMLTextAreaElement>('[role="alertdialog"] textarea')?.value).toBe('My preference');
+    await act(async () => { [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.sendDisagreement')?.click(); await Promise.resolve(); });
+    expect(onDisagree).toHaveBeenCalledWith('1', 'My preference');
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it('preserves unsaved text when navigating between questions', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={questionSet}
+      onClose={() => {}} onOpenTask={() => {}} onSave={vi.fn()} />));
+    act(() => enterAnswer(0, 'First draft'));
+    act(() => [...document.querySelectorAll('button')]
+      .find((button) => button.textContent === 'attention.questionSets.next')?.click());
+    act(() => enterAnswer(0, 'Second draft'));
+    act(() => [...document.querySelectorAll('button')]
+      .find((button) => button.textContent === 'attention.questionSets.previous')?.click());
+    expect(document.querySelector('textarea')?.value).toBe('First draft');
+    act(() => [...document.querySelectorAll('button')]
+      .find((button) => button.textContent === 'attention.questionSets.next')?.click());
+    expect(document.querySelector('textarea')?.value).toBe('Second draft');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('asks before closing a round with unanswered optional questions', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const set = { ...questionSet, questions: [questionSet.questions[0], { ...questionSet.questions[1], required: false }] };
+  const onSave = vi.fn().mockResolvedValue({ ...set, revision: 1, resolvedAt: '2026-01-01T00:00:00Z' });
+  try {
+    act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={set}
+      onClose={() => {}} onOpenTask={() => {}} onSave={onSave} />));
+    act(() => enterAnswer(0, 'Europe'));
+    act(() => document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click());
+    expect(onSave).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('attention.questionSets.optionalTitle');
+    await act(async () => {
+      [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.closeRequest')?.click();
+      await Promise.resolve();
+    });
+    expect(onSave).toHaveBeenCalledWith({ requestId: set.requestId, revision: 0, answers: [{ questionId: '1', text: 'Europe' }] });
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('does not show investigation as ongoing after a user answer is saved', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const set = { ...questionSet, questions: [
+    { ...questionSet.questions[0], investigatingBy: 'bob', answer: 'Europe' },
+    questionSet.questions[1],
+  ] };
+  try {
+    act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={set}
+      onClose={() => {}} onOpenTask={() => {}} onSave={vi.fn()} />));
+    expect(document.body.textContent).not.toContain('attention.questionSets.investigating');
+    expect(document.querySelector('textarea')?.value).toBe('Europe');
   } finally {
     act(() => root.unmount());
     host.remove();

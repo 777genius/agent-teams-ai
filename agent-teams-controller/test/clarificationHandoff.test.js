@@ -119,7 +119,7 @@ describe('atomic human clarification answers', () => {
     const task = controller.taskBoard.createTask({ subject: 'Scope', notifyOwner: false });
     const input = { from: 'alice', questions: [{ prompt: 'Region?' }] };
     const first = controller.taskBoard.setNeedsClarification(task.id, 'user', input);
-    controller.taskBoard.setNeedsClarification(task.id, null);
+    controller.taskBoard.setNeedsClarification(task.id, null, undefined, { requestId: first.clarificationRequestId, revision: first.clarificationQuestionSet.revision });
     const current = controller.taskBoard.setNeedsClarification(task.id, 'user');
     expect(current.clarificationRequestId).not.toBe(first.clarificationRequestId);
     expect(() =>
@@ -347,6 +347,177 @@ describe('atomic human clarification answers', () => {
     expect(readTask(task.id).needsClarification).toBe('user');
   });
 
+  it('lets the owner investigate and resolve without overriding a human answer', () => {
+    const task = controller.taskBoard.createTask({ subject: 'Decision', owner: 'bob', notifyOwner: false });
+    const opened = controller.taskBoard.setNeedsClarification(task.id, 'user', {
+      from: 'alice', questions: [{ prompt: 'Choose?', blocksProgress: true }, { prompt: 'Other?' }],
+    });
+    const requestId = opened.clarificationQuestionSet.requestId;
+    expect(() => controller.taskBoard.updateClarificationQuestion(task.id, {
+      requestId, questionId: '1', revision: 0, actor: 'unknown', action: 'investigate',
+    })).toThrow();
+    const started = controller.taskBoard.updateClarificationQuestion(task.id, {
+      requestId, questionId: '1', revision: 0, actor: 'bob', action: 'investigate',
+    });
+    expect(started.clarificationQuestionSet.questions[0].investigatingBy).toBe('bob');
+    const resolved = controller.taskBoard.updateClarificationQuestion(task.id, {
+      requestId, questionId: '1', revision: 1, actor: 'bob', action: 'resolve', text: 'Already configured',
+    });
+    expect(resolved.clarificationQuestionSet.questions[0].agentResolution).toEqual({
+      actor: 'bob', text: 'Already configured', resolvedAt: expect.any(String),
+    });
+    expect(() => controller.taskBoard.saveClarificationAnswers(task.id, {
+      requestId, revision: 2, answers: [{ questionId: '1', text: 'Prefer another' }],
+    })).toThrow('resolved by an agent');
+    controller.taskBoard.saveClarificationAnswers(task.id, {
+      requestId, revision: 2, answers: [{ questionId: '2', text: 'Human answer' }],
+    });
+    expect(readTask(task.id).clarificationQuestionSet.resolvedAt).toBeTruthy();
+  });
+
+  it('never replaces a human answer and retries an agent resolution without duplication', () => {
+    const task = controller.taskBoard.createTask({ subject: 'Race', owner: 'bob', notifyOwner: false });
+    const opened = controller.taskBoard.setNeedsClarification(task.id, 'user', {
+      from: 'alice', questions: [{ prompt: 'Human?' }, { prompt: 'Agent?' }],
+    });
+    const requestId = opened.clarificationQuestionSet.requestId;
+    controller.taskBoard.saveClarificationAnswers(task.id, {
+      requestId, revision: 0, answers: [{ questionId: '1', text: 'Human choice' }],
+    });
+    expect(() => controller.taskBoard.updateClarificationQuestion(task.id, {
+      requestId, questionId: '1', revision: 1, actor: 'bob', action: 'resolve', text: 'Different',
+    })).toThrow('changed');
+    const resolution = { requestId, questionId: '2', revision: 1, actor: 'bob', action: 'resolve', text: 'Done' };
+    controller.taskBoard.updateClarificationQuestion(task.id, resolution);
+    const saved = readTask(task.id);
+    expect(saved.clarificationQuestionSet.resolvedAt).toBeTruthy();
+    expect(saved.comments).toHaveLength(1);
+    expect(saved.comments[0].author).toBe('bob');
+    expect(saved.comments[0].clarificationQuestionSet.questions[0].answer).toBe('Human choice');
+    controller.taskBoard.updateClarificationQuestion(task.id, resolution);
+    expect(readTask(task.id)).toEqual(saved);
+  });
+
+  it('preserves a replaced round and refuses oversized history without changing the task', () => {
+    const task = controller.taskBoard.createTask({ subject: 'History', owner: 'bob', notifyOwner: false });
+    const first = controller.taskBoard.setNeedsClarification(task.id, 'user', {
+      from: 'alice', questions: [{ prompt: 'First?' }],
+    }).clarificationQuestionSet;
+    controller.taskBoard.setNeedsClarification(task.id, 'user', {
+      from: 'alice', replaceRequestId: first.requestId, expectedRevision: first.revision, questions: [{ prompt: 'Second?' }],
+    });
+    const saved = readTask(task.id);
+    expect(saved.comments[0].clarificationQuestionSet.requestId).toBe(first.requestId);
+    expect(saved.comments[0].clarificationCancelled).toBe(true);
+    const file = path.join(claudeDir, 'tasks', 'test-team', task.id + '.json');
+    saved.description = 'x'.repeat(2 * 1024 * 1024);
+    fs.writeFileSync(file, JSON.stringify(saved));
+    const before = fs.readFileSync(file, 'utf8');
+    expect(() => controller.taskBoard.updateClarificationQuestion(task.id, {
+      requestId: saved.clarificationQuestionSet.requestId, questionId: '1', revision: 0,
+      actor: 'bob', action: 'investigate',
+    })).toThrow('too large');
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
+
+  it('persists structured choices and rejects stale text-only clients', () => {
+    const task = controller.taskBoard.createTask({ subject: 'Choice', owner: 'bob', notifyOwner: false });
+    const { requestId } = controller.taskBoard.setNeedsClarification(task.id, 'user', {
+      from: 'alice', questions: [{ prompt: 'Pick?', mode: 'multiple', options: [
+        { id: 'a', label: 'Alpha, beta' }, { id: 'b', label: 'Gamma' },
+      ] }, { prompt: 'Other?' }],
+    }).clarificationQuestionSet;
+    expect(() => controller.taskBoard.saveClarificationAnswers(task.id, {
+      requestId, revision: 0, answers: [{ questionId: '1', text: 'Alpha, beta' }],
+    })).toThrow('Invalid choice answer');
+    const answer = { requestId, revision: 0, answers: [{ questionId: '1', selection: { optionIds: ['a'], customText: 'Custom' } }] };
+    controller.taskBoard.saveClarificationAnswers(task.id, answer);
+    expect(readTask(task.id).clarificationQuestionSet.questions[0].selection).toEqual({ optionIds: ['a'], customText: 'Custom' });
+    controller.taskBoard.saveClarificationAnswers(task.id, answer);
+    expect(() => controller.taskBoard.saveClarificationAnswers(task.id, {
+      requestId, revision: 1, answers: [{ questionId: '1', selection: { optionIds: ['a', 'a'], customText: '' } }],
+    })).toThrow('Invalid choice answer');
+    controller.taskBoard.saveClarificationAnswers(task.id, {
+      requestId, revision: 1, answers: [{ questionId: '2', text: 'done' }],
+    });
+    expect(readTask(task.id).comments[0].text).toContain('Alpha, beta, Custom');
+  });
+
+  it('keeps identical option labels distinct across questions and rejects ambiguous single selections atomically', () => {
+    const task = controller.taskBoard.createTask({ subject: 'Two choices', owner: 'bob', notifyOwner: false });
+    const { requestId } = controller.taskBoard.setNeedsClarification(task.id, 'user', {
+      from: 'alice', questions: [
+        { prompt: 'First?', mode: 'single', options: [{ id: 'one', label: 'A; B' }, { id: 'one-other', label: 'Other' }] },
+        { prompt: 'Second?', mode: 'single', options: [{ id: 'two', label: 'A; B' }, { id: 'two-other', label: 'Other' }] },
+      ],
+    }).clarificationQuestionSet;
+    expect(() => controller.taskBoard.saveClarificationAnswers(task.id, {
+      requestId, revision: 0, answers: [
+        { questionId: '1', selection: { optionIds: ['one'], customText: '' } },
+        { questionId: '2', selection: { optionIds: ['two'], customText: 'Another' } },
+      ],
+    })).toThrow('Invalid choice answer');
+    expect(readTask(task.id).clarificationQuestionSet.revision).toBe(0);
+    expect(readTask(task.id).clarificationQuestionSet.questions[0].selection).toBeUndefined();
+    controller.taskBoard.saveClarificationAnswers(task.id, { requestId, revision: 0, answers: [
+      { questionId: '1', selection: { optionIds: ['one'], customText: '' } },
+      { questionId: '2', selection: { optionIds: ['two'], customText: '' } },
+    ] });
+    expect(readTask(task.id).clarificationQuestionSet.questions.map((question) => question.selection.optionIds))
+      .toEqual([['one'], ['two']]);
+  });
+
+  it('keeps disagreement tied to the old resolution across new rounds', () => {
+    const task = controller.taskBoard.createTask({ subject: 'Disagreement', owner: 'bob', notifyOwner: false });
+    const first = controller.taskBoard.setNeedsClarification(task.id, 'user', {
+      from: 'alice', questions: [{ prompt: 'Decision?' }],
+    }).clarificationQuestionSet;
+    controller.taskBoard.updateClarificationQuestion(task.id, {
+      requestId: first.requestId, questionId: '1', revision: 0, actor: 'bob', action: 'resolve', text: 'Agent decision',
+    });
+    controller.taskBoard.setNeedsClarification(task.id, 'user', {
+      from: 'alice', replaceRequestId: first.requestId, questions: [{ prompt: 'Next?' }],
+    });
+    const disagreement = { requestId: first.requestId, questionId: '1', text: 'I prefer another solution' };
+    const comment = controller.taskBoard.disagreeWithClarification(task.id, disagreement);
+    expect(comment.clarificationDisagreement).toEqual({ requestId: first.requestId, questionId: '1' });
+    expect(controller.taskBoard.disagreeWithClarification(task.id, disagreement)).toEqual(comment);
+    expect(() => controller.taskBoard.disagreeWithClarification(task.id, { ...disagreement, text: 'Different' })).toThrow('already saved');
+    expect(readTask(task.id).clarificationQuestionSet.questions[0].prompt).toBe('Next?');
+    const agent = createController({ teamName: 'test-team', claudeDir, allowUserMessageSender: false });
+    expect(() => agent.taskBoard.disagreeWithClarification(task.id, disagreement)).toThrow('Only the user');
+  });
+
+  it('retains the unfinished round when clarification is cleared', () => {
+    const task = controller.taskBoard.createTask({ subject: 'Cancelled', owner: 'bob', notifyOwner: false });
+    const opened = controller.taskBoard.setNeedsClarification(task.id, 'user', {
+      from: 'alice', questions: [{ prompt: 'Still needed?' }],
+    }).clarificationQuestionSet;
+    expect(() => controller.taskBoard.setNeedsClarification(task.id, null)).toThrow('changed');
+    expect(() => controller.taskBoard.setNeedsClarification(task.id, null, undefined, { requestId: opened.requestId, revision: 1 })).toThrow('changed');
+    controller.taskBoard.setNeedsClarification(task.id, null, undefined, { requestId: opened.requestId, revision: opened.revision });
+    const saved = readTask(task.id);
+    expect(saved.needsClarification).toBeUndefined();
+    expect(saved.comments[0].clarificationCancelled).toBe(true);
+    expect(saved.comments[0].clarificationQuestionSet.requestId).toBe(opened.requestId);
+  });
+
+  it('requires the current version and lead identity when an agent clears a structured round', () => {
+    const task = controller.taskBoard.createTask({ subject: 'Guarded clear', owner: 'bob', notifyOwner: false });
+    const opened = controller.taskBoard.setNeedsClarification(task.id, 'user', {
+      from: 'alice', questions: [{ prompt: 'Decision?' }],
+    }).clarificationQuestionSet;
+    const agent = createController({ teamName: 'test-team', claudeDir, allowUserMessageSender: false });
+    expect(() => agent.taskBoard.setNeedsClarification(task.id, null)).toThrow('changed');
+    expect(() => agent.taskBoard.setNeedsClarification(task.id, null, undefined, {
+      requestId: opened.requestId, revision: opened.revision, actor: 'bob',
+    })).toThrow('team lead');
+    agent.taskBoard.setNeedsClarification(task.id, null, undefined, {
+      requestId: opened.requestId, revision: opened.revision, actor: 'alice',
+    });
+    expect(readTask(task.id).needsClarification).toBeUndefined();
+  });
+
   it('never binds legacy unversioned requests by guessing a timestamp', () => {
     const task = controller.tasks.createTask({ subject: 'Legacy', notifyOwner: false });
     controller.tasks.setNeedsClarification(task.id, 'user');
@@ -364,5 +535,38 @@ describe('atomic human clarification answers', () => {
       })
     ).toThrow('request changed');
     expect(readTask(task.id).needsClarification).toBe('user');
+  });
+});
+
+describe('clarification progress dependency', () => {
+  const { openQuestionSet, isWaitingForUser } = require('../src/internal/taskClarificationQuestions');
+  const now = '2026-01-01T00:00:00.000Z';
+  const input = { requestedBy: 'alice', questions: [{ prompt: 'Which approach?' }] };
+
+  it('makes new questions nonblocking while preserving legacy retries and waits', () => {
+    const task = openQuestionSet({}, input, now);
+    expect(task.clarificationQuestionSet.questions[0].blocksProgress).toBe(false);
+    expect(isWaitingForUser(task)).toBe(false);
+    const legacy = structuredClone(task);
+    delete legacy.clarificationQuestionSet.questions[0].blocksProgress;
+    expect(isWaitingForUser(legacy)).toBe(true);
+    expect(openQuestionSet(legacy, input, now)).toBe(legacy);
+  });
+
+  it('waits only until the blocking question is answered', () => {
+    const task = openQuestionSet({}, { ...input, questions: [
+      { prompt: 'Decision?', blocksProgress: true },
+      { prompt: 'Context?', blocksProgress: false },
+    ] }, now);
+    expect(isWaitingForUser(task)).toBe(true);
+    task.clarificationQuestionSet.questions[0].answer = 'Decision';
+    expect(isWaitingForUser(task)).toBe(false);
+    expect(isWaitingForUser({ needsClarification: 'user' })).toBe(true);
+  });
+
+  it('rejects optional questions that claim to block progress', () => {
+    expect(() => openQuestionSet({}, { ...input, questions: [
+      { prompt: 'Optional?', required: false, blocksProgress: true },
+    ] }, now)).toThrow('must be required');
   });
 });

@@ -46,8 +46,10 @@ declare module 'agent-teams-controller' {
     setNeedsClarification(
       taskId: string,
       value: string | null,
-      questionSet?: Record<string, unknown>
+      questionSet?: Record<string, unknown>,
+      expected?: { requestId: string; revision: number }
     ): unknown;
+    updateClarificationQuestion(taskId: string, input: Record<string, unknown>): unknown;
     linkTask(taskId: string, targetId: string, linkType: string): unknown;
     unlinkTask(taskId: string, targetId: string, linkType: string): unknown;
     memberBriefing(
@@ -78,8 +80,10 @@ declare module 'agent-teams-controller' {
     setNeedsClarification(
       taskId: string,
       value: string | null,
-      questionSet?: Record<string, unknown>
+      questionSet?: Record<string, unknown>,
+      expected?: { requestId: string; revision: number }
     ): unknown;
+    updateClarificationQuestion(taskId: string, input: Record<string, unknown>): unknown;
     linkTask(taskId: string, targetId: string, linkType: string): unknown;
     unlinkTask(taskId: string, targetId: string, linkType: string): unknown;
   }

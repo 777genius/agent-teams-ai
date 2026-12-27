@@ -2,7 +2,13 @@ export interface ClarificationQuestion {
   id: string;
   prompt: string;
   required: boolean;
+  blocksProgress?: boolean;
+  investigatingBy?: string;
+  agentResolution?: { actor: string; text: string; resolvedAt: string };
   answer?: string;
+  mode?: 'single' | 'multiple';
+  options?: { id: string; label: string; description?: string }[];
+  selection?: { optionIds: string[]; customText: string };
 }
 
 export interface ClarificationQuestionSet {
@@ -20,5 +26,20 @@ export interface SaveClarificationAnswersRequest {
   taskId: string;
   requestId: string;
   revision: number;
-  answers: { questionId: string; text: string }[];
+  answers: { questionId: string; text?: string; selection?: { optionIds: string[]; customText: string } }[];
+}
+
+export interface ClarificationDisagreementRequest {
+  contextId: string;
+  teamName: string;
+  taskId: string;
+  requestId: string;
+  questionId: string;
+  text: string;
+}
+
+export interface ClarificationCommentMetadata {
+  clarificationQuestionSet?: ClarificationQuestionSet;
+  clarificationCancelled?: boolean;
+  clarificationDisagreement?: { requestId: string; questionId: string };
 }

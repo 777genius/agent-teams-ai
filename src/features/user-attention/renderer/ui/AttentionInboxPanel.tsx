@@ -6,8 +6,10 @@ import { ParticipantAvatar } from '@renderer/components/team/ParticipantAvatar';
 import { Input } from '@renderer/components/ui/input';
 import { agentAvatarUrl, displayMemberName } from '@renderer/utils/memberHelpers';
 import { getBaseName } from '@renderer/utils/pathUtils';
+import { hasClarificationOutcome } from '@shared/utils/clarificationQuestions';
 import { AlertCircle, Inbox, MessageCircle, RefreshCw } from 'lucide-react';
 
+import { taskHasOpenQuestions, useQuestionsViewRequest } from '../hooks/questionNavigation';
 import {
   attentionFilterCount,
   type AttentionFilters,
@@ -51,7 +53,26 @@ export const AttentionInboxPanel = ({
   const [taskLimit, setTaskLimit] = useState(variant === 'compact' ? 8 : 50);
   const [chatLimit, setChatLimit] = useState(variant === 'compact' ? COMPACT_CHAT_BATCH_SIZE : 50);
   const [searchQuery, setSearchQuery] = useState('');
+  const [questionsOnly, setQuestionsOnly] = useState(false);
+  const { intent: questionIntent, contextId } = useQuestionsViewRequest();
   const [filters, setFilters] = useState<AttentionFilters>({ ...DEFAULT_ATTENTION_FILTERS });
+
+  useEffect(() => {
+    setQuestionsOnly(false);
+  }, [contextId]);
+
+  useEffect(() => {
+    if (
+      variant === 'full' &&
+      questionIntent.version > 0 &&
+      questionIntent.contextId === contextId
+    ) {
+      setSearchQuery('');
+      setFilters({ ...DEFAULT_ATTENTION_FILTERS });
+      setQuestionsOnly(true);
+      setTaskLimit(50);
+    }
+  }, [questionIntent, contextId, variant]);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -61,15 +82,20 @@ export const AttentionInboxPanel = ({
   // One shared pure policy combines search and the full-page filters.
   // The compact Dashboard always shows the original unfiltered priority order.
   const applied = variant === 'full' ? filters : DEFAULT_ATTENTION_FILTERS;
-  const { tasks, chats } = useMemo(
+  const filtered = useMemo(
     () => filterAttentionEntries(model, applied, variant === 'full' ? searchQuery : '', now),
     [model, applied, searchQuery, variant, now]
   );
+  const tasks =
+    questionsOnly && variant === 'full'
+      ? filtered.tasks.filter(taskHasOpenQuestions)
+      : filtered.tasks;
+  const chats = questionsOnly && variant === 'full' ? [] : filtered.chats;
   const teams = useMemo(() => attentionTeamOptions(model), [model]);
   const filteredEmpty =
     variant === 'full' &&
     model?.complete &&
-    (searchQuery.trim().length > 0 || attentionFilterCount(filters) > 0) &&
+    (questionsOnly || searchQuery.trim().length > 0 || attentionFilterCount(filters) > 0) &&
     tasks.length === 0 &&
     chats.length === 0;
 
@@ -150,6 +176,15 @@ export const AttentionInboxPanel = ({
         </div>
       </header>
 
+      {variant === 'full' && questionsOnly && (
+        <button
+          type="button"
+          onClick={() => setQuestionsOnly(false)}
+          className="mb-3 text-xs text-text-secondary underline"
+        >
+          {t('attention.questionSets.allAttention')}
+        </button>
+      )}
       {variant === 'full' && (
         <div className="mb-4 flex min-w-0 items-center gap-2">
           <Input
@@ -262,15 +297,14 @@ export const AttentionInboxPanel = ({
                       <span className="mt-1 block text-xs text-text-secondary">
                         {questions
                           ? t('attention.questionSets.progress', {
-                              answered: questions.questions.filter(({ answer }) => Boolean(answer))
-                                .length,
+                              answered: questions.questions.filter(hasClarificationOutcome).length,
                               total: questions.questions.length,
                             })
                           : t('attention.questionSets.missing')}
                       </span>
                       {questions && (
                         <span className="mt-1 block truncate text-xs text-text-muted">
-                          {questions.purpose || questions.questions[0]?.prompt}
+                          {questions.purpose || questions.questions.find((question) => !hasClarificationOutcome(question))?.prompt || questions.questions[0]?.prompt}
                         </span>
                       )}
                     </span>

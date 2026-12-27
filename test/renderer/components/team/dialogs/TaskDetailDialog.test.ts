@@ -22,6 +22,7 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock('@renderer/api', () => ({
+  isElectronMode: () => false,
   api: {
     teams: {
       onTeamChange: vi.fn(() => vi.fn()),

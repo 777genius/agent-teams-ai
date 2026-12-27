@@ -9,7 +9,8 @@ import type { AttentionModel } from '../../../../src/features/user-attention/cor
 
 vi.mock('@features/localization/renderer', () => ({
   useAppTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { answered?: number; total?: number }) =>
+      key === 'attention.questionSets.progress' ? `${options?.answered}/${options?.total}` : key,
     resolvedLanguage: 'en',
   }),
 }));
@@ -70,6 +71,32 @@ afterEach(() => {
 });
 
 describe('AttentionInboxPanel renderer', () => {
+  it('counts human answers, selected options, and agent resolutions and previews the open question', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const questionSet = {
+      requestId: 'c43b90bf-caae-4b9d-a26c-93437d55af37', revision: 3, requestedBy: 'lead',
+      questions: [
+        { id: '1', prompt: 'Already answered', required: true, answer: 'Yes' },
+        { id: '2', prompt: 'Agent resolved', required: true, agentResolution: { actor: 'bob', text: 'Done', resolvedAt: '2026-01-01T00:00:00Z' } },
+        { id: '3', prompt: 'Already selected', required: true, mode: 'single' as const,
+          options: [{ id: 'a', label: 'A' }], selection: { optionIds: ['a'], customText: '' } },
+        { id: '4', prompt: 'Still open', required: true },
+      ],
+    };
+    try {
+      await act(async () => root.render(<AttentionInboxPanel variant="full" model={{ ...model,
+        tasks: [{ ...tasks[0], questionSet }], chats: [], taskCount: 1, chatCount: 0,
+      }} loading={false} error={null} onOpenTask={onOpenTask} onOpenChat={onOpenChat} onRetry={onRetry} />));
+      expect(host.textContent).toContain('3/4');
+      expect(host.textContent).toContain('Still open');
+      expect(host.textContent).not.toContain('Already answered');
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
   it('shows and announces the assigned member without changing ownerless labels', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');

@@ -1226,9 +1226,10 @@ const electronAPI: ElectronAPI = {
     setTaskClarification: async (
       teamName: string,
       taskId: string,
-      value: 'lead' | 'user' | null
+      value: 'lead' | 'user' | null,
+      expected?: { requestId: string; revision: number }
     ) => {
-      return invokeIpcWithResult<void>(TEAM_SET_TASK_CLARIFICATION, teamName, taskId, value);
+      return invokeIpcWithResult<void>(TEAM_SET_TASK_CLARIFICATION, teamName, taskId, value, expected);
     },
     showMessageNotification: async (data: TeamMessageNotificationData) => {
       return invokeIpcWithResult<void>(TEAM_SHOW_MESSAGE_NOTIFICATION, data);

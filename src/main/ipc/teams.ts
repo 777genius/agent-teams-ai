@@ -139,6 +139,7 @@ import {
   parseTeamMemberRestartResult,
   type TeamMemberRestartResult,
 } from '@shared/types/teamMemberRestart';
+import { isValidClarificationVersion } from '@shared/utils/clarificationQuestions';
 import { extractFlagsFromHelp, findInvalidUserFlags } from '@shared/utils/cliArgsParser';
 import { getErrorMessage } from '@shared/utils/errorHandling';
 import { parseGlobalTaskQuery } from '@shared/utils/globalTaskQuery';
@@ -3153,7 +3154,8 @@ async function handleSetTaskClarification(
   _event: IpcMainInvokeEvent,
   teamName: unknown,
   taskId: unknown,
-  value: unknown
+  value: unknown,
+  expected: unknown
 ): Promise<IpcResult<void>> {
   const validatedTeamName = validateTeamName(teamName);
   if (!validatedTeamName.valid) {
@@ -3165,21 +3167,18 @@ async function handleSetTaskClarification(
     return { success: false, error: validatedTaskId.error ?? 'Invalid taskId' };
   }
 
-  if (
-    value !== null &&
-    (typeof value !== 'string' || !VALID_CLARIFICATION_VALUES.includes(value as 'lead' | 'user'))
-  ) {
-    return {
-      success: false,
-      error: `value must be "lead", "user", or null`,
-    };
+  if (value !== null && (typeof value !== 'string' || !VALID_CLARIFICATION_VALUES.includes(value as 'lead' | 'user'))) {
+    return { success: false, error: 'value must be "lead", "user", or null' };
   }
+
+  if (!isValidClarificationVersion(expected)) return { success: false, error: 'Invalid clarification request version' };
 
   return wrapTeamHandler('setTaskClarification', () =>
     getTeamDataService().setTaskNeedsClarification(
       validatedTeamName.value!,
       validatedTaskId.value!,
-      value as 'lead' | 'user' | null
+      value as 'lead' | 'user' | null,
+      expected
     )
   );
 }

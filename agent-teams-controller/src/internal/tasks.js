@@ -772,10 +772,10 @@ function removeTaskAttachment(context, taskId, attachmentId) {
     });
 }
 
-function setNeedsClarification(context, taskId, value) {
+function setNeedsClarification(context, taskId, value, expected) {
     return withTeamBoardLock(context.paths, () => {
         readMutableTask(context, taskId, 'changing clarification');
-        return taskStore.setNeedsClarification(context.paths, taskId, value == null ? 'clear' : String(value));
+        return taskStore.setNeedsClarification(context.paths, taskId, value == null ? 'clear' : String(value), expected);
     });
 }
 
@@ -890,7 +890,7 @@ function buildMemberTaskProtocol(teamName, messagingProtocol = createMemberMessa
    d) The clarification flag is durable until it is cleared explicitly.
       When the blocker is truly resolved, clear the flag yourself with:
       { teamName: "${teamName}", taskId: "<taskId>", value: "clear" }
-   e) Only the team lead escalates to "user". Provide questionSet: { from: "<lead-name>", purpose: "<reason>", questions: [{ prompt: "<question>", required: true }] }. Review answers with task_get. The app clears the request after all required questions are answered.
+   e) Only the team lead escalates to "user". Provide questionSet: { from: "<lead-name>", purpose: "<reason>", questions: [{ prompt: "<question>", required: true }] }. Use blocksProgress: true only when further work depends on the answer; otherwise continue independent work. Review partial answers with task_get before dependent actions. The lead or task owner can use task_update_clarification_question to investigate or record a reasoned solution; never impersonate human consent. The app closes the request after every required question is answered or resolved.
 13. DEPENDENCY AWARENESS:
     When your task has blockedBy dependencies, check if they are completed before starting.
     When you complete a task that blocks others, blocked task owners are notified automatically via a task comment.

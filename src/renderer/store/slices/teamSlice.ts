@@ -1603,7 +1603,8 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
   setTaskNeedsClarification: (
     teamName: string,
     taskId: string,
-    value: 'lead' | 'user' | null
+    value: 'lead' | 'user' | null,
+    expected?: { requestId: string; revision: number }
   ) => Promise<void>;
   saveTaskAttachment: (
     teamName: string,
@@ -3834,11 +3835,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       await get().refreshTeamData(teamName);
   },
 
-  setTaskNeedsClarification: async (teamName, taskId, value) => {
+  setTaskNeedsClarification: async (teamName, taskId, value, expected) => {
     const requestScope = captureTeamRequestScope(get, teamName);
     if (get().isContextSwitching) throw new Error('Task context is switching');
     await unwrapIpc('team:setTaskClarification', () =>
-      api.teams.setTaskClarification(teamName, taskId, value)
+      api.teams.setTaskClarification(teamName, taskId, value, expected)
     );
     invalidateAcceptedTaskDetailMutation(get, teamName, taskId, requestScope);
     if (!get().isContextSwitching && isTeamRequestScopeCurrent(get, teamName, requestScope)) {

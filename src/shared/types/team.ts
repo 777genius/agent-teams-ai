@@ -252,7 +252,7 @@ export type TaskHistoryEvent =
 
 export type TaskCommentType = 'regular' | 'review_request' | 'review_approved';
 
-export interface TaskComment {
+export type TaskComment = import('./clarification').ClarificationCommentMetadata & {
   id: string;
   author: string;
   text: string;
@@ -261,7 +261,7 @@ export interface TaskComment {
   taskRefs?: TaskRef[];
   /** Attachments on this comment. Metadata only — files stored on disk. */
   attachments?: TaskAttachmentMeta[];
-}
+};
 
 /**
  * Snapshot of a user message captured at task-creation time.
