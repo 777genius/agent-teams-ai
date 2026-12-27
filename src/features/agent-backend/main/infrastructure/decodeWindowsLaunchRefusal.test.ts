@@ -44,9 +44,15 @@ describe('Windows launch refusal observations', () => {
   });
 
   it('retains only ordered budgets for a resume request-builder cutoff', () => {
-    const timed = { ...row, phase: 'resume', reason: 'launch-deadline',
-      rootCaptured: true, deadlineExpired: true, checkSite: 'request-builder',
-      resumeBudgetMs: [20, 8, -3] };
+    const timed = {
+      ...row,
+      phase: 'resume',
+      reason: 'launch-deadline',
+      rootCaptured: true,
+      deadlineExpired: true,
+      checkSite: 'request-builder',
+      resumeBudgetMs: [20, 8, -3],
+    };
     expect(decodeWindowsLaunchRefusal(prefix + JSON.stringify(timed))).toEqual(timed);
     for (const invalid of [
       { ...timed, phase: 'prepare' },
@@ -54,7 +60,8 @@ describe('Windows launch refusal observations', () => {
       { ...timed, resumeBudgetMs: [8, 20, -3] },
       { ...timed, resumeBudgetMs: [20, 8, 1] },
       { ...timed, resumeBudgetMs: [20, 8, -3, 'private'] },
-    ]) expect(decodeWindowsLaunchRefusal(prefix + JSON.stringify(invalid))).toBeUndefined();
+    ])
+      expect(decodeWindowsLaunchRefusal(prefix + JSON.stringify(invalid))).toBeUndefined();
   });
 
   // Untrusted stderr can contain extra fields or invalid enums. Every such row

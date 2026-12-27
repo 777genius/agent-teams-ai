@@ -284,11 +284,21 @@ describe('reconcileCliStatus', () => {
         staleAt: new Date(now + 60_000).toISOString(),
         defaultModelId: 'id',
         defaultLaunchModel: 'launch-model',
-        models: [{
-          id: 'id', launchModel: 'launch-model', displayName: 'Native model', hidden: false,
-          supportedReasoningEfforts: [], defaultReasoningEffort: null, inputModalities: ['text'],
-          supportsPersonality: false, isDefault: true, upgrade: false, source: 'app-server',
-        }],
+        models: [
+          {
+            id: 'id',
+            launchModel: 'launch-model',
+            displayName: 'Native model',
+            hidden: false,
+            supportedReasoningEfforts: [],
+            defaultReasoningEffort: null,
+            inputModalities: ['text'],
+            supportsPersonality: false,
+            isDefault: true,
+            upgrade: false,
+            source: 'app-server',
+          },
+        ],
         diagnostics: { configReadState: 'ready', appServerState: 'healthy' },
       },
     };
@@ -313,7 +323,9 @@ describe('reconcileCliStatus', () => {
       models: ['launch-model'],
     });
     incoming.providers[index] = {
-      ...provider, statusCheckOutcome: 'transient_error', modelCatalog: null,
+      ...provider,
+      statusCheckOutcome: 'transient_error',
+      modelCatalog: null,
     };
     expect(reconcileCliStatus(previous, incoming).providers[index]).toMatchObject({
       authenticated: false,
