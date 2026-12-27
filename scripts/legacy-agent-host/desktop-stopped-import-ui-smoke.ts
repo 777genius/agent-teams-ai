@@ -169,7 +169,7 @@ export async function runDesktopStoppedImportUiSmoke(
   await ui.observeInput();
   // Before the import the card carries the legacy Team name; afterwards it is the single Host copy
   // (canonical `host-team:` selection) with the same saved display label.
-  const navigateOriginalTeam = async (cardTeamName: string = seed.teamName) => {
+  const navigateOriginalTeam = async (cardTeamName: string) => {
     await openTeams();
     const point = record(
       await ui.waitRead(
@@ -209,7 +209,7 @@ export async function runDesktopStoppedImportUiSmoke(
       'original saved metadata-only draft Detail'
     );
   };
-  await navigateOriginalTeam();
+  await navigateOriginalTeam(seed.teamName);
 
   const openDialog = async () => {
     await ui.scrollTo('button', 'original stopped Detail Launch', 'Launch');
@@ -631,7 +631,7 @@ export async function runDesktopStoppedImportUiSmoke(
       importedTask: productTask,
       openTeams,
       openSourceDialog: async () => {
-        await navigateOriginalTeam();
+        await navigateOriginalTeam(String(lookup.selection));
         await openDialog();
       },
       assertOwnedRenderer: options.assertOwnedRenderer,
