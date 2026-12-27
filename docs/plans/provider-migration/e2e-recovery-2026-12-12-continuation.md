@@ -1948,3 +1948,14 @@ failed out of 4,538. Its original source archive lacked Git metadata, so the
 Linux goal-preflight case failed before provider discovery. That same case
 and its companion passed when rerun with the exact checkout metadata. This
 does not constitute a green rerun of the full suite.
+
+The Codex Update stall was reproduced on Hetzner in a disposable real Electron
+`dev:mcp` session. The stock update dialog stopped answering a 6-second CDP
+heartbeat during a burst of 2,348 synthetic progress events, and renderer timers
+were delayed by 26.66 seconds. The same fixture handled a coalesced burst of
+229 events with 2.553 seconds maximum CDP delay. The downloader now emits progress
+at most once per 125 ms during streaming, plus the exact final byte snapshot
+when needed. Every original chunk still checks the captured owner. All 48
+installer tests and root typecheck passed. No native Update was performed by
+this diagnostic. The corrected Codex and legacy donor workflows are under
+macOS verification in run `52084466900` on source `9c4f8dab605`.
