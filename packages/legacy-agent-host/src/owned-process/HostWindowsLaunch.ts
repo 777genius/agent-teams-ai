@@ -1,3 +1,4 @@
+import { matchesWindowsLaunchSourceOrigin } from './matchesWindowsLaunchSourceOrigin.js';
 import { createWindowsLaunchRefusalDiagnostic } from './HostWindowsLaunchDiagnostic.js';
 import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -132,36 +133,7 @@ export class PreparedHostLauncher {
   /** Pure preclaim admission of the complete prospective allocation envelope. */
   assertProcessOrigin(raw?: RuntimeSourceProcessOrigin): void {
     const origin = raw === undefined ? undefined : runtimeSourceProcessOriginSchema.parse(raw);
-    const selected = this.#selection;
-    if ((selected === undefined) !== (origin === undefined)) unavailable();
-    if (selected && origin) {
-      if (selected.sourceId !== origin.sourceId || selected.revision !== origin.revision)
-        unavailable();
-      if (selected.kind === 'management-source') {
-        if (
-          origin.origin.kind !== 'management' ||
-          selected.profileId !== origin.origin.profileId ||
-          selected.configRevision !== origin.origin.configRevision
-        )
-          unavailable();
-      } else if (
-        origin.origin.kind !== 'runtime' ||
-        !isDeepStrictEqual(selected.scope, origin.origin.scope) ||
-        selected.memberId !== origin.origin.memberId ||
-        selected.projectPath !== origin.origin.projectPath ||
-        selected.scope.teamId !== origin.origin.teamId
-      )
-        unavailable();
-      if (
-        origin.origin.kind === 'runtime' &&
-        origin.origin.baseIdentity &&
-        !isDeepStrictEqual(
-          origin.origin.baseIdentity.fingerprintKdf,
-          this.#header.value.fingerprintKdf
-        )
-      )
-        unavailable();
-    }
+    if (!matchesWindowsLaunchSourceOrigin(this.#selection, origin, this.#header)) unavailable();
     this.assertCurrent();
     assertProspectiveHostAllocation(this.#client.originalBinding(), this.launcher, origin);
     this.assertCurrent();

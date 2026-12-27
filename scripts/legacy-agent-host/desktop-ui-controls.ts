@@ -1,9 +1,11 @@
 import { repairPassiveExpression } from './desktop-repair-passive-observation.ts';
 import assert from 'node:assert/strict';
-import { createDesktopReadWait, projectDesktopSidebarFacts, projectDesktopUnavailableTargetFacts, type DesktopActionTiming } from './desktop-ui-read-observation.ts';
+import { createDesktopReadWait, desktopAnimationFramesExpression, projectDesktopSidebarFacts, projectDesktopUnavailableTargetFacts, type DesktopActionTiming } from './desktop-ui-read-observation.ts';
 import { PROVIDER_LAUNCH_AUTHORITY_MARKER_ATTRIBUTE, PROVIDER_LAUNCH_AUTHORITY_MARKER_LIMIT,
   readProviderLaunchAuthorityMarker, UNKNOWN_PROVIDER_LAUNCH_AUTHORITY_MARKER
 } from '../../src/shared/utils/providerLaunchAuthorityMarker.ts';
+export { desktopAnimationFramesExpression } from './desktop-ui-read-observation.ts';
+
 const literalEscapes: Readonly<Record<string, string>> = {
   '<': '\\u003c',
   '>': '\\u003e',
@@ -31,20 +33,6 @@ interface ScrollBeforeClick {
   label: string;
   selector?: string;
   requireCenterHit?: true;
-}
-/** Observe two visible renderer frames without changing focus, DOM, or input. */
-export function desktopAnimationFramesExpression(remainingMs: number): string {
-  assert.ok(Number.isFinite(remainingMs) && remainingMs > 0 && remainingMs <= 30_000);
-  return `new Promise(resolve => {
-    if(document.visibilityState!=='visible'){resolve(false);return;}
-    let frame=0,finished=false;
-    const finish=value=>{if(finished)return;finished=true;clearTimeout(timer);cancelAnimationFrame(frame);resolve(value);};
-    const timer=setTimeout(()=>finish(false),${remainingMs});
-    frame=requestAnimationFrame(()=>{
-      if(finished)return;
-      frame=requestAnimationFrame(()=>finish(document.visibilityState==='visible'));
-    });
-  })`;
 }
 const record = (value: unknown): Record<string, unknown> => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
