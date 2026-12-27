@@ -304,8 +304,7 @@ export class OpenCodeReadinessBridge implements OpenCodeTeamRuntimeBridgePort {
     input: OpenCodeLaunchTeamCommandBody,
     canDispatch?: () => boolean
   ): Promise<OpenCodeLaunchTeamCommandData> {
-    // Managed Cursor receives profile HTTP MCP configuration from the runtime.
-    // Launch must never register an app endpoint in the user's global Cursor config.
+    // Managed Cursor gets profile HTTP MCP config. Launch must never register it globally.
     const result = await this.executeStateChangingCommand<
       OpenCodeLaunchTeamCommandBody,
       OpenCodeLaunchTeamCommandData

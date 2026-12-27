@@ -695,7 +695,6 @@ export class OpenCodeMemberMessageDeliveryService {
       }
       const unknownHandoff = unknownGroupHandoffSnapshot(ledgerRecord, laneIdentity.laneId);
       // An uncertain handoff forbids another send, not read-only reconciliation.
-      // Returning here forever used to strand every later message in this lane.
       if (unknownHandoff && !adapter.observeMessageDelivery) return unknownHandoff;
       if (!ledgerRecord.groupChatId) {
         ledgerRecord = await this.deps.requeueOpenCodeRuntimeManifestWatermarkDeliveryIfNeeded({
@@ -1529,13 +1528,11 @@ export class OpenCodeMemberMessageDeliveryService {
         : ledgerRecord?.diagnostics.length
           ? ledgerRecord.diagnostics
           : result.diagnostics;
-    // INVARIANT: delivered alone never proves acceptance. Keep an uncertain
-    // or responsePending inbox row unread until read-commit is allowed;
-    // otherwise an unconfirmed message can silently disappear on a dead lane.
+    // Delivered alone never proves acceptance. Keep uncertain or pending rows unread
+    // until read-commit is allowed so an unconfirmed message cannot disappear.
     if (!promptAccepted || !responsePending) {
-      // Settled in this frame: response read-committable, or the prompt was not
-      // (or not provably) accepted. An accepted-but-pending turn stays 'active'
-      // until a later observation/watchdog settles it.
+      // Only an accepted turn with a pending response stays active until a later
+      // observation or watchdog settles it.
       notifyActivity('idle');
     }
     return {

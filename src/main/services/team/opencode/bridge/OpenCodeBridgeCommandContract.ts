@@ -1063,11 +1063,8 @@ function isPeerIdentity(value: unknown): value is OpenCodeBridgePeerIdentity {
   }
 
   const featureFlags = value.featureFlags;
-  if (!isRecord(featureFlags)) {
-    return false;
-  }
-
   return (
+    isRecord(featureFlags) &&
     typeof featureFlags.opencodeTeamLaunch === 'boolean' &&
     typeof featureFlags.opencodeStateChangingCommands === 'boolean'
   );
