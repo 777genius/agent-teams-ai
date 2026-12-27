@@ -475,6 +475,54 @@ describe('CodexRuntimeInstallerService resolver', () => {
     }
   );
 
+  it('coalesces streamed package progress without losing the final bytes or capture checks', async () => {
+    const { vendorTarget } = getCodexRuntimePlatformCandidates()[0];
+    const executable = process.platform === 'win32' ? 'codex.exe' : 'codex';
+    const binary = Buffer.from('TEST streamed Codex');
+    const tarball = gzipSync(
+      Buffer.concat([
+        createTarEntry(`package/vendor/${vendorTarget}/codex/${executable}`, binary),
+        Buffer.alloc(4096),
+      ]),
+      { level: 0 }
+    );
+    let offset = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset === tarball.length) controller.close();
+        else controller.enqueue(tarball.subarray(offset, ++offset));
+      },
+    });
+    stubPackageDownload(
+      new Response(stream, { headers: { 'content-length': String(tarball.length) } }),
+      tarball
+    );
+    const onProgress = vi.fn<(status: CodexRuntimeStatus) => void>();
+    const assertCurrent = vi.fn();
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const { status } = await new CodexRuntimeInstallerService().installCaptured({
+        assertCurrent,
+        acceptAcquired: vi.fn(),
+        onProgress,
+      });
+      expect(status).toMatchObject({ installed: true, state: 'ready' });
+      expect(await fs.readFile(status.binaryPath!)).toEqual(binary);
+    } finally {
+      now.mockRestore();
+    }
+    expect(offset).toBeGreaterThan(4000);
+    expect(assertCurrent.mock.calls.length).toBeGreaterThanOrEqual(offset);
+    const progress = onProgress.mock.calls.map(([status]) => status.progress);
+    const byteCounts = progress.flatMap((event) =>
+      event?.phase === 'downloading' && event.downloadedBytes !== undefined
+        ? [event.downloadedBytes]
+        : []
+    );
+    expect(byteCounts).toEqual([1, tarball.length]);
+    expect(progress.at(-1)?.phase).toBe('ready');
+  });
+
   it('retains the latest package route only for explicit Legacy', async () => {
     const fixture = createRuntimePackage('A');
     const fetch = stubPackageDownload(
