@@ -1908,3 +1908,19 @@ The Windows backpressure run `52075880337` completed native prepare before the
 cutoff. Host then reached the original absolute deadline while constructing
 resume for the affected member. Resume was never sent and Restart remains
 unverified. The deadline and custody checks are unchanged.
+
+Run `52078211970` confirmed Codex A and its fresh scoped catalog. The next
+assertion still queried npm's moving `latest` tag. The fixture now checks the
+qualified B version and retains both pinned integrity checks. The legacy donor
+passed Create, Stop and Quit; Host import and cold read passed. The remaining
+Launch step now reopens the imported card by its verified Host selection key.
+
+Windows run `52079115405` encountered a superseded launch status read before
+Restart. The fixture now retries that exact transient read. The trace also
+records a late prepare with 1,323 ms remaining and 2,947 ms spent. It has no
+resume-builder cutoff sample and does not establish where the budget was spent.
+
+The existing Stage 1 canary now runs the three shared fixture suites once.
+The matrix still runs all native scenarios and the conditional Codex suite.
+The Hetzner `dev:mcp` renderer fixture preserved the new scoped model-only
+catalog, with authentication and team launch both false.
