@@ -4,9 +4,9 @@ import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 // Source preparation only. The existing desktop smoke owns all import/Launch acceptance.
 import assert from 'node:assert/strict';
 import { createWriteStream } from 'node:fs';
-import { chmod, copyFile, lstat, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { runControlledPriorRun } from './desktop-stopped-import-controlled-prior-run.ts';
 import {
   LEGACY_IMPORT_TEAM,
@@ -50,7 +50,7 @@ const row = (value: unknown): Row => {
 const read = async (path: string) => row(JSON.parse(await readFile(path, 'utf8')));
 const tick = () => new Promise<void>((done) => setTimeout(done, 100));
 
-/** Reuse the stopped-import journey with genuine current UI records and its original Stop owner. */
+/** Reuse the stopped-import journey with genuine pre-cutover UI records and its original Stop owner. */
 export async function produceDesktopCurrentStoppedTeam(options: {
   repo: string;
   fixture: Awaited<ReturnType<typeof prepareDesktopBackendFixture>>;
@@ -61,7 +61,9 @@ export async function produceDesktopCurrentStoppedTeam(options: {
   const { fixture, model } = options;
   assert.equal(process.env.LEGACY_DESKTOP_STOPPED_IMPORT_LAUNCH, '1');
   assert.equal(process.env.LEGACY_DESKTOP_DONOR_SAVED_ONLY ?? '', '');
-  const inputs = await captureCurrentStoppedSourceInputs(options.repo, fixture.node);
+  const donorPath = process.env.LEGACY_DESKTOP_NATIVE_DONOR_PATH;
+  assert.ok(donorPath, 'frozen native Stop donor required');
+  const inputs = await captureCurrentStoppedSourceInputs(donorPath, fixture.node);
   assert.equal(await portOccupied(), false);
   assert.deepEqual(selectedDesktopRuntime(inputs.runtime.path), [], 'no earlier selected runtime');
   const team = join(fixture.root, 'claude/teams', LEGACY_IMPORT_TEAM);
@@ -75,37 +77,6 @@ export async function produceDesktopCurrentStoppedTeam(options: {
   for (const name of ['pnpm', 'shell-env', 'codex', 'opencode', 'gemini', 'terminal-daemon']) {
     await copyFile(join(fixture.root, 'bin', name), join(bin, name));
     await chmod(join(bin, name), 0o700);
-  }
-  // The current frontend creates the source through its Host, whose Claude is the native CLI
-  // (never the orchestrator). Give it the reviewed native binary, answering the local model only.
-  const nativeClaude = process.env.LEGACY_DESKTOP_CLAUDE_PATH;
-  assert.ok(nativeClaude && isAbsolute(nativeClaude), 'reviewed native Claude path required');
-  await symlink(nativeClaude, join(bin, 'claude'));
-  // Passive diagnostic: label each refusing `claude` sentinel so a refused call names the directory it was
-  // resolved from and its parent command. The journal rows themselves stay unchanged.
-  const claudeCallers = join(fixture.root, 'claude-callers.ndjson');
-  // The Host resolves Claude from the selected vendor directory (`<claudeRoot>/local/node_modules/.bin`) before
-  // CLAUDE_CLI_PATH or PATH, so its model probe hit the refusing sentinel there (run18 claude-callers: all calls
-  // via vendor-bin, parent = the Host cli). For this producer phase only, that entry is the reviewed native
-  // Claude; the refusing sentinel is put back in `finally`.
-  const vendorClaude = join(fixture.root, 'claude/local/node_modules/.bin/claude');
-  const vendorSentinelSource = await readFile(vendorClaude, 'utf8');
-  await rm(vendorClaude);
-  await symlink(nativeClaude, vendorClaude);
-  for (const [label, file] of [
-    ['root-bin', join(fixture.root, 'bin/claude')],
-  ] as const) {
-    const source = await readFile(file, 'utf8').catch(() => null);
-    const marker = "import {appendFileSync} from 'node:fs';";
-    if (source === null || !source.includes(marker)) continue;
-    await writeFile(
-      file,
-      source.replace(
-        marker,
-        `${marker}\nimport {execFileSync as __x} from 'node:child_process';appendFileSync(${JSON.stringify(claudeCallers)},JSON.stringify({via:${JSON.stringify(label)},argv1:process.argv[1],ppid:process.ppid,parent:(()=>{try{return String(__x('ps',['-o','command=','-p',String(process.ppid)])).trim().slice(0,300)}catch{return null}})()})+'\\n');`
-      )
-    );
-    await chmod(file, 0o700);
   }
   const runtimeCache = process.env.LEGACY_DESKTOP_CURRENT_RUNTIME_CACHE;
   const env: Record<string, string> = {
@@ -144,9 +115,6 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     pnpm_config_verify_deps_before_run: 'warn',
     ANTHROPIC_BASE_URL: model.url,
     ANTHROPIC_API_KEY: 'TEST-current-legacy-only-key',
-    AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL: '1',
-    // The explicit override outranks every PATH lookup, so no sentinel `claude` can be selected.
-    CLAUDE_CLI_PATH: nativeClaude,
     DISABLE_AUTOUPDATER: '1',
     DISABLE_TELEMETRY: '1',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
@@ -159,7 +127,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       producer: inputs,
       steps,
       scope:
-        'Current frontend creates shared-history solo Claude, one local text turn, original Stop, UI Task and ordinary Quit before Host import',
+        'Pinned pre-cutover frontend creates shared-history solo Claude, one local text turn, original Stop, UI Task and ordinary Quit before Host import',
       excluded: [
         'donor4a native history',
         'vendor authentication',
@@ -308,39 +276,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       const gates = await renderer.evaluate(
         `(() => {const b=[...document.querySelectorAll('${page} button[data-submit-gates]')][0];return b?{gates:b.getAttribute('data-submit-gates'),submit:b.getAttribute('data-submit-state'),prepare:b.getAttribute('data-prepare-state'),disabled:b.disabled}:null})()`
       ).catch(() => null);
-      // Passive diagnostic: which claude the Host could pick (no key values, only presence and host:port).
-      const tail = async (path: string, max: number) =>
-        (await readFile(path, 'utf8').catch(() => '')).split('\n').slice(-max).join('\n');
-      const baseUrl = (() => {
-        try {
-          return new URL(env.ANTHROPIC_BASE_URL ?? '').host;
-        } catch {
-          return 'absent';
-        }
-      })();
-      const selection = {
-        claudeCliPath: env.CLAUDE_CLI_PATH,
-        path: env.PATH,
-        anthropicBaseUrlHost: baseUrl,
-        localModelFlag: env.AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL,
-        binClaude: await lstat(join(bin, 'claude')).then((s) => (s.isSymbolicLink() ? 'symlink' : 'file'), () => 'absent'),
-        vendorClaude: await lstat(vendorClaude).then((s) => (s.isSymbolicLink() ? 'symlink' : 'file'), () => 'absent'),
-        hostProfileClaude: await readFile(join(fixture.root, 'host-profile.json'), 'utf8')
-          .then((text) => {
-            const runtime = (JSON.parse(text) as { runtime?: { members?: { executable?: { path?: string } }[] } }).runtime;
-            return JSON.stringify(runtime?.members?.map((member) => member.executable?.path ?? null) ?? null);
-          })
-          .catch(() => 'no-profile'),
-        claudeCallers: await tail(claudeCallers, 12),
-        sentinelJournal: await tail(join(fixture.root, 'sentinel-invocations.ndjson'), 30),
-        appLogClaudeLines: (await tail(join(fixture.root, 'desktop-current-stopped-app.log'), 4000))
-          .split('\n')
-          .filter((line) => /claude|preflight|probe/i.test(line))
-          .slice(-40)
-          .map((line) => line.replace(/(key|token|secret)[=:]\S+/gi, '$1=<redacted>')),
-      };
-      console.error(`[producer-diag] ${JSON.stringify(selection)}`);
-      throw new Error(`${error instanceof Error ? error.message : String(error)}; Create gates: ${JSON.stringify(gates)}; selection: ${JSON.stringify(selection)}`, { cause: error });
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; Create gates: ${JSON.stringify(gates)}`, { cause: error });
     }
     await ui.waitRead(`!document.querySelector('${page}')`, 'current Create completes', 90_000);
     const poll = async <T>(
@@ -622,8 +558,6 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       hostPid: undefined,
       packedRelaunchMode: false,
     });
-    await rm(vendorClaude, { force: true });
-    await writeFile(vendorClaude, vendorSentinelSource, { mode: 0o700 });
     try { custody?.assertAbsent(); } catch { proof.status = 'INCOMPLETE'; }
     proof.cleanup = cleanup;
     const nativeChildrenAfterCleanup = {

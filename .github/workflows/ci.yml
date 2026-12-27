@@ -1150,6 +1150,7 @@ jobs:
       STAGE1_READBACK_MODE: ${{ matrix.readback || '' }}
       STAGE1_QUIT_SCENARIO: ${{ matrix.quit_scenario || '' }}
       LEGACY_DESKTOP_STOPPED_IMPORT_LAUNCH: ${{ matrix.import_launch || '' }}
+      STAGE1_STOPPED_IMPORT_DONOR_SHA: 175f7b7b23ac7a439e156613ea1559a2b748f312
       LEGACY_DESKTOP_NATIVE_MEMBER_CREATE: ${{ matrix.native_member_create || '' }}
       LEGACY_DESKTOP_RESUME_PROVIDER: ${{ matrix.resume_provider || '' }}
       LEGACY_DESKTOP_OPENCODE_GENERATION: ${{ matrix.opencode_generation || '' }}
@@ -1286,15 +1287,28 @@ jobs:
             qualification: 'Source Desktop and localhost inference only; no installed/packed or vendor-auth claim',
           }, null, 2));
           NODE
-      - name: Prepare current frontend runtime for its original Stop and import
+      - name: Check out the pre-cutover frontend for the native Stop source
+        if: matrix.import_launch == '1'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.STAGE1_STOPPED_IMPORT_DONOR_SHA }}
+          path: .stage1-donor-native
+          persist-credentials: false
+      - name: Prepare the native Stop donor and its ordinary runtime payload
         if: matrix.import_launch == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           selected_node="$GITHUB_WORKSPACE/resources/legacy-agent-host/node/v24.21.0/darwin-arm64/node"
+          selected_donor="$GITHUB_WORKSPACE/.stage1-donor-native"
+          test "$(git -C "$selected_donor" rev-parse HEAD)" = "$STAGE1_STOPPED_IMPORT_DONOR_SHA"
+          pnpm --dir "$selected_donor" install --frozen-lockfile
+          pnpm --dir "$selected_donor" --filter agent-teams-controller build
+          pnpm --dir "$selected_donor" --filter agent-teams-mcp build
           mkdir "$STAGE1_INPUTS/current-runtime"
-          CLAUDE_DEV_RUNTIME_CACHE_ROOT="$STAGE1_INPUTS/current-runtime" "$selected_node" scripts/dev-with-runtime.mjs --print-runtime-path
+          CLAUDE_DEV_RUNTIME_CACHE_ROOT="$STAGE1_INPUTS/current-runtime" "$selected_node" "$selected_donor/scripts/dev-with-runtime.mjs" --print-runtime-path
+          printf 'LEGACY_DESKTOP_NATIVE_DONOR_PATH=%s\n' "$selected_donor" >> "$GITHUB_ENV"
           printf 'LEGACY_DESKTOP_CURRENT_RUNTIME_CACHE=%s\n' "$STAGE1_INPUTS/current-runtime" >> "$GITHUB_ENV"
       - name: Verify captured Claude commands and original native receipt recovery
         if: matrix.mode == 'native-create-ui' && !matrix.variant
@@ -1632,10 +1646,10 @@ jobs:
             assert.equal(imported.noLaunchSubmit, false, 'import-only is not native Launch acceptance');
             assert.equal(imported.nativeLaunch?.status, 'PASS');
             const source = imported.nativeLaunch.sourcePreparation;
-            assert.equal(source?.sourceNativeInputs, 1, 'actual current frontend source input required');
+            assert.equal(source?.sourceNativeInputs, 1, 'actual pre-cutover frontend source input required');
             assert.equal(source.status, 'PASS'); assert.equal(source.sourceKind, 'actual-current-native-solo');
             assert.deepEqual(source, receipt.currentStoppedProducer);
-            assert.equal(source.producer.commit, process.env.OPENCODE_V2_TEST_SOURCE_HEAD);
+            assert.equal(source.producer.commit, process.env.STAGE1_STOPPED_IMPORT_DONOR_SHA);
             assert.equal(source.producer.runtime.version, '0.0.161');
             assert.equal(source.producer.runtime.cacheValidated, true);
             assert.equal(source.hostDescriptorPresent, false); assert.equal(source.sourceFrozen, true);

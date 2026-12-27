@@ -63,7 +63,7 @@ export async function runStoppedImportLaunchUi(
     sourcePreparation: source,
     scope:
       seed.sourceKind === 'actual-current-native-solo'
-        ? 'Actual current legacy solo Claude turn, original Stop and saved UI Task; imported Launch creates a fresh Host SDK/CLI conversation, task/Bash/reply, original Stop and reload'
+        ? 'Actual pre-cutover legacy solo Claude turn, original Stop and saved UI Task; imported Launch creates a fresh Host SDK/CLI conversation, task/Bash/reply, original Stop and reload'
         : 'Synthetic stopped legacy solo product/run records plus actual captured source-owned TEST child Stop; original imported Launch dialog creates a fresh actual SDK/CLI conversation, task/Bash/reply, original Stop and reload',
     excluded: [
       'donor4a native history qualification',
