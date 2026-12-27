@@ -191,7 +191,9 @@ stream_max_retries = 0
     accountBinding: management.accountBinding, model: selected.model, executable: management.executable, environment,
     nativeOptions: { approvalPolicy: 'never', sandbox: 'workspace-write', modelProvider: 'TEST_fixture',
       reasoningEffort: 'low', developerInstructions: CONTEXT_MARKER },
-    capturedMcpServers: {}, limits: { ...original.limits },
+    capturedMcpServers: {},
+    // Source selection intentionally holds A's final response through the real B update.
+    limits: { ...original.limits, ...(candidate ? { timeoutMs: 120_000 } : {}) },
   };
   member.capturedMcpCatalog = candidate
     ? await readOwned('catalog', factory => readCodexMcpCatalog(member, assertCurrent, undefined, factory))
