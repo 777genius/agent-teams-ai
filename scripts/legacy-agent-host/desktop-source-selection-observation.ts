@@ -64,3 +64,30 @@ export async function reservePort(port = 0) {
   return address.port;
 }
 
+
+export const own = (value: unknown, key: string): unknown => value && typeof value === 'object'
+  ? Object.getOwnPropertyDescriptor(value, key)?.value : undefined;
+const bool = (value: unknown) => typeof value === 'boolean' ? value : null;
+export const choice = (value: unknown, allowed: readonly string[]) =>
+  typeof value === 'string' && allowed.includes(value) ? value : null;
+/** Retain only bounded, allowlisted status facts when a source-selection read times out. */
+export function projectRuntimeSourceStatus(
+  value: unknown,
+  purpose: string,
+  attempt: number,
+  { versionA, versionB, versionC }: { versionA: string; versionB: string; versionC: string },
+  expected?: string
+): Row {
+  const version = own(value, 'version'), revision = own(value, 'sourceRevision'), scope = own(value, 'scopeRevision');
+  const latest = own(value, 'latestVersion');
+  const revisionPresent = revision === null ? false : typeof revision === 'string' && revision.length > 0 ? true : null;
+  return { purpose, attempt, present: value === null ? false : value && typeof value === 'object' && !Array.isArray(value) ? true : null,
+    installed: bool(own(value, 'installed')), loading: bool(own(value, 'loading')),
+    updateAvailable: bool(own(value, 'updateAvailable')),
+    latestVersionMatches: typeof latest !== 'string' ? null : latest === versionC,
+    state: choice(own(value, 'state'), ['idle', 'checking', 'downloading', 'installing', 'ready', 'failed']),
+    source: choice(own(value, 'source'), ['missing', 'path', 'override', 'app-managed', 'captured-host']),
+    version: typeof version !== 'string' || !version ? null : version === versionA ? 'a' : version === versionB ? 'b' : version === versionC ? 'c' : version === '2.1.4' ? 'engine' : 'other',
+    revisionPresent, revisionMatches: expected === undefined || revisionPresent === null ? null : revision === expected,
+    scopeRevision: typeof scope === 'number' && Number.isSafeInteger(scope) && scope >= 0 ? scope : null };
+}
