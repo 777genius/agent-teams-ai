@@ -20,6 +20,7 @@ const MAIN_STALL_REPORT_MS = 1_000;
 const MAIN_STALL_SAMPLE_MS = 250;
 const MAX_STALL_ROWS = 32;
 const MAX_OPERATION_ROWS = 64;
+const MAX_STAGING_CHUNK_ROWS = 12;
 const MAX_SELECTION_ROWS = 32;
 const MAX_OVERDUE_ROWS = 16;
 /** An admitted call still unsettled this long after its deadline is reported once. */
@@ -43,6 +44,8 @@ const active = new Map<number, HostCustodyCall['operation']>();
 let nextActive = 0;
 let stallRows = 0;
 let operationRows = 0;
+let stagingChunkRows = 0;
+let stagingChunkRowsTruncated = false;
 let selectionRows = 0;
 let overdueRows = 0;
 let stallObserver: ReturnType<typeof setInterval> | undefined;
@@ -130,11 +133,25 @@ export function timeMainCustodyPort(port: HostCustodyPort): HostCustodyPort {
         const finishedAt = performance.now();
         const executedMs = Math.round(finishedAt - startedAt);
         if (
-          operationRows >= MAX_OPERATION_ROWS ||
-          (!transport && !ALWAYS_REPORTED.has(call.operation) && executedMs < MAIN_STALL_REPORT_MS)
+          !transport && !ALWAYS_REPORTED.has(call.operation) && executedMs < MAIN_STALL_REPORT_MS
         )
           return;
-        operationRows++;
+        if (transport && call.operation === 'launch-chunk') {
+          // Chunk samples have their own budget so a long staging transfer cannot hide commit or prepare.
+          if (stagingChunkRows >= MAX_STAGING_CHUNK_ROWS) {
+            if (!stagingChunkRowsTruncated) {
+              stagingChunkRowsTruncated = true;
+              diagnostic('Main custody chunk timing truncated', {
+                retainedSamples: stagingChunkRows,
+              });
+            }
+            return;
+          }
+          stagingChunkRows++;
+        } else {
+          if (operationRows >= MAX_OPERATION_ROWS) return;
+          operationRows++;
+        }
         const outcome = value ? outcomeOf(value) : undefined;
         diagnostic('Main custody operation timing', {
           operation: call.operation,

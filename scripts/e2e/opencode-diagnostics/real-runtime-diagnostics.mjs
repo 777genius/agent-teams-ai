@@ -680,6 +680,15 @@ function projectMainTiming(row) {
         executedMs: overdue.executedMs,
         pendingPhases: [...overdue.pendingPhases],
       };
+    const truncated = parse('Main custody chunk timing truncated ');
+    if (
+      truncated &&
+      Object.keys(truncated).join(',') === 'retainedSamples' &&
+      integer(truncated.retainedSamples) &&
+      truncated.retainedSamples > 0 &&
+      truncated.retainedSamples <= 64
+    )
+      return { kind: 'chunk-timing-truncated', at, retainedSamples: truncated.retainedSamples };
     const timing = parse('Main custody operation timing ');
     if (
       timing &&
@@ -1026,9 +1035,10 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
           }
           const main = detailed || windowsCustody ? projectMainTiming(row) : undefined;
           if (main && (detailed || (
-            (main.kind === 'custody' || main.kind === 'overdue') &&
-            ['allocate', 'launch-chunk', 'launch-commit', 'prepare', 'resume'].includes(main.operation) &&
-            custodyDiagnosticTimestamp(main.at)
+            custodyDiagnosticTimestamp(main.at) &&
+            (main.kind === 'chunk-timing-truncated' ||
+              ((main.kind === 'custody' || main.kind === 'overdue') &&
+                ['allocate', 'launch-chunk', 'launch-commit', 'prepare', 'resume'].includes(main.operation)))
           ))) {
             pushMainTiming(receipt, main);
             continue;

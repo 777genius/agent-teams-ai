@@ -1475,7 +1475,15 @@ test('Windows synthetic custody projection retains only opted-in closed launch t
     v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:MainTiming', t: time,
     message: `Main custody operation ${label} ${JSON.stringify(value)}`,
   });
+  const chunkTruncation = (value, time = at) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:MainTiming', t: time,
+    message: 'Main custody chunk timing truncated ' + JSON.stringify(value),
+  });
   await writeFile(path.join(logs, 'app-errors.ndjson'), [
+    chunkTruncation({ retainedSamples: 12 }),
+    chunkTruncation({ retainedSamples: 12, capability: 'TEST-private' }),
+    chunkTruncation({ retainedSamples: 65 }),
+    chunkTruncation({ retainedSamples: 12 }, 'TEST-private'),
     record('timing', resume),
     record('timing', commit),
     record('overdue', overdue),
@@ -1494,6 +1502,7 @@ test('Windows synthetic custody projection retains only opted-in closed launch t
   assert.equal(defaultReceipt.windowsPreallocationTimings, undefined);
   const receipt = await readCreateCheckDiagnostics(userData, { includeWindowsCustody: true });
   assert.deepEqual(receipt.mainTiming, [
+    { kind: 'chunk-timing-truncated', at, retainedSamples: 12 },
     { kind: 'custody', at, ...resume },
     { kind: 'custody', at, ...commit },
     { kind: 'overdue', at, ...overdue },
