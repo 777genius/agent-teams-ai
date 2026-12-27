@@ -34,8 +34,15 @@ const setup = () => {
 };
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-test('responses never exceed the byte budget and a large head is not overtaken by smaller replies', async () => {
+test('waiting responses materialize frames only at FIFO admission', async (context) => {
   const { target, reasons, output } = setup();
+  context.after(() => { output.stop(); target.destroy(); });
+  const frames = context.mock.method(Buffer, 'from');
+  const waitingFrames = () => frames.mock.calls.map(({ arguments: [value] }) => value).filter(
+    (value): value is string => typeof value === 'string' &&
+      (value.startsWith('{"jsonrpc":"2.0","id":"big",') ||
+        value.startsWith('{"jsonrpc":"2.0","id":"small",'))
+  );
   const order: string[] = [];
   const send = (id: string, bytes: number) =>
     output.sendResponse(response(id, bytes)).then((ok) => { order.push(id); return ok; });
@@ -46,16 +53,18 @@ test('responses never exceed the byte budget and a large head is not overtaken b
   const small = send('small', 100); // would fit, but must not overtake big
   await settle();
   assert.deepEqual(order, ['a', 'b', 'c']);
+  assert.deepEqual(waitingFrames(), []);
   await target.release(); // a done, b in flight, c queued: big still does not fit
   assert.deepEqual(order, ['a', 'b', 'c']);
+  assert.deepEqual(waitingFrames(), []);
   await target.release(); // b done, c in flight, queue empty: big, then small, are admitted in order
   await settle();
   for (let index = 0; index < 4; index++) await target.release();
   await Promise.all([...sent, big, small]);
   assert.deepEqual(order, ['a', 'b', 'c', 'big', 'small']);
+  assert.deepEqual(waitingFrames().map((frame) => JSON.parse(frame).id), ['big', 'small']);
+  assert.deepEqual(target.sizes, [301, 451, 451, 601, 101]);
   assert.deepEqual(reasons, []);
-  output.stop();
-  target.destroy();
 });
 
 test('stop wakes waiting responses with false and they are never written', async () => {
@@ -74,9 +83,14 @@ test('stop wakes waiting responses with false and they are never written', async
 
 test('an unencodable response still fails closed immediately', async () => {
   const { target, reasons, output } = setup();
-  assert.equal(await output.sendResponse({ jsonrpc: '2.0', id: 'x', result: 'x'.repeat(700) }), false);
+  const inFlight = output.sendResponse(response('a', 300));
+  const admitted = output.sendResponse(response('b', 600));
+  const waiting = output.sendResponse(response('c', 600));
+  assert.equal(await output.sendResponse(response('invalid', 700)), false);
   assert.deepEqual(reasons, ['priority_overflow']);
+  assert.equal(target.sizes.length, 1);
   output.stop();
+  assert.deepEqual(await Promise.all([inFlight, admitted, waiting]), [true, true, false]);
   target.destroy();
 });
 

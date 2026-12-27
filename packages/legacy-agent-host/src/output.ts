@@ -46,7 +46,7 @@ export class HostOutput {
       this.priority.length >= this.limits.maxPriorityMessages ||
       this.priorityBytes + frame.length > this.limits.maxPriorityBytes
     ) {
-      this.failPriority(frame);
+      this.failPriority(frame?.length);
       return false;
     }
     this.priority.push({ frame, control: true });
@@ -63,33 +63,40 @@ export class HostOutput {
    * slots while the reader is slow; callers then see a deadline refusal (fail-closed), not a Host close.
    */
   async sendResponse(message: RpcResponse, maxFrameBytes = this.limits.maxFrameBytes): Promise<boolean> {
-    const frame = this.encode(message, maxFrameBytes);
-    if (!frame || frame.length > this.limits.maxPriorityBytes) {
-      // A frame above the whole budget could never be admitted: fail closed instead of waiting forever.
-      this.failPriority(frame);
+    if (this.stopped) return false;
+    let serialized = this.serialize(message, maxFrameBytes);
+    if (this.stopped) return false;
+    const frameBytes = serialized?.frameBytes;
+    if (!serialized || frameBytes === undefined || frameBytes > this.limits.maxPriorityBytes) {
+      // A frame above the whole budget could never be admitted.
+      this.failPriority(frameBytes);
       return false;
     }
     const fits = (): boolean =>
       this.priority.length < this.limits.maxPriorityMessages &&
-      this.priorityBytes + frame.length <= this.limits.maxPriorityBytes;
-    if (!this.stopped && (this.responseQueue.length > 0 || !fits())) {
-      // Strict FIFO: only the queue head is admitted, so a large reply is never starved by small ones.
+      this.priorityBytes + frameBytes <= this.limits.maxPriorityBytes;
+    if (this.responseQueue.length > 0 || !fits()) {
+      // Keep only the completed JSON value and its byte count while waiting. Encode the wire
+      // frame when it fits, so blocked responses don't allocate outside the priority budget.
+      serialized = undefined;
       const ticket: ResponseTicket = { wake: () => undefined };
       this.responseQueue.push(ticket);
       while (!this.stopped && (this.responseQueue[0] !== ticket || !fits()))
         await new Promise<void>((resolve) => { ticket.wake = resolve; });
-      this.responseQueue = this.responseQueue.filter((entry) => entry !== ticket);
       if (this.stopped) return false;
-      this.priority.push({ frame, control: true });
-      this.priorityBytes += frame.length;
-      this.pump();
-      this.responseQueue[0]?.wake();
-      return true;
+      serialized = this.serialize(message, maxFrameBytes);
+      if (this.stopped) return false;
+      if (serialized?.frameBytes !== frameBytes || !fits()) {
+        this.failPriority(serialized?.frameBytes);
+        return false;
+      }
+      this.responseQueue.shift();
     }
-    if (this.stopped) return false;
+    const frame = Buffer.from(serialized.text + '\n');
     this.priority.push({ frame, control: true });
     this.priorityBytes += frame.length;
     this.pump();
+    this.responseQueue[0]?.wake();
     return true;
   }
 
@@ -110,7 +117,7 @@ export class HostOutput {
       this.limits.maxPriorityMessages - (control ? 0 : this.limits.reservedControlRequests);
     const bytes = this.limits.maxPriorityBytes - (control ? 0 : this.limits.maxFrameBytes);
     if (!frame || this.priority.length >= count || this.priorityBytes + frame.length > bytes) {
-      if (control) this.failPriority(frame);
+      if (control) this.failPriority(frame?.length);
       return false;
     }
     this.priority.push({ frame, control });
@@ -146,6 +153,7 @@ export class HostOutput {
     this.data = [];
     this.priorityBytes = this.dataBytes = this.dropped = 0;
     for (const ticket of this.responseQueue) ticket.wake();
+    this.responseQueue = [];
   }
 
   private encode(
@@ -153,19 +161,31 @@ export class HostOutput {
     maxFrameBytes = this.limits.maxFrameBytes
   ): Buffer | undefined {
     try {
-      const text = JSON.stringify(message);
-      if (Buffer.byteLength(text) > Math.min(maxFrameBytes, this.limits.maxFrameBytes))
-        return undefined;
-      return Buffer.from(`${text}\n`);
+      const serialized = this.serialize(message, maxFrameBytes);
+      return serialized && Buffer.from(serialized.text + '\n');
     } catch {
       return undefined;
     }
   }
 
-  private failPriority(frame: Buffer | undefined): void {
-    this.failWith('priority_overflow', !frame ? 'unencodable-frame'
+  private serialize(
+    message: RpcResponse | RpcNotification | RpcRequest,
+    maxFrameBytes: number
+  ): { text: string; frameBytes: number } | undefined {
+    try {
+      const text = JSON.stringify(message);
+      const bytes = Buffer.byteLength(text);
+      if (bytes <= Math.min(maxFrameBytes, this.limits.maxFrameBytes))
+        return { text, frameBytes: bytes + 1 };
+    } catch {
+      return undefined;
+    }
+  }
+
+  private failPriority(frameBytes: number | undefined): void {
+    this.failWith('priority_overflow', frameBytes === undefined ? 'unencodable-frame'
       : this.priority.length >= this.limits.maxPriorityMessages ? 'priority-count' : 'priority-bytes',
-    frame ? { frameBytes: frame.length } : {});
+    frameBytes === undefined ? {} : { frameBytes });
   }
 
   private failWith(reason: HostTransportFailure['reason'], cause: HostTransportFailure['cause'],
