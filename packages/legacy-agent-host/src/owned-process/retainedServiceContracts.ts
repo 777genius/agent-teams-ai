@@ -268,8 +268,13 @@ const treeReceipt = z
     proofDigest: hash,
   })
   .strict();
-/** Existing native preparation15s plus resume5s, including the bounded transport staging. */
-export const HOST_CUSTODY_LAUNCH_MS = 20_000;
+/**
+ * Existing native preparation 15 s plus resume 5 s, plus the bounded transport staging between them:
+ * allocate, every 16 KiB launch chunk, commit and prepare each take one Host/Main round trip. On a loaded
+ * Windows runner with members launching together those round trips alone measured 10-18 s, so 20 s refused
+ * launches whose native work completed. 30 s is the HostCustodyClient request ceiling.
+ */
+export const HOST_CUSTODY_LAUNCH_MS = 30_000;
 const bytes = z
   .string()
   .max(4 * Math.ceil(HOST_CUSTODY_CHUNK_BYTES / 3))
