@@ -3,6 +3,7 @@ import {
   initialMixedBusinessTurns,
   mixedInputAccounting,
 } from './desktop-mixed-input-proof.ts';
+import { mixedRuntimeOpeningDeadline } from './desktop-mixed-process-proof.ts';
 import { runDesktopMixedMemberRestartUiSmoke } from './desktop-mixed-member-restart-ui-smoke.ts';
 import { createMixedProviderSettingsProof } from './desktop-mixed-provider-settings.ts';
 import { runMixedEditTeamUi, mixedEditedDescription } from './desktop-mixed-edit-team-ui.ts';
@@ -165,11 +166,11 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     observe: () => Promise<T>,
     accepts: (value: T) => boolean,
     label: string,
-    budgetMs = 90_000
+    budgetMs: number | (() => number) = 90_000
   ) => {
-    const until = Date.now() + budgetMs;
+    const until = typeof budgetMs === 'number' ? Date.now() + budgetMs : budgetMs;
     let value = await observe();
-    while (!accepts(value) && Date.now() < until) {
+    while (!accepts(value) && Date.now() < (typeof until === 'number' ? until : until())) {
       assertCurrent();
       await new Promise<void>((done) => setTimeout(done, 100));
       value = await observe();
@@ -435,6 +436,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     proof.metadataSources = metadataSources;
   }
   await startMixedProgressObservation(cdp);
+  const launchSubmitStartedAt = Date.now();
   await ui.click(
     '[role="dialog"] button',
     'submit original mixed Launch once with successful captured readiness',
@@ -487,11 +489,58 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
           (!selectedBindings || selectedBindings.includes(runtimeDigest(row.binding)))
       )
     );
+  const allocationStartedAt = Date.now();
+  const fallbackDeadline = allocationStartedAt + 90_000;
+  let allocationDeadline = fallbackDeadline;
+  let observeOpening: (() => Promise<number | undefined>) | undefined;
+  if (originalMetadata) {
+    const profile = await read(fixture.profilePath);
+    assert.equal(await fileDigest(fixture.profilePath), fixture.pins.profileSha256);
+    assert.ok(Array.isArray(record(profile.runtime).providerTemplates));
+    const selected = (record(profile.runtime).providerTemplates as unknown[]).map(record)
+      .filter(row => row.provider === 'opencode' && row.nativeGeneration === 'v2');
+    assert.equal(selected.length, 1);
+    const timeoutMs = record(selected[0]!.limits).timeoutMs;
+    assert.ok(typeof timeoutMs === 'number' && Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 120_000);
+    assert.ok(Array.isArray(state.members));
+    const carol = state.members.map(record).find(member => member.name === 'carol');
+    assert.ok(carol);
+    const deliveries = (capture.members as unknown[]).map(record).filter(member => member.memberId === carol.memberId);
+    assert.equal(deliveries.length, 1);
+    const { teamName: _teamName, ...binding } = record(deliveries[0]!.delivery);
+    assert.equal(binding.runId, capture.launchId);
+    assert.equal(binding.memberId, carol.memberId);
+    const sourceId = runtimeDigest(binding);
+    const path = join(fixture.root, 'hoststore/runtime-events', sourceId + '.json');
+    observeOpening = async () => {
+      const journal = await read(path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return undefined;
+        throw error;
+      });
+      const deadline = journal && mixedRuntimeOpeningDeadline(journal, binding, sourceId, timeoutMs);
+      if (deadline === undefined) return undefined;
+      const openedAt = deadline - timeoutMs;
+      return openedAt >= launchSubmitStartedAt && openedAt <= Date.now() ? deadline : undefined;
+    };
+  }
   const initialSessions = await poll(
-    sessions,
+    async () => {
+      const rows = await sessions();
+      if (observeOpening && Date.now() < fallbackDeadline) {
+        const originalDeadline = await observeOpening();
+        if (originalDeadline !== undefined && Date.now() < fallbackDeadline) {
+          allocationDeadline = originalDeadline;
+          observeOpening = undefined;
+          proof.openCodeAllocationDeadline = originalDeadline;
+        }
+      }
+      return rows;
+    },
     (rows) => rows.length === 3 && rows.every((row) => row.custody === 'owned'),
-    'all3 original native sessions allocated'
+    'all3 original native sessions allocated',
+    () => allocationDeadline
   );
+  assert.ok(Date.now() <= allocationDeadline, 'all3 original native sessions allocated in time');
   await settings.assertCapture(capture, initialSessions);
   await ui.waitRead(
     `/Team is ready\\.|Team launched/.test(document.body.innerText)`,

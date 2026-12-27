@@ -1,6 +1,7 @@
 import {
   assertMixedRestartProcessConservation,
   selectMixedProcessChildren,
+  mixedRuntimeOpeningDeadline,
 } from './desktop-mixed-process-proof.ts';
 import {
   startNativeTeamModel,
@@ -1450,4 +1451,20 @@ test('mixed project launch checks manual permission default before one explicit 
   assert.equal(clicks, 1);
   await assert.rejects(observeMixedProjectLaunchPermissions(controls, true));
   assert.equal(clicks, 1);
+});
+
+test('mixed allocation uses the captured opening clock even when the observer sees it late', () => {
+  const binding = { backendId: 'TEST-host', teamId: 'TEST-team', runId: 'TEST-launch',
+    memberId: 'TEST-carol', generation: 'TEST-generation' };
+  const sourceId = runtimeDigest(binding);
+  const openedAt = Date.parse('2026-12-27T09:12:30.510Z');
+  const opening = { sequence: 1, eventId: sourceId + ':1', observedAt: new Date(openedAt).toISOString(),
+    data: { kind: 'state', state: { phase: 'opening', custody: 'unknown' } } };
+  const later = { sequence: 2, eventId: sourceId + ':2', observedAt: new Date(openedAt + 88_000).toISOString(),
+    data: { kind: 'state', state: { phase: 'opening', custody: 'unknown' } } };
+  assert.equal(mixedRuntimeOpeningDeadline({ binding, events: [opening, later] }, binding, sourceId, 120_000),
+    openedAt + 120_000);
+  assert.equal(mixedRuntimeOpeningDeadline({ binding, events: [later] }, binding, sourceId, 120_000), undefined);
+  assert.equal(mixedRuntimeOpeningDeadline({ binding: { ...binding, generation: 'TEST-other' }, events: [opening] },
+    binding, sourceId, 120_000), undefined);
 });

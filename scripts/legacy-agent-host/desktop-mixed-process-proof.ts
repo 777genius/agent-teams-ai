@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import type { ProcessFact } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 
 /** Management belongs to the Host, separately from the three selected runtime sessions. */
@@ -65,4 +66,18 @@ export function assertMixedRestartProcessConservation(
   const newBobChild = newChildren[0]!;
   assert.equal(newBobChild.command, codexPath);
   return { currentHost, childrenAfter, peers, newBobChild };
+}
+
+/** The observer may use only the captured runtime's original opening clock. */
+export function mixedRuntimeOpeningDeadline(
+  activity: Record<string, unknown>, binding: Record<string, unknown>, sourceId: string, timeoutMs: number
+): number | undefined {
+  if (!isDeepStrictEqual(activity.binding, binding) || !Array.isArray(activity.events)) return undefined;
+  const first = activity.events[0];
+  if (first?.sequence !== 1 || first.eventId !== sourceId + ':1' ||
+    first.data?.kind !== 'state' || first.data.state?.phase !== 'opening' ||
+    first.data.state.custody !== 'unknown' || typeof first.observedAt !== 'string') return undefined;
+  const openedAt = Date.parse(first.observedAt);
+  if (!Number.isFinite(openedAt) || new Date(openedAt).toISOString() !== first.observedAt) return undefined;
+  return openedAt + timeoutMs;
 }
