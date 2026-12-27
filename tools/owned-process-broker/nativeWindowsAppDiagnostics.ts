@@ -14,7 +14,19 @@ type Source = 'rotated' | 'current';
 type ClosedObservation =
   | { kind: 'runtime-open'; value: Pick<RuntimeOpenDiagnostic, 'source' | 'phase' | 'category' | 'observedAtMs'> }
   | { kind: 'preparation'; value: HostPreparationTiming }
-  | { kind: 'windows-launch'; value: WindowsLaunchRefusalDiagnostic | WindowsPreallocationTimingDiagnostic };
+  | { kind: 'windows-launch'; value: WindowsLaunchRefusalDiagnostic | WindowsPreallocationTimingDiagnostic }
+  | { kind: 'launch-hold'; value: LaunchHoldObservation };
+/** Closed projection of Feature:AgentBackendLaunchHold (tokens and function names only). */
+export interface LaunchHoldObservation {
+  operation: string;
+  source: 'host' | 'routing' | 'client' | 'main';
+  name: string | null;
+  code: string | null;
+  reason: string | null;
+  outcome: string | null;
+  message: string | null;
+  frames: string[];
+}
 interface FileObservation {
   source: Source;
   status: 'observed' | 'missing' | 'unavailable' | 'limit' | 'deadline';
@@ -66,6 +78,37 @@ function readOriginalLog(path: string, check: () => void): Buffer {
   }
 }
 
+const HOLD_OPERATIONS = new Set([
+  'team.launch.capture', 'team.launch.start', 'team.launch.retry', 'team.launch.probe.start', 'runtime.open',
+]);
+const HOLD_TOKEN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const HOLD_ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
+const HOLD_PHRASE = /^(?:The original |Original )?Host [A-Za-z ]{1,80}$/;
+const HOLD_FRAME = /^[A-Za-z_$][\w$.<>]{0,127}$/;
+
+/** Accept only the exact closed fields Main's launch hold observer writes. */
+export function projectLaunchHold(value: unknown): LaunchHoldObservation | undefined {
+  if (!object(value) || typeof value.operation !== 'string' || !HOLD_OPERATIONS.has(value.operation)) return;
+  const nullable = (field: unknown, pattern: RegExp): string | null | undefined =>
+    field === null ? null : typeof field === 'string' && pattern.test(field) ? field : undefined;
+  if (value.source === 'host') {
+    if (Object.keys(value).sort().join(',') !== 'operation,outcome,reason,source') return;
+    const reason = nullable(value.reason, HOLD_TOKEN), outcome = nullable(value.outcome, HOLD_TOKEN);
+    if (reason === undefined || outcome === undefined) return;
+    return { operation: value.operation, source: 'host', name: null, code: null, reason, outcome,
+      message: null, frames: [] };
+  }
+  if (value.source !== 'routing' && value.source !== 'client' && value.source !== 'main') return;
+  if (Object.keys(value).sort().join(',') !== 'code,frames,message,name,operation,outcome,source') return;
+  const name = nullable(value.name, HOLD_ERROR_NAME), code = nullable(value.code, HOLD_TOKEN),
+    outcome = nullable(value.outcome, HOLD_TOKEN), message = nullable(value.message, HOLD_PHRASE);
+  if (name === undefined || code === undefined || outcome === undefined || message === undefined) return;
+  if (!Array.isArray(value.frames) || value.frames.length > 6 ||
+      !value.frames.every(frame => typeof frame === 'string' && HOLD_FRAME.test(frame))) return;
+  return { operation: value.operation, source: value.source, name, code, reason: null, outcome, message,
+    frames: [...value.frames] as string[] };
+}
+
 function projectLine(line: string, retain: (row: ClosedObservation, loggedAtMs: number) => void): void {
   const row: unknown = JSON.parse(line);
   if (!object(row) || row.v !== 1 || row.level !== 'diagnostic' || row.process !== 'main' ||
@@ -73,6 +116,11 @@ function projectLine(line: string, retain: (row: ClosedObservation, loggedAtMs: 
   const loggedAtMs = Date.parse(row.t);
   if (!Number.isSafeInteger(loggedAtMs) || loggedAtMs < 0) return;
   const message = row.message;
+  if (row.namespace === 'Feature:AgentBackendLaunchHold' && message.startsWith('Launch operation held ')) {
+    const hold = projectLaunchHold(JSON.parse(message.slice('Launch operation held '.length)));
+    if (hold) retain({ kind: 'launch-hold', value: hold }, loggedAtMs);
+    return;
+  }
   const selected = ([
     ['Host:RuntimeOpen', 'Runtime open refusal ', 'legacy-agent-host: runtime-open '],
     ['Host:Preparation', 'Host preparation timing ', 'legacy-agent-host: preparation-timing '],

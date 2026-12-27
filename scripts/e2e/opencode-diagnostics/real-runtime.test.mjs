@@ -1484,6 +1484,30 @@ test('Windows synthetic custody projection retains only opted-in closed launch t
 });
 
 
+test('Windows custody evidence keeps closed staging timings between allocation and prepare', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const row = (namespace, message, value) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace, t: '2026-12-27T10:11:12.345Z',
+    message: message + JSON.stringify(value),
+  });
+  await writeFile(path.join(logs, 'app-errors.ndjson'), [
+    row('Host:WindowsLaunch', 'Windows preallocation timing ', { phase: 'remote-launch-chunk', elapsedMs: 612 }),
+    row('Host:WindowsLaunch', 'Windows preallocation timing ', { phase: 'remote-prepare', elapsedMs: 18_950 }),
+    row('Host:WindowsLaunch', 'Windows preallocation timing ', { phase: 'remote-prepare', elapsedMs: 7, secret: 'TEST-private' }),
+    row('Host:WindowsAllocation', 'Windows Main allocation timing ', { phase: 'retained', elapsedMs: 140 }),
+  ].join('\n'));
+  const plain = await readCreateCheckDiagnostics(userData);
+  assert.equal(plain.windowsPreallocationTimings, undefined);
+  const receipt = await readCreateCheckDiagnostics(userData, { includeWindowsCustody: true });
+  assert.deepEqual(receipt.windowsPreallocationTimings, [
+    { phase: 'remote-launch-chunk', elapsedMs: 612 },
+    { phase: 'remote-prepare', elapsedMs: 18_950 },
+  ]);
+  assert.deepEqual(receipt.windowsMainAllocationTimings, [{ phase: 'retained', elapsedMs: 140 }]);
+  assert.deepEqual(receipt.hostRequests, []);
+  assert(!JSON.stringify(receipt).includes('private'));
+});
+
 test('synthetic Windows evidence retains only ordered resume request-builder budgets', async (t) => {
   const { userData, logs } = await createCheckFixture(t);
   const value = { phase: 'resume', reason: 'launch-deadline', dispatched: true, staged: true,

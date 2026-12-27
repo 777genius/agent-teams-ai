@@ -799,19 +799,24 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
       receipt.runtimeOpenRefusals = [];
       receipt.runtimeOpenRefusalsTruncated = false;
     }
-    if (detailed) {
-      receipt.windowsSourceSelectionRefusals = [];
-      receipt.windowsSourceSelectionRefusalsTruncated = false;
+    // Opted-in Windows custody evidence also keeps the closed staging timings, so a launch whose
+    // budget ran out shows where it waited between allocation and prepare.
+    const stagingTimings = detailed || windowsCustody;
+    if (stagingTimings) {
       receipt.windowsMainAllocationTimings = [];
       receipt.windowsMainAllocationTimingsTruncated = false;
       receipt.windowsPreallocationTimings = [];
       receipt.windowsPreallocationTimingsTruncated = false;
-      receipt.windowsQualificationRefusals = [];
-      receipt.windowsQualificationRefusalsTruncated = false;
       receipt.hostRequests = [];
       receipt.hostRequestsTruncated = false;
       receipt.hostPreparation = [];
       receipt.hostPreparationTruncated = false;
+    }
+    if (detailed) {
+      receipt.windowsSourceSelectionRefusals = [];
+      receipt.windowsSourceSelectionRefusalsTruncated = false;
+      receipt.windowsQualificationRefusals = [];
+      receipt.windowsQualificationRefusalsTruncated = false;
     }
 
     for (const [kind, name] of [
@@ -919,7 +924,7 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
             continue;
           }
           if (
-            detailed &&
+            stagingTimings &&
             row?.v === 1 &&
             row.process === 'main' &&
             row.level === 'diagnostic' &&
@@ -1032,7 +1037,7 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
             continue;
           }
           if (
-            detailed &&
+            stagingTimings &&
             row?.v === 1 &&
             row.process === 'main' &&
             row.level === 'diagnostic' &&
@@ -1076,7 +1081,7 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
             }
             continue;
           }
-          const host = detailed ? projectHostTiming(row) : undefined;
+          const host = stagingTimings ? projectHostTiming(row) : undefined;
           if (host) {
             const [list, flag] =
               'kind' in host

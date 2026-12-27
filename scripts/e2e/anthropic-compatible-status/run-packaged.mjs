@@ -514,7 +514,8 @@ try {
         text.includes('${model} - Selected model available');
     })()`,
     'settled Create Team preflight for selected compatible model',
-    180000
+    // Claude team probes own a 180 s timeout; outlast it so a refusal or cleanup result surfaces.
+    240000
   );
   const createTeamText = await cdp.evaluate('document.querySelector("[data-testid=create-team-page]").innerText');
   assert(
