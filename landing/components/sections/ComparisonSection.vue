@@ -25,8 +25,8 @@ function note(text: string): string {
 
 const sourcesPrefix = computed(() => (
   locale.value === 'ru'
-    ? 'Исследование обновлено 6 ноября 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor и Claude Code — официальная документация. Grok Build Projects и OpenRig Studio сверены по более свежей документации. Экспериментальные функции отмечены отдельно. Источники:'
-    : 'Research refreshed November 6, 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor and Claude Code official docs. Grok Build Projects and OpenRig Studio reflect newer documentation. Experimental features are marked separately. Sources:'
+    ? 'База сравнения от 6 ноября 2026, документация Muse Code и OpenAI Dots проверена 27 декабря 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor и Claude Code — официальная документация. Grok Build Projects и OpenRig Studio сверены по более свежей документации. Экспериментальные функции отмечены отдельно. Источники:'
+    : 'Comparison baseline November 6, 2026; Muse Code and OpenAI Dots documentation reviewed December 27, 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor and Claude Code official docs. Grok Build Projects and OpenRig Studio reflect newer documentation. Experimental features are marked separately. Sources:'
 ))
 
 const autonomyRatingNote = computed(() => (
@@ -44,6 +44,8 @@ const competitors = [
   { key: 'cursor', name: 'Grok Build (formerly Cursor)' },
   { key: 'claudeCli', name: 'Claude Code CLI' },
   { key: 'openrig', name: 'OpenRig' },
+  { key: 'muse', name: 'Meta Muse Code' },
+  { key: 'dots', name: 'OpenAI Dots' },
 ]
 
 const comparisonLocale = computed(() => isGuideLocale(locale.value) ? locale.value : defaultLocale)
@@ -204,7 +206,6 @@ function getPowerLabel(power: number): string {
               <header class="comparison-table__toolbar">
                 <div>
                   <h2 id="comparison-dialog-title">{{ t("comparison.sectionTitle") }}</h2>
-                  <p id="comparison-scroll-hint" class="comparison-table__scroll-hint">{{ dialogLabels.scroll }}</p>
                 </div>
                 <v-btn
                   :icon="mdiClose"
@@ -217,7 +218,6 @@ function getPowerLabel(power: number): string {
                 class="comparison-table__scroll"
                 role="region"
                 aria-labelledby="comparison-dialog-title"
-                aria-describedby="comparison-scroll-hint"
                 tabindex="0"
               >
                 <table class="comparison-table">
@@ -326,6 +326,7 @@ function getPowerLabel(power: number): string {
   </section>
 </template>
 
+<style scoped src="./comparison-sticky.css"></style>
 <style scoped>
 .comparison-section {
   position: relative;
@@ -593,7 +594,7 @@ function getPowerLabel(power: number): string {
 .comparison-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: calc(var(--comparison-feature-width) + 6 * var(--comparison-tool-width));
+  min-width: calc(var(--comparison-feature-width) + 8 * var(--comparison-tool-width));
   table-layout: fixed;
   font-size: 0.85rem;
 }
@@ -635,6 +636,7 @@ function getPowerLabel(power: number): string {
 .comparison-table__th--highlight {
   color: #00f0ff;
   background: rgba(0, 18, 20, 0.97);
+  inset-inline-start: var(--comparison-feature-width);
   z-index: 4;
 }
 
@@ -687,10 +689,6 @@ function getPowerLabel(power: number): string {
 
 .comparison-table__th--feature {
   z-index: 5;
-}
-
-.comparison-table__td--highlight-col {
-  background: rgba(0, 240, 255, 0.04);
 }
 
 .comparison-table__cell-inner {
@@ -860,7 +858,7 @@ function getPowerLabel(power: number): string {
 }
 
 .v-theme--light .comparison-table__td--highlight-col {
-  background: rgba(8, 145, 178, 0.04);
+  background: rgb(231, 245, 247);
 }
 
 .v-theme--light .comparison-table__cell-note {

@@ -18,7 +18,7 @@ The platform is in planning. We’re gathering proposals and can discuss a pilot
 
 ## Sponsors and partners
 
-Thanks to [OpenDesign](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_041&ref=865fd99429754d27b1721c91236ded6d) for sponsoring the project and to [bf16.ai](https://bf16.ai/?ref=q663abn3) for supporting inference. These are referral links.
+Thanks to [OpenDesign](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_041&ref=865fd99429754d27b1721c91236ded6d) for partnering with us and to [bf16.ai](https://bf16.ai/?ref=q663abn3) for supporting inference. These are referral links.
 
 ## Get in touch
 
