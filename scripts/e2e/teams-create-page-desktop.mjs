@@ -1120,7 +1120,9 @@ async function initializeTeams(client, fixture, { afterRestart = false } = {}) {
   await client.waitFor(
     `(() => {
       const s = window.__agentTeamsDevStore?.getState();
-      return s && !s.teamsLoading && s.teams?.some(t => t.teamName === ${JSON.stringify(fixture.teamName)});
+      // After a Host import the row keeps the original name as budgetTeamName under its selection key.
+      return s && !s.teamsLoading &&
+        s.teams?.some(t => (t.budgetTeamName ?? t.teamName) === ${JSON.stringify(fixture.teamName)});
     })()`,
     'hydrated Teams list', 60_000
   );
