@@ -263,7 +263,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   const receiptPath = join(fixture.root, artifacts.receipt);
   await writeFile(receiptPath, JSON.stringify(evidence, null, 2), { mode: 0o600, flag: 'wx' });
   console.log(JSON.stringify({ phase: 'prepared', receipt: receiptPath }));
-  let previousProducerCustody: DesktopDevCustody | undefined;
+  let previousProducerCustody: Pick<DesktopDevCustody, 'assertAbsent'> | undefined;
   if (mode === 'emulated-import-lifecycle-ui' || donorSavedOnly || (legacyImportMode && process.env.LEGACY_DESKTOP_STOPPED_IMPORT_LAUNCH === '1')) {
     try {
       if (mode === 'emulated-import-lifecycle-ui') previousProducerCustody = await produceDesktopFiniteStoppedTeam({ repo, fixture: emulatedRuntimeFixture!, cdpLibrary, electron, evidence });
