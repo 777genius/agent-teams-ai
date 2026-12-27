@@ -8,6 +8,7 @@ import { gzipSync } from 'zlib';
 
 const execCliMock = vi.hoisted(() => vi.fn());
 const managedProbeWarningMock = vi.hoisted(() => vi.fn());
+const diagnosticMock = vi.hoisted(() => vi.fn());
 const buildMergedCliPathMock = vi.hoisted(() => vi.fn(() => process.env.PATH ?? ''));
 const getCachedShellEnvMock = vi.hoisted(() => vi.fn<() => NodeJS.ProcessEnv | null>(() => null));
 const resolveInteractiveShellEnvBestEffortMock = vi.hoisted(() =>
@@ -20,6 +21,7 @@ vi.mock('@main/utils/childProcess', () => ({
 vi.mock('@shared/utils/logger', () => ({
   createLogger: () => ({
     debug: vi.fn(),
+    diagnostic: diagnosticMock,
     info: vi.fn(),
     warn: managedProbeWarningMock,
     error: vi.fn(),
@@ -40,6 +42,7 @@ import {
   isQualifiedCodexVersion,
   runtimeSourceNativeExecutableDigest,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
+import { CapturedRuntimeSourceError } from '@features/agent-backend/main';
 import {
   createCodexRuntimeInstallerFeature,
   extractCodexRuntimePackageFilesFromTarball,
@@ -799,6 +802,19 @@ describe('CodexRuntimeInstallerService resolver', () => {
     expect(sources.recover).toHaveBeenCalledTimes(1);
     expect(native.installCaptured).not.toHaveBeenCalled();
     expect(execCliMock).not.toHaveBeenCalled();
+
+    const refusal = new CapturedRuntimeSourceError('configuration-changed');
+    refusal.message = 'TEST private native output';
+    vi.mocked(sources.current).mockRejectedValueOnce(refusal);
+    vi.stubEnv('LEGACY_DESKTOP_STARTUP_DIAGNOSTICS', '1');
+    await expect(installer.getStatus(request)).rejects.toBe(refusal);
+    expect(diagnosticMock).toHaveBeenLastCalledWith('Captured Codex status refused', {
+      stage: 'current-source',
+      code: 'hold',
+      outcome: 'unknown',
+      reason: 'configuration-changed',
+      observation: expect.any(Number),
+    });
   });
 
   it('retains a superseding manifest written while the captured publication is staging', async () => {

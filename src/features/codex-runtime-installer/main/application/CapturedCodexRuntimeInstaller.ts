@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { runtimeSourceNativeExecutableDigest } from '@agent-teams/legacy-agent-host/runtime-sources';
+import { BackendRoutingError, CapturedRuntimeSourceError } from '@features/agent-backend/main';
+import { createLogger } from '@shared/utils/logger';
 
 import { codexRuntimeVersionStatus } from '../infrastructure/codexRuntimeInstallerPresentation';
 
@@ -75,6 +77,32 @@ function held(): never {
   throw new Error('The original Codex runtime selection could not be confirmed.');
 }
 
+type StatusStage =
+  | 'capture'
+  | 'current-source'
+  | 'pending-selection'
+  | 'resolve-native'
+  | 'confirm-native'
+  | 'latest-and-confirm-source';
+
+let statusFailureCount = 0;
+
+function recordStatusFailure(stage: StatusStage, error: unknown): void {
+  if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS !== '1' || statusFailureCount >= 32) return;
+  try {
+    const routing = error instanceof BackendRoutingError ? error : undefined;
+    createLogger('TEST:CodexRuntimeStatus').diagnostic('Captured Codex status refused', {
+      stage,
+      code: routing?.code ?? 'unclassified',
+      outcome: routing?.outcome,
+      reason: error instanceof CapturedRuntimeSourceError ? error.reason : undefined,
+      observation: ++statusFailureCount,
+    });
+  } catch {
+    /* Passive diagnostics cannot change the original refusal. */
+  }
+}
+
 /** One original acquisition, then the existing Host source command. No legacy metadata process. */
 export class CapturedCodexRuntimeInstaller {
   private readonly pending = new Map<string, Pending>();
@@ -117,27 +145,38 @@ export class CapturedCodexRuntimeInstaller {
   }
 
   async getStatus(request: CapturedCodexInstallRequest): Promise<CodexRuntimeStatus> {
-    const sources = await this.checked(request, () => request.sources);
-    const original = await this.checked(request, () => sources.current());
-    const pending = this.pending.get(original.sourceId);
-    if (pending) {
-      if (
-        pending.original !== JSON.stringify(original) ||
-        pending.resolver !== request.resolver.fingerprint
-      )
-        held();
-      return pending.status;
+    let stage: StatusStage = 'capture';
+    try {
+      const sources = await this.checked(request, () => request.sources);
+      stage = 'current-source';
+      const original = await this.checked(request, () => sources.current());
+      stage = 'pending-selection';
+      const pending = this.pending.get(original.sourceId);
+      if (pending) {
+        if (
+          pending.original !== JSON.stringify(original) ||
+          pending.resolver !== request.resolver.fingerprint
+        )
+          held();
+        return pending.status;
+      }
+      let version = original.cliVersion;
+      if (version === undefined) {
+        stage = 'resolve-native';
+        const resolved = await this.checked(request, () => request.resolver.resolve());
+        if (resolved && sameSelection(original, resolved.selection))
+          version = resolved.selection.nativeCli.version;
+        stage = 'confirm-native';
+        await this.current(request, sources, original);
+        if (resolved) await this.checked(request, () => resolved.assertCurrent());
+      }
+      // A different installed candidate never supplies the current captured runtime's version.
+      stage = 'latest-and-confirm-source';
+      return await this.latest(request, sources, original, sourceStatus(original, version));
+    } catch (error) {
+      recordStatusFailure(stage, error);
+      throw error;
     }
-    let version = original.cliVersion;
-    if (version === undefined) {
-      const resolved = await this.checked(request, () => request.resolver.resolve());
-      if (resolved && sameSelection(original, resolved.selection))
-        version = resolved.selection.nativeCli.version;
-      await this.current(request, sources, original);
-      if (resolved) await this.checked(request, () => resolved.assertCurrent());
-    }
-    // A different installed candidate never supplies the current captured runtime's version.
-    return this.latest(request, sources, original, sourceStatus(original, version));
   }
 
   install(request: CapturedCodexInstallRequest): Promise<CodexRuntimeStatus> {
