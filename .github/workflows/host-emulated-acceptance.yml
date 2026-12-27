@@ -1418,7 +1418,7 @@ jobs:
               assert.deepEqual(attachments.finiteReadback, { previewRetained: true, downloadedBytesRetained: true, downloadClicks: 0 });
               assert.equal(proof.stopped.sessions.length, 4); assert.equal(proof.stopped.originalBirths.length, 4);
               assert.equal(proof.stopped.originalProcessesAbsent, true);
-              assert.deepEqual(proof.stopped.sessions.map(row => row.inputs.length).sort(), [1, 2, 2, 3]);
+              assert.deepEqual(proof.stopped.sessions.map(row => row.inputs.length).sort(), [1, 2, 2, 4]); // The lead also receives the Host teammate-removed notice.
               for (const session of proof.stopped.sessions) {
                 assert.equal(session.phase, 'closed'); assert.equal(session.custody, 'released');
                 assert.ok(session.inputs.every(row => row.phase === 'terminal' && row.terminal === 'succeeded'));
