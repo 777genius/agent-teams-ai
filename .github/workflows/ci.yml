@@ -1304,6 +1304,7 @@ jobs:
           selected_donor="$GITHUB_WORKSPACE/.stage1-donor-native"
           test "$(git -C "$selected_donor" rev-parse HEAD)" = "$STAGE1_STOPPED_IMPORT_DONOR_SHA"
           pnpm --dir "$selected_donor" install --frozen-lockfile
+          "$selected_node" "$LEGACY_DESKTOP_PNPM_PATH" --dir "$selected_donor" --filter @agent-teams/legacy-agent-host build
           pnpm --dir "$selected_donor" --filter agent-teams-controller build
           pnpm --dir "$selected_donor" --filter agent-teams-mcp build
           mkdir "$STAGE1_INPUTS/current-runtime"
