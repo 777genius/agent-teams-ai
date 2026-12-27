@@ -49,11 +49,11 @@ import {
   selectTeamDataForName,
   selectTeamMessages,
 } from '../../../src/renderer/store/slices/teamSlice';
-import { invalidateTeamLocalStateEpoch } from '../../../src/renderer/store/team/teamLocalStateEpoch';
 import {
   holdFailedResumeProgress,
   stopHostResume,
 } from '../../../src/renderer/store/team/pendingProvisioningRun';
+import { invalidateTeamLocalStateEpoch } from '../../../src/renderer/store/team/teamLocalStateEpoch';
 import {
   __resetTeamRefreshFanoutDiagnosticsForTests,
   getTeamRefreshFanoutSnapshotForTests,

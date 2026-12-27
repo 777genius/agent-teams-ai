@@ -69,7 +69,11 @@ export function captureLegacyStoppedSource(
         path: join(team, 'review-decisions'),
         configuredPath: join(teams, teamName, 'review-decisions'),
       },
-      { category: 'evidence', path: join(team, 'members'), configuredPath: join(teams, teamName, 'members') },
+      {
+        category: 'evidence',
+        path: join(team, 'members'),
+        configuredPath: join(teams, teamName, 'members'),
+      },
     ],
     isCurrent: () => {
       try {

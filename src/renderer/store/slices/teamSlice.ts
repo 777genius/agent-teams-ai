@@ -4695,7 +4695,10 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       notifyHostLaunchFinished(progress, replacedState, get());
     }
 
-    if (isCanonicalRun && (currentRunId !== progress.runId || existingProgress?.state !== 'ready')) {
+    if (
+      isCanonicalRun &&
+      (currentRunId !== progress.runId || existingProgress?.state !== 'ready')
+    ) {
       hydratedVisibleTeam = recoverReadyProjectSelection(get(), progress, verifiedOwners);
     }
 
