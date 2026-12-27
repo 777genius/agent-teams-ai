@@ -1519,7 +1519,10 @@ jobs:
         run: |
           set -euo pipefail
           selected_node=resources/legacy-agent-host/node/v24.21.0/darwin-arm64/node
-          "$selected_node" --test scripts/legacy-agent-host/desktop-team-ui-smoke.test.ts scripts/legacy-agent-host/desktop-owner-routing-product.test.ts scripts/legacy-agent-host/desktop-mixed-native-fixture.test.ts
+          # Every Desktop matrix leg waits for this exact-source canary.
+          if [ "$STAGE1_VARIANT" = native-mixed-v2-create-launch-ui ]; then
+            "$selected_node" --test scripts/legacy-agent-host/desktop-team-ui-smoke.test.ts scripts/legacy-agent-host/desktop-owner-routing-product.test.ts scripts/legacy-agent-host/desktop-mixed-native-fixture.test.ts
+          fi
           if [ "$LEGACY_DESKTOP_RESUME_PROVIDER" = codex ]; then
             "$selected_node" --test scripts/legacy-agent-host/desktop-codex-resume-fixture.test.ts
           fi
