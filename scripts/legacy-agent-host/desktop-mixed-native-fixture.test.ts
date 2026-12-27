@@ -34,7 +34,9 @@ import {
   type SettingsModelProbe,
 } from '../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/model.ts';
 import {
+  MIXED_OPENCODE_V2_REQUEST_MS,
   mixedDesktopTeamName,
+  mixedOwnerClientProfile,
   readMixedCapturedPrincipal,
   readMixedLiveMembershipIdentity,
 } from './desktop-mixed-native-fixture.ts';
@@ -1467,4 +1469,17 @@ test('mixed allocation uses the captured opening clock even when the observer se
   assert.equal(mixedRuntimeOpeningDeadline({ binding, events: [later] }, binding, sourceId, 120_000), undefined);
   assert.equal(mixedRuntimeOpeningDeadline({ binding: { ...binding, generation: 'TEST-other' }, events: [opening] },
     binding, sourceId, 120_000), undefined);
+});
+
+test('a mixed V2 Team gives its live roster requests the product Host request budget', () => {
+  const original = { env: { HOME: '/TEST-home', LEGACY_AGENT_HOST_PROFILE_SHA256: 'old' }, requestTimeoutMs: 60_000 };
+  assert.deepEqual(mixedOwnerClientProfile(original, 'new', true), {
+    env: { HOME: '/TEST-home', LEGACY_AGENT_HOST_PROFILE_SHA256: 'new' },
+    requestTimeoutMs: MIXED_OPENCODE_V2_REQUEST_MS,
+  });
+  assert.equal(MIXED_OPENCODE_V2_REQUEST_MS, 180_000);
+  const v1 = mixedOwnerClientProfile(original, 'new', false);
+  assert.deepEqual(v1, { env: { HOME: '/TEST-home', LEGACY_AGENT_HOST_PROFILE_SHA256: 'new' } });
+  assert.equal(Object.hasOwn(v1, 'requestTimeoutMs'), false, 'V1 keeps the original TEST client budget');
+  assert.equal(original.requestTimeoutMs, 60_000);
 });
