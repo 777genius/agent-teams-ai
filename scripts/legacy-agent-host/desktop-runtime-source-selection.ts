@@ -346,7 +346,8 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const lineage = captureDesktopSourceMetadataLineage({ root, host: captured.host,
           profileHashes: before.records.map(row => desktopMetadataProfileHash({
             profileId: 'runtime-source:' + row.revision, configRevision: 'runtime-source:' + row.revision })),
-          observed, executable: text(bun.path), allowEmpty: coldHost && !sourceMetadata, ...(sourceMetadata ? { original: sourceMetadata } : {}) });
+          observed, executable: text(bun.path), allowEmpty: coldHost && !sourceMetadata, allowUnobservedRetirement: true,
+          ...(sourceMetadata ? { original: sourceMetadata } : {}) });
         for (const birth of lineage.live) {
           const native = direct.find(row => row.pid === birth.pid); assert.ok(native);
           const ready = lineage.events.find(row => row.pid === birth.pid && row.stage === 'ready'); assert.ok(ready);

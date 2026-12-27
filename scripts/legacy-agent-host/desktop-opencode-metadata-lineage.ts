@@ -316,6 +316,11 @@ export function captureDesktopSourceMetadataLineage(options: {
   released?: boolean;
   /** A freshly started Host has legitimately created no metadata child yet. */
   allowEmpty?: boolean;
+  /**
+   * Polled source selection may miss a profile that was born and closed between two censuses. Accept it only
+   * when the Host journal closed every ready exactly once and none of those PIDs still exists.
+   */
+  allowUnobservedRetirement?: boolean;
 }, sampledEvents?: readonly DesktopMetadataEvent[]): DesktopSourceMetadataLineage {
   const { host, profileHashes, observed } = options;
   const witnessed = options.witness?.read(), original = witnessed ?? options.original;
@@ -376,6 +381,12 @@ export function captureDesktopSourceMetadataLineage(options: {
         observed, executable: options.executable, ...(before ? { original: before } : {}) });
       const birth = result.births.find(value => value.pid === ready.pid); assert.ok(birth);
       live.push({ ...birth });
+    } else if (!before && options.allowUnobservedRetirement) {
+      const closed = lifecycle(subset, [profileHash], host.pid);
+      assert.equal(closed.active.size, 0, 'an unobserved retired profile closed every metadata owner');
+      for (const pid of closed.originals.keys())
+        assert.equal(observed.some(row => row.pid === pid), false, 'every unobserved retired metadata PID is absent');
+      result = { profileHashes: [profileHash], events: subset, births: [] };
     } else {
       assert.ok(before, 'a retired profile needs its previously retained physical lineage');
       result = { profileHashes: [profileHash], events: subset, births: before.births };
