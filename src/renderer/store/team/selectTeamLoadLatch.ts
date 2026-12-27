@@ -3,6 +3,7 @@ import { createLogger } from '@shared/utils/logger';
 import { isContextScopedRequestEpochCurrent } from '../utils/contextScopedRequestEpoch';
 
 import { isTeamLocalStateEpochCurrent } from './teamLocalStateEpoch';
+import { getVisibleTeamNamesInAnyPane } from './teamViewVisibility';
 
 import type { AppState } from '../types';
 import type { TeamProvisioningProgress } from '@shared/types';
@@ -161,6 +162,35 @@ export function settleLatchedSelectTeamLoad(
 export function resetSelectTeamLoadLatchForTests(): void {
   staleRetriesByTeam.clear();
   provisioningHolds.clear();
+}
+
+/** Resume the already-selected physical load when its verified logical owner becomes ready. */
+export function recoverReadyProjectSelection(
+  state: AppState,
+  progress: TeamProvisioningProgress,
+  verifiedOwners: readonly string[] | undefined
+): boolean {
+  const selected = state.selectedTeamName;
+  if (
+    progress.state !== 'ready' ||
+    progress.configReady !== true ||
+    !selected ||
+    selected === progress.teamName ||
+    !verifiedOwners?.includes(selected) ||
+    state.currentProvisioningRunIdByTeam[selected] !== progress.runId ||
+    state.currentRuntimeRunIdByTeam[selected] !== progress.runId ||
+    !state.selectedTeamLoading ||
+    state.selectedTeamData !== null ||
+    !getVisibleTeamNamesInAnyPane(state).has(selected)
+  )
+    return false;
+  // The pending read from before readiness cannot release the provisioning hold.
+  void state.selectTeam(selected, {
+    skipProjectAutoSelect: true,
+    allowReloadWhileProvisioning: true,
+    forceFreshSnapshot: true,
+  });
+  return true;
 }
 
 /** Resolve a cancelled provisioning hold through actual draft/config storage. */

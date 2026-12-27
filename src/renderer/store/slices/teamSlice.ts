@@ -78,6 +78,7 @@ import {
   isSelectedTeamLoadStillCurrent,
   isSelectTeamLoadInFlight,
   recoverCancelledTeamSelection,
+  recoverReadyProjectSelection,
   type SelectTeamLoadOptions,
   settleLatchedSelectTeamLoad,
 } from '../team/selectTeamLoadLatch';
@@ -4694,33 +4695,8 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       notifyHostLaunchFinished(progress, replacedState, get());
     }
 
-    if (
-      isCanonicalRun &&
-      progress.state === 'ready' &&
-      progress.configReady === true &&
-      (currentRunId !== progress.runId || existingProgress?.state !== 'ready')
-    ) {
-      const state = get();
-      const selected = state.selectedTeamName;
-      if (
-        selected &&
-        selected !== progress.teamName &&
-        verifiedOwners?.includes(selected) &&
-        state.currentProvisioningRunIdByTeam[selected] === progress.runId &&
-        state.currentRuntimeRunIdByTeam[selected] === progress.runId &&
-        state.selectedTeamLoading &&
-        state.selectedTeamData === null &&
-        isVisibleInActiveTeamSurface(state, selected)
-      ) {
-        // Logical progress settles the exact physical selection that parked on provisioning.
-        // A pending read from before readiness cannot release that hold.
-        void state.selectTeam(selected, {
-          skipProjectAutoSelect: true,
-          allowReloadWhileProvisioning: true,
-          forceFreshSnapshot: true,
-        });
-        hydratedVisibleTeam = true;
-      }
+    if (isCanonicalRun && (currentRunId !== progress.runId || existingProgress?.state !== 'ready')) {
+      hydratedVisibleTeam = recoverReadyProjectSelection(get(), progress, verifiedOwners);
     }
 
     if (isCanonicalRun && becameConfigReady && !hydratedVisibleTeam) {
