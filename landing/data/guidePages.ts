@@ -32,6 +32,30 @@ export const guidePages = [
 
 export const comparisonPages = [
   {
+    path: '/agent-teams-vs-grok-build',
+    label: 'Agent Teams vs Grok Build',
+    summary: 'Compare shared projects, coordinator agents and team workflows.',
+    tableKey: 'cursor',
+  },
+  {
+    path: '/agent-teams-vs-gas-town',
+    label: 'Agent Teams vs Gas Town',
+    summary: 'Compare work queues, agent handoffs and code review.',
+    tableKey: 'gastown',
+  },
+  {
+    path: '/agent-teams-vs-paperclip',
+    label: 'Agent Teams vs Paperclip',
+    summary: 'Compare autonomous coding teams and company-wide agent governance.',
+    tableKey: 'paperclip',
+  },
+  {
+    path: '/agent-teams-vs-openrig',
+    label: 'Agent Teams vs OpenRig',
+    summary: 'Compare persistent terminal rigs and shared task boards.',
+    tableKey: 'openrig',
+  },
+  {
     path: '/agent-teams-vs-vibe-kanban',
     label: 'Agent Teams vs Vibe Kanban',
     summary: 'Compare agent coordination, workspaces and code review.',
@@ -40,6 +64,7 @@ export const comparisonPages = [
     path: '/agent-teams-vs-claude-code-agent-teams',
     label: 'Agent Teams vs Claude Code agent teams',
     summary: 'Compare the desktop app with native Claude Code teams.',
+    tableKey: 'claudeCli',
   },
 ] as const;
 

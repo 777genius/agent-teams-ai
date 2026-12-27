@@ -177,10 +177,25 @@ for (const code of guideLocales) {
       const expected = `${canonicalLandingUrl}${alternate(target)}`;
       assert.deepEqual(hrefs, [expected], `${path}: wrong hreflang for ${language}`);
     }
+    if (comparisonPages.some(page => page.path === path && "tableKey" in page)) {
+      assert(tags(homeHtml, "a").some(tag =>
+        attr(tag, "href") === appBase + path.slice(1) &&
+        attr(tag, "class")?.includes("comparison-table__product-link")
+      ), path + ": not linked from the homepage comparison table");
+    }
     if (comparison) {
       assert(tags(html, "table").length, path + ": comparison table missing");
       const article = html.split("<article")[1]?.split("</article>")[0] ?? "";
-      assert(tags(article, "a").some(tag => /https:\/\/(?:www\.)?(?:vibekanban\.com|code\.claude\.com|docs\.anthropic\.com)\//.test(attr(tag, "href") || "")), path + ": missing primary source");
+      const primarySources = {
+        "/agent-teams-vs-grok-build": "https://docs.grok.com/",
+        "/agent-teams-vs-gas-town": "https://github.com/gastownhall/gastown",
+        "/agent-teams-vs-paperclip": "https://docs.paperclip.ing/",
+        "/agent-teams-vs-openrig": "https://github.com/mvschwarz/openrig",
+        "/agent-teams-vs-vibe-kanban": "https://www.vibekanban.com/",
+        "/agent-teams-vs-claude-code-agent-teams": "https://code.claude.com/",
+      };
+      const primary = Object.entries(primarySources).find(([route]) => route === path)?.[1];
+      assert(primary && tags(article, "a").some(tag => attr(tag, "href")?.startsWith(primary)), path + ": missing primary source");
     }
     const schema = structuredData(html);
     assert.deepEqual(
