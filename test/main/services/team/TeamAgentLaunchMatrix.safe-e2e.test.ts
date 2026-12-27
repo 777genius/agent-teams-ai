@@ -20510,6 +20510,7 @@ describe(
       await waitForCondition(() =>
         run.mixedSecondaryLanes.every((lane: { state: string }) => lane.state === 'finished')
       );
+      await waitForLaunchStateQueueIdle(svc, teamName);
       const finalStatuses = await svc.getMemberSpawnStatuses(teamName);
       expect(finalStatuses.teamLaunchState).toBe('clean_success');
       expect(finalStatuses.statuses.bob).toMatchObject({
@@ -20567,6 +20568,7 @@ describe(
       await waitForCondition(() =>
         run.mixedSecondaryLanes.every((lane: { state: string }) => lane.state === 'finished')
       );
+      await waitForLaunchStateQueueIdle(svc, teamName);
       const finalStatuses = await svc.getMemberSpawnStatuses(teamName);
       expect(finalStatuses.teamLaunchState).toBe('clean_success');
       expect(finalStatuses.statuses.alice).toMatchObject({
