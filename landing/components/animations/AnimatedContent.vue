@@ -54,7 +54,7 @@ const props = withDefaults(defineProps<AnimatedContentProps>(), {
   reverse: false,
   duration: 0.45,
   ease: 'power3.out',
-  initialOpacity: 0.15,
+  initialOpacity: 1,
   animateOpacity: true,
   scale: 1,
   blur: 0,

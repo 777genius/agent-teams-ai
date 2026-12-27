@@ -206,7 +206,6 @@ function getPowerLabel(power: number): string {
               <header class="comparison-table__toolbar">
                 <div>
                   <h2 id="comparison-dialog-title">{{ t("comparison.sectionTitle") }}</h2>
-                  <p id="comparison-scroll-hint" class="comparison-table__scroll-hint">{{ dialogLabels.scroll }}</p>
                 </div>
                 <v-btn
                   :icon="mdiClose"
@@ -219,7 +218,6 @@ function getPowerLabel(power: number): string {
                 class="comparison-table__scroll"
                 role="region"
                 aria-labelledby="comparison-dialog-title"
-                aria-describedby="comparison-scroll-hint"
                 tabindex="0"
               >
                 <table class="comparison-table">
