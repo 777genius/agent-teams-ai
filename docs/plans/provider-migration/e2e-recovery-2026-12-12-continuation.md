@@ -1892,3 +1892,8 @@ read bursts near custody RPC completions. The Restart fixture now defers
 the full census until original provisioning is ready and drains issued reads
 before polling again. The focused helper suite passed 21 cases. Native Restart
 and the required Full qualification remain open.
+
+The cross-team F08 macOS diagnostic passed in job `161011407962` on
+`19900028e22`, including the original source task navigation and stale-response
+checks. Windows backpressure is under native test in run `52075880337` on
+`5e5bddaa382`.
