@@ -1,79 +1,64 @@
-import type { Ref } from "vue";
-import { nextTick, onMounted, onUnmounted } from "vue";
+import { onMounted, onUnmounted, type Ref } from "vue";
 
 export function useCyberHeroParallax(rootRef: Ref<HTMLElement | null>) {
-  let rafId = 0;
-  let reduceMotion: MediaQueryList | null = null;
-  let observer: IntersectionObserver | null = null;
-  let isVisible = true;
-  let scrollOffset = 0;
+  let teardown: (() => void) | undefined;
 
-  const shouldRun = () => {
-    if (reduceMotion?.matches) return false;
-    return window.innerWidth >= 768 && isVisible;
-  };
-
-  const writeVars = () => {
-    rafId = 0;
+  onMounted(() => {
     const root = rootRef.value;
-    if (!root) return;
+    const background = root?.querySelector<HTMLElement>(".cyber-hero__background");
+    if (!root || !background) return;
 
-    root.style.setProperty("--hero-pointer-x", "0");
-    root.style.setProperty("--hero-pointer-y", "0");
-    root.style.setProperty("--hero-tilt-x", "0");
-    root.style.setProperty("--hero-tilt-y", "0");
+    const motion = window.matchMedia("(min-width: 768px) and (prefers-reduced-motion: no-preference)");
+    let frame = 0;
+    let visible = false;
+    let lastOffset = "0";
+    const active = () => visible && motion.matches && !document.hidden;
+    const setOffset = (offset: string) => {
+      if (offset === lastOffset) return;
+      lastOffset = offset;
+      background.style.setProperty("--hero-scroll", offset);
+    };
+    const update = () => {
+      frame = 0;
+      if (!active()) return;
 
-    if (!shouldRun()) {
-      root.style.setProperty("--hero-scroll", "0");
-      return;
-    }
+      // Read geometry once per frame, then update only the layer that uses the value.
+      const offset = Math.max(-600, Math.min(600, -root.getBoundingClientRect().top));
+      setOffset(offset.toFixed(2));
+    };
+    const schedule = () => {
+      if (!frame && active()) frame = requestAnimationFrame(update);
+    };
+    const sync = () => {
+      if (active()) {
+        schedule();
+      } else {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+        setOffset("0");
+      }
+    };
 
-    root.style.setProperty("--hero-scroll", scrollOffset.toFixed(2));
-  };
-
-  const requestWrite = () => {
-    if (rafId) return;
-    rafId = requestAnimationFrame(writeVars);
-  };
-
-  const onScroll = () => {
-    const root = rootRef.value;
-    if (!root || !shouldRun()) return;
-    const rect = root.getBoundingClientRect();
-    scrollOffset = Math.max(-600, Math.min(600, -rect.top));
-    requestWrite();
-  };
-
-  const onResize = () => {
-    requestWrite();
-  };
-
-  onMounted(async () => {
-    await nextTick();
-    const root = rootRef.value;
-    if (!root) return;
-
-    reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    observer = new IntersectionObserver(
-      ([entry]) => {
-        isVisible = entry.isIntersecting;
-        requestWrite();
-      },
-      { threshold: 0.05 },
-    );
-
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = Boolean(entry?.isIntersecting);
+      sync();
+    });
     observer.observe(root);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onResize, { passive: true });
-    reduceMotion.addEventListener("change", requestWrite);
-    requestWrite();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+    document.addEventListener("visibilitychange", sync);
+    motion.addEventListener("change", sync);
+
+    teardown = () => {
+      observer.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      document.removeEventListener("visibilitychange", sync);
+      motion.removeEventListener("change", sync);
+      background.style.removeProperty("--hero-scroll");
+    };
   });
 
-  onUnmounted(() => {
-    if (rafId) cancelAnimationFrame(rafId);
-    observer?.disconnect();
-    window.removeEventListener("scroll", onScroll);
-    window.removeEventListener("resize", onResize);
-    reduceMotion?.removeEventListener("change", requestWrite);
-  });
+  onUnmounted(() => teardown?.());
 }

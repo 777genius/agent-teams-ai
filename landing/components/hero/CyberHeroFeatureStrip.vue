@@ -8,11 +8,11 @@ import {
 } from "@mdi/js";
 import {
   heroCollaborationFeature,
-  getLocalizedHeroFeatureRail,
   getLocalizedHeroReviewerFeatureCard,
   type HeroMessage,
   type HeroMessagePhase,
 } from "~/data/heroScene";
+import { getHeroFeatureCopy } from "~/data/heroFeatureCopy";
 
 const props = defineProps<{
   activeMessage?: HeroMessage | null;
@@ -21,7 +21,7 @@ const props = defineProps<{
 }>();
 
 const { t, locale } = useI18n();
-const localizedHeroFeatureRail = computed(() => getLocalizedHeroFeatureRail(locale.value));
+const featureCopy = computed(() => getHeroFeatureCopy(locale.value));
 const localizedHeroReviewerFeatureCard = computed(() => getLocalizedHeroReviewerFeatureCard(locale.value));
 const statusLabel = computed(() => t("common.statusLabel"));
 
@@ -43,10 +43,10 @@ const reviewerIsActive = computed(() => reviewerIsSender.value || reviewerIsRece
 const reviewerBubbleText = computed(() => {
   if (!props.activeMessage || props.reducedMotion) return null;
   if (props.activeMessage.from === "reviewer" && (props.phase === "sender" || props.phase === "packet")) {
-    return props.activeMessage.text;
+    return props.activeMessage.id === "review-pass" ? featureCopy.value.reviewPassed : props.activeMessage.text;
   }
   if (props.activeMessage.to === "reviewer" && props.phase === "receiver") {
-    return props.activeMessage.response;
+    return props.activeMessage.id === "review-build" ? featureCopy.value.reviewing : props.activeMessage.response;
   }
   return null;
 });
@@ -103,7 +103,7 @@ const reviewerBubbleText = computed(() => {
     </div>
     <div class="cyber-feature-rail">
       <div
-        v-for="(feature, index) in localizedHeroFeatureRail"
+        v-for="(feature, index) in featureCopy.cards"
         :key="feature.id"
         class="cyber-feature-rail__item"
       >

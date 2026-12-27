@@ -217,5 +217,5 @@ export function getGuideUi(language: string) {
       summary: translation.summaries[page.path],
     };
   });
-  return { locale, pages: [...pages, ...comparisons], ...copy[locale] };
+  return { locale, guidesPages: pages, comparisons, pages: [...pages, ...comparisons], ...copy[locale] };
 }

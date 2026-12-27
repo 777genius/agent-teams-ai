@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { mdiArrowExpand, mdiClose } from "@mdi/js";
+import { comparisonDialogLabels } from "~/data/comparisonDialogLabels";
 import { isGuideLocale, localizedComparisonPages } from "~/data/guidePages";
-import { defaultLocale, getLocalizedPagePath } from "~/data/i18n";
+import { defaultLocale, getLocaleMeta, getLocalizedPagePath, type LocaleCode } from "~/data/i18n";
 import { comparisonRuNotes as ruNotes } from "~/data/comparisonNotes";
 import { createComparisonRows, type CellValue, type ComparisonRow } from "~/data/comparisonRows";
 import robotAvatarCyan from "~/assets/images/hero/robots/robot-avatar-cyan-v1.webp";
@@ -9,37 +11,12 @@ const { t, locale } = useI18n()
 const comparisonRobotRef = ref<HTMLElement | null>(null)
 const showComparisonRobotBubble = ref(false)
 let comparisonRobotObserver: IntersectionObserver | null = null
-const comparisonScrollRef = ref<HTMLElement | null>(null)
-const canScrollLeft = ref(false)
-const canScrollRight = ref(false)
-let comparisonResizeObserver: ResizeObserver | null = null
-const scrollLabels = computed(() => locale.value === 'ru'
-  ? { hint: 'Прокрутите таблицу, чтобы увидеть все инструменты.', left: 'Влево', right: 'Вправо' }
-  : { hint: 'Scroll the table to see every tool.', left: 'Left', right: 'Right' })
-
-function updateScrollState(): void {
-  const scroller = comparisonScrollRef.value
-  if (!scroller) return
-  canScrollLeft.value = scroller.scrollLeft > 1
-  canScrollRight.value = scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1
-}
-
-function scrollComparison(direction: -1 | 1, edge = false): void {
-  const scroller = comparisonScrollRef.value
-  if (!scroller) return
-  const featureWidth = scroller.querySelector('th')?.getBoundingClientRect().width ?? 0
-  const step = Math.max(40, scroller.clientWidth - featureWidth - 24)
-  const left = edge ? (direction === -1 ? 0 : scroller.scrollWidth) : scroller.scrollLeft + direction * step
-  scroller.scrollTo({ left, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-}
-
-function onComparisonKeydown(event: KeyboardEvent): void {
-  if (event.altKey || event.ctrlKey || event.metaKey) return
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-  event.preventDefault()
-  scrollComparison(event.key === 'ArrowLeft' || event.key === 'Home' ? -1 : 1, event.key === 'Home' || event.key === 'End')
-}
-
+const dialogOpen = ref(false)
+const dialogLabels = computed(() => comparisonDialogLabels(locale.value))
+const dialogDirection = computed(() => {
+  const meta = getLocaleMeta(locale.value as LocaleCode)
+  return 'dir' in meta ? meta.dir : 'ltr'
+})
 
 function note(text: string): string {
   return locale.value === 'ru' ? (ruNotes[text] ?? text) : text
@@ -135,6 +112,11 @@ const comparisonPaths = computed(() => new Map<string, string>(
   localizedComparisonPages.map(({ tableKey, path }) => [tableKey, getLocalizedPagePath(path, comparisonLocale.value)]),
 ))
 
+const comparisonLinks = computed(() => competitors.flatMap(({ key, name }) => {
+  const path = comparisonPaths.value.get(key)
+  return path ? [{ path, name }] : []
+}))
+
 const sourceLinks = [
   { label: 'OpenRig v0.8.4 Studio documentation', href: 'https://github.com/mvschwarz/openrig/blob/v0.8.4/README.md' },
   { label: 'Grok Build agent documentation', href: 'https://docs.grok.com/build/agents-window/agent/overview' },
@@ -229,11 +211,6 @@ const sourceLinks = [
 const localizedSources = computed(() => sourceLinks.map(source => ({ ...source, label: sourceLabel(source.label) })))
 
 onMounted(() => {
-  if (comparisonScrollRef.value) {
-    comparisonResizeObserver = new ResizeObserver(updateScrollState)
-    comparisonResizeObserver.observe(comparisonScrollRef.value)
-    updateScrollState()
-  }
   if (!comparisonRobotRef.value) return
 
   comparisonRobotObserver = new IntersectionObserver(
@@ -253,8 +230,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  comparisonResizeObserver?.disconnect()
-  comparisonResizeObserver = null
   comparisonRobotObserver?.disconnect()
   comparisonRobotObserver = null
 })
@@ -332,107 +307,162 @@ function getPowerLabel(power: number): string {
             draggable="false"
           >
         </span>
-        <div class="comparison-table__toolbar">
-          <p id="comparison-scroll-hint" class="comparison-table__scroll-hint">{{ scrollLabels.hint }}</p>
-          <div class="comparison-table__scroll-controls">
-            <button type="button" class="comparison-table__scroll-button" aria-controls="comparison-scroll" :disabled="!canScrollLeft" @click="scrollComparison(-1)">
-              <span aria-hidden="true">←</span> {{ scrollLabels.left }}
-            </button>
-            <button type="button" class="comparison-table__scroll-button" aria-controls="comparison-scroll" :disabled="!canScrollRight" @click="scrollComparison(1)">
-              {{ scrollLabels.right }} <span aria-hidden="true">→</span>
-            </button>
+        <div class="comparison-table__preview">
+          <div class="comparison-table__preview-content" aria-hidden="true" inert>
+            <table class="comparison-table">
+              <colgroup>
+                <col class="comparison-table__feature-col">
+                <col v-for="comp in competitors" :key="comp.key" class="comparison-table__tool-col">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th class="comparison-table__th">{{ t("comparison.feature") }}</th>
+                  <th v-for="comp in competitors" :key="comp.key" class="comparison-table__th">
+                    {{ comp.name }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in rows.slice(0, 3)" :key="row.feature">
+                  <th scope="row" class="comparison-table__td comparison-table__td--feature">
+                    {{ row.feature }}
+                  </th>
+                  <td v-for="comp in competitors" :key="comp.key" class="comparison-table__td">
+                    {{ getStatusIcon((row[comp.key as keyof ComparisonRow] as CellValue).status) || (row[comp.key as keyof ComparisonRow] as CellValue).note }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-        </div>
-        <div
-          id="comparison-scroll"
-          ref="comparisonScrollRef"
-          class="comparison-table__scroll"
-          role="region"
-          :aria-label="t('comparison.sectionTitle')"
-          aria-describedby="comparison-scroll-hint"
-          tabindex="0"
-          @scroll.passive="updateScrollState"
-          @keydown.self="onComparisonKeydown"
-        >
-        <table class="comparison-table">
-          <colgroup>
-            <col class="comparison-table__feature-col">
-            <col v-for="comp in competitors" :key="comp.key" class="comparison-table__tool-col">
-          </colgroup>
-          <thead>
-            <tr>
-              <th class="comparison-table__th comparison-table__th--feature">
-                {{ t("comparison.feature") }}
-              </th>
-              <th
-                v-for="comp in competitors"
-                :key="comp.key"
-                class="comparison-table__th"
-                :class="{ 'comparison-table__th--highlight': comp.highlight }"
+          <v-dialog
+            v-model="dialogOpen"
+            fullscreen
+            scroll-strategy="block"
+            transition="fade-transition"
+            aria-labelledby="comparison-dialog-title"
+          >
+            <template #activator="{ props: activatorProps }">
+              <v-btn
+                v-bind="activatorProps"
+                class="comparison-table__open"
+                :prepend-icon="mdiArrowExpand"
+                variant="flat"
+                size="large"
               >
-                <NuxtLink v-if="comparisonPaths.has(comp.key)" class="comparison-table__product-link" :to="comparisonPaths.get(comp.key)" :hreflang="comparisonLocale">
-                  {{ comp.name }}
-                </NuxtLink>
-                <template v-else>{{ comp.name }}</template>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="(row, index) in rows"
-              :key="index"
-              class="comparison-table__row"
-            >
-              <td class="comparison-table__td comparison-table__td--feature">
-                {{ row.feature }}
-              </td>
-              <td
-                v-for="comp in competitors"
-                :key="comp.key"
-                class="comparison-table__td"
-                :class="[
-                  getCellClass(row[comp.key as keyof ComparisonRow] as CellValue),
-                  { 'comparison-table__td--highlight-col': comp.highlight }
-                ]"
-              >
-                <div class="comparison-table__cell-inner">
-                  <span class="comparison-table__cell-content">
-                    <template v-if="(row[comp.key as keyof ComparisonRow] as CellValue).status === 'text'">
-                      {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
-                    </template>
-                    <template v-else>
-                      {{ getStatusIcon((row[comp.key as keyof ComparisonRow] as CellValue).status) }}
-                    </template>
-                  </span>
-                  <span
-                    v-if="(row[comp.key as keyof ComparisonRow] as CellValue).power !== undefined"
-                    class="comparison-table__power"
-                    :aria-label="getPowerLabel((row[comp.key as keyof ComparisonRow] as CellValue).power!)"
-                  >
-                    {{ getPowerBar((row[comp.key as keyof ComparisonRow] as CellValue).power!) }}
-                  </span>
-                  <a
-                    v-if="(row[comp.key as keyof ComparisonRow] as CellValue).noteLink && (row[comp.key as keyof ComparisonRow] as CellValue).status !== 'text'"
-                    :href="(row[comp.key as keyof ComparisonRow] as CellValue).noteLink"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="comparison-table__cell-note comparison-table__cell-note--link"
-                  >
-                    {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
-                  </a>
-                  <span
-                    v-else-if="(row[comp.key as keyof ComparisonRow] as CellValue).note && (row[comp.key as keyof ComparisonRow] as CellValue).status !== 'text'"
-                    class="comparison-table__cell-note"
-                  >
-                    {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
-                  </span>
+                {{ dialogLabels.open }}
+              </v-btn>
+            </template>
+            <div class="comparison-table__dialog" :dir="dialogDirection">
+              <header class="comparison-table__toolbar">
+                <div>
+                  <h2 id="comparison-dialog-title">{{ t("comparison.sectionTitle") }}</h2>
+                  <p id="comparison-scroll-hint" class="comparison-table__scroll-hint">{{ dialogLabels.scroll }}</p>
                 </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+                <v-btn
+                  :icon="mdiClose"
+                  variant="text"
+                  :aria-label="dialogLabels.close"
+                  @click="dialogOpen = false"
+                />
+              </header>
+              <div
+                class="comparison-table__scroll"
+                role="region"
+                aria-labelledby="comparison-dialog-title"
+                aria-describedby="comparison-scroll-hint"
+                tabindex="0"
+              >
+                <table class="comparison-table">
+                  <colgroup>
+                    <col class="comparison-table__feature-col">
+                    <col v-for="comp in competitors" :key="comp.key" class="comparison-table__tool-col">
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th class="comparison-table__th comparison-table__th--feature" scope="col">
+                        {{ t("comparison.feature") }}
+                      </th>
+                      <th
+                        v-for="comp in competitors"
+                        :key="comp.key"
+                        scope="col"
+                        class="comparison-table__th"
+                        :class="{ 'comparison-table__th--highlight': comp.highlight }"
+                      >
+                        <NuxtLink v-if="comparisonPaths.has(comp.key)" class="comparison-table__product-link" :to="comparisonPaths.get(comp.key)" :hreflang="comparisonLocale">
+                          {{ comp.name }}
+                        </NuxtLink>
+                        <template v-else>{{ comp.name }}</template>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="(row, index) in rows"
+                      :key="index"
+                      class="comparison-table__row"
+                    >
+                      <th scope="row" class="comparison-table__td comparison-table__td--feature">
+                        {{ row.feature }}
+                      </th>
+                      <td
+                        v-for="comp in competitors"
+                        :key="comp.key"
+                        class="comparison-table__td"
+                        :class="[
+                          getCellClass(row[comp.key as keyof ComparisonRow] as CellValue),
+                          { 'comparison-table__td--highlight-col': comp.highlight }
+                        ]"
+                      >
+                        <div class="comparison-table__cell-inner">
+                          <span class="comparison-table__cell-content">
+                            <template v-if="(row[comp.key as keyof ComparisonRow] as CellValue).status === 'text'">
+                              {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
+                            </template>
+                            <template v-else>
+                              {{ getStatusIcon((row[comp.key as keyof ComparisonRow] as CellValue).status) }}
+                            </template>
+                          </span>
+                          <span
+                            v-if="(row[comp.key as keyof ComparisonRow] as CellValue).power !== undefined"
+                            class="comparison-table__power"
+                            :aria-label="getPowerLabel((row[comp.key as keyof ComparisonRow] as CellValue).power!)"
+                          >
+                            {{ getPowerBar((row[comp.key as keyof ComparisonRow] as CellValue).power!) }}
+                          </span>
+                          <a
+                            v-if="(row[comp.key as keyof ComparisonRow] as CellValue).noteLink && (row[comp.key as keyof ComparisonRow] as CellValue).status !== 'text'"
+                            :href="(row[comp.key as keyof ComparisonRow] as CellValue).noteLink"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="comparison-table__cell-note comparison-table__cell-note--link"
+                          >
+                            {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
+                          </a>
+                          <span
+                            v-else-if="(row[comp.key as keyof ComparisonRow] as CellValue).note && (row[comp.key as keyof ComparisonRow] as CellValue).status !== 'text'"
+                            class="comparison-table__cell-note"
+                          >
+                            {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </v-dialog>
         </div>
       </div>
+
+      <ul class="comparison-table__product-list" :aria-label="t('comparison.sectionTitle')">
+        <li v-for="{ path, name } in comparisonLinks" :key="path">
+          <NuxtLink class="comparison-table__product-link" :to="path" :hreflang="comparisonLocale">
+            {{ name }}
+          </NuxtLink>
+        </li>
+      </ul>
 
       <p class="comparison-section__rating-note">
         {{ autonomyRatingNote }}
@@ -451,6 +481,10 @@ function getPowerLabel(power: number): string {
 <style scoped>
 .comparison-section {
   position: relative;
+}
+
+.comparison-section,
+.comparison-table__dialog {
   --comparison-feature-width: 200px;
   --comparison-tool-width: 280px;
 }
@@ -487,59 +521,105 @@ function getPowerLabel(power: number): string {
   border-radius: 16px;
   border: 1px solid rgba(0, 240, 255, 0.15);
   background: rgba(10, 10, 15, 0.6);
-  backdrop-filter: blur(12px);
   position: relative;
   z-index: 1;
 }
 
-.comparison-table__toolbar {
+.comparison-table__preview {
+  display: grid;
+  place-items: center;
+  min-height: clamp(160px, 20vw, 235px);
+  position: relative;
+  overflow: clip;
+  border-radius: inherit;
+}
+
+.comparison-table__preview-content {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  filter: blur(3px);
+  opacity: 0.62;
+  mask-image: linear-gradient(#000 8%, transparent 98%);
+}
+
+.comparison-table__preview .comparison-table__td {
+  padding-block: 18px;
+  color: inherit;
+}
+
+.comparison-table__open {
+  z-index: 1;
+  max-width: calc(100% - 24px);
+  height: auto;
+  min-height: 48px;
+  padding: 10px 18px;
+  background: #adf7ff;
+  color: #06151f;
+  letter-spacing: normal;
+  white-space: normal;
+  text-transform: none;
+}
+
+.comparison-table__open:deep(.v-btn__content) {
+  white-space: normal;
+}
+
+.comparison-table__product-list {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.comparison-table__dialog {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  color: rgb(var(--v-theme-on-surface));
+  background: rgb(var(--v-theme-surface));
+}
+
+.comparison-table__toolbar {
+  display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px;
-  color: #a8b4cf;
+  padding: max(12px, env(safe-area-inset-top)) clamp(12px, 2vw, 24px) 12px;
+  border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.14);
+}
+
+.comparison-table__toolbar h2 {
+  font-size: clamp(1.05rem, 2vw, 1.55rem);
+  line-height: 1.3;
 }
 
 .comparison-table__scroll-hint {
-  margin: 0;
+  margin: 4px 0 0;
   font-size: 0.8rem;
 }
 
-.comparison-table__scroll-controls {
-  display: flex;
-  gap: 8px;
-}
-
-.comparison-table__scroll-button {
-  min-height: 44px;
-  padding: 8px 14px;
-  border: 1px solid currentColor;
-  border-radius: 8px;
-  color: #00d4e6;
-  background: transparent;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-
-.comparison-table__scroll-button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 .comparison-table__scroll {
-  max-height: min(72vh, 820px);
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
-  scroll-padding-left: var(--comparison-feature-width);
-  border-radius: 0 0 16px 16px;
+  scroll-padding-inline-start: var(--comparison-feature-width);
+  overscroll-behavior: contain;
   scrollbar-color: #0891b2 transparent;
 }
 
 .comparison-table__scroll:focus-visible,
-.comparison-table__scroll-button:focus-visible {
+.comparison-table__open:focus-visible,
+.comparison-table__product-link:focus-visible {
   outline: 2px solid #0891b2;
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
 .comparison-table__feature-col {
@@ -699,8 +779,8 @@ function getPowerLabel(power: number): string {
 }
 
 .comparison-table__th--feature {
-  text-align: left;
-  padding-left: 20px;
+  text-align: start;
+  padding-inline-start: 20px;
   white-space: normal;
 }
 
@@ -741,8 +821,8 @@ function getPowerLabel(power: number): string {
 }
 
 .comparison-table__td--feature {
-  text-align: left;
-  padding-left: 20px;
+  text-align: start;
+  padding-inline-start: 20px;
   color: #e0e6ff;
   font-weight: 500;
   font-size: 0.85rem;
@@ -751,7 +831,7 @@ function getPowerLabel(power: number): string {
 .comparison-table__th--feature,
 .comparison-table__td--feature {
   position: sticky;
-  left: 0;
+  inset-inline-start: 0;
   z-index: 2;
   background: rgb(10, 10, 15);
   box-shadow: 1px 0 rgba(0, 240, 255, 0.15);
@@ -894,10 +974,6 @@ function getPowerLabel(power: number): string {
   color: #475569;
 }
 
-.v-theme--light .comparison-table__scroll-button {
-  color: #0e7490;
-}
-
 .v-theme--light .comparison-table__th--feature,
 .v-theme--light .comparison-table__td--feature {
   background: #fff;
@@ -1005,7 +1081,8 @@ function getPowerLabel(power: number): string {
     display: none;
   }
 
-  .comparison-section {
+  .comparison-section,
+  .comparison-table__dialog {
     --comparison-feature-width: 144px;
     --comparison-tool-width: 220px;
   }
@@ -1032,7 +1109,7 @@ function getPowerLabel(power: number): string {
   }
 
   .comparison-table__td--feature {
-    padding-left: 14px;
+    padding-inline-start: 14px;
     font-size: 0.8rem;
   }
 
