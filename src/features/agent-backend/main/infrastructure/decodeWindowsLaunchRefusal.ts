@@ -94,12 +94,42 @@ export function decodeWindowsLaunchRefusal(
   }
 }
 
+interface WindowsChunkWriteTiming {
+  chunkRef: string;
+  outputQueueMs: number;
+}
+
+function decodeWindowsChunkWriteTiming(text: string): WindowsChunkWriteTiming | undefined {
+  const prefix = 'legacy-agent-host: windows-chunk-write ';
+  if (!text.startsWith(prefix) || text.length > 128) return;
+  try {
+    const value = JSON.parse(text.slice(prefix.length));
+    if (
+      value &&
+      Object.keys(value).sort().join(',') === 'chunkRef,outputQueueMs' &&
+      typeof value.chunkRef === 'string' &&
+      /^[0-9a-f]{24}$/.test(value.chunkRef) &&
+      Number.isSafeInteger(value.outputQueueMs) &&
+      value.outputQueueMs >= 0 &&
+      value.outputQueueMs <= 86_400_000
+    )
+      return { chunkRef: value.chunkRef, outputQueueMs: value.outputQueueMs };
+  } catch {
+    /* Malformed diagnostics cannot establish output timing. */
+  }
+}
+
 /** Forward one closed row while preserving the existing stderr decoder framing. */
 export function createWindowsLaunchRefusalDecoder(
-  retain?: (value: WindowsLaunchRefusalDiagnostic | WindowsPreallocationTimingDiagnostic) => void
+  retain?: (
+    value: WindowsLaunchRefusalDiagnostic | WindowsPreallocationTimingDiagnostic | WindowsChunkWriteTiming
+  ) => void
 ) {
   return (text: string): boolean => {
-    const value = decodeWindowsLaunchRefusal(text) ?? decodeWindowsPreallocationTiming(text);
+    const value =
+      decodeWindowsLaunchRefusal(text) ??
+      decodeWindowsPreallocationTiming(text) ??
+      decodeWindowsChunkWriteTiming(text);
     if (!value) return false;
     retain?.(value);
     return true;

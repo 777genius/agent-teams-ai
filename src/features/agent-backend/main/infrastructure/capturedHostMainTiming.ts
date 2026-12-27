@@ -162,6 +162,7 @@ export function timeMainCustodyPort(port: HostCustodyPort): HostCustodyPort {
           executedMs,
           ...(transport
             ? {
+                ...(transport.chunkRef ? { chunkRef: transport.chunkRef } : {}),
                 dispatchToReceiveMs: transport.dispatchToReceiveMs,
                 queueMs: Math.max(0, Math.round(startedAt - transport.receivedAt)),
               }

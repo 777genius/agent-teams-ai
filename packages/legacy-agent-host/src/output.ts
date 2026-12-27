@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
+
 import { HOST_GAP_METHOD } from './contracts.js';
 import { watchWriteStall } from './writeStall.js';
 
@@ -12,13 +15,22 @@ import type {
 import type { WriteStallWatch } from './writeStall.js';
 import type { Writable } from 'node:stream';
 
+interface ChunkSample {
+  requestId: string;
+  enqueuedAt: number;
+}
+
+const MAX_CHUNK_SAMPLES = 12;
+let observedDiagnosticStderr = false;
+
 interface ResponseTicket {
   wake: () => void;
 }
 
 /** One in-flight write; control/data budgets never await a producer; only completed responses wait FIFO for space. */
 export class HostOutput {
-  private priority: { frame: Buffer; control: boolean }[] = [];
+  private priority: { frame: Buffer; control: boolean; chunkSample?: ChunkSample }[] = [];
+  private chunkSamples = 0;
   private data: Buffer[] = [];
   private priorityBytes = 0;
   private dataBytes = 0;
@@ -120,7 +132,16 @@ export class HostOutput {
       if (control) this.failPriority(frame?.length);
       return false;
     }
-    this.priority.push({ frame, control });
+    const params = message.params as { call?: { operation?: unknown } } | undefined;
+    const chunkSample =
+      process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS === '1' &&
+      this.chunkSamples < MAX_CHUNK_SAMPLES &&
+      params?.call?.operation === 'launch-chunk' &&
+      typeof message.id === 'string'
+        ? { requestId: message.id, enqueuedAt: performance.now() }
+        : undefined;
+    if (chunkSample) this.chunkSamples++;
+    this.priority.push({ frame, control, ...(chunkSample ? { chunkSample } : {}) });
     this.priorityBytes += frame.length;
     this.pump();
     return true;
@@ -197,7 +218,8 @@ export class HostOutput {
   private pump(): void {
     if (this.stopped || this.writing) return;
     const control = this.priority.findIndex((entry) => entry.control);
-    let frame: Buffer | undefined = this.priority.splice(control < 0 ? 0 : control, 1)[0]?.frame;
+    const item = this.priority.splice(control < 0 ? 0 : control, 1)[0];
+    let frame = item?.frame;
     if (frame) {
       this.priorityBytes -= frame.length;
       this.responseQueue[0]?.wake();
@@ -215,6 +237,8 @@ export class HostOutput {
     if (!frame) return;
     this.writing = true;
     const frameBytes = frame.length;
+    const chunkSample = item?.chunkSample;
+    const writeStartedAt = chunkSample ? performance.now() : 0;
     try {
       this.output.write(frame, (error) => {
         this.stall?.stop();
@@ -236,5 +260,21 @@ export class HostOutput {
       this.stall = watchWriteStall(this.output, this.limits.writeTimeoutMs, (stalledMs) =>
         this.failWith('write_timeout', 'reader-stalled', { frameBytes, stalledMs })
       );
+    if (chunkSample) {
+      try {
+        if (!observedDiagnosticStderr) {
+          process.stderr.on('error', () => {});
+          observedDiagnosticStderr = true;
+        }
+        const chunkRef = createHash('sha256').update(chunkSample.requestId).digest('hex').slice(0, 24);
+        const outputQueueMs = Math.round(writeStartedAt - chunkSample.enqueuedAt);
+        process.stderr.write(
+          'legacy-agent-host: windows-chunk-write ' + JSON.stringify({ chunkRef, outputQueueMs }) + '\n',
+          () => {}
+        );
+      } catch {
+        /* TEST diagnostics never affect output or custody. */
+      }
+    }
   }
 }

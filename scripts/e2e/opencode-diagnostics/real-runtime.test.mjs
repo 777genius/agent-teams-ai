@@ -1465,6 +1465,13 @@ test('Windows synthetic custody projection retains only opted-in closed launch t
   const commit = { operation: 'launch-commit', budgetMs: 8510, executedMs: 53,
     dispatchToReceiveMs: 1000, queueMs: 210, lateForDeadline: false,
     status: 'completed', outcome: 'committed' };
+  const chunkRef = 'f'.repeat(24);
+  const chunk = { ...commit, operation: 'launch-chunk', outcome: undefined, chunkRef };
+  const hostWrite = { chunkRef, outputQueueMs: 8123 };
+  const hostWriteRecord = (value, time = at) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:WindowsLaunch', t: time,
+    message: 'Windows chunk write timing ' + JSON.stringify(value),
+  });
   const hostStage = { phase: 'remote-post-commit', elapsedMs: 12209 };
   const stageRecord = (value, time = at) => JSON.stringify({
     v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:WindowsLaunch', t: time,
@@ -1486,6 +1493,12 @@ test('Windows synthetic custody projection retains only opted-in closed launch t
     chunkTruncation({ retainedSamples: 12 }, 'TEST-private'),
     record('timing', resume),
     record('timing', commit),
+    hostWriteRecord(hostWrite),
+    hostWriteRecord({ ...hostWrite, requestId: 'TEST-private' }),
+    hostWriteRecord(hostWrite, 'TEST-private'),
+    record('timing', chunk),
+    record('timing', { ...chunk, chunkRef: 'TEST-private' }),
+    record('timing', { ...commit, chunkRef }),
     record('overdue', overdue),
     stageRecord(hostStage),
     stageRecord({ ...hostStage, capability: 'TEST-private' }),
@@ -1505,6 +1518,12 @@ test('Windows synthetic custody projection retains only opted-in closed launch t
     { kind: 'chunk-timing-truncated', at, retainedSamples: 12 },
     { kind: 'custody', at, ...resume },
     { kind: 'custody', at, ...commit },
+    { kind: 'chunk-write', at, ...hostWrite },
+    {
+      kind: 'custody', at, operation: chunk.operation, budgetMs: chunk.budgetMs,
+      executedMs: chunk.executedMs, dispatchToReceiveMs: chunk.dispatchToReceiveMs,
+      queueMs: chunk.queueMs, lateForDeadline: false, status: 'completed', chunkRef,
+    },
     { kind: 'overdue', at, ...overdue },
   ]);
   assert.equal(receipt.mainTimingTruncated, false);

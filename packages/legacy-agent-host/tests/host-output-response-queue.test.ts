@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
 
@@ -106,4 +107,38 @@ test('a response larger than the whole priority budget fails closed instead of w
   assert.deepEqual(reasons, ['priority_overflow']);
   output.stop();
   target.destroy();
+});
+
+test('samples private chunk queue time only when that frame starts writing', async (context) => {
+  const { target, output } = setup();
+  const previous = process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS;
+  process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = '1';
+  context.after(() => {
+    if (previous === undefined) delete process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS;
+    else process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = previous;
+    output.stop();
+    target.destroy();
+  });
+  const lines: string[] = [];
+  const prefix = 'legacy-agent-host: windows-chunk-write ';
+  context.mock.method(process.stderr, 'write', (line: unknown) => {
+    if (typeof line === 'string' && line.startsWith(prefix)) lines.push(line.slice(prefix.length));
+    return true;
+  });
+  const chunk = {
+    jsonrpc: '2.0' as const, id: 'private-request-test', method: 'private-test',
+    params: { call: { operation: 'launch-chunk' } },
+  };
+  output.sendPriority(response('in-flight', 100));
+  assert.equal(output.sendPrivate(chunk, false, 600), true);
+  output.sendPriority(response('control', 100));
+  assert.deepEqual(lines, []);
+  await target.release(); // Control continues to overtake work on the original queue.
+  assert.deepEqual(lines, []);
+  await target.release();
+  assert.equal(lines.length, 1);
+  const { chunkRef, outputQueueMs } = JSON.parse(lines[0]);
+  assert.equal(chunkRef, createHash('sha256').update(chunk.id).digest('hex').slice(0, 24));
+  assert(outputQueueMs >= 0);
+  assert(!lines[0].includes(chunk.id));
 });

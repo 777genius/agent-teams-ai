@@ -623,6 +623,18 @@ function projectMainTiming(row) {
   const at = row.t;
   const parse = (prefix) =>
     row.message.startsWith(prefix) ? JSON.parse(row.message.slice(prefix.length)) : undefined;
+  if (row.namespace === 'Host:WindowsLaunch') {
+    const write = parse('Windows chunk write timing ');
+    if (
+      write &&
+      Object.keys(write).sort().join(',') === 'chunkRef,outputQueueMs' &&
+      typeof write.chunkRef === 'string' &&
+      /^[0-9a-f]{24}$/.test(write.chunkRef) &&
+      ms(write.outputQueueMs)
+    )
+      return { kind: 'chunk-write', at, chunkRef: write.chunkRef, outputQueueMs: write.outputQueueMs };
+    return;
+  }
   if (row.namespace === 'Host:MainTiming') {
     const stall = parse('Main event loop stall ');
     const stallPhases = projectPhases(stall?.phases);
@@ -697,12 +709,17 @@ function projectMainTiming(row) {
       ms(timing.executedMs) &&
       ((timing.dispatchToReceiveMs === undefined && timing.queueMs === undefined) ||
         (ms(timing.dispatchToReceiveMs) && ms(timing.queueMs))) &&
+      (timing.chunkRef === undefined ||
+        (timing.operation === 'launch-chunk' &&
+          ms(timing.queueMs) &&
+          typeof timing.chunkRef === 'string' &&
+          /^[0-9a-f]{24}$/.test(timing.chunkRef))) &&
       [true, false, null].includes(timing.lateForDeadline) &&
       ['completed', 'refused', 'unknown'].includes(timing.status) &&
       (timing.outcome === undefined || custodyOutcomes.has(timing.outcome)) &&
       Object.keys(timing).every((key) =>
         ['operation', 'budgetMs', 'executedMs', 'lateForDeadline', 'status', 'outcome',
-          'dispatchToReceiveMs', 'queueMs'].includes(
+          'dispatchToReceiveMs', 'queueMs', 'chunkRef'].includes(
           key
         )
       )
@@ -715,6 +732,7 @@ function projectMainTiming(row) {
         executedMs: timing.executedMs,
         ...(timing.queueMs === undefined ? {} : {
           dispatchToReceiveMs: timing.dispatchToReceiveMs,
+          ...(timing.chunkRef ? { chunkRef: timing.chunkRef } : {}),
           queueMs: timing.queueMs,
         }),
         lateForDeadline: timing.lateForDeadline,
@@ -1036,7 +1054,7 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
           const main = detailed || windowsCustody ? projectMainTiming(row) : undefined;
           if (main && (detailed || (
             custodyDiagnosticTimestamp(main.at) &&
-            (main.kind === 'chunk-timing-truncated' ||
+            (main.kind === 'chunk-timing-truncated' || main.kind === 'chunk-write' ||
               ((main.kind === 'custody' || main.kind === 'overdue') &&
                 ['allocate', 'launch-chunk', 'launch-commit', 'prepare', 'resume'].includes(main.operation)))
           ))) {

@@ -495,7 +495,11 @@ export interface HostCustodyPort {
 export interface HostCustodyRequestContext {
   readonly deadline: number;
   /** Main-local observation, never part of admission or the private wire frame. */
-  readonly transportTiming?: Readonly<{ receivedAt: number; dispatchToReceiveMs: number }>;
+  readonly transportTiming?: Readonly<{
+    receivedAt: number;
+    dispatchToReceiveMs: number;
+    chunkRef?: string;
+  }>;
   assertCurrent(): void;
 }
 export interface HostLauncherSelectionPreparation {

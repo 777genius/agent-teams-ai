@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { CapturedHostClient } from './CapturedHostClient';
 import type { NativePromptSettingsSelection } from './CapturedNativePromptOptions';
 import type {
@@ -29,7 +31,8 @@ export function createNativeRequest(
   remainingMs: number,
   expiresAtNs: string,
   receivedAt: number,
-  receivedAtNs: bigint
+  receivedAtNs: bigint,
+  requestId: string
 ): NativeRequest {
   // Sample local time first: transit or a sampling pause cannot renew the Host cutoff.
   const carried = BigInt(expiresAtNs) - receivedAtNs,
@@ -40,6 +43,9 @@ export function createNativeRequest(
   if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS === '1') {
     entry.transportTiming = {
       receivedAt,
+      ...(call.operation === 'launch-chunk'
+        ? { chunkRef: createHash('sha256').update(requestId).digest('hex').slice(0, 24) }
+        : {}),
       // The Host samples whole milliseconds before sending. A sub-ms negative error is rounding.
       dispatchToReceiveMs: Math.max(0, Math.round(remainingMs - Number(carried) / 1_000_000)),
     };

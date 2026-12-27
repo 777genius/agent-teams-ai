@@ -480,7 +480,7 @@ export class CapturedHostClient {
       this.replyNative(id, { status: 'refused' });
       return;
     }
-    const entry = createNativeRequest(call, remainingMs, expiresAtNs, receivedAt, receivedAtNs);
+    const entry = createNativeRequest(call, remainingMs, expiresAtNs, receivedAt, receivedAtNs, id);
     this.nativePending.set(id, entry);
     entry.timer = setTimeout(
       () => {

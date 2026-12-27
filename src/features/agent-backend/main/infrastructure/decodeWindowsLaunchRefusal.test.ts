@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { decodeClaudeCloseDiagnostics } from './decodeClaudeCloseDiagnostics';
 import {
+  createWindowsLaunchRefusalDecoder,
   decodeWindowsLaunchRefusal,
   decodeWindowsPreallocationTiming,
 } from './decodeWindowsLaunchRefusal';
@@ -91,4 +92,15 @@ it('validates bounded preallocation phase timings without identities', () => {
     { phase: 'admitted', elapsedMs: 1, path: 'private' },
   ])
     expect(decodeWindowsPreallocationTiming(prefix + JSON.stringify(row))).toBeUndefined();
+});
+
+it('only forwards closed chunk write observations', () => {
+  const retained: unknown[] = [];
+  const decode = createWindowsLaunchRefusalDecoder((value) => retained.push(value));
+  const prefix = 'legacy-agent-host: windows-chunk-write ';
+  const sample = { chunkRef: 'f'.repeat(24), outputQueueMs: 9954 };
+  expect(decode(prefix + JSON.stringify(sample))).toBe(true);
+  expect(decode(prefix + JSON.stringify({ ...sample, requestId: 'private' }))).toBe(false);
+  expect(decode(prefix + JSON.stringify({ ...sample, outputQueueMs: -1 }))).toBe(false);
+  expect(retained).toEqual([sample]);
 });

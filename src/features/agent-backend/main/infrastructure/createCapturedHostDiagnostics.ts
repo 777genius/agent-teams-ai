@@ -153,7 +153,11 @@ function decodeCapturedHostDiagnostics(hostPid: () => number | undefined) {
     },
     (observation) => {
       createLogger('Host:WindowsLaunch').diagnostic(
-        'elapsedMs' in observation ? 'Windows preallocation timing' : 'Windows launch refusal',
+        'elapsedMs' in observation
+          ? 'Windows preallocation timing'
+          : 'outputQueueMs' in observation
+            ? 'Windows chunk write timing'
+            : 'Windows launch refusal',
         observation
       );
     }
