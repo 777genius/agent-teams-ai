@@ -275,8 +275,10 @@ async function clickByText(text) {
 }
 async function activateByKeyboard(text) {
   await until(() => cdp.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.getClientRects().length && b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled)`), text);
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await cdp.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length && b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled).focus()`);
-  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  assert.equal(await cdp.evaluate(`document.activeElement?.textContent.trim()`), text, 'keyboard target receives focus');
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
 }
 async function fill(selector, value) {
@@ -328,6 +330,7 @@ async function checkClarifications(env) {
     await until(() => cdp.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.getClientRects().length && b.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)}))`), 'question task in Attention');
     await cdp.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length && b.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)})).click()`);
     await activateByKeyboard('Next');
+    await until(() => cdp.evaluate(`document.querySelector('[role=dialog]')?.textContent.includes('Which region?')`), 'keyboard advances to the second question');
     await fill('[role=dialog] textarea', 'Northern region');
     await clickByText('Save answers');
     await until(async () => (await call('task_get', { taskId: task.id })).clarificationQuestionSet.questions[1].answer === 'Northern region', 'partial answer in MCP task_get');
