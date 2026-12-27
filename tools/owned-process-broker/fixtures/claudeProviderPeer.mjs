@@ -377,7 +377,9 @@ async function initialize(frame) {
 const fail = error => {
   if (failed) return; failed = true; clearTimeout(streamTimer);
   const known = ['environment', 'argv', 'wire', 'limit', 'authority', 'mcp', 'resume', 'input', 'control-timeout'];
-  const code = known.includes(error?.message) ? error.message : 'unknown';
+  // Node 24+ appends the comparison diff to assert.equal/deepEqual messages; the code is the first line.
+  const first = typeof error?.message === 'string' ? error.message.split('\n', 1)[0] : undefined;
+  const code = known.includes(first) ? first : 'unknown';
   effect({ event: 'failure', code }); process.stderr.write(`TEST Claude peer refused: ${code}\n`);
   process.exit(1);
 };
@@ -396,16 +398,20 @@ function input(frame) {
     // Original Composer/Task formatting adds complete agent-only envelopes around the user text.
     const visible = raw.replace(/<info_for_agent>\n[\s\S]*?\n<\/info_for_agent>/gu, '');
     assert.ok(!visible.includes('<info_for_agent') && !visible.includes('</info_for_agent'), 'input');
-    const markers = visible.match(/\bTEST_UI_[A-Z_]+\b/gu);
+    // A running Host team tells its lead about a live removal (buildTeammateRemovedNotice).
+    const removed = collaboration && /^Teammate "(?:carol)" has been removed from the team\. They will no longer participate in team activities\. Please reassign their tasks if needed\.$/u
+      .test(visible.trim());
+    const markers = removed ? ['TEST_UI_COLLAB_REMOVED_NOTICE'] : visible.match(/\bTEST_UI_[A-Z_]+\b/gu);
     assert.equal(markers?.length, 1, 'input');
-    assert.ok(visible.split('\n').some(line => line.trim() === markers[0]), 'input');
+    assert.ok(removed || visible.split('\n').some(line => line.trim() === markers[0]), 'input');
     text = markers[0];
   }
   const probe = 'Reply only OK. Do not use tools, access files or run commands.';
   const allowed = finite ? [probe] : standalone ? ['TEST_UI_STANDALONE_DONE', 'TEST_UI_STANDALONE_HOLD']
     : ['TEST_UI_BOOT', 'TEST_UI_STREAM', 'TEST_UI_HOLD', 'TEST_UI_RESUME', 'TEST_UI_APPROVAL_ALLOW', 'TEST_UI_APPROVAL_DENY',
       'TEST_UI_QUESTION', 'TEST_UI_QUESTION_DECLINE', 'TEST_UI_SCHEDULE_DONE', 'TEST_UI_SCHEDULE_HOLD',
-      '/compact', '/cost', '/usage', '/test-desktop-skill', '/review TEST_UI_REVIEW', ...(collaboration?.collaborationMarkers ?? [])];
+      '/compact', '/cost', '/usage', '/test-desktop-skill', '/review TEST_UI_REVIEW', ...(collaboration?.collaborationMarkers ?? []),
+      ...(collaboration ? ['TEST_UI_COLLAB_REMOVED_NOTICE'] : [])];
   assert.ok(allowed.includes(text), 'input');
   if (attached) assert.equal(text, 'TEST_UI_COLLAB_ATTACH', 'input');
   if (text === 'TEST_UI_RESUME') assert.ok(teamRuntime && options.resume && resumedHistory?.bootRetained, 'resume');
@@ -444,7 +450,8 @@ function input(frame) {
     finish(selected, 'TEST cost input=' + resultCount * 42 + ' output=' + resultCount * 18 + ' total=$' + (resultCount * 0.0123).toFixed(4), { localCommand: 'usage' });
   else finish(selected, text === probe ? 'OK' : text === '/test-desktop-skill' ? 'TEST skill complete'
     : text === '/review TEST_UI_REVIEW' ? 'TEST review complete'
-      : text === 'TEST_UI_RESUME' ? 'TEST resumed history retained' : 'TEST boot ready');
+      : text === 'TEST_UI_RESUME' ? 'TEST resumed history retained'
+        : text === 'TEST_UI_COLLAB_REMOVED_NOTICE' ? 'TEST removal notice acknowledged' : 'TEST boot ready');
 }
 async function accept(frame) {
   record(frame);
