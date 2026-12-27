@@ -1942,3 +1942,9 @@ Stop and reload assertions, then failed the final sentinel census. The same
 run's Codex case issued the original Update once and durably published the
 pinned B runtime. CDP stopped responding before post-update UI verification.
 Both native legs still require a passing receipt.
+
+The broad Hetzner Host run finished with 4,531 passed, six skipped and one
+failed out of 4,538. Its original source archive lacked Git metadata, so the
+Linux goal-preflight case failed before provider discovery. That same case
+and its companion passed when rerun with the exact checkout metadata. This
+does not constitute a green rerun of the full suite.
