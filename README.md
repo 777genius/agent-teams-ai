@@ -206,6 +206,7 @@ No prerequisites - the app can detect installed Claude Code, Codex, and OpenCode
 
 ## Table of contents
 
+- [Quick start](#quick-start)
 - [Installation](#installation)
 - [Table of contents](#table-of-contents)
 - [What is this](#what-is-this)
