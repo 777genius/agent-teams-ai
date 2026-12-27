@@ -1836,3 +1836,37 @@ retained coexistence or retained-original verification are superseded and no
 longer gate this PR. OpenCode V1/V2 Install/Update/Repair source selection is
 verified by the Host-only `opencode-source-selection-desktop` job, which Full
 qualification requires.
+
+### Continuation on December 27
+
+The local continuation preserves the previously unpushed integration
+`eb84a584298` and reconciles it with main `ac812f818ef0` in `3d778ea2067`.
+The merge brings in upstream landing changes. GitHub PR #982 still points to
+`db263b98ed1f`.
+
+On Hetzner, the isolated runtime tree passed all 355 launch-matrix cases with
+`81de81a8f4d`'s test synchronization and passed root typecheck. The fast-lint
+baseline and the patched test file each reported 197 existing explicit-any
+diagnostics. Formatting passed. A separate `dev:mcp` launch under Xvfb loaded
+the Agent Teams AI renderer at the owned local CDP port in a fresh profile,
+using the Linux fixture sandbox setting. This is Desktop startup evidence.
+
+The run35 mixed V2 receipt records two original metadata owners under the same
+Host before any runtime allocation, for global and project source. The fixture
+now correlates both physical and diagnostic identities and keeps the original
+three-runtime, isolated Restart, Stop and Quit requirements. The 47 focused
+fixture tests and Host scripts typecheck passed on Hetzner. The full native
+journey remains open.
+
+At `81de81a8f4d`, blocked Host responses allocated encoded frames outside
+the priority byte budget. Review reproduced 7,357,012 bytes of ArrayBuffers
+against 2,097,152 bytes configured. The change defers the Buffer until FIFO
+admission while preserving immediate frame validation. The same sample
+retained 1,827,190 bytes with the correction. The regression failed against
+the old queue. All four Host queue tests and the Host scripts typecheck pass.
+
+Windows local-model probe run `52071597394` verifies a narrow fixture commit
+that waits through transient read-only Host snapshots within existing
+deadlines and retains closed custody diagnostics on provisioning failure.
+All 61 focused helper and diagnostics tests passed on Hetzner. Native
+Restart remains subject to the Windows run.
