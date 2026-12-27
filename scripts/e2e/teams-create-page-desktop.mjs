@@ -23,6 +23,7 @@ import { extendOwnedHistory, remainingOwned } from './teams-create-page-owned-pr
 import {
   observeScheduleTeamSelection,
   prepareScheduleOptionClick,
+  resolveScheduleTeamOptionValue,
   scheduleOptionObservationSource,
 } from './teams-create-page-schedule-observation.mjs';
 
@@ -1256,7 +1257,8 @@ async function exerciseScheduleUx(client, fixture, log, inspectorWebSocketDebugg
 
   log('select the fixture team and review its saved one-time startup prompt');
   await client.click("document.querySelector('[role=dialog] button[role=combobox]')");
-  await observeScheduleTeamSelection(client, fixture.teamName);
+  const scheduleTeamValue = await resolveScheduleTeamOptionValue(client, fixture.teamName);
+  await observeScheduleTeamSelection(client, fixture.teamName, scheduleTeamValue);
   // The UI prepares the import once; lookup observes that exact original without preparing again.
   const imported = await client.evaluate('window.electronAPI.agentBackend.stoppedImport(' +
     JSON.stringify({ teamName: fixture.teamName, action: 'lookup' }) + ')');
