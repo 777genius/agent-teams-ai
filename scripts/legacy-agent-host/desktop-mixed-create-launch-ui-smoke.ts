@@ -46,8 +46,8 @@ const record = (value: unknown): Record<string, unknown> => {
 const read = async (path: string) => record(JSON.parse(await readFile(path, 'utf8')));
 
 
-/** One bounded TEST snapshot after the original failure; never authority or recovery. */
-async function failedColdProbeJournal(root: string, observedAt: number) {
+/** One bounded TEST probe snapshot; never authority or recovery. */
+async function readMixedProbeJournal(root: string, observedAt: number) {
   const unavailable = { status: 'unavailable' as const, atomic: false as const };
   try {
     const directory = join(root, 'hoststore', 'management-commands');
@@ -414,6 +414,14 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
       'all native preflights finish and enable original Launch'
     );
     const deadline = Date.now() + 90_000;
+    // The model request can arrive before the original preflight closes its native children.
+    await poll(async () => {
+      const journal = await readMixedProbeJournal(fixture.root, Date.now());
+      proof.preLaunchProbeRelease = journal;
+      return journal;
+    }, journal => journal.status === 'observed' && journal.rows.length > 0 &&
+      journal.rows.every(row => !row.resourceHeld && (row.phase === 'completed' || row.phase === 'cancelled')),
+    'original mixed preflights release their native children', deadline - Date.now());
     const { captured, metadataSources } = await captureDesktopOpenCodeLaunchMetadata(
       fixture, options.capturedGroup(), workspace,
       { remainingMs: () => deadline - Date.now(), assertOwnedRenderer: assertCurrent }
@@ -705,7 +713,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   } catch (error) {
     const failure = {
       kind: 'TEST_MIXED_COLD_MODEL_PREFLIGHT',
-      journal: await failedColdProbeJournal(fixture.root, Date.now()),
+      journal: await readMixedProbeJournal(fixture.root, Date.now()),
       providerProbeCounts: modelRows.map((model) => model.probes.length),
       baseline: nativeClaudeProbeCount,
       observed: models.claude.probes.length,
