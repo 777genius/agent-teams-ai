@@ -303,16 +303,14 @@ export async function runDesktopRuntimeSourceSelection(input: {
       };
       const card = '[data-testid="provider-settings-page"] div.grid:has(> div > div > button[data-testid="runtime-manage-opencode"])';
       const maintenance = async (label: string, repairRevision?: string, updateRevision?: string) => {
-        let repairObservation: Record<string, unknown> | null = null;
-        const observedRevision = repairRevision ?? updateRevision;
+        let repairObservation: Record<string, unknown> | null = null; const observedRevision = repairRevision ?? updateRevision;
         try {
           await ui.scrollTo(card + ' button', 'original OpenCode maintenance control', label, 12,
             observedRevision ? { repairRevision: observedRevision, observe: facts => { repairObservation = projectRepairPassiveObservation(facts); } } : {});
         } catch (error) {
           if (observedRevision && error instanceof Error &&
               error.message === 'UI read timed out: original OpenCode maintenance control; no mutation retry') {
-            if (repairRevision) phase.repairPassiveObservation = repairObservation;
-            else phase.updatePassiveObservation = repairObservation;
+            phase[repairRevision ? 'repairPassiveObservation' : 'updatePassiveObservation'] = repairObservation;
           }
           throw error;
         }
