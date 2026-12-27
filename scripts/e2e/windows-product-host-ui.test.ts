@@ -12,6 +12,12 @@ test('only transient Host read errors qualify for waiting', () => {
   assert.equal(isRetryableWindowsHostRead(new Error(
     'HostTeamOperationError: Host runtime state unavailable (not-dispatched)\n    at alive')), true);
   assert.equal(isRetryableWindowsHostRead(new Error('Error: Stale Host product snapshot')), true);
+  assert.equal(isRetryableWindowsHostRead(new Error(
+    'Error: Stale Host launch read\n    at TeamProductReadOrder.ts:32')), true);
+  assert.equal(isRetryableWindowsHostRead(new Error('Stale Host launch read (dispatched)')), false);
+  assert.equal(isRetryableWindowsHostRead(new Error('Host read crossed a mutation boundary')), false);
+  assert.equal(isRetryableWindowsHostRead(new Error('Team context changed')), false);
+  assert.equal(isRetryableWindowsHostRead(new Error('Inconsistent Host product snapshot')), false);
   assert.equal(isRetryableWindowsHostRead(new Error('HostTeamOperationError: Host runtime state unavailable (dispatched)')), false);
   assert.equal(isRetryableWindowsHostRead(new Error('Original provisioning ended before Restart')), false);
 });

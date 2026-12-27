@@ -56,7 +56,7 @@ export function windowsModelStabilityExpression(choice: string, provider?: strin
 /** Retry transient snapshot observations within the caller's existing read deadline. */
 export function isRetryableWindowsHostRead(error: unknown): boolean {
   const message = String(error).split('\n', 1)[0];
-  return /^(?:Error: )*(?:HostTeamOperationError: (?:Host team operation runtime-unavailable|Host runtime state unavailable) \(not-dispatched\)|Stale Host product snapshot)$/u.test(message);
+  return /^(?:Error: )*(?:HostTeamOperationError: (?:Host team operation runtime-unavailable|Host runtime state unavailable) \(not-dispatched\)|Stale Host product snapshot|Stale Host launch read)$/u.test(message);
 }
 
 export function readWindowsHostMemberGeneration(value: unknown): string {
