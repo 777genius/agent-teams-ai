@@ -43,6 +43,20 @@ describe('Windows launch refusal observations', () => {
     expect(decodeWindowsLaunchRefusal(prefix + JSON.stringify(row))).toEqual(row);
   });
 
+  it('retains only ordered budgets for a resume request-builder cutoff', () => {
+    const timed = { ...row, phase: 'resume', reason: 'launch-deadline',
+      rootCaptured: true, deadlineExpired: true, checkSite: 'request-builder',
+      resumeBudgetMs: [20, 8, -3] };
+    expect(decodeWindowsLaunchRefusal(prefix + JSON.stringify(timed))).toEqual(timed);
+    for (const invalid of [
+      { ...timed, phase: 'prepare' },
+      { ...timed, checkSite: 'after-owner' },
+      { ...timed, resumeBudgetMs: [8, 20, -3] },
+      { ...timed, resumeBudgetMs: [20, 8, 1] },
+      { ...timed, resumeBudgetMs: [20, 8, -3, 'private'] },
+    ]) expect(decodeWindowsLaunchRefusal(prefix + JSON.stringify(invalid))).toBeUndefined();
+  });
+
   // Untrusted stderr can contain extra fields or invalid enums. Every such row
   // is discarded so native observations never carry private identities.
   it('rejects extra data, malformed values, unknown enums and oversized rows', () => {

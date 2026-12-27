@@ -1482,3 +1482,20 @@ test('Windows synthetic custody projection retains only opted-in closed launch t
   ]);
   assert.equal(receipt.mainTimingTruncated, false);
 });
+
+
+test('synthetic Windows evidence retains only ordered resume request-builder budgets', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const value = { phase: 'resume', reason: 'launch-deadline', dispatched: true, staged: true,
+    rootCaptured: true, deadlineExpired: true, checkSite: 'request-builder', resumeBudgetMs: [20, 8, -3] };
+  await writeFile(path.join(logs, 'app-errors.ndjson'), [
+    value,
+    { ...value, resumeBudgetMs: [8, 20, -3] },
+    { ...value, resumeBudgetMs: [20, 8, -3, 'private'] },
+    { ...value, checkSite: 'after-owner' },
+  ].map((row) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:WindowsLaunch',
+    message: 'Windows launch refusal ' + JSON.stringify(row),
+  })).join('\n'));
+  assert.deepEqual((await readCreateCheckDiagnostics(userData)).windowsLaunchRefusals, [value]);
+});

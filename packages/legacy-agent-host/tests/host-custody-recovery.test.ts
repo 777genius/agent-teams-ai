@@ -1002,6 +1002,8 @@ async function resumeGuardFixture(
     failAt?: number;
     holdCommit?: () => void;
     closingFailAt?: number;
+    canSend?: () => boolean;
+    observeResumeGuard?: (ordinal: number) => void;
     deliverResume?: (expiresAtNs: bigint, deliver: () => void) => void;
   } = {}
 ) {
@@ -1095,7 +1097,7 @@ async function resumeGuardFixture(
     timeoutMs: 1000,
     limits: DEFAULT_HOST_LIMITS,
     // Optionally hold the launch-commit request in the admission queue after the last chunk.
-    canSend: () => !commitHeld,
+    canSend: () => !commitHeld && (preparation.canSend?.() ?? true),
     send(frame) {
       const request = hostCustodyRequestSchema.parse(frame),
         call = request.params.call;
@@ -1172,6 +1174,7 @@ async function resumeGuardFixture(
       if (!failAt) return true;
       guard++;
       order.push('current-' + guard);
+      preparation.observeResumeGuard?.(guard);
       if (guard === failAt) {
         if (throwing) throw failure;
         return false;
@@ -1223,6 +1226,7 @@ async function resumeGuardFixture(
     wire,
     capability,
     counts: () => ({ guard, ownerInstalls, nativeResumes }),
+    resumeAdmission: () => transport.resumeAdmission(),
     resume(index: number, throwCurrent = false, refuse = false) {
       failAt = index;
       throwing = throwCurrent;
@@ -1413,6 +1417,55 @@ test('a native resume completed before the deadline remains unknown when Host re
     assert.deepEqual(f.counts(), { guard: 3, ownerInstalls: 1, nativeResumes: 1 });
     assert.deepEqual(f.wire, [f.capability]);
   } finally {
+    await f.close();
+  }
+});
+
+test('Windows resume cutoff retains the original queue and builder budgets without sending resume', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let clock = 1000;
+  t.mock.method(performance, 'now', () => clock);
+  t.mock.method(process.hrtime, 'bigint', () => BigInt(clock) * 1_000_000n);
+  const stderr = t.mock.method(process.stderr, 'write');
+  const held = Promise.withResolvers<void>();
+  let blocked = false;
+  const f = await resumeGuardFixture({
+    canSend() {
+      if (blocked) held.resolve();
+      return !blocked;
+    },
+    observeResumeGuard(ordinal) {
+      if (ordinal === 3) clock += 11;
+    },
+  });
+  try {
+    clock += 19_980;
+    blocked = true;
+    const refused = assert.rejects(f.resume(5), /Original Main custody unavailable/);
+    await held.promise;
+    assert.deepEqual(f.counts(), { guard: 2, ownerInstalls: 1, nativeResumes: 0 });
+    clock += 12;
+    blocked = false;
+    f.resumeAdmission();
+    await refused;
+    assert.deepEqual(f.counts(), { guard: 3, ownerInstalls: 1, nativeResumes: 0 });
+    assert.deepEqual(f.wire, []);
+    const prefix = 'legacy-agent-host: windows-launch-refusal ';
+    const rows = stderr.mock.calls.map((call) => String(call.arguments[0]))
+      .filter((line) => line.startsWith(prefix))
+      .map((line) => JSON.parse(line.slice(prefix.length)));
+    assert.deepEqual(rows, [{
+      phase: 'resume',
+      dispatched: true,
+      staged: true,
+      rootCaptured: true,
+      reason: 'launch-deadline',
+      deadlineExpired: true,
+      checkSite: 'request-builder',
+      resumeBudgetMs: [20, 8, -3],
+    }]);
+  } finally {
+    blocked = false;
     await f.close();
   }
 });

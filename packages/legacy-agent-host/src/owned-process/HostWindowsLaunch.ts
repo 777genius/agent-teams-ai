@@ -535,7 +535,11 @@ class RemotePending implements PreparedOwnedProcess {
     staged: this.staged,
     rootCaptured: this.rootIdentity !== undefined,
   }));
-  private assertInput(preparing = false, checkSite: LaunchCheckSite = null): void {
+  private assertInput(
+    preparing = false,
+    checkSite: LaunchCheckSite = null,
+    resumeChecks?: readonly [afterOwnerAt: number, builderEntryAt: number]
+  ): void {
     if (this.sealed) {
       if (preparing) this.refuse('sealed', null, checkSite);
       unavailable();
@@ -552,8 +556,14 @@ class RemotePending implements PreparedOwnedProcess {
       if (preparing) this.refuse('current-false', null, checkSite);
       unavailable();
     }
-    if (preparing && performance.now() >= this.deadline) {
-      this.refuse('launch-deadline', true, checkSite);
+    const checkedAt = preparing ? performance.now() : undefined;
+    if (checkedAt !== undefined && checkedAt >= this.deadline) {
+      const resumeBudgetMs = resumeChecks
+        ? [...resumeChecks, checkedAt].map((time) =>
+            Math.max(-86_400_000, Math.ceil(this.deadline - time))
+          )
+        : undefined;
+      this.refuse('launch-deadline', true, checkSite, resumeBudgetMs);
       unavailable();
     }
   }
@@ -594,10 +604,11 @@ class RemotePending implements PreparedOwnedProcess {
       throw error;
     }
     this.assertInput(true, 'after-owner');
+    const afterOwnerAt = performance.now();
     const result = await this.source.request(
       'resume',
       () => {
-        this.assertInput(true, 'request-builder');
+        this.assertInput(true, 'request-builder', [afterOwnerAt, performance.now()]);
         return { operation: 'resume', capability: this.key };
       },
       this.deadline,

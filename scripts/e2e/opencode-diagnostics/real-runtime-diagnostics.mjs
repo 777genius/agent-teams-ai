@@ -864,12 +864,22 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
             row.message.startsWith('Windows launch refusal ')
           ) {
             const v = JSON.parse(row.message.slice('Windows launch refusal '.length));
+            const budget = v?.resumeBudgetMs;
+            const keys = budget === undefined
+              ? 'checkSite,deadlineExpired,dispatched,phase,reason,rootCaptured,staged'
+              : 'checkSite,deadlineExpired,dispatched,phase,reason,resumeBudgetMs,rootCaptured,staged';
             if (
               v &&
               typeof v === 'object' &&
               !Array.isArray(v) &&
-              Object.keys(v).sort().join(',') ===
-                'checkSite,deadlineExpired,dispatched,phase,reason,rootCaptured,staged' &&
+              Object.keys(v).sort().join(',') === keys &&
+              (budget === undefined || (
+                v.phase === 'resume' && v.reason === 'launch-deadline' &&
+                v.deadlineExpired === true && v.checkSite === 'request-builder' &&
+                Array.isArray(budget) && budget.length === 3 &&
+                budget.every((ms) => Number.isSafeInteger(ms) && ms >= -86_400_000 && ms <= 20_000) &&
+                budget[0] >= budget[1] && budget[1] >= budget[2] && budget[2] <= 0
+              )) &&
               [
                 'capture',
                 'staging',

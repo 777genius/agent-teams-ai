@@ -25,7 +25,8 @@ export function createWindowsLaunchRefusalDiagnostic(
   return (
     reason: LaunchRefusal,
     deadlineExpired: true | null = null,
-    checkSite: LaunchCheckSite = null
+    checkSite: LaunchCheckSite = null,
+    resumeBudgetMs?: readonly number[]
   ): void => {
     if (observed) return;
     observed = true;
@@ -44,7 +45,8 @@ export function createWindowsLaunchRefusalDiagnostic(
         process.stderr.on('error', () => {});
       }
       process.stderr.write(
-        'legacy-agent-host: windows-launch-refusal ' + JSON.stringify(record) + '\n',
+        'legacy-agent-host: windows-launch-refusal ' +
+          JSON.stringify(resumeBudgetMs ? { ...record, resumeBudgetMs } : record) + '\n',
         () => {}
       );
     } catch {
