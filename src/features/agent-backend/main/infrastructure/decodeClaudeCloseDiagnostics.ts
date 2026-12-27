@@ -141,21 +141,15 @@ const probePhases = new Set([
   'identity-custody-start',
   'identity-custody-returned',
   'identity-request-admitted',
-  'catalog-1-request-start',
-  'catalog-1-custody-start',
-  'catalog-1-custody-returned',
-  'catalog-1-request-admitted',
-  'catalog-1-lease-released',
-  'catalog-2-request-start',
-  'catalog-2-custody-start',
-  'catalog-2-custody-returned',
-  'catalog-2-request-admitted',
-  'catalog-2-lease-released',
-  'catalog-3-request-start',
-  'catalog-3-custody-start',
-  'catalog-3-custody-returned',
-  'catalog-3-request-admitted',
-  'catalog-3-lease-released',
+  ...[1, 2, 3].flatMap((n) =>
+    [
+      'request-start',
+      'custody-start',
+      'custody-returned',
+      'request-admitted',
+      'lease-released',
+    ].map((stage) => `catalog-${n}-${stage}`)
+  ),
   'credential-catalog-start',
   'credential-catalog-returned',
   'credential-directory-start',
@@ -190,6 +184,7 @@ const probePhases = new Set([
   'driver-open-returned',
   'first-submit-current-returned',
   'first-submit-returned',
+  ...['observe-first-event', 'observe-text', 'observe-result'],
 ]);
 const submitFailureCodes = new Set([
   'invalid-config',

@@ -245,7 +245,8 @@ const originalProbePhases = ['run', 'graph-start', 'graph-done', 'native-launch'
   'catalog-read-returned', 'catalog-current-returned', 'catalog-repeat',
   'attestation-observe-returned', 'session-current-returned', 'session-create-returned',
   'native-ready', 'credential', 'attestation', 'attestation-returned', 'session-create', 'driver-open', 'first-submit',
-  'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned'] as const;
+  'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned',
+  'observe-first-event', 'observe-text', 'observe-result'] as const;
 const originalProbePrefix = 'legacy-agent-host: opencode-probe ';
 function projectOriginalProbePhase(value: Record<string, unknown>) {
   const phase = choice(value.phase, originalProbePhases);

@@ -504,17 +504,22 @@ export function createOpenCodeV2ModelProbe(
     const handed = await driver.submit({ inputId, operationRef, content: prompt });
     observePhase?.('first-submit-returned', handed);
     if (!handed.ok) return false;
-    let hasText = false;
+    let hasText = false, observedEvent = false;
     for await (const event of driver.observe()) {
       assertCurrent(combined);
+      // Passive timing only: shows which post-submit V2 event a slow or expired probe was still waiting for.
+      if (!observedEvent) { observedEvent = true; observePhase?.('observe-first-event'); }
       if (
         event.sessionRef !== driver.sessionRef ||
         event.inputId !== inputId ||
         event.operationRef !== operationRef
       )
         return false;
-      if (event.kind === 'text') hasText ||= event.text.trim().length > 0;
-      else if (event.kind === 'result') {
+      if (event.kind === 'text') {
+        if (!hasText && event.text.trim().length > 0) observePhase?.('observe-text');
+        hasText ||= event.text.trim().length > 0;
+      } else if (event.kind === 'result') {
+        observePhase?.('observe-result');
         // V2 emits failed only for the original qualified execution.failed + idle
         // cut. Transport/cancellation/output failures are not a rejection proof.
         const consumed = event.outcome;

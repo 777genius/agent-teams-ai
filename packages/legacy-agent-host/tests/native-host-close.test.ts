@@ -1158,7 +1158,7 @@ test('original model probe phases reuse the existing passive consumer without re
   const known = { phase: 'startup-timer-aborted', sequence: 3, elapsedMs: 4 };
   for (const fields of [
     { ...known, commandHash: 'b'.repeat(64) }, { ...known, phase: secret },
-    { ...known, sequence: 0 }, { ...known, sequence: 73 }, { ...known, sequence: 1.5 },
+    { ...known, sequence: 0 }, { ...known, sequence: 76 }, { ...known, sequence: 1.5 },
     { ...known, elapsedMs: -1 }, { ...known, elapsedMs: 3_600_001 },
     { ...known, sequence: 1 }, { ...known, elapsedMs: 1 },
     { ...known, phase: 'identity-currentness-summary' },
