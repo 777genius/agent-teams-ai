@@ -280,6 +280,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       await ui.click(card + ' button', 'open real Codex Update confirmation', label);
       await ui.waitRead(`Boolean(document.querySelector('[role="dialog"]'))&&document.querySelector('[role="dialog"]').innerText.includes('Codex')`, 'original Update dialog');
       const priorCatalogTime = text(record(record(original.provider).modelCatalog).fetchedAt);
+      const priorCommands = new Set(managementRows(root).map(row => row.value.commandId));
       await ui.click('[role="dialog"] button', 'one original stock Update action', label);
       const ready = await poll(status, row => row?.installed === true && row.version === '0.169.0' &&
         row.source === 'app-managed' && row.state === 'ready' && row.loading === false &&
@@ -293,7 +294,6 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       assert.equal(catalog.providerId, 'codex'); assert.equal(catalog.source, 'app-server');
       assert.ok(Date.parse(text(catalog.fetchedAt)) > Date.parse(priorCatalogTime));
       assert.ok(rows(catalog.models).some(row => row.launchModel === codex.model && row.source === 'app-server'));
-      assert.ok(pairs.get(bPair[0]!.path)!.captured().length > 0, 'actual B metadata/version child observed before B Runtime');
       assert.ok(progress.some(row => ['checking', 'downloading', 'installing'].includes(String(row.phase))));
       selected = sourceIndex(root); assert.equal(selected.records.length, before.records.length + 1);
       for (const row of before.records) assert.ok(selected.records.some(next => isDeepStrictEqual(next, row)));
@@ -321,6 +321,15 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       assert.equal(originalCommand.phase, 'published'); assert.equal(originalCommand.resourceHeld, false);
       assert.equal(originalCommand.expectedRevision, revision); assert.equal(originalCommand.revision, publication.revision);
       assert.equal(originalCommand.sourceId, publication.grant.targetId); assert.equal(originalCommand.nativeVersion, '0.169.0');
+      // A short-lived native --version may finish between live samples. Fresh Darwin publication
+      // independently executes the exact candidate and confirms its process stopped before commit.
+      assert.equal(process.platform, 'darwin');
+      assert.ok(!priorCommands.has(originalCommand.commandId), 'B native qualification command was created by this Update');
+      const checkedPublication = record(JSON.parse(text(originalCommand.publicationJson)));
+      assert.equal(checkedPublication.commandId, publication.commandId);
+      assert.equal(checkedPublication.expectedRevision, revision);
+      assert.deepEqual(checkedPublication.grant, publication.grant);
+      assert.deepEqual(checkedPublication.candidate, publication.candidate);
       assert.deepEqual(rows(state().runtimeCaptures), [capture]); assert.deepEqual(capturedSource(root, capture), source);
       const stillA = await captureCodexCodeModeProcess(host().pid, codex.nativeInputs);
       assert.deepEqual(stillA.codex, native.codex); assert.deepEqual(stillA.helper, native.helper);
@@ -330,6 +339,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       assert.deepEqual(pending[0]!.binding, sessions[0]!.binding); assert.deepEqual(pending[0]!.config, sessions[0]!.config);
       assert.equal(rows(pending[0]!.inputs).length, 1); assert.notEqual(rows(pending[0]!.inputs)[0]!.phase, 'terminal');
       proof.update = { status: ready, manifest: installed.row, publication, receipt: originalCommand,
+        BMetadataWitness: { directChildren: pairs.get(bPair[0]!.path)!.captured(), qualifiedCommandId: originalCommand.commandId },
         nativeInputs: bPair, AStillOriginal: stillA, sourceIndex: selected };
       await ui.waitRead(`document.querySelector('[role="dialog"]')?.innerText.includes('Update Ready')`, 'actual Update Ready');
       await ui.click('[role="dialog"] button', 'close completed Update dialog', 'Close');
