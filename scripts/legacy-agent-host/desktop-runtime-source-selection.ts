@@ -1,4 +1,4 @@
-import { projectRepairPassiveObservation } from './desktop-repair-passive-observation.ts';
+import { createSourceMaintenance } from './desktop-source-maintenance.ts';
 /** Original visible source Install/Update/Repair, four native inputs and same-profile cold history. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -242,9 +242,12 @@ export async function runDesktopRuntimeSourceSelection(input: {
         'Page.frameNavigated', 'Page.frameDetached', 'Page.loadEventFired', 'Inspector.detached', 'Inspector.targetCrashed'];
       const closedStatus = (value: unknown, purpose: string, attempt: number, expected?: string): Row => {
         const version = own(value, 'version'), revision = own(value, 'sourceRevision'), scope = own(value, 'scopeRevision');
+        const latest = own(value, 'latestVersion');
         const revisionPresent = revision === null ? false : typeof revision === 'string' && revision.length > 0 ? true : null;
         return { purpose, attempt, present: value === null ? false : value && typeof value === 'object' && !Array.isArray(value) ? true : null,
           installed: bool(own(value, 'installed')), loading: bool(own(value, 'loading')),
+          updateAvailable: bool(own(value, 'updateAvailable')),
+          latestVersionMatches: typeof latest !== 'string' ? null : latest === versionC,
           state: choice(own(value, 'state'), ['idle', 'checking', 'downloading', 'installing', 'ready', 'failed']),
           source: choice(own(value, 'source'), ['missing', 'path', 'override', 'app-managed', 'captured-host']),
           version: typeof version !== 'string' || !version ? null : version === versionA ? 'a' : version === versionB ? 'b' : version === versionC ? 'c' : version === '2.1.4' ? 'engine' : 'other',
@@ -252,7 +255,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
           scopeRevision: typeof scope === 'number' && Number.isSafeInteger(scope) && scope >= 0 ? scope : null };
       };
       const status = async (purpose: 'published-source' | 'missing-before-install' | 'path-before-support' |
-        'path-before-refresh' | 'repair-before-confirm' | 'repair-completion', expectedRevision?: string) => {
+        'path-before-refresh' | 'published-update' | 'repair-before-confirm' | 'repair-completion', expectedRevision?: string) => {
         if (statusAttempts < 1024) statusAttempts++; else statusAttemptOverflow = true;
         const attempt = statusAttempts, captured = app!, events = captured.cdp.events, offset = events.length;
         const prefix = events[offset - 1], started = performance.now();
@@ -261,7 +264,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
           const value = await captured.cdp.evaluate<Row | null>(`(()=>{
         const s=window.__agentTeamsDevStore?.getState().openCodeRuntimeStatus;
         return s?{installed:s.installed,source:s.source,state:s.state,version:s.version??null,
-          sourceRevision:s.sourceRevision??null,updateAvailable:s.updateAvailable??false,
+          sourceRevision:s.sourceRevision??null,updateAvailable:s.updateAvailable??false,latestVersion:s.latestVersion??null,
           engineVersion:s.engineVersion??null,v2Support:s.v2Support??null,maintenance:s.cliMaintenance??null,
           loading:window.__agentTeamsDevStore.getState().openCodeRuntimeStatusLoading,
           scopeRevision:window.__agentTeamsDevStore.getState().cliProviderStatusScopeRevision}:null})()`);
@@ -302,20 +305,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         }
       };
       const card = '[data-testid="provider-settings-page"] div.grid:has(> div > div > button[data-testid="runtime-manage-opencode"])';
-      const maintenance = async (label: string, repairRevision?: string, updateRevision?: string) => {
-        let repairObservation: Record<string, unknown> | null = null; const observedRevision = repairRevision ?? updateRevision;
-        try {
-          await ui.scrollTo(card + ' button', 'original OpenCode maintenance control', label, 12,
-            observedRevision ? { repairRevision: observedRevision, observe: facts => { repairObservation = projectRepairPassiveObservation(facts); } } : {});
-        } catch (error) {
-          if (observedRevision && error instanceof Error &&
-              error.message === 'UI read timed out: original OpenCode maintenance control; no mutation retry') {
-            phase[repairRevision ? 'repairPassiveObservation' : 'updatePassiveObservation'] = repairObservation;
-          }
-          throw error;
-        }
-        await ui.click(card + ' button', 'one original OpenCode maintenance action', label);
-      };
+      const maintenance = createSourceMaintenance(ui, card, phase);
       const census = async () => {
         assert.ok(v2 && bun && retainedIndex);
         current();
@@ -682,6 +672,14 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const aInputs = rows(teamA.runtime.inputs);
         await openSettings();
         await assertOpenCodeNpmLatestCurrent(v2 ? '@opencode/cli' : 'opencode-ai', versionC);
+        if (v2) {
+          // Wait for the original verified native update offer before looking for the control.
+          await poll(() => status('published-update', selectedA.selected.revision),
+            value => value?.loading === false && value.state === 'ready' && value.version === versionA &&
+              value.sourceRevision === selectedA.selected.revision &&
+              value.updateAvailable === true && value.latestVersion === versionC,
+            'original native V2 status offers the verified update');
+        }
         await maintenance(`Update v${versionA} → v${versionC}`, undefined, selectedA.selected.revision);
         const selectedB = await selection(versionC, v2 ? 3 : 2); phase.publicationB = selectedB;
         assert.deepEqual(selectedB.index.records.slice(0, selectedA.index.records.length), selectedA.index.records);

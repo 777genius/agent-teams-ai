@@ -103,3 +103,23 @@ test('renderer snapshot never invokes diagnostic field getters or returns their 
   assert.equal(projected?.support, null); assert.equal(projected?.revisionPresent, false);
   assert.doesNotMatch(JSON.stringify(value), /PRIVATE-GETTER-VALUE/);
 });
+
+test('original Update timeout retains bounded facts without dispatching a click', async () => {
+  const { createSourceMaintenance } = await import('./desktop-source-maintenance.ts');
+  const refusal = new Error('UI read timed out: original OpenCode maintenance control; no mutation retry');
+  const phase: Record<string, unknown> = {}; let clicks = 0;
+  const ui = {
+    async scrollTo(_selector: string, _label: string, _text: unknown, _limit: number,
+      options: { repairRevision: string; observe(value: unknown): void }) {
+      assert.equal(options.repairRevision, revision);
+      options.observe({ matches: 0, repair: { present: true, updateAvailable: false, latestVersion: '3.0.0' } });
+      throw refusal;
+    },
+    async click() { clicks++; },
+  } as unknown as ReturnType<typeof createDesktopUiControls>;
+  await assert.rejects(createSourceMaintenance(ui, 'card', phase)('Update v2 → v3', undefined, revision),
+    error => error === refusal);
+  assert.equal(clicks, 0);
+  assert.equal((phase.updatePassiveObservation as Record<string, unknown>).updateAvailable, false);
+  assert.equal((phase.updatePassiveObservation as Record<string, unknown>).matches, 0);
+});
