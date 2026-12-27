@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { readTeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/readProfile.js';
 import { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
+import { readV2ReviewBootstrapClaim, readV2ReviewBootstrapReceipt } from './desktop-opencode-v2-review-bootstrap.ts';
 import { prepareDesktopOpenCodeV2Recipe } from './desktop-opencode-v2-fixture.ts';
 import { parseOpenCodeQualifiedModelRef } from '../../src/shared/utils/opencodeModelRef.ts';
 
@@ -211,3 +212,41 @@ for (const modelPath of [undefined, '/host'] as const) test(
     );
   }
 );
+
+const binding = {
+  backendId: 'TEST-desktop-owner', teamId: 'TEST-desktop-team', runId: 'TEST-launch',
+  memberId: 'alice-id', generation: 'TEST-capture',
+};
+const runtimeReceipt = {
+  schemaVersion: 1, binding, inputId: 'TEST-bootstrap-input', operationRef: 'TEST-operation',
+  fingerprint: 'a'.repeat(64), phase: 'admitted',
+};
+const original = {
+  binding: { ...binding, teamName: 'test-desktop-backend' },
+  principalId: 'TEST-human', inputId: runtimeReceipt.inputId, deliveryId: runtimeReceipt.inputId,
+};
+const outbox = { ...original, phase: 'admitted', runtimeReceipt };
+const claim = {
+  intent: { binding, inputId: runtimeReceipt.inputId },
+  operationRef: runtimeReceipt.operationRef, fingerprint: runtimeReceipt.fingerprint, phase: 'claimed',
+};
+const runtime = { binding, phase: 'allocated', custody: 'owned', nativeReady: true, sealed: false, inputs: [claim] };
+
+test('V2 Review waits for the admitted receipt and claims the normalized original Runtime binding', () => {
+  assert.equal(readV2ReviewBootstrapReceipt({ ...original, phase: 'pending' }), undefined);
+  const receipt = readV2ReviewBootstrapReceipt(outbox);
+  assert.deepEqual(receipt, runtimeReceipt);
+  assert.deepEqual(readV2ReviewBootstrapClaim(runtime, receipt!), claim);
+  assert.equal(readV2ReviewBootstrapClaim({ ...runtime, nativeReady: false }, receipt!), undefined);
+  assert.equal(readV2ReviewBootstrapClaim({ ...runtime, inputs: [{ ...claim, phase: 'admitted' }] }, receipt!), undefined);
+});
+
+test('V2 Review refuses a malformed or reused receipt for the original bootstrap', () => {
+  assert.throws(() => readV2ReviewBootstrapReceipt({ ...outbox, runtimeReceipt: null }));
+  assert.throws(() => readV2ReviewBootstrapReceipt({ ...outbox, runtimeReceipt: { ...runtimeReceipt, binding: original.binding } }));
+  assert.throws(() => readV2ReviewBootstrapReceipt({ ...outbox, runtimeReceipt: { ...runtimeReceipt, inputId: 'TEST-foreign-input' } }));
+  const reused = readV2ReviewBootstrapReceipt({
+    ...outbox, runtimeReceipt: { ...runtimeReceipt, operationRef: 'TEST-other-operation' },
+  });
+  assert.throws(() => readV2ReviewBootstrapClaim(runtime, reused!));
+});
