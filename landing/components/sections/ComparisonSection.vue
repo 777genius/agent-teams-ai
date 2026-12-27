@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { comparisonPages } from "~/data/guidePages";
+import { isGuideLocale, localizedComparisonPages } from "~/data/guidePages";
+import { defaultLocale, getLocalizedPagePath } from "~/data/i18n";
 import { comparisonRuNotes as ruNotes } from "~/data/comparisonNotes";
 import { createComparisonRows, type CellValue, type ComparisonRow } from "~/data/comparisonRows";
 import robotAvatarCyan from "~/assets/images/hero/robots/robot-avatar-cyan-v1.webp";
@@ -129,9 +130,10 @@ const competitors = [
   { key: 'openrig', name: 'OpenRig' },
 ]
 
-const comparisonPaths = new Map<string, string>(
-  comparisonPages.flatMap((page) => 'tableKey' in page ? [[page.tableKey, page.path] as const] : []),
-)
+const comparisonLocale = computed(() => isGuideLocale(locale.value) ? locale.value : defaultLocale)
+const comparisonPaths = computed(() => new Map<string, string>(
+  localizedComparisonPages.map(({ tableKey, path }) => [tableKey, getLocalizedPagePath(path, comparisonLocale.value)]),
+))
 
 const sourceLinks = [
   { label: 'OpenRig v0.8.4 Studio documentation', href: 'https://github.com/mvschwarz/openrig/blob/v0.8.4/README.md' },
@@ -368,7 +370,7 @@ function getPowerLabel(power: number): string {
                 class="comparison-table__th"
                 :class="{ 'comparison-table__th--highlight': comp.highlight }"
               >
-                <NuxtLink v-if="comparisonPaths.has(comp.key)" class="comparison-table__product-link" :to="comparisonPaths.get(comp.key)" hreflang="en">
+                <NuxtLink v-if="comparisonPaths.has(comp.key)" class="comparison-table__product-link" :to="comparisonPaths.get(comp.key)" :hreflang="comparisonLocale">
                   {{ comp.name }}
                 </NuxtLink>
                 <template v-else>{{ comp.name }}</template>

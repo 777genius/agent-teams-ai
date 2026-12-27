@@ -1,4 +1,4 @@
-import { comparisonPages, isGuideLocale, guidePages, type GuideLocale, type GuidePagePath } from './guidePages';
+import { comparisonPages, localizedComparisonPages, isGuideLocale, guidePages, type GuideLocale, type GuidePagePath, type LocalizedComparisonPagePath } from './guidePages';
 import { getLocalizedPagePath } from './i18n';
 
 type GuideUi = {
@@ -136,6 +136,72 @@ const translatedLinks: Record<Exclude<GuideLocale, 'en'>, Record<GuidePagePath, 
   },
 };
 
+const comparisonCopy: Record<Exclude<GuideLocale, 'en'>, {
+  label: (product: string) => string;
+  summaries: Record<LocalizedComparisonPagePath, string>;
+}> = {
+  ru: {
+    label: product => `Agent Teams и ${product}`,
+    summaries: {
+      '/agent-teams-vs-grok-build': 'Общие проекты, координация агентов и автономные команды.',
+      '/agent-teams-vs-gas-town': 'Очереди задач, передача работы и проверка кода.',
+      '/agent-teams-vs-paperclip': 'Автономные команды разработки и управление агентами на уровне организации.',
+      '/agent-teams-vs-openrig': 'Постоянные терминальные сессии и общие доски задач.',
+      '/agent-teams-vs-claude-code-agent-teams': 'Как устроены команды и проверка работы в Agent Teams и Claude Code.',
+    },
+  },
+  es: {
+    label: product => `Agent Teams frente a ${product}`,
+    summaries: {
+      '/agent-teams-vs-grok-build': 'Proyectos compartidos, coordinación y equipos autónomos.',
+      '/agent-teams-vs-gas-town': 'Colas de trabajo, traspasos y revisión de código.',
+      '/agent-teams-vs-paperclip': 'Equipos de desarrollo autónomos y gestión de agentes en toda la empresa.',
+      '/agent-teams-vs-openrig': 'Sesiones de terminal persistentes y tableros compartidos.',
+      '/agent-teams-vs-claude-code-agent-teams': 'Compara los flujos de trabajo de los equipos de Agent Teams y Claude Code.',
+    },
+  },
+  de: {
+    label: product => `Agent Teams und ${product} im Vergleich`,
+    summaries: {
+      '/agent-teams-vs-grok-build': 'Gemeinsame Projekte, Agentenkoordination und autonome Teams.',
+      '/agent-teams-vs-gas-town': 'Aufgabenwarteschlangen, Übergaben und Code-Reviews.',
+      '/agent-teams-vs-paperclip': 'Autonome Entwicklungsteams und unternehmensweite Agentensteuerung.',
+      '/agent-teams-vs-openrig': 'Dauerhafte Terminalsitzungen und gemeinsame Aufgabenübersichten.',
+      '/agent-teams-vs-claude-code-agent-teams': 'Teamarbeit und Code-Reviews in Agent Teams und Claude Code.',
+    },
+  },
+  fr: {
+    label: product => `Agent Teams et ${product}`,
+    summaries: {
+      '/agent-teams-vs-grok-build': 'Projets partagés, coordination et équipes autonomes.',
+      '/agent-teams-vs-gas-town': 'Files de tâches, passation du travail et revue de code.',
+      '/agent-teams-vs-paperclip': 'Équipes de développement autonomes et gestion des agents à l’échelle de l’entreprise.',
+      '/agent-teams-vs-openrig': 'Sessions de terminal persistantes et tableaux de tâches partagés.',
+      '/agent-teams-vs-claude-code-agent-teams': 'Comparez les méthodes de travail des équipes dans Agent Teams et Claude Code.',
+    },
+  },
+  ja: {
+    label: product => `Agent Teams と ${product} の比較`,
+    summaries: {
+      '/agent-teams-vs-grok-build': '共有プロジェクト、エージェントの調整、自律型チームを比較します。',
+      '/agent-teams-vs-gas-town': 'タスクキュー、担当の引き継ぎ、コードレビューを比較します。',
+      '/agent-teams-vs-paperclip': '自律型開発チームと組織全体のエージェント管理を比較します。',
+      '/agent-teams-vs-openrig': '永続的なターミナルセッションと共有タスクボードを比較します。',
+      '/agent-teams-vs-claude-code-agent-teams': 'Agent Teams と Claude Code のチーム作業の流れを比較します。',
+    },
+  },
+  zh: {
+    label: product => `Agent Teams 与 ${product} 对比`,
+    summaries: {
+      '/agent-teams-vs-grok-build': '对比共享项目、智能体协调和自主团队。',
+      '/agent-teams-vs-gas-town': '对比任务队列、工作交接与代码审查。',
+      '/agent-teams-vs-paperclip': '对比自主开发团队和企业级智能体治理。',
+      '/agent-teams-vs-openrig': '对比持久化终端会话和共享任务看板。',
+      '/agent-teams-vs-claude-code-agent-teams': '对比 Agent Teams 与 Claude Code 的团队协作流程。',
+    },
+  },
+};
+
 export function getGuideUi(language: string) {
   const locale = isGuideLocale(language) ? language : 'en';
   const pages = guidePages.map((page) => {
@@ -143,5 +209,13 @@ export function getGuideUi(language: string) {
     const [label, summary] = translatedLinks[locale][page.path];
     return { path: getLocalizedPagePath(page.path, locale), label, summary };
   });
-  return { locale, pages: locale === 'en' ? [...pages, ...comparisonPages] : pages, ...copy[locale] };
+  const comparisons = locale === 'en' ? comparisonPages : localizedComparisonPages.map(page => {
+    const translation = comparisonCopy[locale];
+    return {
+      path: getLocalizedPagePath(page.path, locale),
+      label: translation.label(page.product),
+      summary: translation.summaries[page.path],
+    };
+  });
+  return { locale, pages: [...pages, ...comparisons], ...copy[locale] };
 }
