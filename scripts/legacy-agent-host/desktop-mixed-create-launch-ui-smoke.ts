@@ -16,6 +16,7 @@ import {
   mixedConfiguredMembers,
   assertMixedSavedSettings,
   assertMixedLaunchHydration,
+  observeMixedProjectLaunchPermissions,
   readMixedLaunchDialogDiagnostics,
   startMixedProgressObservation,
   finishMixedProgressObservation,
@@ -347,6 +348,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     'original mixed Launch form'
   );
   proof.firstLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
+  proof.firstLaunchPermissions = await observeMixedProjectLaunchPermissions(ui, false);
   await ui.scrollTo('[role="dialog"] > button', 'original hydrated Launch Close control', 'Close');
   await ui.click(
     '[role="dialog"] > button',
@@ -366,6 +368,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   assert.equal(((await ownerState()).runtimeCaptures as unknown[] | undefined)?.length ?? 0, 0);
   await projectUi.click('button', 'reopen original mixed Launch before Submit', 'Launch');
   proof.reopenedLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
+  proof.reopenedLaunchPermissions = await observeMixedProjectLaunchPermissions(ui, true);
   // Preserve a bounded, credential-free timing trace for each original provider
   // preflight. All three native model checks and the original 90s deadline remain mandatory.
   const preflightStartedAt = performance.now();

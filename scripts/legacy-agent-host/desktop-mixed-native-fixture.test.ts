@@ -14,7 +14,7 @@ import {
   type ObservedMixedTaskNotice,
 } from '../../packages/legacy-agent-host/tests/fixtures/native-mixed-task-notifications.ts';
 import { initialMixedBusinessTurns, mixedInputAccounting } from './desktop-mixed-input-proof.ts';
-import { assertMixedSavedSettings, mixedConfiguredMembers, mixedDescription } from './desktop-mixed-dialog-settings.ts';
+import { assertMixedSavedSettings, mixedConfiguredMembers, mixedDescription, observeMixedProjectLaunchPermissions } from './desktop-mixed-dialog-settings.ts';
 import { runDesktopMixedGroupUiSmoke } from './desktop-mixed-group-ui-smoke.ts';
 import type { DesktopMixedModels } from './desktop-mixed-native-fixture.ts';
 import type { TestContext } from 'node:test';
@@ -1415,4 +1415,39 @@ test('mixed saved settings compare disabled overrides and refuse enabled or inva
   for (const invalid of [true, null, 0, 'false'])
     assert.throws(() => assertMixedSavedSettings(withOverride(invalid), workspace, model),
       /original experimental override remains disabled/);
+});
+
+
+test('mixed project launch checks manual permission default before one explicit enable', async () => {
+  const selector = '[role="dialog"] #dialog-skip-permissions';
+  let state = 'unchecked', clicks = 0;
+  const controls = {
+    async waitRead(expression: string) {
+      const document = {
+        querySelector: (query: string) => {
+          assert.equal(query, selector);
+          return { getAttribute: (name: string) => {
+            assert.equal(name, 'data-state');
+            return state;
+          } };
+        },
+      };
+      assert.equal(new Function('document', 'return ' + expression)(document), true);
+    },
+    async scrollTo(query: string) { assert.equal(query, selector); },
+    async click(query: string) {
+      assert.equal(query, selector);
+      assert.equal(state, 'unchecked');
+      clicks++;
+      state = 'checked';
+    },
+  } as unknown as Parameters<typeof observeMixedProjectLaunchPermissions>[0];
+  assert.deepEqual(await observeMixedProjectLaunchPermissions(controls, false),
+    { initiallyChecked: false, checkedBeforeSubmit: false });
+  assert.equal(clicks, 0);
+  assert.deepEqual(await observeMixedProjectLaunchPermissions(controls, true),
+    { initiallyChecked: false, checkedBeforeSubmit: true });
+  assert.equal(clicks, 1);
+  await assert.rejects(observeMixedProjectLaunchPermissions(controls, true));
+  assert.equal(clicks, 1);
 });

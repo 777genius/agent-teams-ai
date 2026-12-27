@@ -220,13 +220,26 @@ export async function assertMixedLaunchHydration(
     `(() => {const dialog=document.querySelector('[role="dialog"]');return Boolean(dialog)&&dialog.textContent.includes('The team roster is shared across projects')&&dialog.querySelectorAll('[data-role="member-row"]').length===0;})()`,
     'original Launch shows the shared roster read-only'
   );
-  // Lead model/effort/limits and auto-approve live in the roster editor or in previous launch params; a first per-project Launch has neither.
+  // Lead model, effort and limits come from the saved roster on a first per-project Launch.
   await expand(cdp, ui, 'Optional launch settings');
   await ui.waitRead(
     `document.querySelector('[role="dialog"] #dialog-prompt')?.value==='NATIVE_TEAM_ONE'`,
     'saved initial prompt hydrated'
   );
   return { prompt: 'NATIVE_TEAM_ONE', rosterReadOnly: true };
+}
+
+/** A first project execution needs a fresh permission choice in the original Launch dialog. */
+export async function observeMixedProjectLaunchPermissions(ui: Controls, enable: boolean) {
+  const selector = '[role="dialog"] #dialog-skip-permissions';
+  const state = `document.querySelector(${desktopJsLiteral(selector)})?.getAttribute('data-state')`;
+  await ui.waitRead(`${state}==='unchecked'`, 'first project Launch starts with manual permissions');
+  if (enable) {
+    await ui.scrollTo(selector, 'original mixed Launch permission control');
+    await ui.click(selector, 'explicitly enable automatic permissions for the TEST project');
+    await ui.waitRead(`${state}==='checked'`, 'explicit TEST project permission choice retained');
+  }
+  return { initiallyChecked: false, checkedBeforeSubmit: enable };
 }
 
 /** Passive DOM evidence only; no app action or provider invocation. */
