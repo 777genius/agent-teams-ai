@@ -523,10 +523,11 @@ stream_max_retries = 0
       developerInstructions: codexContext,
     },
   };
-  const opencode = options.openCodeV2 ? await (async () => {
+  const v2Selection = options.openCodeV2;
+  const opencode = v2Selection ? await (async () => {
     const recipe = await prepareDesktopOpenCodeV2Recipe({
       repo: join(import.meta.dirname, '../..'), root: base.root, node: base.node,
-      selection: { ...options.openCodeV2, endpoint: options.openCodeEndpoint,
+      selection: { ...v2Selection, endpoint: options.openCodeEndpoint,
         managementEndpoint: options.openCodeManagementEndpoint,
         modelUrl: options.models.opencode.url, settingsProjectModel: true },
       identity: common('opencode'),
