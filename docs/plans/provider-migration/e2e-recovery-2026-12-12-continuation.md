@@ -1924,3 +1924,21 @@ The existing Stage 1 canary now runs the three shared fixture suites once.
 The matrix still runs all native scenarios and the conditional Codex suite.
 The Hetzner `dev:mcp` renderer fixture preserved the new scoped model-only
 catalog, with authentication and team launch both false.
+
+The mixed V2 run on `fa86ab9c247` completed preflight release, retained both
+metadata owners and captured all three project members. The fixture then
+expected automatic permissions despite the intentional manual default for a
+first project execution. It now explicitly makes the scoped TEST choice in
+the original Launch dialog. All 27 focused tests passed on Hetzner;
+native mixed V2 is being checked in run `52082856653` on `b26ed294879`.
+
+Windows run `52081843730` passed the superseded-read boundary and disconnected
+at `launch-commit` before root capture. It produced no resume timing sample.
+Other allocations in the same receipt completed Prepare and Resume, so the
+failure does not identify a single reproducible expensive phase.
+
+Mac run `52081430285` passed the stopped donor, imported Host Launch, tool,
+Stop and reload assertions, then failed the final sentinel census. The same
+run's Codex case issued the original Update once and durably published the
+pinned B runtime. CDP stopped responding before post-update UI verification.
+Both native legs still require a passing receipt.
