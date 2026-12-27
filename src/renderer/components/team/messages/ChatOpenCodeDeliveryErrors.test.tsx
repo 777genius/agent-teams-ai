@@ -42,6 +42,8 @@ it.each([
           groupChatId,
           model: 'opencode-go/model',
           runtimeVersion: '2.4.1',
+          deliveryState: 'tool_error',
+          toolNames: ['agent-teams_message_send'],
           originalError: 'HTTP 503, api_key=synthetic-secret',
         },
       },
@@ -67,6 +69,8 @@ it.each([
       expect(report).toContain('OpenCode version: 2.4.1');
       expect(report).toContain('Resolved delivery model: opencode-go/model');
       expect(report).toContain('Original error: HTTP 503');
+      expect(report).toContain('Delivery state: tool_error');
+      expect(report).toContain('Tools observed: agent-teams_message_send');
       expect(report).not.toContain('synthetic-secret');
     } finally {
       await act(async () => root.unmount());
