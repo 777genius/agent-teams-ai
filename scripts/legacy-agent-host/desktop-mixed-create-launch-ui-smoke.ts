@@ -461,7 +461,6 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   await projectSelection.assertRun(capture.launchId);
   assert.ok(Array.isArray(capture.members) && capture.members.length === 3);
   proof.capture = capture;
-  assert.equal(record(state.savedSettings).allowExperimentalLocalModels, false);
   const configuredAfterLaunch = assertMixedSavedSettings(
     state, workspace, settings.defaultModel, mixedEditedDescription
   );
@@ -472,7 +471,6 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
       savedSettings: {
         ...configuredBeforeLaunch.savedSettings,
         projectContextMode: 'shared',
-        allowExperimentalLocalModels: false,
       },
     },
     'Launch retains settings and the original disabled override'
@@ -694,7 +692,6 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     modelRows.map((model) => model.observations.length),
     expectedObservations
   );
-  assert.equal(record(after.savedSettings).allowExperimentalLocalModels, false);
   const configuredAfterStop = assertMixedSavedSettings(
     after, workspace, settings.defaultModel, mixedEditedDescription
   );

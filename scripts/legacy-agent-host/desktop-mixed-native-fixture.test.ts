@@ -14,6 +14,7 @@ import {
   type ObservedMixedTaskNotice,
 } from '../../packages/legacy-agent-host/tests/fixtures/native-mixed-task-notifications.ts';
 import { initialMixedBusinessTurns, mixedInputAccounting } from './desktop-mixed-input-proof.ts';
+import { assertMixedSavedSettings, mixedConfiguredMembers, mixedDescription } from './desktop-mixed-dialog-settings.ts';
 import { runDesktopMixedGroupUiSmoke } from './desktop-mixed-group-ui-smoke.ts';
 import type { DesktopMixedModels } from './desktop-mixed-native-fixture.ts';
 import type { TestContext } from 'node:test';
@@ -1388,4 +1389,30 @@ test('Mixed Restart refuses old Bob, peer PID reuse, Host replacement and unexpl
     assert.throws(() =>
       assertMixedRestartProcessConservation(host, before, codex, changed, paths.codex)
     );
+});
+
+
+test('mixed saved settings compare disabled overrides and refuse enabled or invalid values', () => {
+  const workspace = '/TEST/workspace';
+  const model = 'test-local/TEST-model';
+  const state = {
+    savedSettings: {
+      cwd: workspace, prompt: 'NATIVE_TEAM_ONE', model: 'claude-opus-4-6',
+      effort: 'medium', fastMode: 'off', limitContext: true, skipPermissions: true,
+      syncModelsWithLead: false, description: mixedDescription, color: 'blue',
+    },
+    members: mixedConfiguredMembers.map(({ name, ...settings }) => ({
+      name, settings: name === 'carol' ? { ...settings, model } : settings,
+    })),
+  };
+  const withOverride = (value: unknown) => ({
+    ...state, savedSettings: { ...state.savedSettings, allowExperimentalLocalModels: value },
+  });
+  assert.deepEqual(
+    assertMixedSavedSettings(withOverride(false), workspace, model),
+    assertMixedSavedSettings(state, workspace, model)
+  );
+  for (const invalid of [true, null, 0, 'false'])
+    assert.throws(() => assertMixedSavedSettings(withOverride(invalid), workspace, model),
+      /original experimental override remains disabled/);
 });

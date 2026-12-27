@@ -165,7 +165,7 @@ export function assertMixedSavedSettings(
   openCodeModel: string,
   description = mixedDescription
 ) {
-  const settings = record(state.savedSettings);
+  const { allowExperimentalLocalModels, ...settings } = record(state.savedSettings);
   for (const [name, value] of Object.entries({
     cwd: workspace,
     prompt: 'NATIVE_TEAM_ONE',
@@ -179,8 +179,8 @@ export function assertMixedSavedSettings(
     color: 'blue',
   }))
     assert.equal(settings[name], value, 'saved ' + name);
-  assert.ok(settings.allowExperimentalLocalModels === undefined ||
-    settings.allowExperimentalLocalModels === false, 'original experimental override remains disabled');
+  assert.ok(allowExperimentalLocalModels === undefined ||
+    allowExperimentalLocalModels === false, 'original experimental override remains disabled');
   assert.equal(settings.worktree, undefined, 'lead worktree remains unselected');
   assert.ok(
     settings.extraCliArgs === undefined || settings.extraCliArgs === '',
