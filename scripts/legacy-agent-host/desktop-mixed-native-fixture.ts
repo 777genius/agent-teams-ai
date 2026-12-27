@@ -27,6 +27,20 @@ import type { DesktopFiniteMembership } from './desktop-live-membership-controll
 import type { DesktopProjectExecutionOwner } from './desktop-created-project-selection.ts';
 
 export const MIXED_OPENCODE_V2_OPEN_MS = 180_000;
+/** The generated product Host profile request budget (buildHostProfile.ts); Main caps readiness at 170 s of it. */
+export const MIXED_OPENCODE_V2_REQUEST_MS = 180_000;
+
+/**
+ * A live Add or Restore of an OpenCode V2 member runs its native-local readiness probe and the member open
+ * inside one team.roster.replace request. The 60 s TEST client budget refused that at model-readiness while
+ * the probe was still finishing; use the product's 180 s request budget for a mixed V2 Team.
+ */
+export function mixedOwnerClientProfile(ownerProfile: Record<string, unknown>, profileSha256: string, openCodeV2: boolean) {
+  return {
+    env: { ...record(ownerProfile.env), LEGACY_AGENT_HOST_PROFILE_SHA256: profileSha256 },
+    ...(openCodeV2 ? { requestTimeoutMs: MIXED_OPENCODE_V2_REQUEST_MS } : {}),
+  };
+}
 
 const record = (value: unknown): Record<string, unknown> => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
@@ -685,10 +699,7 @@ stream_max_retries = 0
   readTeamHostProfile(base.profilePath, digest(profileBytes));
   assert.ok(Array.isArray(descriptor.owners) && descriptor.owners.length === 1);
   const ownerProfile = record(record(descriptor.owners[0]).profile);
-  ownerProfile.env = {
-    ...record(ownerProfile.env),
-    LEGACY_AGENT_HOST_PROFILE_SHA256: digest(profileBytes),
-  };
+  Object.assign(ownerProfile, mixedOwnerClientProfile(ownerProfile, digest(profileBytes), Boolean(options.openCodeV2)));
   const descriptorBytes = JSON.stringify(descriptor);
   await writeFile(base.descriptorPath, descriptorBytes, { mode: 0o600 });
   return {
