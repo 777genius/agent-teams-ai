@@ -99,9 +99,11 @@ function assertMetadataClosed(proof: Row, observed: readonly { pid: number }[]):
 /** Wait only for the existing private log drain; no RPC, allocation, replay or native signal. */
 export async function observeDesktopMetadataClose(root: string, evidence: Row, firstResume = false): Promise<void> {
   const cold = evidence.coldOpenCodeMetadata !== undefined;
-  if (!cold && (!['native-review-ui', 'native-stop-ui', 'native-conversation-ui', 'native-quit-ui',
+  const mixed = evidence.mixedCreateLaunchProof === undefined ? undefined : row(evidence.mixedCreateLaunchProof);
+  const mixedV2 = mixed?.openCodeGeneration === 'v2';
+  if (!cold && !mixedV2 && (!['native-review-ui', 'native-stop-ui', 'native-conversation-ui', 'native-quit-ui',
     'native-launch-ui', 'native-resume-ui'].includes(String(evidence.mode)) || !hasHotOpenCodeV2Metadata(evidence))) return;
-  const proof = cold ? row(evidence.coldOpenCodeMetadata) :
+  const proof = cold ? row(evidence.coldOpenCodeMetadata) : mixedV2 ? mixed :
     firstResume || evidence.mode === 'native-launch-ui' ? row(evidence.launchDialogProof) :
     evidence.mode === 'native-resume-ui' ? row(evidence.resumeDialogProof) :
     evidence.mode === 'native-review-ui' ? row(evidence.nativeReviewUiProof) : row(evidence.nativeSetup);
@@ -197,21 +199,24 @@ export function assertCapturedDesktopMetadataAbsent(
   if (evidence.mixedCreateLaunchProof !== undefined) {
     const mixed = row(evidence.mixedCreateLaunchProof);
     assert.ok(mixed.openCodeGeneration === 'v1' || mixed.openCodeGeneration === 'v2');
-    // V1 retains its existing argv observation. V2 captures this original
-    // detached metadata child before any mixed Runtime allocation.
-    if (mixed.openCodeGeneration === 'v2' || mixed.originalMetadataChildBeforeLaunch !== undefined) {
+    if (mixed.openCodeGeneration === 'v2' || mixed.originalMetadataBeforeLaunch !== undefined) {
       assert.equal(mixed.openCodeGeneration, 'v2');
       assert.equal(mixed.status, 'PASS');
-      const child = row(mixed.originalMetadataChildBeforeLaunch);
+      const captured = row(mixed.originalMetadataBeforeLaunch);
       const physical = row(row(mixed.isolatedMemberRestart).physical);
       const host = row(physical.originalHost);
+      assert.deepEqual(captured.host, host);
       assert.deepEqual(physical.currentHost, host);
-      assert.deepEqual(physical.managementChild, child);
-      assert.deepEqual(mixed.managementChildBeforeStop, child);
-      assert.deepEqual(mixed.managementChildAfterStop, child);
-      assertOriginalMetadataAbsent({ host, children: [child] }, evidence.hostChild,
-        observed ?? processTable(), 'the original mixed metadata child is absent after guarded Quit, before harness cleanup', 1);
-      mixed.managementChildAbsentBeforeHarnessCleanup = true;
+      assert.deepEqual(physical.managementChildren, captured.children);
+      assert.deepEqual(mixed.managementChildrenBeforeStop, captured.children);
+      assert.deepEqual(mixed.managementChildrenAfterStop, captured.children);
+      assert.deepEqual(row(mixed.metadataAfterStop).children, captured.children);
+      const table = observed ?? processTable();
+      assertOriginalMetadataAbsent(captured, evidence.hostChild, table,
+        'every original mixed metadata child is absent after guarded Quit, before harness cleanup');
+      assertDesktopOpenCodeMetadataSources(mixed.metadataSources, captured);
+      assertMetadataClosed(mixed, table);
+      mixed.managementChildrenAbsentBeforeHarnessCleanup = true;
     }
   }
   if (evidence.coldOpenCodeMetadata === undefined) return;

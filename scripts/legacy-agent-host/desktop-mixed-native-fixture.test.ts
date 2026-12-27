@@ -1324,7 +1324,7 @@ const commands = new Map([
 
 test('Mixed separates the exact management endpoint without dropping any original child', () => {
   const selected = selectMixedProcessChildren(before, paths, managementCommand, commands);
-  assert.deepEqual(selected.managementChild, management);
+  assert.deepEqual(selected.managementChildren, [management]);
   assert.deepEqual(selected.runtimeChildren, [claude, codex, opencode]);
   assert.throws(() => selectMixedProcessChildren(before, paths, managementCommand + '0', commands));
   assert.throws(() =>
@@ -1352,17 +1352,22 @@ test('Mixed Restart conserves the management and both runtime peers while replac
   assert.deepEqual(proof.currentHost, host);
 });
 
-test('V2 Mixed separates metadata by its original pre-Launch identity even when both Bun arguments match', () => {
+test('V2 Mixed separates both original metadata identities when all Bun arguments match', () => {
+  const projectManagement = processFact(16, '/TEST/opencode');
+  const v2Before = [...before, projectManagement];
   const equalCommands = new Map(commands);
-  equalCommands.set(11, '/TEST/opencode --no-env-file --no-install embedded-child.js');
-  equalCommands.set(14, equalCommands.get(11)!);
-  const selected = selectMixedProcessChildren(before, paths, management, equalCommands);
-  assert.deepEqual(selected.managementChild, management);
+  for (const child of [management, opencode, projectManagement])
+    equalCommands.set(child.pid, '/TEST/opencode --no-env-file --no-install embedded-child.js');
+  const original = [management, projectManagement];
+  const selected = selectMixedProcessChildren(v2Before, paths, original, equalCommands);
+  assert.deepEqual(selected.managementChildren, original);
   assert.deepEqual(selected.runtimeChildren, [claude, codex, opencode]);
-  for (const stale of [{ ...management, birth: 'TEST-reused-PID' },
-    { ...management, parentPid: 99 }, { ...management, groupId: 99 }])
-    assert.throws(() => selectMixedProcessChildren(before, paths, stale, equalCommands));
-  assert.throws(() => selectMixedProcessChildren([...before, processFact(16, '/TEST/opencode')], paths, management, equalCommands));
+  for (const stale of [{ ...projectManagement, birth: 'TEST-reused-PID' },
+    { ...projectManagement, parentPid: 99 }, { ...projectManagement, groupId: 99 }])
+    assert.throws(() => selectMixedProcessChildren(v2Before, paths, [management, stale], equalCommands));
+  assert.throws(() => selectMixedProcessChildren(v2Before, paths, [management, management], equalCommands));
+  assert.throws(() => selectMixedProcessChildren(before, paths, original, equalCommands));
+  assert.throws(() => selectMixedProcessChildren([...v2Before, processFact(17, '/TEST/opencode')], paths, original, equalCommands));
 });
 
 test('Mixed Restart refuses old Bob, peer PID reuse, Host replacement and unexplained child changes', () => {

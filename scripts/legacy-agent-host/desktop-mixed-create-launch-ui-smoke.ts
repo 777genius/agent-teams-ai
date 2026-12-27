@@ -26,13 +26,13 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
-import type { ProcessFact } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
-import { command } from './desktop-backend-observations.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
 import { mixedDesktopTeamName } from './desktop-mixed-native-fixture.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
-import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
+import { captureDesktopOpenCodeLaunchMetadata, observeDesktopOpenCodeMetadata,
+  readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
+import type { DesktopNativeHostSnapshot } from './desktop-opencode-metadata-lineage.ts';
 import { revealDesktopReply } from './desktop-reply-visibility.ts';
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
@@ -407,24 +407,21 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   await settings.assertNoExperimentalOverride(cdp);
   settings.observeNative();
   await ui.scrollTo('[role="dialog"] button', 'original mixed Launch team control', 'Launch team');
-  let capturedMetadataChild: ProcessFact | undefined;
+  let originalMetadata: DesktopNativeHostSnapshot | undefined;
   if (process.env.LEGACY_DESKTOP_OPENCODE_GENERATION === 'v2') {
     await ui.waitRead(
       `[...document.querySelectorAll('[role="dialog"] button')].some(e=>e.textContent.trim()==='Launch team'&&!e.disabled)`,
       'all native preflights finish and enable original Launch'
     );
-    capturedMetadataChild = await poll(async () => {
-      const table = processFacts();
-      const hosts = table.filter(value => value.groupId === options.capturedGroup() &&
-        command(value.pid) === `${fixture.node} ${fixture.hostEntry}`);
-      assert.equal(hosts.length, 1);
-      const children = table.filter(value => value.parentPid === hosts[0]!.pid);
-      return children.length === 1 && children[0]!.command === process.env.OPENCODE_V2_EMBEDDED_BUN
-        ? children[0] : undefined;
-    }, value => value !== undefined, 'one original metadata child before any runtime allocation');
-    assert.ok(capturedMetadataChild);
+    const deadline = Date.now() + 90_000;
+    const { captured, metadataSources } = await captureDesktopOpenCodeLaunchMetadata(
+      fixture, options.capturedGroup(), workspace,
+      { remainingMs: () => deadline - Date.now(), assertOwnedRenderer: assertCurrent }
+    );
     assert.equal(((await ownerState()).runtimeCaptures as unknown[] | undefined)?.length ?? 0, 0);
-    proof.originalMetadataChildBeforeLaunch = capturedMetadataChild;
+    originalMetadata = captured;
+    proof.originalMetadataBeforeLaunch = captured;
+    proof.metadataSources = metadataSources;
   }
   await startMixedProgressObservation(cdp);
   await ui.click(
@@ -584,7 +581,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     appGroup: options.capturedGroup(),
     node: fixture.node,
     hostEntry: fixture.hostEntry,
-    ...(capturedMetadataChild ? { capturedMetadataChild } : {}),
+    ...(originalMetadata ? { originalMetadata } : {}),
     assertOwnedRenderer: assertCurrent,
     step: (value) => steps.push(value),
   });
@@ -628,11 +625,11 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     restarted.physical.childrenAfter,
     'every captured child identity remains unchanged after the three continuation turns'
   );
-  const managementChild = restarted.physical.managementChild;
-  const children = allHostChildren.filter((child) => child.pid !== managementChild.pid);
+  const { managementChildren } = restarted.physical;
+  const children = allHostChildren.filter((child) => !managementChildren.some((metadata) => child.pid === metadata.pid));
   assert.equal(children.length, 3, 'three exact runtime children, separately from Host management');
   proof.allHostChildrenBeforeStop = allHostChildren;
-  proof.managementChildBeforeStop = managementChild;
+  proof.managementChildrenBeforeStop = managementChildren;
   proof.nativeChildrenBeforeStop = children;
   await ui.scrollTo('button[aria-label="Stop"]', 'visible original whole Team Stop control');
   await ui.click('button[aria-label="Stop"]', 'original whole Team Stop once', 'Stop');
@@ -652,17 +649,15 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     tableAfterStop.find((row) => row.pid === originalHost.pid),
     originalHost
   );
-  assert.deepEqual(
-    tableAfterStop.find((row) => row.pid === managementChild.pid),
-    managementChild,
-    'the original Host management child is separate from stopped Team runtimes'
-  );
-  assert.deepEqual(
-    tableAfterStop.filter((row) => row.parentPid === originalHost.pid),
-    [managementChild],
-    'only the original management child remains under the Host after Team Stop'
-  );
-  proof.managementChildAfterStop = managementChild;
+  const remaining = tableAfterStop.filter((row) => row.parentPid === originalHost.pid);
+  assert.deepEqual(remaining, managementChildren,
+    'only the original Host management children remain after Team Stop');
+  proof.managementChildrenAfterStop = remaining;
+  if (originalMetadata) {
+    const { captured } = await observeDesktopOpenCodeMetadata(fixture, options.capturedGroup(), originalMetadata, 0);
+    assert.deepEqual(captured.children, managementChildren);
+    proof.metadataAfterStop = captured;
+  }
   const timeOrigin = await cdp.evaluate('performance.timeOrigin');
   await cdp.send('Page.reload', { ignoreCache: false });
   await ui.waitRead(
