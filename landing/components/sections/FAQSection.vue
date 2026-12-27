@@ -47,7 +47,6 @@ const faqIcons = [
               v-for="(item, index) in content.faq"
               :key="item.id"
               class="faq-section__panel-wrap"
-              :delay="index * 0.08"
             >
               <v-expansion-panel class="faq-section__panel" elevation="0">
                 <BorderGlow overlay aria-hidden="true" background-color="transparent" :fill-opacity="0" glow-color="185 100 70" :border-radius="16" :colors="['#00eaff', '#785cff', '#ff2bff']" />
