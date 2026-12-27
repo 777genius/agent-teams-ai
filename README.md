@@ -27,6 +27,15 @@
   </sub>
 </p>
 
+## Quick start
+
+1. **Download** the app for your platform (see [Installation](#installation))
+2. **Launch the desktop app** - start with the free model with no auth, or let the setup wizard detect runtimes and guide provider authentication
+3. **Create a team** — Pick a project, define roles and choose runtimes/models. Describe the team in one prompt or use a built-in or custom template
+4. **Brief the lead** — describe the outcome and who should work together. Tell the lead which decisions to bring back to you and what evidence you want when the work is ready.
+
+The desktop app is the main product. The web version is currently in development.
+
 <!--
 <p align="center">
   <a href="docs/screenshots/overview.jpg">
@@ -201,7 +210,6 @@ No prerequisites - the app can detect installed Claude Code, Codex, and OpenCode
 - [Table of contents](#table-of-contents)
 - [What is this](#what-is-this)
 - [Comparison](#comparison)
-- [Quick start](#quick-start)
 - [FAQ](#faq)
 - [Roadmap (new)](#roadmap-new)
 - [Vision](#vision)
@@ -368,17 +376,6 @@ Research was refreshed on December 27, 2026 using official documentation and rel
 - **Historical fact ledger (June–August 2026):** [comparison research notes](docs/research/gastown-paperclip-comparison-2026-06-25.md)
 
 </details>
-
----
-
-## Quick start
-
-1. **Download** the app for your platform (see [Installation](#installation))
-2. **Launch the desktop app** - start with the free model with no auth, or let the setup wizard detect runtimes and guide provider authentication
-3. **Create a team** — Pick a project, define roles and choose runtimes/models. Describe the team in one prompt or use a built-in or custom template
-4. **Brief the lead** — describe the outcome and who should work together. Tell the lead which decisions to bring back to you and what evidence you want when the work is ready.
-
-The desktop app is the main product. The web version is currently in development.
 
 ---
 
