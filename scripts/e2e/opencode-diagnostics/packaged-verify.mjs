@@ -395,7 +395,26 @@ export function separateJoinedDirectoryRead(directory) {
   return { walk: directory.filter((record) => record !== joined[0]), sharedReads: 1 };
 }
 
-export async function qualifyUIRefresh(records, completed, expectation) {
+/**
+ * The Dashboard re-reads its connected-source count (summary, filter "connected", cached) after
+ * the re-check invalidates the directory read token. That passive count read is not part of the
+ * measured refresh, the same as the pre-Settings connected-summary proof.
+ */
+export function isPassiveConnectedCountRead(record) {
+  const input = record?.input;
+  return (
+    record?.method === 'loadProviderDirectory' &&
+    input?.runtimeId === 'opencode' &&
+    input.summary === true &&
+    input.filter === 'connected' &&
+    input.refresh === false &&
+    (input.cursor ?? null) === null &&
+    input.query == null
+  );
+}
+
+export async function qualifyUIRefresh(measured, completed, expectation) {
+  const records = measured.filter((record) => !isPassiveConnectedCountRead(record));
   assert.equal(completed?.state, 'ready');
   assert(!completed.diagnostics?.message);
   assert(records.length, 'Missing measured UI completions');
