@@ -1,0 +1,8 @@
+.comparison-table__td--highlight-col {
+  position: sticky;
+  inset-inline-start: var(--comparison-feature-width);
+  z-index: 2;
+  background: rgb(10, 20, 25);
+  box-shadow: 1px 0 rgba(0, 240, 255, 0.15);
+}
+

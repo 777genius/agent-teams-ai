@@ -61,7 +61,7 @@ const props = withDefaults(defineProps<AnimatedContentProps>(), {
   rotate: 0,
   tilt: 0,
   wipe: 'none',
-  threshold: 0.1,
+  threshold: 0.25,
   delay: 0,
   stagger: 0,
   staggerFrom: 'start',

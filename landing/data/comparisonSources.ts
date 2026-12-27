@@ -56,6 +56,11 @@ const ruSourceLabels: Record<string, string> = {
 }
 
 const sourceLinks = [
+  { label: 'Research update: Muse Code and OpenAI Dots', href: 'https://github.com/777genius/agent-teams-ai/blob/main/docs/research/muse-dots-comparison-2026-12-27.md' },
+  { label: 'Meta Muse Code documentation', href: 'https://dev.meta.ai/docs/muse-code' },
+  { label: 'Meta Muse Code agent delegation', href: 'https://dev.meta.ai/docs/muse-code/extending' },
+  { label: 'OpenAI Dots introduction', href: 'https://openai.com/index/introducing-dots/' },
+  { label: 'OpenAI Dots for business', href: 'https://openai.com/business/dots/' },
   { label: 'OpenRig v0.8.4 Studio documentation', href: 'https://github.com/mvschwarz/openrig/blob/v0.8.4/README.md' },
   { label: 'Grok Build agent documentation', href: 'https://docs.grok.com/build/agents-window/agent/overview' },
   { label: 'Updated research November 6, 2026', href: 'https://github.com/777genius/agent-teams-ai/blob/main/docs/research/desktop-comparison-2026-11-06.md' },

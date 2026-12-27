@@ -18,7 +18,7 @@
 
 ## Спонсоры и партнёры
 
-Спасибо [OpenDesign](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_041&ref=865fd99429754d27b1721c91236ded6d) за спонсорскую поддержку проекта и [bf16.ai](https://bf16.ai/?ref=q663abn3) за поддержку инференса. Это реферальные ссылки.
+Спасибо [OpenDesign](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_041&ref=865fd99429754d27b1721c91236ded6d) за партнёрство и [bf16.ai](https://bf16.ai/?ref=q663abn3) за поддержку инференса. Это реферальные ссылки.
 
 ## Как связаться
 
