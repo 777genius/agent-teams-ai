@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { comparisonPages, guidePages, isGuideLocale } from "~/data/guidePages";
+import { englishOnlyComparisonPages, localizedGuidePages, isGuideLocale } from "~/data/guidePages";
 import { supportedLocales } from "~/data/i18n";
 import type { LocaleCode } from "~/data/i18n";
 import { useLocaleStore } from "~/stores/locale";
@@ -31,9 +31,9 @@ const flagIconMap: Record<string, string> = {
 };
 
 const route = useRoute();
-const isGuide = computed(() => guidePages.some(({ path }) => route.path.replace(/\/+$/, '').endsWith(path)));
+const isGuide = computed(() => localizedGuidePages.some(({ path }) => route.path.replace(/\/+$/, '').endsWith(path)));
 
-const isComparison = computed(() => comparisonPages.some(({ path }) => route.path.replace(/\/+$/, '') === path));
+const isComparison = computed(() => englishOnlyComparisonPages.some(({ path }) => route.path.replace(/\/+$/, '') === path));
 const items = computed(() =>
   supportedLocales.filter(item => !isGuide.value || isGuideLocale(item.code)).map((item) => ({
     title: item.name,

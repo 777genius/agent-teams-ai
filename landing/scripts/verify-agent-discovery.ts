@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { comparisonPages, guideLocales, guidePages } from "../data/guidePages.ts";
+import { englishOnlyComparisonPages, guideLocales, localizedGuidePages } from "../data/guidePages.ts";
 import { defaultLocale, getLocaleMeta, getLocalizedPagePath, supportedLocales } from "../data/i18n.ts";
 
 // Inspect the actual static output, not source-only helpers. The same generated
@@ -136,16 +136,17 @@ for (const code of guideLocales) {
   const locale = getLocaleMeta(code);
   const homeHtml = read(join(outDir, getLocalizedPagePath("/", code), "index.html"));
   const homeLinks = new Set(tags(homeHtml, "a").map((tag) => attr(tag, "href")));
-  const routes = guidePages.map(page => ({
+  const routes = localizedGuidePages.map(page => ({
     path: getLocalizedPagePath(page.path, code),
     languages: [...guideLocales, "x-default"] as const,
     alternate: (language: typeof defaultLocale) => getLocalizedPagePath(page.path, language),
-    comparison: false,
+    comparison: "tableKey" in page,
+    sourcePath: page.path,
   }));
   const comparisons = code === defaultLocale
-    ? comparisonPages.map(({ path }) => ({ path, languages: [] as const, alternate: () => path, comparison: true }))
+    ? englishOnlyComparisonPages.map(({ path }) => ({ path, languages: [] as const, alternate: () => path, comparison: true, sourcePath: path }))
     : [];
-  for (const { path, languages, alternate, comparison } of [...routes, ...comparisons]) {
+  for (const { path, languages, alternate, comparison, sourcePath } of [...routes, ...comparisons]) {
     const url = `${canonicalLandingUrl}${path}`;
     const html = read(join(outDir, path, "index.html"));
     const head = html.split("</head>")[0];
@@ -177,7 +178,8 @@ for (const code of guideLocales) {
       const expected = `${canonicalLandingUrl}${alternate(target)}`;
       assert.deepEqual(hrefs, [expected], `${path}: wrong hreflang for ${language}`);
     }
-    if (comparisonPages.some(page => page.path === path && "tableKey" in page)) {
+    if (comparison && languages.length) {
+      assert.equal(attr(tags(html, "article")[0], "lang"), code, path + ": wrong article language");
       assert(tags(homeHtml, "a").some(tag =>
         attr(tag, "href") === appBase + path.slice(1) &&
         attr(tag, "class")?.includes("comparison-table__product-link")
@@ -194,7 +196,7 @@ for (const code of guideLocales) {
         "/agent-teams-vs-vibe-kanban": "https://www.vibekanban.com/",
         "/agent-teams-vs-claude-code-agent-teams": "https://code.claude.com/",
       };
-      const primary = Object.entries(primarySources).find(([route]) => route === path)?.[1];
+      const primary = Object.entries(primarySources).find(([route]) => route === sourcePath)?.[1];
       assert(primary && tags(article, "a").some(tag => attr(tag, "href")?.startsWith(primary)), path + ": missing primary source");
     }
     const schema = structuredData(html);

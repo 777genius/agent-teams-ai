@@ -1,4 +1,4 @@
-import type { GuidePagePath } from './guidePages';
+import type { ComparisonPagePath, GuidePagePath } from './guidePages';
 
 export type LocaleCode =
   | 'en'
@@ -96,7 +96,7 @@ export type SitemapPagePath = (typeof sitemapPages)[number];
 export const getLocaleMeta = (localeCode: LocaleCode) =>
   supportedLocales.find((locale) => locale.code === localeCode) ?? supportedLocales[0];
 
-export const getLocalizedPagePath = (page: SitemapPagePath | GuidePagePath, localeCode: LocaleCode): string => {
+export const getLocalizedPagePath = (page: SitemapPagePath | GuidePagePath | ComparisonPagePath, localeCode: LocaleCode): string => {
   if (localeCode === defaultLocale) return page;
   return page === '/' ? `/${localeCode}` : `/${localeCode}${page}`;
 };
