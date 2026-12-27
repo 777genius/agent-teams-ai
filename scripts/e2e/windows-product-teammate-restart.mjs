@@ -224,7 +224,7 @@ hostUi=createWindowsProductHostUi(client,{
 });
 result.phase='create-real-team';
 createdTeam=await hostUi.createTeam(team,{
-  memberName:'worker',prompt:'TEST project only. Never access other paths or install packages.',createTimeoutMs:240000,
+  memberName:'worker',prompt:'TEST project only. Never access other paths or install packages.',createTimeoutMs:240000,deferAliveRead:true,
 });
 teamCreated=true;
 result.originalRunId=createdTeam.runId;
@@ -236,10 +236,11 @@ await until('ready tracked Host Team and live worker',async()=>{
   assert.equal(progress?.runId,createdTeam.runId,'Provisioning status belongs to a different launch');
   result.provisioningStateBeforeRestart=progress.state;
   assert(!['failed','cancelled','disconnected'].includes(progress.state),'Original provisioning ended before Restart');
+  if(progress.state!=='ready'||Date.now()>=originalReadyDeadline)return false;
   const observed=await hostUi.readTeam(createdTeam);
   result.teamRunAliveBeforeRestart=observed.alive;
   result.aliveTeamNamesBeforeRestart=observed.aliveTeams;
-  return progress.state==='ready'&&observed.alive&&observed.aliveTeams.includes(createdTeam.key)&&
+  return Date.now()<originalReadyDeadline&&observed.alive&&observed.aliveTeams.includes(createdTeam.key)&&
     observed.runtime.members.worker?.alive===true;
 },remaining(originalReadyDeadline));
 const original=await captureWorker(originalReadyDeadline);

@@ -89,11 +89,17 @@ export async function readWindowsHostTeam(
   const value = row(await cdp.evaluate(`(async()=>{
     const {api}=await import('/api/index.ts');
     const key=${desktopJsLiteral(selection.key)};
-    const [data,runtime,alive,aliveTeams]=await Promise.all([
-      api.teams.getData(key),api.teams.getTeamAgentRuntime(key),
-      api.teams.processAlive(key),api.teams.aliveList()
-    ]);
-    return {data,runtime,alive,aliveTeams};
+    const reads=[
+      api.teams.getData(key),api.teams.getTeamAgentRuntime(key),api.teams.processAlive(key),api.teams.aliveList()
+    ];
+    try {
+      const [data,runtime,alive,aliveTeams]=await Promise.all(reads);
+      return {data,runtime,alive,aliveTeams};
+    } catch (error) {
+      // Drain already-dispatched reads before allowing the next poll.
+      await Promise.allSettled(reads);
+      throw error;
+    }
   })()`));
   const data = row(value.data), runtime = row(value.runtime);
   assert.equal(row(data.config).name, selection.name, 'Read must retain the exact UI-created Team');
@@ -284,6 +290,7 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     memberName?: 'alice' | 'worker';
     prompt?: string;
     createTimeoutMs?: 180_000 | 240_000;
+    deferAliveRead?: true;
   } = {}): Promise<WindowsHostTeam> => {
     assert.match(name, /^test-opencode-[a-z0-9-]+$/);
     const memberName = initial.memberName ?? 'alice';
@@ -330,22 +337,23 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
       'normal Host-created Team selected');
     assert.equal(typeof key, 'string');
     parseHostTeamSelectionKey(key as string);
-    let state: WindowsHostTeamRead | undefined;
-    await options.wait('original Host launch becomes observable', async () => {
-      const observed = await readWindowsHostTeam(cdp, { key: key as string, name });
-      if (typeof observed.runtime.runId !== 'string' || !observed.alive) return false;
-      state = observed;
-      return true;
+    const runId = await options.wait('original Host launch becomes observable', async () => {
+      const runtime = row(await cdp.evaluate(`(async()=>{
+        const {api}=await import('/api/index.ts');
+        return api.teams.getTeamAgentRuntime(${desktopJsLiteral(key)});
+      })()`));
+      assert.equal(runtime.teamName, key, 'Runtime read must retain the Host handle');
+      return typeof runtime.runId === 'string' ? runtime.runId : false;
     }, createTimeoutMs);
-    assert.ok(state);
-    assert.equal(typeof state.runtime.runId, 'string');
-    const run = parseHostTeamRunId(state.runtime.runId as string);
+    assert.equal(typeof runId, 'string');
+    const run = parseHostTeamRunId(runId as string);
     assert.equal(run.handleId, parseHostTeamSelectionKey(key as string));
-    const team = Object.freeze({ key: key as string, name, runId: state.runtime.runId as string,
+    const team = Object.freeze({ key: key as string, name, runId: runId as string,
       launchId: run.launchId });
     assert.ok(!known.has(team.key), 'Create must return a fresh ordinary Host owner');
     known.set(team.key, team);
-    await options.wait('ordinary Host Team becomes alive', async () => (await readTeam(team)).alive, 180_000);
+    if (!initial.deferAliveRead)
+      await options.wait('ordinary Host Team becomes alive', async () => (await readTeam(team)).alive, 180_000);
     return team;
   };
   const addMember = async (team: WindowsHostTeam, name: string) => {

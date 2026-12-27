@@ -131,6 +131,32 @@ test('ordinary Team observation uses only public read operations', async () => {
   assert(!/\.(?:createTeam|addMember|sendMessage|stop)\(/.test(expression));
 });
 
+test('a refused Host read drains already-dispatched siblings before another poll can start', async () => {
+  const refusal = new Error('HostTeamOperationError: Host runtime state unavailable (not-dispatched)');
+  const pendingSibling = Promise.withResolvers<boolean>();
+  const dispatched = Promise.withResolvers<void>();
+  let settled = false;
+  const api = { teams: {
+    getData: async () => snapshot().data,
+    getTeamAgentRuntime: async () => { throw refusal; },
+    processAlive: () => pendingSibling.promise,
+    aliveList: async () => { dispatched.resolve(); return [team.key]; },
+  } };
+  const observed = readWindowsHostTeam({
+    evaluate: async source => await runInNewContext(
+      source.replace("const {api}=await import('/api/index.ts');", ''), { api }),
+  }, team);
+  const rejected = assert.rejects(observed, error => error === refusal).finally(() => { settled = true; });
+  await dispatched.promise;
+  await new Promise<void>(resolve => setImmediate(resolve));
+  try {
+    assert.equal(settled, false);
+  } finally {
+    pendingSibling.resolve(true);
+    await rejected;
+  }
+});
+
 const runtime = (generation: string) => ({ teamName: team.key, runId: 'original-run', members: {
   worker: { alive: true, runtimeGeneration: generation, providerId: 'anthropic',
     runtimeModel: 'claude-sonnet-4-6', cwd: 'C:\\TEST\\original-project' },
