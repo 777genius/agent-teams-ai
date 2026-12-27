@@ -363,14 +363,22 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(before, retainedIndex, 'no source publication during the physical witness');
         if (commands.some(row => row.resourceHeld)) throw new SnapshotChanged('Original management cleanup is pending');
         const captured = readDesktopNativeHostProcesses(selectedFixture, app!.original.group);
-        const natives = await app!.nativeChildren(text(bun.path)); remember(natives);
+        const executable = text(bun.path);
+        const natives = await app!.nativeChildren(executable); remember(natives);
+        const direct = natives.filter(row => row.ppid === captured.host.pid);
+        const directPids = new Set(direct.map(row => row.pid));
+        assert.deepEqual([...directPids].sort(), captured.children
+          .filter(row => row.command === executable || row.command === basename(executable))
+          .map(row => row.pid).sort());
+        // Linux ps comm is a short name. Only use the full path for births already
+        // observed through /proc/<pid>/exe by nativeChildren, with identity still current.
+        const observed = processFacts().map(row => directPids.has(row.pid)
+          ? { ...row, command: executable } : row);
+        for (const native of direct) assert.equal(originalLinuxProcessPresent(native), true);
         const lineage = captureDesktopSourceMetadataLineage({ root, host: captured.host,
           profileHashes: before.records.map(row => desktopMetadataProfileHash({
             profileId: 'runtime-source:' + row.revision, configRevision: 'runtime-source:' + row.revision })),
-          observed: processFacts(), executable: text(bun.path), ...(sourceMetadata ? { original: sourceMetadata } : {}) });
-        const direct = natives.filter(row => row.ppid === captured.host.pid);
-        assert.deepEqual(direct.map(row => row.pid).sort(), captured.children
-          .filter(row => row.command === bun.path).map(row => row.pid).sort());
+          observed, executable, ...(sourceMetadata ? { original: sourceMetadata } : {}) });
         for (const native of direct) {
           assert.equal(originalLinuxProcessPresent(native), true); assert.equal(native.group, native.pid);
           assert.deepEqual(await originalCmdline(native.pid),
