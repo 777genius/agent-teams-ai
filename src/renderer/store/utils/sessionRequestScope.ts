@@ -2,7 +2,7 @@ import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
 } from './contextScopedRequestEpoch';
-import { captureProjectNavigationRevision } from './projectNavigationRevision';
+import { captureSessionProjectNavigationRevision } from './projectNavigationRevision';
 
 import type { AppState } from '../types';
 
@@ -18,12 +18,12 @@ export function supersedeSessionRequests(get: GetState): void {
 export function captureSessionNavigationGuard(get: GetState): () => boolean {
   const { activeContextId, selectedProjectId } = get();
   const contextEpoch = captureContextScopedRequestEpoch();
-  const navigationRevision = captureProjectNavigationRevision(get);
+  const navigationRevision = captureSessionProjectNavigationRevision(get);
   return () =>
     get().activeContextId === activeContextId &&
     get().selectedProjectId === selectedProjectId &&
     isContextScopedRequestEpochCurrent(contextEpoch) &&
-    captureProjectNavigationRevision(get) === navigationRevision;
+    captureSessionProjectNavigationRevision(get) === navigationRevision;
 }
 
 /** List reads also lose ownership on same-project reloads. */

@@ -76,6 +76,17 @@ describe('session read ownership', () => {
     }
   );
 
+  it('finishes pagination after opening the dashboard', async () => {
+    const pending = deferred<ReturnType<typeof page>>();
+    mockAPI.getSessionsPaginated.mockReturnValueOnce(pending.promise);
+    const load = store.getState().fetchSessionsMore();
+    store.getState().openDashboard();
+    pending.resolve(page('more'));
+    await load;
+    expect(store.getState().sessions.map((session) => session.id)).toEqual(['a', 'more']);
+    expect(store.getState().sessionsLoadingMore).toBe(false);
+  });
+
   it.each(['navigation roundtrip', 'same-project reload'] as const)(
     'rejects a late page after %s even with the same project and cursor',
     async (transition) => {

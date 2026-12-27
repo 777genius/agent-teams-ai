@@ -146,6 +146,27 @@ describe('project navigation request ownership', () => {
     expect(store.getState().sessionsLoading).toBe(false);
   });
 
+  it('does not restore a project after opening the dashboard during catalog loading', async () => {
+    const catalog = deferred<RepositoryGroup[]>();
+    api.getRepositoryGroups.mockReturnValue(catalog.promise);
+    store.getState().setViewMode('grouped');
+    store.getState().openDashboard();
+    catalog.resolve(groups);
+    await store.getState().fetchRepositoryGroups();
+    expect(store.getState().selectedProjectId).toBeNull();
+  });
+
+  it('finishes the project session read when opening the dashboard', async () => {
+    const pending = deferred<ReturnType<typeof page>>();
+    api.getSessionsPaginated.mockReturnValueOnce(pending.promise);
+    const read = store.getState().fetchSessionsInitial('project-a');
+    store.getState().openDashboard();
+    pending.resolve(page('session-a'));
+    await read;
+    expect(store.getState().sessions[0]?.id).toBe('session-a');
+    expect(store.getState().sessionsLoading).toBe(false);
+  });
+
   it('keeps the newest initial session read for the same project', async () => {
     const old = deferred<ReturnType<typeof page>>();
     api.getSessionsPaginated.mockReturnValueOnce(old.promise).mockResolvedValueOnce(page('new'));

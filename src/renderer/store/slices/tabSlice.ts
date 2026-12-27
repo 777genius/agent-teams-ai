@@ -303,7 +303,7 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
     // For session tabs, sync sidebar state to match
     if (tab.type === 'session' && tab.sessionId && tab.projectId) {
       const sameProject = state.selectedProjectId === tab.projectId || state.selectedWorktreeId === tab.projectId;
-      set(sameProject ? { teamTabProjectNavigationIntent: null } : supersedeProjectNavigation(get));
+      set(supersedeProjectNavigation(get, { preserveSessionRequests: sameProject }));
       const sessionId = tab.sessionId;
       const projectId = tab.projectId;
       const sessionChanged = state.selectedSessionId !== sessionId;
@@ -406,7 +406,7 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
 
   // Open a dashboard tab — reuse existing one if found, otherwise create new
   openDashboard: () => {
-    set(supersedeProjectNavigation(get));
+    set(supersedeProjectNavigation(get, { preserveSessionRequests: true }));
     const state = get();
     const { paneLayout } = state;
 
