@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { assertNativeV1Source } from '../../packages/legacy-agent-host/tests/opencode-v1-version-source.ts';
@@ -14,10 +15,24 @@ assert.equal(process.version, 'v24.21.0');
 const sourceHead = process.env.OPENCODE_V2_TEST_SOURCE_HEAD!;
 assertNativeV1Source(repo, sourceHead);
 const readJson = async (file: string) => JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
-async function pin(file: string, maximumBytes = 256 * 1024 * 1024) {
+const DEFAULT_PIN_MAX_BYTES = 256 * 1024 * 1024;
+const V2_NATIVE_EXECUTABLE_MAX_BYTES = 512 * 1024 * 1024;
+
+async function pin(file: string, maxBytes = DEFAULT_PIN_MAX_BYTES) {
   const path = await realpath(file), stat = await lstat(path);
-  assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size > 0 && stat.size <= maximumBytes);
-  return { path, sha256: createHash('sha256').update(await readFile(path)).digest('hex') };
+  assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size > 0 && stat.size <= maxBytes,
+    `Source-selection input must be a nonempty file up to ${maxBytes} bytes (observed ${stat.size})`);
+  const digest = createHash('sha256');
+  let bytesRead = 0;
+  for await (const chunk of createReadStream(path, { end: stat.size - 1 })) {
+    bytesRead += chunk.length;
+    digest.update(chunk);
+  }
+  const after = await lstat(path);
+  assert.ok(bytesRead === stat.size && after.dev === stat.dev && after.ino === stat.ino &&
+    after.size === stat.size && after.mtimeMs === stat.mtimeMs && after.ctimeMs === stat.ctimeMs,
+    'Source-selection input changed while hashing');
+  return { path, sha256: digest.digest('hex') };
 }
 
 async function boundedRegistryBytes(url: string, limit: number) {
@@ -88,8 +103,7 @@ try {
       assert.equal((rootMetadata.optionalDependencies as Record<string, unknown>)?.['@opencode/cli-linux-x64'], version);
       // Published root stubs are unexecuted evidence. Only the separate native input is put on PATH.
       const rootLauncher = await pin(join(root, 'bin/opencode.exe'));
-      // Native V2 binaries can exceed 256 MiB; use the same bound as other native proofs.
-      const binary = await pin(join(native, 'bin/opencode'), 512 * 1024 * 1024);
+      const binary = await pin(join(native, 'bin/opencode'), V2_NATIVE_EXECUTABLE_MAX_BYTES);
       assert.equal(rootLauncher.path, join(root, 'bin/opencode.exe'));
       assert.equal(binary.path, join(native, 'bin/opencode'));
       const packageLock = await pin(join(directory, 'pnpm-lock.yaml'));
