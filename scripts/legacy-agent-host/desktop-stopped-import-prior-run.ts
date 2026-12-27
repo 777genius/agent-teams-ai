@@ -1,8 +1,9 @@
-import { desktopDevNode, desktopDevEnvironment } from './desktop-dev-node.ts';
+import { desktopDevNode } from './desktop-dev-node.ts';
+import { prepareDonorSavedPackageManager } from './desktop-donor-saved-producer.ts';
 // Source preparation only. The existing desktop smoke owns all import/Launch acceptance.
 import assert from 'node:assert/strict';
 import { createWriteStream } from 'node:fs';
-import { chmod, copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { runControlledPriorRun } from './desktop-stopped-import-controlled-prior-run.ts';
@@ -70,12 +71,17 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     { code: 'ENOENT' },
     'source is created only by its original UI'
   );
-  const bin = join(fixture.root, 'current-source-bin');
-  await mkdir(bin, { mode: 0o700 });
-  for (const name of ['pnpm', 'shell-env', 'codex', 'opencode', 'gemini', 'terminal-daemon']) {
+  const donorPackageManager = await prepareDonorSavedPackageManager({
+    root: fixture.root, donorRoot: inputs.root, node: fixture.node, runtimePath: inputs.runtime.path,
+    pnpmStubSha256: fixture.pins.pnpmStubSha256, sentinelSha256: fixture.pins.sentinelSha256,
+    shellProbeSha256: fixture.pins.shellProbeSha256,
+  });
+  const { bin } = donorPackageManager;
+  for (const name of ['opencode', 'gemini', 'terminal-daemon']) {
     await copyFile(join(fixture.root, 'bin', name), join(bin, name));
     await chmod(join(bin, name), 0o700);
   }
+  const devNode = desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
   const runtimeCache = process.env.LEGACY_DESKTOP_CURRENT_RUNTIME_CACHE;
   const env: Record<string, string> = {
     HOME: join(fixture.root, 'home'),
@@ -87,7 +93,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     MAC_CHROMIUM_TMPDIR: join(fixture.root, 'tmp'),
     PATH: [
       bin,
-      dirname(fixture.node),
+      dirname(devNode),
       '/usr/local/bin',
       '/opt/homebrew/bin',
       '/usr/bin',
@@ -95,7 +101,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       '/usr/sbin',
       '/sbin',
     ].join(':'),
-    SHELL: join(bin, 'shell-env'),
+    SHELL: join(fixture.root, 'bin/shell-env'),
     TERM: 'dumb',
     NO_COLOR: '1',
     NODE_ENV: 'development',
@@ -140,7 +146,6 @@ export async function produceDesktopCurrentStoppedTeam(options: {
   const log = createWriteStream(join(fixture.root, 'desktop-current-stopped-app.log'), {
     mode: 0o600,
   });
-  const devNode = desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
   const invocation = [
     devNode,
     fixture.packageManager.entry,
@@ -148,9 +153,14 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     '--remoteDebuggingPort',
     String(selectedCdpPort),
   ];
+  // The old frontend should discover no Codex; preserve the consumer's sentinel for its own epoch.
+  const vendorCodex = join(fixture.root, 'claude/local/node_modules/.bin/codex');
+  const heldVendorCodex = join(bin, 'consumer-codex-sentinel');
+  assert.equal(await fileDigest(vendorCodex), fixture.pins.sentinelSha256);
+  await rename(vendorCodex, heldVendorCodex);
   const app = spawn(invocation[0]!, invocation.slice(1), {
     cwd: inputs.root,
-    env: desktopDevEnvironment(env, fixture.root, devNode, fixture.packageManager.entry),
+    env,
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -207,6 +217,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       rendererCommand === inputs.electron.path || rendererCommand.startsWith(inputs.electron.path + ' '),
       'selected original Electron'
     );
+    proof.donorCodexAvailabilitySha256 = await fileDigest(donorPackageManager.receiptPath);
     proof.bundles = await compiledBundleHashes(join(inputs.root, 'dist-electron'));
     const assertOriginal = () => {
       assertAppLive();
@@ -557,7 +568,15 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       hostPid: undefined,
       packedRelaunchMode: false,
     });
-    try { assertAbsent(); } catch { proof.status = 'INCOMPLETE'; }
+    try {
+      await assert.rejects(lstat(vendorCodex), { code: 'ENOENT' });
+      await rename(heldVendorCodex, vendorCodex);
+      assert.equal(await fileDigest(vendorCodex), fixture.pins.sentinelSha256);
+      assertAbsent();
+    } catch (error) {
+      proof.status = 'INCOMPLETE';
+      proof.donorCleanupFailure = error instanceof Error ? error.message : 'donor cleanup failed';
+    }
     proof.cleanup = cleanup;
     const nativeChildrenAfterCleanup = {
       captured: native.captured(),
