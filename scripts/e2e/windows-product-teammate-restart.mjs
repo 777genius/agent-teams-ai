@@ -361,7 +361,7 @@ result.uiSteps=uiSteps;result.success=true;result.phase='product-local-model-qua
 }catch(e){result.error=String(e).slice(0,1500);result.toolNames=toolsAvailable;result.toolRequests=toolRequests;
  result.hostStartup=await readWindowsHostStartupFailure(repo,originalLauncherIdentity?.birth,logs);
  result.createChecks=await readCreateCheckDiagnostics(
-   env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR).catch(()=>undefined);
+   env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR,{includeWindowsCustody:true}).catch(()=>undefined);
  // Closed counts of the app log (no message text), read before cleanup removes the profile.
  result.appLog=await readAppLogCensus(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR);
  try{console.error('TEST_WINDOWS_HOST_STARTUP_FAILURE '+JSON.stringify(result.hostStartup));}

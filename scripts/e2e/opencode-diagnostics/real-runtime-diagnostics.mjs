@@ -771,7 +771,7 @@ function recognizedProfile(userData) {
 /** readCreateCheckDiagnostics projects existing error logs from recognized disposable TEST profiles.
  * Call it after failure and before cleanup; profile-wide records cannot identify
  * the failing request or establish launch, readiness, or cleanup success. */
-export async function readCreateCheckDiagnostics(userData) {
+export async function readCreateCheckDiagnostics(userData, { includeWindowsCustody = false } = {}) {
   const receipt = {
     schemaVersion: 1,
     observationOnly: true,
@@ -781,6 +781,11 @@ export async function readCreateCheckDiagnostics(userData) {
   };
   try {
     const { detailed, original } = recognizedProfile(userData);
+    const windowsCustody = original && includeWindowsCustody;
+    if (detailed || windowsCustody) {
+      receipt.mainTiming = [];
+      receipt.mainTimingTruncated = false;
+    }
     // Profile-wide observations cannot identify the last selected preflight request.
     if (detailed) {
       receipt.claudeStages = [];
@@ -807,8 +812,6 @@ export async function readCreateCheckDiagnostics(userData) {
       receipt.hostRequestsTruncated = false;
       receipt.hostPreparation = [];
       receipt.hostPreparationTruncated = false;
-      receipt.mainTiming = [];
-      receipt.mainTimingTruncated = false;
     }
 
     for (const [kind, name] of [
@@ -1000,8 +1003,12 @@ export async function readCreateCheckDiagnostics(userData) {
             }
             continue;
           }
-          const main = detailed ? projectMainTiming(row) : undefined;
-          if (main) {
+          const main = detailed || windowsCustody ? projectMainTiming(row) : undefined;
+          if (main && (detailed || (
+            (main.kind === 'custody' || main.kind === 'overdue') &&
+            ['allocate', 'prepare', 'resume'].includes(main.operation) &&
+            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(main.at)
+          ))) {
             pushMainTiming(receipt, main);
             continue;
           }

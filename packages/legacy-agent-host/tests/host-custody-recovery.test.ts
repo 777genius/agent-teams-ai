@@ -998,7 +998,12 @@ test('incomplete native drain replies before the original queued Host deadline a
 });
 
 async function resumeGuardFixture(
-  preparation: { failAt?: number; holdCommit?: () => void; closingFailAt?: number } = {}
+  preparation: {
+    failAt?: number;
+    holdCommit?: () => void;
+    closingFailAt?: number;
+    deliverResume?: (expiresAtNs: bigint, deliver: () => void) => void;
+  } = {}
 ) {
   const launcher = launcherFixture();
   let guard = 0,
@@ -1133,7 +1138,10 @@ async function resumeGuardFixture(
             reply: value === undefined ? { status: 'refused' } : { status: 'completed', value },
           },
         };
-        transport.receive(reply, Buffer.byteLength(JSON.stringify(reply)));
+        const deliver = () => transport.receive(reply, Buffer.byteLength(JSON.stringify(reply)));
+        if (call.operation === 'resume' && value?.operation === 'resume' && preparation.deliverResume)
+          preparation.deliverResume(BigInt(request.params.expiresAtNs), deliver);
+        else deliver();
       });
       return true;
     },
@@ -1381,6 +1389,30 @@ test('a refused original resume reply has no guard-site attribution and performs
     assert.equal(row.checkSite, null, 'a request refusal is not attributed to a currentness guard');
   } finally {
     diagnostic.unsubscribe(receive);
+    await f.close();
+  }
+});
+
+test('a native resume completed before the deadline remains unknown when Host receives it after the cutoff', async (t) => {
+  let lateResumeDelivered = false;
+  const f = await resumeGuardFixture({
+    deliverResume(expiresAtNs, deliver) {
+      assert.ok(process.hrtime.bigint() < expiresAtNs, 'Main completed within the original budget');
+      const lateClock = t.mock.method(process.hrtime, 'bigint', () => expiresAtNs + 1n);
+      try {
+        deliver();
+        lateResumeDelivered = true;
+      } finally {
+        lateClock.mock.restore();
+      }
+    },
+  });
+  try {
+    await assert.rejects(f.resume(5), /Original Main custody unavailable/);
+    assert.equal(lateResumeDelivered, true);
+    assert.deepEqual(f.counts(), { guard: 3, ownerInstalls: 1, nativeResumes: 1 });
+    assert.deepEqual(f.wire, [f.capability]);
+  } finally {
     await f.close();
   }
 });

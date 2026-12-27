@@ -1456,3 +1456,29 @@ test('synthetic TEST profile rejects malformed runtime open metadata', async (t)
   assert.equal(result.runtimeOpenRefusalsTruncated, false);
   assert(!JSON.stringify(result).includes('private'));
 });
+
+test('Windows synthetic custody projection retains only opted-in closed launch timings', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const at = '2026-12-27T10:11:12.345Z';
+  const resume = { operation: 'resume', budgetMs: 3618, executedMs: 2608,
+    lateForDeadline: false, status: 'completed', outcome: 'running' };
+  const overdue = { operation: 'prepare', executedMs: 4250, pendingPhases: [] };
+  const record = (label, value, time = at) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:MainTiming', t: time,
+    message: `Main custody operation ${label} ${JSON.stringify(value)}`,
+  });
+  await writeFile(path.join(logs, 'app-errors.ndjson'), [
+    record('timing', resume),
+    record('overdue', overdue),
+    record('timing', { ...resume, operation: 'stop' }),
+    record('timing', { ...resume, secret: 'TEST-private' }),
+    record('timing', resume, 'TEST-private'),
+  ].join('\n'));
+  assert.equal((await readCreateCheckDiagnostics(userData)).mainTiming, undefined);
+  const receipt = await readCreateCheckDiagnostics(userData, { includeWindowsCustody: true });
+  assert.deepEqual(receipt.mainTiming, [
+    { kind: 'custody', at, ...resume },
+    { kind: 'overdue', at, ...overdue },
+  ]);
+  assert.equal(receipt.mainTimingTruncated, false);
+});
