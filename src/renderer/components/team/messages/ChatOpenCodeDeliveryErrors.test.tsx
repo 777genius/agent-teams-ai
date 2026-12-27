@@ -8,10 +8,6 @@ import { ChatOpenCodeDeliveryErrors } from './ChatOpenCodeDeliveryErrors';
 import type { ConversationScope } from '@features/team-direct-chats/renderer';
 import type { ResolvedTeamMember } from '@shared/types';
 
-vi.mock('@features/runtime-provider-management/renderer', async () => {
-  return await import('../../../../features/runtime-provider-management/renderer/ui/RuntimeProviderErrorAlert');
-});
-
 it.each([
   [{ kind: 'direct', participant: 'jack' }, undefined],
   [{ kind: 'group', groupChatId: 'group-1' }, 'group-1'],
