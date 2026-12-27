@@ -55,5 +55,14 @@ export function desktopDevEnvironment<T extends Record<string, string | undefine
     const prefix = `${preferred}:${join(root, 'bin')}:`;
     return { ...environment, PATH: `${dir}:${prefix}${dirname(node)}:${environment.PATH.slice(prefix.length)}` };
   }
-  return { ...environment, PATH: `${dir}:${join(root, 'bin')}:${dirname(node)}:${environment.PATH}` };
+  const sentinelBin = join(root, 'bin');
+  const codexSourceBin = join(root, 'codex-source-bin');
+  const sourcePrefix = [codexSourceBin, sentinelBin, ''].join(':');
+  if (environment.PATH.startsWith(sourcePrefix)) {
+    return {
+      ...environment,
+      PATH: [dir, codexSourceBin, sentinelBin, dirname(node), environment.PATH.slice(sourcePrefix.length)].join(':'),
+    };
+  }
+  return { ...environment, PATH: [dir, sentinelBin, dirname(node), environment.PATH].join(':') };
 }

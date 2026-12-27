@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -23,6 +23,34 @@ test('dev Node is explicit and exactly pinned, and takes precedence in app PATH'
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+
+test('dev PATH keeps the selected native Codex alias ahead of sentinels', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-desktop-dev-node-')));
+  try {
+    const aliasBin = join(root, 'codex-source-bin'), bin = join(root, 'bin');
+    for (const directory of [aliasBin, bin]) mkdirSync(directory);
+    const native = join(root, 'codex-aarch64-apple-darwin');
+    writeFileSync(native, '#!/bin/sh\nprintf "codex-cli 0.162.0\\n"\n', { mode: 0o700 });
+    writeFileSync(join(bin, 'codex'), '#!/bin/sh\nprintf "0.162.0 (TEST sentinel)\\n"\n', { mode: 0o700 });
+    symlinkSync(native, join(aliasBin, 'codex'));
+    const node = realpathSync(process.execPath);
+    const selected = desktopDevEnvironment(
+      { PATH: [aliasBin, bin, '/usr/bin', '/bin'].join(':'), HOME: root },
+      root, node, '/TEST/pnpm.js'
+    );
+    assert.deepEqual(selected.PATH.split(':'), [
+      join(root, 'dev-bin'), aliasBin, bin, dirname(node), '/usr/bin', '/bin',
+    ]);
+    assert.equal(execFileSync('/bin/sh', ['-c', 'codex --version'], {
+      env: selected, encoding: 'utf8',
+    }).trim(), 'codex-cli 0.162.0');
+    const unrelated = desktopDevEnvironment(
+      { PATH: [join(root, 'unrelated'), bin, '/usr/bin'].join(':'), HOME: root },
+      root, node, '/TEST/pnpm.js'
+    );
+    assert.equal(unrelated.PATH.split(':')[1], bin);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 test('installer PATH prefers only captured Codex A and preserves all other sentinels', () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-desktop-dev-node-')));
