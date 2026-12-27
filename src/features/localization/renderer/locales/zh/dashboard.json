@@ -273,6 +273,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "显示已删除的项目",
     "selectFolderTitle": "选择项目文件夹",
     "selectFolder": "选择文件夹",
     "failedToLoad": "无法加载项目",

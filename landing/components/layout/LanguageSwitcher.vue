@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { englishOnlyComparisonPages, localizedGuidePages, isGuideLocale } from "~/data/guidePages";
+import { isPartnershipLocale, partnershipPath } from "~/data/partnerships";
 import { supportedLocales } from "~/data/i18n";
 import type { LocaleCode } from "~/data/i18n";
 import { useLocaleStore } from "~/stores/locale";
@@ -29,8 +31,13 @@ const flagIconMap: Record<string, string> = {
   ru: "circle-flags:ru"
 };
 
+const route = useRoute();
+const isGuide = computed(() => localizedGuidePages.some(({ path }) => route.path.replace(/\/+$/, '').endsWith(path)));
+
+const isComparison = computed(() => englishOnlyComparisonPages.some(({ path }) => route.path.replace(/\/+$/, '') === path));
+const isPartnership = computed(() => route.path.replace(/\/+$/, "").endsWith(partnershipPath));
 const items = computed(() =>
-  supportedLocales.map((item) => ({
+  supportedLocales.filter(item => isPartnership.value ? isPartnershipLocale(item.code) : !isGuide.value || isGuideLocale(item.code)).map((item) => ({
     title: item.name,
     value: item.code as LocaleCode,
     flagIcon: flagIconMap[item.code] ?? "circle-flags:xx"
@@ -94,7 +101,7 @@ const onChange = async (value: string | LocaleCode | null) => {
 
 <template>
   <!-- Icon-only mode with search dropdown -->
-  <v-menu v-if="props.iconOnly" v-model="iconMenuOpen" location="bottom end" :close-on-content-click="false">
+  <v-menu v-if="!isComparison && props.iconOnly" v-model="iconMenuOpen" location="bottom end" :close-on-content-click="false">
     <template #activator="{ props: menuProps }">
       <v-btn variant="text" v-bind="menuProps" :aria-label="t('language.label')">
         <Icon :name="currentFlagIcon" class="language-switcher__flag-icon" />
@@ -135,7 +142,7 @@ const onChange = async (value: string | LocaleCode | null) => {
 
   <!-- Standard mode with search -->
   <v-autocomplete
-    v-else
+    v-else-if="!isComparison"
     :label="props.compact ? undefined : t('language.label')"
     :placeholder="props.compact ? t('language.label') : undefined"
     :items="dropdownItems"

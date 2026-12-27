@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { mdiArrowExpand, mdiClose } from "@mdi/js";
+import { comparisonDialogLabels } from "~/data/comparisonDialogLabels";
+import { isGuideLocale, localizedComparisonPages } from "~/data/guidePages";
+import { defaultLocale, getLocaleMeta, getLocalizedPagePath, type LocaleCode } from "~/data/i18n";
+import { getComparisonSources } from "~/data/comparisonSources";
 import { comparisonRuNotes as ruNotes } from "~/data/comparisonNotes";
 import { createComparisonRows, type CellValue, type ComparisonRow } from "~/data/comparisonRows";
 import robotAvatarCyan from "~/assets/images/hero/robots/robot-avatar-cyan-v1.webp";
@@ -7,37 +12,12 @@ const { t, locale } = useI18n()
 const comparisonRobotRef = ref<HTMLElement | null>(null)
 const showComparisonRobotBubble = ref(false)
 let comparisonRobotObserver: IntersectionObserver | null = null
-const comparisonScrollRef = ref<HTMLElement | null>(null)
-const canScrollLeft = ref(false)
-const canScrollRight = ref(false)
-let comparisonResizeObserver: ResizeObserver | null = null
-const scrollLabels = computed(() => locale.value === 'ru'
-  ? { hint: 'Прокрутите таблицу, чтобы увидеть все инструменты.', left: 'Влево', right: 'Вправо' }
-  : { hint: 'Scroll the table to see every tool.', left: 'Left', right: 'Right' })
-
-function updateScrollState(): void {
-  const scroller = comparisonScrollRef.value
-  if (!scroller) return
-  canScrollLeft.value = scroller.scrollLeft > 1
-  canScrollRight.value = scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1
-}
-
-function scrollComparison(direction: -1 | 1, edge = false): void {
-  const scroller = comparisonScrollRef.value
-  if (!scroller) return
-  const featureWidth = scroller.querySelector('th')?.getBoundingClientRect().width ?? 0
-  const step = Math.max(40, scroller.clientWidth - featureWidth - 24)
-  const left = edge ? (direction === -1 ? 0 : scroller.scrollWidth) : scroller.scrollLeft + direction * step
-  scroller.scrollTo({ left, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-}
-
-function onComparisonKeydown(event: KeyboardEvent): void {
-  if (event.altKey || event.ctrlKey || event.metaKey) return
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-  event.preventDefault()
-  scrollComparison(event.key === 'ArrowLeft' || event.key === 'Home' ? -1 : 1, event.key === 'Home' || event.key === 'End')
-}
-
+const dialogOpen = ref(false)
+const dialogLabels = computed(() => comparisonDialogLabels(locale.value))
+const dialogDirection = computed(() => {
+  const meta = getLocaleMeta(locale.value as LocaleCode)
+  return 'dir' in meta ? meta.dir : 'ltr'
+})
 
 function note(text: string): string {
   return locale.value === 'ru' ? (ruNotes[text] ?? text) : text
@@ -45,8 +25,8 @@ function note(text: string): string {
 
 const sourcesPrefix = computed(() => (
   locale.value === 'ru'
-    ? 'Исследование обновлено 6 ноября 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor и Claude Code — официальная документация. Экспериментальные функции отмечены отдельно. Источники:'
-    : 'Research refreshed November 6, 2026: Agent Teams v2.18.6, Gas Town v1.2.1, Paperclip v2026.1023.0, OpenRig v0.7.8; Cursor and Claude Code official docs. Experimental features are marked separately. Sources:'
+    ? 'Источники проверены 27 декабря 2026: Gas Town v1.2.1, Paperclip v2026.1221.0, OpenRig v0.8.4, Claude Code v2.1.358, Grok Build, Meta Muse и OpenAI Dots. Прежние версии отмечены как исторические. Возможности основаны на документации, а не на практическом тесте. Источники:'
+    : 'Sources reviewed December 27, 2026: Gas Town v1.2.1, Paperclip v2026.1221.0, OpenRig v0.8.4, Claude Code v2.1.358, Grok Build, Meta Muse, and OpenAI Dots. Older versions are marked as historical. Capabilities reflect documentation, not hands-on tests. Sources:'
 ))
 
 const autonomyRatingNote = computed(() => (
@@ -55,176 +35,32 @@ const autonomyRatingNote = computed(() => (
     : 'Live collaboration scores are qualitative editorial assessments of documented communication, task ownership and dependencies, completion, and review capabilities, not benchmark results.'
 ))
 
-const ruSourceLabels: Record<string, string> = {
-  'Agent Teams v2.18.6 release': 'релиз Agent Teams v2.18.6',
-  'Gas Town v1.2.1 release and desktop binaries': 'релиз Gas Town v1.2.1 и бинарники для десктопных ОС',
-  'Paperclip v2026.1023.0 release': 'релиз Paperclip v2026.1023.0',
-  'OpenRig v0.7.8 release': 'релиз OpenRig v0.7.8',
-  'OpenRig supported platforms': 'поддерживаемые платформы OpenRig',
-  'Cursor desktop downloads': 'десктопные версии Cursor',
-  'Claude Code supported platforms': 'поддерживаемые платформы Claude Code',
-  'Updated research November 6, 2026': 'исследование от 6 ноября 2026',
-  'OpenRig v0.6.5 README (historical baseline)': 'OpenRig v0.6.5 README (историческая база)',
-  'OpenRig v0.6.5 comparison evidence (historical)': 'историческое сравнение OpenRig v0.6.5',
-  'Agent Teams organizations feature': 'фича организаций Agent Teams',
-  'Agent Teams mixed-provider team lanes': 'mixed-provider команды Agent Teams',
-  'Agent Teams cross-team messaging': 'межкомандные сообщения Agent Teams',
-  'Agent Teams Kanban board': 'Kanban-доска Agent Teams',
-  'Agent Teams terminal workspace': 'терминальный workspace Agent Teams',
-  'Agent Teams token usage budgets': 'бюджеты расхода токенов Agent Teams',
-  'Agent Teams budget alerts': 'бюджетные уведомления Agent Teams',
-  'Agent Teams scheduled budget cap': 'лимит бюджета scheduled runs Agent Teams',
-  'Agent Teams runtime/provider readiness detection': 'проверка готовности runtime и провайдеров Agent Teams',
-  'Agent Teams local provider autodetection': 'автодетект локальных провайдеров Agent Teams',
-  'Agent Teams Solo Mode': 'соло-режим Agent Teams',
-  'Agent Teams Changes viewer': 'Changes viewer Agent Teams',
-  'historical research notes (June 25, 2026)': 'исторические заметки исследования от 25 июня 2026',
-  'Gastown provider guide': 'гайд по провайдерам Gastown',
-  'Gastown scheduler': 'планировщик Gastown',
-  'Gastown dashboard source': 'исходники dashboard Gastown',
-  'Gastown release': 'релиз Gastown',
-  'Paperclip adapters': 'адаптеры Paperclip',
-  'Paperclip heartbeat protocol': 'heartbeat-протокол Paperclip',
-  'Paperclip org chart': 'оргструктура Paperclip',
-  'Paperclip OrgChart source': 'исходники OrgChart Paperclip',
-  'Paperclip budgets': 'бюджеты Paperclip',
-  'Paperclip runtime services': 'runtime services Paperclip',
-  'Paperclip Kanban source': 'исходники Kanban Paperclip',
-  'Paperclip work products': 'work products Paperclip',
-  'Paperclip release': 'релиз Paperclip',
-  'Cursor terminal': 'терминал Cursor',
-  'Cursor Cloud Agents': 'cloud agents Cursor',
-  'Cursor Agent Review': 'agent review Cursor',
-  'Cursor worktrees': 'worktrees Cursor',
-  'Cursor Agents Window': 'Agents Window Cursor',
-  'Cursor subagents': 'субагенты Cursor',
-  'Cursor Models & Pricing': 'модели и цены Cursor',
-  'Cursor Team Pricing': 'team pricing Cursor',
-  'Cursor pricing': 'тарифы Cursor',
-  'Claude Code CLI': 'Claude Code CLI',
-  'Claude Code agent teams': 'команды агентов Claude Code',
-  'Claude Code cross-session messaging': 'cross-session messaging Claude Code',
-  'Claude Code worktrees': 'worktrees Claude Code',
-  'Claude Code subagents': 'сабагенты Claude Code',
-  'Claude Code workflows': 'workflows Claude Code',
-  'Claude Code costs': 'стоимость Claude Code',
-  'Claude pricing': 'цены Claude',
-  'Claude Code release': 'релиз Claude Code',
-}
-
-function sourceLabel(label: string): string {
-  return locale.value === 'ru' ? (ruSourceLabels[label] ?? label) : label
-}
-
-
 const rows = computed<ComparisonRow[]>(() => createComparisonRows(t, note))
 
 const competitors = [
   { key: 'us', name: 'Agent Teams', highlight: true },
   { key: 'gastown', name: 'Gas Town' },
   { key: 'paperclip', name: 'Paperclip' },
-  { key: 'cursor', name: 'Cursor' },
+  { key: 'cursor', name: 'Grok Build (formerly Cursor)' },
   { key: 'claudeCli', name: 'Claude Code CLI' },
   { key: 'openrig', name: 'OpenRig' },
+  { key: 'muse', name: 'Meta Muse' },
+  { key: 'dots', name: 'OpenAI Dots' },
 ]
 
-const sourceLinks = [
-  { label: 'Updated research November 6, 2026', href: 'https://github.com/777genius/agent-teams-ai/blob/main/docs/research/desktop-comparison-2026-11-06.md' },
-  { label: 'Agent Teams v2.18.6 release', href: 'https://github.com/777genius/agent-teams-ai/releases/tag/v2.18.6' },
-  { label: 'Gas Town v1.2.1 release and desktop binaries', href: 'https://github.com/gastownhall/gastown/releases/tag/v1.2.1' },
-  { label: 'Paperclip v2026.1023.0 release', href: 'https://github.com/paperclipai/paperclip/releases/tag/v2026.1023.0' },
-  { label: 'OpenRig v0.7.8 release', href: 'https://github.com/mvschwarz/openrig/releases/tag/v0.7.8' },
-  { label: 'OpenRig supported platforms', href: 'https://github.com/mvschwarz/openrig/blob/main/docs/reference/getting-started.md' },
-  { label: 'Cursor desktop downloads', href: 'https://cursor.com/download' },
-  { label: 'Claude Code supported platforms', href: 'https://code.claude.com/docs/en/setup' },
-  { label: 'OpenRig v0.6.5 README (historical baseline)', href: 'https://github.com/mvschwarz/openrig/blob/5ea35e93bca9460db94da0fc31afbc3716ea14ba/README.md' },
-  { label: 'OpenRig coordination and queue', href: 'https://github.com/mvschwarz/openrig/blob/5ea35e93bca9460db94da0fc31afbc3716ea14ba/docs/as-built/architecture/coordination-primitive.md' },
-  { label: 'OpenRig snapshot and restore', href: 'https://github.com/mvschwarz/openrig/blob/5ea35e93bca9460db94da0fc31afbc3716ea14ba/docs/as-built/architecture/lifecycle-snapshot-restore.md' },
-  { label: 'OpenRig workspace model', href: 'https://github.com/mvschwarz/openrig/blob/5ea35e93bca9460db94da0fc31afbc3716ea14ba/docs/as-built/architecture/workspace-primitive.md' },
-  { label: 'OpenRig basic web editor', href: 'https://github.com/mvschwarz/openrig/blob/5ea35e93bca9460db94da0fc31afbc3716ea14ba/packages/ui/src/components/files/FilesWorkspace.tsx' },
-  { label: 'OpenRig v0.6.5 comparison evidence (historical)', href: 'https://github.com/777genius/agent-teams-ai/blob/main/docs/research/openrig-comparison-2026-10-06.md' },
+const comparisonLocale = computed(() => isGuideLocale(locale.value) ? locale.value : defaultLocale)
+const comparisonPaths = computed(() => new Map<string, string>(
+  localizedComparisonPages.map(({ tableKey, path }) => [tableKey, getLocalizedPagePath(path, comparisonLocale.value)]),
+))
 
-  { label: 'Agent Teams organizations feature', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/features/organizations/README.md' },
-  { label: 'Agent Teams mixed-provider team lanes', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/features/team-runtime-lanes/core/domain/planTeamRuntimeLanes.ts' },
-  { label: 'Agent Teams cross-team messaging', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/main/services/team/CrossTeamService.ts' },
-  { label: 'Agent Teams Kanban board', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/renderer/components/team/kanban/KanbanBoard.tsx' },
-  { label: 'Agent Teams terminal workspace', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/features/terminal-workspace/renderer/ui/TerminalWorkspacePanel.tsx' },
-  { label: 'Agent Teams token usage budgets', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/features/token-usage/contracts/dto.ts' },
-  { label: 'Agent Teams budget alerts', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/features/token-usage/core/application/TokenUsageBudgetNotificationEvaluator.ts' },
-  { label: 'Agent Teams scheduled budget cap', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/main/services/schedule/ScheduledTaskExecutor.ts' },
-  { label: 'Agent Teams runtime/provider readiness detection', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/main/services/infrastructure/CliInstallerService.ts' },
-  { label: 'Agent Teams local provider autodetection', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/features/runtime-provider-management/main/infrastructure/OpenCodeLocalProviderConnector.ts' },
-  { label: 'Agent Teams Solo Mode', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/renderer/components/team/dialogs/CreateTeamDialog.tsx' },
-  { label: 'Agent Teams Changes viewer', href: 'https://github.com/777genius/agent-teams-ai/blob/main/src/renderer/components/team/review/ChangeReviewDialog.tsx' },
-  { label: 'historical research notes (June 25, 2026)', href: 'https://github.com/777genius/agent-teams-ai/blob/main/docs/research/gastown-paperclip-comparison-2026-06-25.md' },
-  { label: 'Gastown README', href: 'https://github.com/gastownhall/gastown' },
-  { label: 'Gastown provider guide', href: 'https://github.com/gastownhall/gastown/blob/main/docs/agent-provider-integration.md' },
-  { label: 'Gastown scheduler', href: 'https://github.com/gastownhall/gastown/blob/main/docs/design/scheduler.md' },
-  {
-    label: 'Gastown dashboard source',
-    href: 'https://github.com/gastownhall/gastown/blob/main/internal/web/templates/convoy.html',
-  },
-  { label: 'Gastown release', href: 'https://github.com/gastownhall/gastown/releases/tag/v1.2.1' },
-  { label: 'Paperclip README', href: 'https://github.com/paperclipai/paperclip' },
-  {
-    label: 'Paperclip adapters',
-    href: 'https://github.com/paperclipai/paperclip/blob/master/docs/adapters/overview.md',
-  },
-  {
-    label: 'Paperclip heartbeat protocol',
-    href: 'https://github.com/paperclipai/paperclip/blob/master/docs/guides/agent-developer/heartbeat-protocol.md',
-  },
-  { label: 'Paperclip org chart', href: 'https://github.com/paperclipai/paperclip#the-systems' },
-  {
-    label: 'Paperclip OrgChart source',
-    href: 'https://github.com/paperclipai/paperclip/blob/master/ui/src/pages/OrgChart.tsx',
-  },
-  {
-    label: 'Paperclip budgets',
-    href: 'https://github.com/paperclipai/paperclip/blob/master/docs/guides/board-operator/costs-and-budgets.md',
-  },
-  {
-    label: 'Paperclip runtime services',
-    href: 'https://github.com/paperclipai/paperclip/blob/master/docs/guides/board-operator/execution-workspaces-and-runtime-services.md',
-  },
-  {
-    label: 'Paperclip Kanban source',
-    href: 'https://github.com/paperclipai/paperclip/blob/master/ui/src/components/KanbanBoard.tsx',
-  },
-  {
-    label: 'Paperclip work products',
-    href: 'https://github.com/paperclipai/paperclip/blob/master/packages/shared/src/validators/work-product.ts',
-  },
-  { label: 'Paperclip release', href: 'https://github.com/paperclipai/paperclip/releases/tag/v2026.1023.0' },
-  { label: 'Cursor terminal', href: 'https://cursor.com/docs/agent/tools/terminal' },
-  { label: 'Cursor Cloud Agents', href: 'https://cursor.com/docs/cloud-agent' },
-  { label: 'Cursor Agent Review', href: 'https://cursor.com/docs/agent/agent-review' },
-  { label: 'Cursor Bugbot', href: 'https://cursor.com/docs/bugbot' },
-  { label: 'Cursor worktrees', href: 'https://cursor.com/docs/configuration/worktrees' },
-  { label: 'Cursor Agents Window', href: 'https://cursor.com/docs/agent/agents-window' },
-  { label: 'Cursor subagents', href: 'https://cursor.com/docs/subagents' },
-  { label: 'Cursor Models & Pricing', href: 'https://cursor.com/docs/models-and-pricing' },
-  { label: 'Cursor Team Pricing', href: 'https://cursor.com/docs/account/teams/pricing' },
-  { label: 'Cursor pricing', href: 'https://cursor.com/pricing' },
-  { label: 'Claude Code CLI', href: 'https://code.claude.com/docs/en/cli-usage' },
-  { label: 'Claude Code agent teams', href: 'https://code.claude.com/docs/en/agent-teams' },
-  { label: 'Claude Code cross-session messaging', href: 'https://code.claude.com/docs/en/cross-session-messaging' },
-  { label: 'Claude Code worktrees', href: 'https://code.claude.com/docs/en/worktrees' },
-  { label: 'Claude Code subagents', href: 'https://code.claude.com/docs/en/sub-agents' },
-  { label: 'Claude Code workflows', href: 'https://code.claude.com/docs/en/workflows' },
-  { label: 'Claude Code costs', href: 'https://code.claude.com/docs/en/costs' },
-  { label: 'Claude pricing', href: 'https://claude.com/pricing' },
-  { label: 'Claude Code release', href: 'https://github.com/anthropics/claude-code/releases/tag/v2.1.318' },
-]
+const comparisonLinks = computed(() => competitors.flatMap(({ key, name }) => {
+  const path = comparisonPaths.value.get(key)
+  return path ? [{ path, name }] : []
+}))
 
-const localizedSources = computed(() => sourceLinks.map(source => ({ ...source, label: sourceLabel(source.label) })))
+const localizedSources = computed(() => getComparisonSources(locale.value))
 
 onMounted(() => {
-  if (comparisonScrollRef.value) {
-    comparisonResizeObserver = new ResizeObserver(updateScrollState)
-    comparisonResizeObserver.observe(comparisonScrollRef.value)
-    updateScrollState()
-  }
   if (!comparisonRobotRef.value) return
 
   comparisonRobotObserver = new IntersectionObserver(
@@ -244,8 +80,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  comparisonResizeObserver?.disconnect()
-  comparisonResizeObserver = null
   comparisonRobotObserver?.disconnect()
   comparisonRobotObserver = null
 })
@@ -323,104 +157,160 @@ function getPowerLabel(power: number): string {
             draggable="false"
           >
         </span>
-        <div class="comparison-table__toolbar">
-          <p id="comparison-scroll-hint" class="comparison-table__scroll-hint">{{ scrollLabels.hint }}</p>
-          <div class="comparison-table__scroll-controls">
-            <button type="button" class="comparison-table__scroll-button" aria-controls="comparison-scroll" :disabled="!canScrollLeft" @click="scrollComparison(-1)">
-              <span aria-hidden="true">←</span> {{ scrollLabels.left }}
-            </button>
-            <button type="button" class="comparison-table__scroll-button" aria-controls="comparison-scroll" :disabled="!canScrollRight" @click="scrollComparison(1)">
-              {{ scrollLabels.right }} <span aria-hidden="true">→</span>
-            </button>
+        <div class="comparison-table__preview">
+          <div class="comparison-table__preview-content" aria-hidden="true" inert>
+            <table class="comparison-table">
+              <colgroup>
+                <col class="comparison-table__feature-col">
+                <col v-for="comp in competitors" :key="comp.key" class="comparison-table__tool-col">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th class="comparison-table__th">{{ t("comparison.feature") }}</th>
+                  <th v-for="comp in competitors" :key="comp.key" class="comparison-table__th">
+                    {{ comp.name }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in rows.slice(0, 3)" :key="row.feature">
+                  <th scope="row" class="comparison-table__td comparison-table__td--feature">
+                    {{ row.feature }}
+                  </th>
+                  <td v-for="comp in competitors" :key="comp.key" class="comparison-table__td">
+                    {{ getStatusIcon((row[comp.key as keyof ComparisonRow] as CellValue).status) || (row[comp.key as keyof ComparisonRow] as CellValue).note }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-        </div>
-        <div
-          id="comparison-scroll"
-          ref="comparisonScrollRef"
-          class="comparison-table__scroll"
-          role="region"
-          :aria-label="t('comparison.sectionTitle')"
-          aria-describedby="comparison-scroll-hint"
-          tabindex="0"
-          @scroll.passive="updateScrollState"
-          @keydown.self="onComparisonKeydown"
-        >
-        <table class="comparison-table">
-          <colgroup>
-            <col class="comparison-table__feature-col">
-            <col v-for="comp in competitors" :key="comp.key" class="comparison-table__tool-col">
-          </colgroup>
-          <thead>
-            <tr>
-              <th class="comparison-table__th comparison-table__th--feature">
-                {{ t("comparison.feature") }}
-              </th>
-              <th
-                v-for="comp in competitors"
-                :key="comp.key"
-                class="comparison-table__th"
-                :class="{ 'comparison-table__th--highlight': comp.highlight }"
+          <v-dialog
+            v-model="dialogOpen"
+            fullscreen
+            scroll-strategy="block"
+            transition="fade-transition"
+            aria-labelledby="comparison-dialog-title"
+          >
+            <template #activator="{ props: activatorProps }">
+              <v-btn
+                v-bind="activatorProps"
+                class="comparison-table__open"
+                :prepend-icon="mdiArrowExpand"
+                variant="flat"
+                size="large"
               >
-                {{ comp.name }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="(row, index) in rows"
-              :key="index"
-              class="comparison-table__row"
-            >
-              <td class="comparison-table__td comparison-table__td--feature">
-                {{ row.feature }}
-              </td>
-              <td
-                v-for="comp in competitors"
-                :key="comp.key"
-                class="comparison-table__td"
-                :class="[
-                  getCellClass(row[comp.key as keyof ComparisonRow] as CellValue),
-                  { 'comparison-table__td--highlight-col': comp.highlight }
-                ]"
-              >
-                <div class="comparison-table__cell-inner">
-                  <span class="comparison-table__cell-content">
-                    <template v-if="(row[comp.key as keyof ComparisonRow] as CellValue).status === 'text'">
-                      {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
-                    </template>
-                    <template v-else>
-                      {{ getStatusIcon((row[comp.key as keyof ComparisonRow] as CellValue).status) }}
-                    </template>
-                  </span>
-                  <span
-                    v-if="(row[comp.key as keyof ComparisonRow] as CellValue).power !== undefined"
-                    class="comparison-table__power"
-                    :aria-label="getPowerLabel((row[comp.key as keyof ComparisonRow] as CellValue).power!)"
-                  >
-                    {{ getPowerBar((row[comp.key as keyof ComparisonRow] as CellValue).power!) }}
-                  </span>
-                  <a
-                    v-if="(row[comp.key as keyof ComparisonRow] as CellValue).noteLink && (row[comp.key as keyof ComparisonRow] as CellValue).status !== 'text'"
-                    :href="(row[comp.key as keyof ComparisonRow] as CellValue).noteLink"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="comparison-table__cell-note comparison-table__cell-note--link"
-                  >
-                    {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
-                  </a>
-                  <span
-                    v-else-if="(row[comp.key as keyof ComparisonRow] as CellValue).note && (row[comp.key as keyof ComparisonRow] as CellValue).status !== 'text'"
-                    class="comparison-table__cell-note"
-                  >
-                    {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
-                  </span>
+                {{ dialogLabels.open }}
+              </v-btn>
+            </template>
+            <div class="comparison-table__dialog" :dir="dialogDirection">
+              <header class="comparison-table__toolbar">
+                <div>
+                  <h2 id="comparison-dialog-title">{{ t("comparison.sectionTitle") }}</h2>
                 </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+                <v-btn
+                  :icon="mdiClose"
+                  variant="text"
+                  :aria-label="dialogLabels.close"
+                  @click="dialogOpen = false"
+                />
+              </header>
+              <div
+                class="comparison-table__scroll"
+                role="region"
+                aria-labelledby="comparison-dialog-title"
+                tabindex="0"
+              >
+                <table class="comparison-table">
+                  <colgroup>
+                    <col class="comparison-table__feature-col">
+                    <col v-for="comp in competitors" :key="comp.key" class="comparison-table__tool-col">
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th class="comparison-table__th comparison-table__th--feature" scope="col">
+                        {{ t("comparison.feature") }}
+                      </th>
+                      <th
+                        v-for="comp in competitors"
+                        :key="comp.key"
+                        scope="col"
+                        class="comparison-table__th"
+                        :class="{ 'comparison-table__th--highlight': comp.highlight }"
+                      >
+                        <NuxtLink v-if="comparisonPaths.has(comp.key)" class="comparison-table__product-link" :to="comparisonPaths.get(comp.key)" :hreflang="comparisonLocale">
+                          {{ comp.name }}
+                        </NuxtLink>
+                        <template v-else>{{ comp.name }}</template>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="(row, index) in rows"
+                      :key="index"
+                      class="comparison-table__row"
+                    >
+                      <th scope="row" class="comparison-table__td comparison-table__td--feature">
+                        {{ row.feature }}
+                      </th>
+                      <td
+                        v-for="comp in competitors"
+                        :key="comp.key"
+                        class="comparison-table__td"
+                        :class="[
+                          getCellClass(row[comp.key as keyof ComparisonRow] as CellValue),
+                          { 'comparison-table__td--highlight-col': comp.highlight }
+                        ]"
+                      >
+                        <div class="comparison-table__cell-inner">
+                          <span class="comparison-table__cell-content">
+                            <template v-if="(row[comp.key as keyof ComparisonRow] as CellValue).status === 'text'">
+                              {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
+                            </template>
+                            <template v-else>
+                              {{ getStatusIcon((row[comp.key as keyof ComparisonRow] as CellValue).status) }}
+                            </template>
+                          </span>
+                          <span
+                            v-if="(row[comp.key as keyof ComparisonRow] as CellValue).power !== undefined"
+                            class="comparison-table__power"
+                            :aria-label="getPowerLabel((row[comp.key as keyof ComparisonRow] as CellValue).power!)"
+                          >
+                            {{ getPowerBar((row[comp.key as keyof ComparisonRow] as CellValue).power!) }}
+                          </span>
+                          <a
+                            v-if="(row[comp.key as keyof ComparisonRow] as CellValue).noteLink && (row[comp.key as keyof ComparisonRow] as CellValue).status !== 'text'"
+                            :href="(row[comp.key as keyof ComparisonRow] as CellValue).noteLink"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="comparison-table__cell-note comparison-table__cell-note--link"
+                          >
+                            {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
+                          </a>
+                          <span
+                            v-else-if="(row[comp.key as keyof ComparisonRow] as CellValue).note && (row[comp.key as keyof ComparisonRow] as CellValue).status !== 'text'"
+                            class="comparison-table__cell-note"
+                          >
+                            {{ (row[comp.key as keyof ComparisonRow] as CellValue).note }}
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </v-dialog>
         </div>
       </div>
+
+      <ul class="comparison-table__product-list" :aria-label="t('comparison.sectionTitle')">
+        <li v-for="{ path, name } in comparisonLinks" :key="path">
+          <NuxtLink class="comparison-table__product-link" :to="path" :hreflang="comparisonLocale">
+            {{ name }}
+          </NuxtLink>
+        </li>
+      </ul>
 
       <p class="comparison-section__rating-note">
         {{ autonomyRatingNote }}
@@ -436,9 +326,14 @@ function getPowerLabel(power: number): string {
   </section>
 </template>
 
+<style scoped src="./comparison-sticky.css"></style>
 <style scoped>
 .comparison-section {
   position: relative;
+}
+
+.comparison-section,
+.comparison-table__dialog {
   --comparison-feature-width: 200px;
   --comparison-tool-width: 280px;
 }
@@ -475,59 +370,105 @@ function getPowerLabel(power: number): string {
   border-radius: 16px;
   border: 1px solid rgba(0, 240, 255, 0.15);
   background: rgba(10, 10, 15, 0.6);
-  backdrop-filter: blur(12px);
   position: relative;
   z-index: 1;
 }
 
-.comparison-table__toolbar {
+.comparison-table__preview {
+  display: grid;
+  place-items: center;
+  min-height: clamp(160px, 20vw, 235px);
+  position: relative;
+  overflow: clip;
+  border-radius: inherit;
+}
+
+.comparison-table__preview-content {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  filter: blur(3px);
+  opacity: 0.62;
+  mask-image: linear-gradient(#000 8%, transparent 98%);
+}
+
+.comparison-table__preview .comparison-table__td {
+  padding-block: 18px;
+  color: inherit;
+}
+
+.comparison-table__open {
+  z-index: 1;
+  max-width: calc(100% - 24px);
+  height: auto;
+  min-height: 48px;
+  padding: 10px 18px;
+  background: #adf7ff;
+  color: #06151f;
+  letter-spacing: normal;
+  white-space: normal;
+  text-transform: none;
+}
+
+.comparison-table__open:deep(.v-btn__content) {
+  white-space: normal;
+}
+
+.comparison-table__product-list {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.comparison-table__dialog {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  color: rgb(var(--v-theme-on-surface));
+  background: rgb(var(--v-theme-surface));
+}
+
+.comparison-table__toolbar {
+  display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px;
-  color: #a8b4cf;
+  padding: max(12px, env(safe-area-inset-top)) clamp(12px, 2vw, 24px) 12px;
+  border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.14);
+}
+
+.comparison-table__toolbar h2 {
+  font-size: clamp(1.05rem, 2vw, 1.55rem);
+  line-height: 1.3;
 }
 
 .comparison-table__scroll-hint {
-  margin: 0;
+  margin: 4px 0 0;
   font-size: 0.8rem;
 }
 
-.comparison-table__scroll-controls {
-  display: flex;
-  gap: 8px;
-}
-
-.comparison-table__scroll-button {
-  min-height: 44px;
-  padding: 8px 14px;
-  border: 1px solid currentColor;
-  border-radius: 8px;
-  color: #00d4e6;
-  background: transparent;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-
-.comparison-table__scroll-button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 .comparison-table__scroll {
-  max-height: min(72vh, 820px);
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
-  scroll-padding-left: var(--comparison-feature-width);
-  border-radius: 0 0 16px 16px;
+  scroll-padding-inline-start: var(--comparison-feature-width);
+  overscroll-behavior: contain;
   scrollbar-color: #0891b2 transparent;
 }
 
 .comparison-table__scroll:focus-visible,
-.comparison-table__scroll-button:focus-visible {
+.comparison-table__open:focus-visible,
+.comparison-table__product-link:focus-visible {
   outline: 2px solid #0891b2;
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
 .comparison-table__feature-col {
@@ -653,7 +594,7 @@ function getPowerLabel(power: number): string {
 .comparison-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: calc(var(--comparison-feature-width) + 6 * var(--comparison-tool-width));
+  min-width: calc(var(--comparison-feature-width) + 8 * var(--comparison-tool-width));
   table-layout: fixed;
   font-size: 0.85rem;
 }
@@ -680,15 +621,22 @@ function getPowerLabel(power: number): string {
   background: rgb(10, 10, 15);
 }
 
+.comparison-table__product-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .comparison-table__th--feature {
-  text-align: left;
-  padding-left: 20px;
+  text-align: start;
+  padding-inline-start: 20px;
   white-space: normal;
 }
 
 .comparison-table__th--highlight {
   color: #00f0ff;
   background: rgba(0, 18, 20, 0.97);
+  inset-inline-start: var(--comparison-feature-width);
   z-index: 4;
 }
 
@@ -723,8 +671,8 @@ function getPowerLabel(power: number): string {
 }
 
 .comparison-table__td--feature {
-  text-align: left;
-  padding-left: 20px;
+  text-align: start;
+  padding-inline-start: 20px;
   color: #e0e6ff;
   font-weight: 500;
   font-size: 0.85rem;
@@ -733,7 +681,7 @@ function getPowerLabel(power: number): string {
 .comparison-table__th--feature,
 .comparison-table__td--feature {
   position: sticky;
-  left: 0;
+  inset-inline-start: 0;
   z-index: 2;
   background: rgb(10, 10, 15);
   box-shadow: 1px 0 rgba(0, 240, 255, 0.15);
@@ -741,10 +689,6 @@ function getPowerLabel(power: number): string {
 
 .comparison-table__th--feature {
   z-index: 5;
-}
-
-.comparison-table__td--highlight-col {
-  background: rgba(0, 240, 255, 0.04);
 }
 
 .comparison-table__cell-inner {
@@ -876,10 +820,6 @@ function getPowerLabel(power: number): string {
   color: #475569;
 }
 
-.v-theme--light .comparison-table__scroll-button {
-  color: #0e7490;
-}
-
 .v-theme--light .comparison-table__th--feature,
 .v-theme--light .comparison-table__td--feature {
   background: #fff;
@@ -918,7 +858,7 @@ function getPowerLabel(power: number): string {
 }
 
 .v-theme--light .comparison-table__td--highlight-col {
-  background: rgba(8, 145, 178, 0.04);
+  background: rgb(231, 245, 247);
 }
 
 .v-theme--light .comparison-table__cell-note {
@@ -987,7 +927,8 @@ function getPowerLabel(power: number): string {
     display: none;
   }
 
-  .comparison-section {
+  .comparison-section,
+  .comparison-table__dialog {
     --comparison-feature-width: 144px;
     --comparison-tool-width: 220px;
   }
@@ -1014,7 +955,7 @@ function getPowerLabel(power: number): string {
   }
 
   .comparison-table__td--feature {
-    padding-left: 14px;
+    padding-inline-start: 14px;
     font-size: 0.8rem;
   }
 

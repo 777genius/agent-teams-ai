@@ -273,6 +273,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "நீக்கப்பட்ட திட்டங்களைக் காட்டு",
     "selectFolderTitle": "ஒரு project folder ஐத் தேர்ந்தெடு",
     "selectFolder": "Folder ஐத் தேர்ந்தெடு",
     "failedToLoad": "projects ஐ ஏற்ற முடியவில்லை",

@@ -273,6 +273,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "हटवलेले प्रकल्प दाखवा",
     "selectFolderTitle": "प्रकल्प फोल्डर निवडा",
     "selectFolder": "फोल्डर निवडा",
     "failedToLoad": "प्रकल्प लोड करणे अयशस्वी",

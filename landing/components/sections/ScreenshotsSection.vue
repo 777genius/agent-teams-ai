@@ -461,13 +461,11 @@ function slideNext() {
   background: rgba(10, 10, 15, 0.6);
   cursor: pointer;
   transition:
-    transform 0.3s ease,
     border-color 0.3s ease,
     box-shadow 0.3s ease;
 }
 
 .screenshots-section__card:hover {
-  transform: translateY(-4px);
   border-color: rgba(0, 240, 255, 0.3);
   box-shadow:
     0 12px 40px rgba(0, 0, 0, 0.4),

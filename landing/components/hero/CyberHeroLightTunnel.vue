@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isLowEffectBudget } from "~/utils/effectBudget";
 // Native WebGL2 shader adapted from Vue Bits LightTunnel, pinned to
 // 2c2abc6e78f3e98df22e62e99e04d1be8cbdcb16, with GetTok's hero palette/settings
 // (LightTunnel blob 8c003163e2e720bfcaae3dc9b5028c1d3d8584c5).
@@ -184,7 +185,7 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string) {
 onMounted(() => {
   const container = containerRef.value;
   const canvas = canvasRef.value;
-  if (!container || !canvas) return;
+  if (!container || !canvas || isLowEffectBudget(navigator)) return;
   const gl = canvas.getContext("webgl2", {
     alpha: true, premultipliedAlpha: true, antialias: false,
     depth: false, stencil: false, powerPreference: "low-power",

@@ -13,6 +13,8 @@ export interface ComparisonRow {
   cursor: CellValue
   claudeCli: CellValue
   openrig: CellValue
+  muse: CellValue
+  dots: CellValue
 }
 
 export function createComparisonRows(
@@ -30,15 +32,19 @@ export function createComparisonRows(
       cursor: { status: 'text', note: `macOS · Windows · Linux ${t('comparison.platforms.desktopIde')}` },
       claudeCli: { status: 'text', note: `macOS · Windows · Linux ${t('comparison.platforms.cli')}` },
       openrig: { status: 'text', note: `macOS · Linux; Windows ${t('comparison.platforms.wsl2')}` },
+      muse: { status: 'text', note: note('Mobile app; check current availability') },
+      dots: { status: 'text', note: note('Cloud agent with browser and local access') },
     },
     {
       feature: t('comparison.features.teamAutonomy'),
       us: { status: 'yes', power: 9, note: note('Live agents plan, delegate, work, and review together') },
       gastown: { status: 'yes', power: 8, note: note('Persistent teams with coordination and recovery') },
       paperclip: { status: 'partial', power: 7, note: note('Scheduled/event agents + MCP task collaboration; less live peer teamwork') },
-      cursor: { status: 'partial', power: 6, note: note('Parallel agents + subagents, no peer team') },
+      cursor: { status: 'partial', power: 6, note: note('Project coordinators delegate work to agents') },
       claudeCli: { status: 'partial', power: 7, note: note('Experimental teams + cross-session messaging; recovery limits') },
       openrig: { status: 'yes', power: 8, note: note('Persistent roles, delegation, owned-work queues, and review handoffs') },
+      muse: { status: 'partial', note: note('Personal Muses coordinate with trusted contacts') },
+      dots: { status: 'partial', note: note('Personal agent delegates tasks') },
     },
     {
       feature: t('comparison.features.flexAutonomy'),
@@ -48,24 +54,30 @@ export function createComparisonRows(
       cursor: { status: 'partial', note: note('Command controls and admin policies') },
       claudeCli: { status: 'yes', note: note('Permissions + hooks') },
       openrig: { status: 'yes', note: note('Runner permission requests, audited policies, typing guard, and stop controls') },
+      muse: { status: 'yes', note: note('Sharing permissions and interaction approvals') },
+      dots: { status: 'partial', note: note('Action approvals and workspace controls') },
     },
     {
       feature: t('comparison.features.liveWorkGraph'),
       us: { status: 'yes', note: note('Teammates, tasks, blockers, handoffs, activity, logs') },
       gastown: { status: 'partial', note: note('Agent tree + feed panels') },
       paperclip: { status: 'partial', note: note('Org chart/status, not a task/log map') },
-      cursor: { status: 'partial', note: note('Agents Window, no shared peer-team map') },
+      cursor: { status: 'partial', note: note('Shared project plans and tasks') },
       claudeCli: { status: 'partial', note: note('Terminal team panel, no graphical UI') },
       openrig: { status: 'yes', note: note('TUI topology graph, seat state, missions, and activity feed') },
+      muse: { status: 'partial', note: note('Real-time Muse conversations') },
+      dots: { status: 'partial', note: note('Task and activity views') },
     },
     {
       feature: t('comparison.features.teamWorkspace'),
       us: { status: 'yes', note: note('Tasks, code, terminal, review, and teammates in one app') },
       gastown: { status: 'partial', note: note('Mail/feed/dashboard across tools') },
       paperclip: { status: 'partial', note: note('Board + task chats, less live teammate view') },
-      cursor: { status: 'partial', note: note('Agents Window, no peer team workspace') },
+      cursor: { status: 'partial', note: note('Shared Projects and Agents Window') },
       claudeCli: { status: 'partial', note: note('Terminal agent view, no graphical workspace') },
-      openrig: { status: 'partial', note: note('TUI, tmux, task-following terminal views; optional maintenance web UI') },
+      openrig: { status: 'partial', note: note('Terminal dashboard and local Studio web workspace') },
+      muse: { status: 'partial', note: note('Personal assistant and shared spaces') },
+      dots: { status: 'partial', note: note('Chat, cloud computer and connected apps') },
     },
     {
       feature: t('comparison.features.zeroSetup'),
@@ -75,6 +87,8 @@ export function createComparisonRows(
       cursor: { status: 'partial', note: note('App install + account') },
       claudeCli: { status: 'partial', note: note('CLI + env flag') },
       openrig: { status: 'partial', note: note('Node + tmux + provider login; guided setup on macOS/Linux') },
+      muse: { status: 'partial', note: note('Account and eligible app access') },
+      dots: { status: 'partial', note: note('Account and eligible access required') },
     },
     {
       feature: t('comparison.features.launchProof'),
@@ -84,6 +98,8 @@ export function createComparisonRows(
       cursor: { status: 'partial', note: note('Agent status in Agents Window') },
       claudeCli: { status: 'partial', note: note('Agent view statuses, logs, stop/respawn in terminal') },
       openrig: { status: 'yes', note: note('Readiness checks, snapshots, and explicit per-seat restore outcomes') },
+      muse: { status: 'partial', note: note('Conversation and activity views') },
+      dots: { status: 'partial', note: note('Activity and task progress') },
     },
     {
       feature: t('comparison.features.kanban'),
@@ -93,6 +109,8 @@ export function createComparisonRows(
       cursor: { status: 'no' },
       claudeCli: { status: 'no' },
       openrig: { status: 'no', note: note('Owned-work queue and mission views; no Kanban board') },
+      muse: { status: 'na', note: note('No task board documented') },
+      dots: { status: 'na', note: note('No comparable Kanban board documented') },
     },
     {
       feature: t('comparison.features.reviewWorkflow'),
@@ -102,24 +120,30 @@ export function createComparisonRows(
       cursor: { status: 'yes', note: note('Local Agent Review + PR Bugbot') },
       claudeCli: { status: 'partial', note: note('Agent review, no review UI') },
       openrig: { status: 'partial', note: note('Reviewer rigs and proof approvals; no task-level hunk review UI') },
+      muse: { status: 'partial', note: note('Users can follow and guide interactions') },
+      dots: { status: 'partial', note: note('Review actions and results') },
     },
     {
       feature: t('comparison.features.crossTeam'),
       us: { status: 'yes', note: note('Direct agent messages and shared task links across teams') },
       gastown: { status: 'partial', note: note('Mailboxes + handoffs') },
       paperclip: { status: 'partial', note: note('Comments + @mentions') },
-      cursor: { status: 'na' },
+      cursor: { status: 'partial', note: note('Coordinators share project context') },
       claudeCli: { status: 'partial', note: note('Cross-machine/cloud session messaging, no shared cross-team task graph') },
       openrig: { status: 'yes', note: note('Cross-rig messages, broadcasts, chatrooms, and queue handoffs') },
+      muse: { status: 'partial', note: note('Muse-to-Muse collaboration with selected contacts') },
+      dots: { status: 'na', note: note('No comparable team messaging documented') },
     },
     {
       feature: t('comparison.features.linkedTasks'),
       us: { status: 'yes', note: note('Tasks can link to and block each other') },
       gastown: { status: 'yes', note: note('Task deps + grouped work') },
       paperclip: { status: 'yes', note: note('Goals, parent tasks, blockers') },
-      cursor: { status: 'no' },
+      cursor: { status: 'partial', note: note('Project tasks and plans') },
       claudeCli: { status: 'yes', note: note('Shared task list') },
       openrig: { status: 'yes', note: note('Queue blockers, workflow dependencies, and transactional handoffs') },
+      muse: { status: 'partial', note: note('Shared goals and coordination') },
+      dots: { status: 'partial', note: note('Delegated tasks') },
     },
     {
       feature: t('comparison.features.sessionAnalysis'),
@@ -129,6 +153,8 @@ export function createComparisonRows(
       cursor: { status: 'partial', note: note('Agent chat, diffs, artifacts, and cloud diagnostics') },
       claudeCli: { status: 'partial', note: note('Transcripts, background logs, /usage, and /insights') },
       openrig: { status: 'yes', note: note('Activity feed, transcripts, queue audit, and runtime-dependent telemetry') },
+      muse: { status: 'partial', note: note('Conversation history and activity') },
+      dots: { status: 'partial', note: note('Task history and activity') },
     },
     {
       feature: t('comparison.features.orgGovernance'),
@@ -138,15 +164,19 @@ export function createComparisonRows(
       cursor: { status: 'partial', note: note('Team admin only') },
       claudeCli: { status: 'no' },
       openrig: { status: 'partial', note: note('Org/group policies and topology; no editable company org map') },
+      muse: { status: 'na', note: note('No organization map documented') },
+      dots: { status: 'partial', note: note('Workspace administration; specialist dots preview') },
     },
     {
       feature: t('comparison.features.multiAgent'),
       us: { status: 'yes', note: note('Provider-aware teams with per-member models and mixed OpenCode side lanes') },
       gastown: { status: 'yes', note: note('Many providers, terminal-first') },
       paperclip: { status: 'yes', note: note('Own runtimes + MCP clients; experimental Runner adapters') },
-      cursor: { status: 'partial', note: note('Multi-model parent + subagents, no peer team') },
+      cursor: { status: 'partial', note: note('Project coordinators, subagents and supported model selection') },
       claudeCli: { status: 'partial', note: note('Claude-only experimental teams') },
       openrig: { status: 'yes', note: note('Claude, Codex, Pi, Oh My Pi + experimental hosted MCP members') },
+      muse: { status: 'yes', note: note('Personal agents collaborate across connections') },
+      dots: { status: 'partial', note: note('Delegation and specialist dots preview') },
     },
     {
       feature: t('comparison.features.budgetControls'),
@@ -156,6 +186,8 @@ export function createComparisonRows(
       cursor: { status: 'yes', note: note('User/team spend caps + cloud-agent spend limits') },
       claudeCli: { status: 'yes', note: note('Org/member spend limits + print-mode hard cap') },
       openrig: { status: 'partial', note: note('Token-burn/provider-window monitoring; no documented spend cap') },
+      muse: { status: 'na', note: note('No comparable budget controls documented') },
+      dots: { status: 'na', note: note('See current plan and usage limits') },
     },
     {
       feature: t('comparison.features.worktree'),
@@ -165,6 +197,8 @@ export function createComparisonRows(
       cursor: { status: 'yes', note: note('Agents Window worktrees') },
       claudeCli: { status: 'yes', note: note('Built-in for sessions and subagents') },
       openrig: { status: 'partial', note: note('Per-seat working directories; externally managed Git worktrees') },
+      muse: { status: 'yes', note: note('Not documented') },
+      dots: { status: 'na', note: note('No comparable worktree support documented') },
     },
     {
       feature: t('comparison.features.integratedTerminal'),
@@ -173,7 +207,9 @@ export function createComparisonRows(
       paperclip: { status: 'partial', note: note('Runs commands, no interactive terminal') },
       cursor: { status: 'yes', note: note('Built-in IDE terminal') },
       claudeCli: { status: 'partial', note: note('Runs in your terminal') },
-      openrig: { status: 'yes', note: note('tmux + herdr/cmux integration; optional maintenance web terminal') },
+      openrig: { status: 'yes', note: note('Persistent agent terminals available in the TUI and Studio') },
+      muse: { status: 'yes', note: note('Not documented') },
+      dots: { status: 'partial', note: note('Cloud computer and local access') },
     },
     {
       feature: t('comparison.features.codeEditor'),
@@ -183,6 +219,8 @@ export function createComparisonRows(
       cursor: { status: 'yes', note: note('Full IDE') },
       claudeCli: { status: 'no' },
       openrig: { status: 'partial', note: note('Basic file editor in optional maintenance web UI') },
+      muse: { status: 'partial', note: note('Not documented') },
+      dots: { status: 'partial', note: note('Can work with code through delegated tools') },
     },
     {
       feature: t('comparison.features.taskAttachments'),
@@ -192,6 +230,8 @@ export function createComparisonRows(
       cursor: { status: 'partial', note: note('Prompt context, not task attachments') },
       claudeCli: { status: 'partial', note: note('Prompt files/images, not task attachments') },
       openrig: { status: 'partial', note: note('Queue evidence refs, proof media, and Slack file attachments') },
+      muse: { status: 'na', note: note('No comparable task attachments documented') },
+      dots: { status: 'partial', note: note('Files and connected apps') },
     },
     {
       feature: t('comparison.features.price'),
@@ -201,6 +241,8 @@ export function createComparisonRows(
       cursor: { status: 'text', note: note('Free + paid usage') },
       claudeCli: { status: 'text', note: note('Claude plan or API usage') },
       openrig: { status: 'free', note: note('Apache-2.0 OSS; provider usage and hosting costs apply') },
+      muse: { status: 'text', note: note('See current availability and plans') },
+      dots: { status: 'text', note: note('See current plans and usage') },
     },
   ]
 }

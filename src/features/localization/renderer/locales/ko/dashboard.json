@@ -273,6 +273,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "삭제된 프로젝트 표시",
     "selectFolderTitle": "프로젝트 폴더 선택",
     "selectFolder": "선택 폴더",
     "failedToLoad": "프로젝트로드 실패",

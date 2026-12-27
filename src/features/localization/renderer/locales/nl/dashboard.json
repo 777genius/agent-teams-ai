@@ -273,6 +273,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Verwijderde projecten tonen",
     "selectFolderTitle": "Selecteer een projectmap",
     "selectFolder": "Map selecteren",
     "failedToLoad": "Kon projecten niet laden",

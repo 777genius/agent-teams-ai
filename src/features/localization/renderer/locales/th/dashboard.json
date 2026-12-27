@@ -273,6 +273,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "แสดงโครงการที่ถูกลบ",
     "selectFolderTitle": "เลือกโฟลเดอร์โปรเจกต์",
     "selectFolder": "เลือกโฟลเดอร์",
     "failedToLoad": "โหลดโปรเจกต์ไม่สำเร็จ",

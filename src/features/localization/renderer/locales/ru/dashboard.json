@@ -294,6 +294,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Показать удалённые проекты",
     "selectFolderTitle": "Выбрать папку проекта",
     "selectFolder": "Выбрать папку",
     "failedToLoad": "Не удалось загрузить проекты",

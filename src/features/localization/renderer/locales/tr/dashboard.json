@@ -273,6 +273,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Silinen projeleri göster",
     "selectFolderTitle": "Bir proje klasörü seçin",
     "selectFolder": "Klasör Seç",
     "failedToLoad": "Projeler yüklenemedi",

@@ -273,6 +273,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Gelöschte Projekte anzeigen",
     "selectFolderTitle": "Wählen Sie einen Projektordner",
     "selectFolder": "Wählen Sie Ordner",
     "failedToLoad": "Projekte nicht geladen",

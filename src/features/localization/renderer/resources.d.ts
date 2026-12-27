@@ -1423,6 +1423,7 @@ export default interface Resources {
       "searchResults": "Search Results",
       "selectFolder": "Select Folder",
       "selectFolderTitle": "Select a project folder",
+      "showDeleted": "Show deleted projects",
       "title": "Recent Projects"
     },
     "tokenUsage": {

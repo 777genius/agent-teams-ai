@@ -273,6 +273,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Afficher les projets supprimés",
     "selectFolderTitle": "Sélectionnez un dossier de projet",
     "selectFolder": "Sélectionner le dossier",
     "failedToLoad": "Impossible de charger les projets",

@@ -273,6 +273,7 @@
     }
   },
   "recentProjects": {
+    "showDeleted": "Onyesha miradi iliyofutwa",
     "selectFolderTitle": "Chagua folda ya mradi",
     "selectFolder": "Chagua Folda",
     "failedToLoad": "Imeshindwa kupakia miradi",

@@ -10,9 +10,9 @@ usePageSeo("meta.homeTitle", "meta.homeDescription");
       <SectionDivider />
       <LazyScreenshotsSection :hydrate-on-visible="{ rootMargin: '350px' }" />
       <SectionDivider :flip="true" />
-      <LazyFeaturesSection :hydrate-on-visible="{ rootMargin: '350px' }" />
-      <SectionDivider />
       <LazyDownloadSection />
+      <SectionDivider />
+      <LazyFeaturesSection :hydrate-on-visible="{ rootMargin: '350px' }" />
       <SectionDivider />
       <LazyComparisonSection :hydrate-on-visible="{ rootMargin: '350px' }" />
       <SectionDivider :flip="true" />
