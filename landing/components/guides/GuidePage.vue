@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { guidePages, type GuideContent } from '~/data/guidePages';
+import type { GuideContent } from '~/data/guidePages';
+import { getGuideUi } from '~/data/guideUi';
 import { screenshots } from '~/data/screenshots';
 import { buildDocsHref } from '~/utils/docsUrl';
 
-const { guide } = defineProps<{ guide: GuideContent }>();
+const { guide, comparison } = defineProps<{ guide: GuideContent; comparison?: boolean }>();
 
 const route = useRoute();
+const { locale } = useI18n();
+const ui = getGuideUi(comparison ? 'en' : locale.value);
 const { repoUrl } = useGithubRepo();
 const runtimeConfig = useRuntimeConfig();
 const { baseURL } = runtimeConfig.app;
@@ -15,26 +18,31 @@ const docsRoot = buildDocsHref({
   docsSiteUrl: runtimeConfig.public.docsSiteUrl,
   embeddedBaseURL: baseURL,
 });
-const docHref = (doc: string) => `${docsRoot}${doc}`;
+// Only use a language prefix when the docs build has a translation of this page.
+const docs = new Set(Object.keys(import.meta.glob('../../product-docs/*/{guide,reference}/*.md', { query: '?raw' })));
+const docHref = (doc: string) => {
+  const localized = `${ui.locale}/${doc}`;
+  return docsRoot + (docs.has(`../../product-docs/${localized}.md`) ? localized : doc);
+};
 
 const screenshot = screenshots.find((item) => item.path === guide.screenshot);
 const currentPath = route.path.replace(/\/+$/, '');
-const otherGuides = guidePages.filter((page) => page.path !== currentPath);
+const otherGuides = ui.pages.filter((page) => page.path !== currentPath);
 
 const localePath = useLocalePath();
 
-usePageSeo(guide.title, guide.description, { englishOnly: true, faq: guide.faq });
+usePageSeo(guide.title, guide.description, { guide: comparison ? 'comparison' : 'localized', faq: guide.faq });
 </script>
 
 <template>
   <v-container class="guide-page">
-    <article aria-labelledby="guide-title" lang="en" dir="ltr">
+    <article aria-labelledby="guide-title" :lang="ui.locale" dir="ltr">
       <header>
         <h1 id="guide-title">{{ guide.heading }}</h1>
         <p v-for="text in guide.intro" :key="text" class="guide-page__intro">{{ text }}</p>
         <div class="guide-page__actions">
-          <NuxtLink class="guide-page__button" :to="localePath('/download')">Download for free</NuxtLink>
-          <a :href="repoUrl" target="_blank" rel="noopener">View the source on GitHub</a>
+          <NuxtLink class="guide-page__button" :to="localePath('/download', ui.locale)">{{ ui.downloadFree }}</NuxtLink>
+          <a :href="repoUrl" target="_blank" rel="noopener">{{ ui.source }}</a>
         </div>
       </header>
 
@@ -42,13 +50,13 @@ usePageSeo(guide.title, guide.description, { englishOnly: true, faq: guide.faq }
         <a :href="`${baseURL}${screenshot.path}`">
           <img
             :src="`${baseURL}${screenshot.previewPath}`"
-            :alt="screenshot.alt"
+            :alt="guide.screenshotAlt ?? screenshot.alt"
             :width="screenshot.width"
             :height="screenshot.height"
             decoding="async"
           >
         </a>
-        <figcaption>{{ screenshot.alt }}</figcaption>
+        <figcaption>{{ guide.screenshotAlt ?? screenshot.alt }}</figcaption>
       </figure>
 
       <section v-for="section in guide.sections" :key="section.heading">
@@ -73,13 +81,18 @@ usePageSeo(guide.title, guide.description, { englishOnly: true, faq: guide.faq }
         <component :is="section.list.ordered ? 'ol' : 'ul'" v-if="section.list">
           <li v-for="item in section.list.items" :key="item">{{ item }}</li>
         </component>
+        <ul v-if="section.sources">
+          <li v-for="source in section.sources" :key="source.href">
+            <a :href="source.href">{{ source.label }}</a>
+          </li>
+        </ul>
         <p v-if="section.link">
           <a :href="docHref(section.link.doc)">{{ section.link.label }}</a>
         </p>
       </section>
 
       <section>
-        <h2>Common questions</h2>
+        <h2>{{ ui.questions }}</h2>
         <template v-for="item in guide.faq" :key="item.question">
           <h3>{{ item.question }}</h3>
           <p>{{ item.answer }}</p>
@@ -87,17 +100,14 @@ usePageSeo(guide.title, guide.description, { englishOnly: true, faq: guide.faq }
       </section>
 
       <section class="guide-page__cta">
-        <h2>Try it on one small task</h2>
-        <p>
-          Agent Teams runs on macOS, Windows and Linux. You do not need an Agent Teams account, and
-          you can start with a free model that needs no signup, API key or credit card.
-        </p>
-        <NuxtLink class="guide-page__button" :to="localePath('/download')">Download Agent Teams</NuxtLink>
+        <h2>{{ ui.tryTask }}</h2>
+        <p>{{ ui.setup }}</p>
+        <NuxtLink class="guide-page__button" :to="localePath('/download', ui.locale)">{{ ui.download }}</NuxtLink>
       </section>
 
       <div class="guide-page__more">
         <nav aria-labelledby="guide-docs">
-          <h2 id="guide-docs">Read the docs</h2>
+          <h2 id="guide-docs">{{ ui.docs }}</h2>
           <ul>
             <li v-for="item in guide.docs" :key="item.doc">
               <a :href="docHref(item.doc)">{{ item.label }}</a>
@@ -105,7 +115,7 @@ usePageSeo(guide.title, guide.description, { englishOnly: true, faq: guide.faq }
           </ul>
         </nav>
         <nav aria-labelledby="guide-related">
-          <h2 id="guide-related">Related pages</h2>
+          <h2 id="guide-related">{{ ui.related }}</h2>
           <ul>
             <li v-for="page in otherGuides" :key="page.path">
               <NuxtLink :to="page.path">{{ page.label }}</NuxtLink>

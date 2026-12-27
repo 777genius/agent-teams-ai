@@ -1,4 +1,4 @@
-import { guidePages } from "~/data/guidePages";
+import { comparisonPages, guidePages } from "~/data/guidePages";
 import { defaultLocale, getLocalizedPagePath, sitemapPages, supportedLocales } from "~/data/i18n";
 import { normalizeDocsSiteUrl } from "~/utils/docsUrl";
 
@@ -27,7 +27,7 @@ export default defineEventHandler((event) => {
     )
     .join("\n");
 
-  const guides = guidePages
+  const guides = [...guidePages, ...comparisonPages]
     .map((page) => `- ${page.label}: ${toSiteUrl(page.path)} - ${page.summary}`)
     .join("\n");
 
