@@ -1903,6 +1903,21 @@ test('an unobserved retired metadata birth remains sticky debt even after a late
   });
 });
 
+test('polled source selection may accept a profile born and closed between censuses only by its journal', async () => {
+  await withEarlyMetadata(async ({ root, host, child, ready, write }) => {
+    const options = { root, host, profileHashes: [ready.profileHash], executable: child.command };
+    await write([ready, { ...ready, stage: 'released' }]);
+    assert.throws(() => captureDesktopSourceMetadataLineage({ ...options, observed: [] }), /retired profile/);
+    const accepted = captureDesktopSourceMetadataLineage({ ...options, observed: [], allowUnobservedRetirement: true });
+    assert.deepEqual(accepted.live, []);
+    assert.deepEqual(accepted.partitions[0]?.births, []);
+    assert.throws(
+      () => captureDesktopSourceMetadataLineage({ ...options, observed: [child], allowUnobservedRetirement: true }),
+      /unobserved retired metadata PID is absent/
+    );
+  });
+});
+
 test('a same-profile successor missed between early fences remains sticky missing-birth debt', async () => {
   await withEarlyMetadata(async ({ root, host, child, ready, write }) => {
     const options = { root, host, profileHashes: [ready.profileHash], executable: child.command };
