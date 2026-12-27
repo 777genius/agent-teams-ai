@@ -632,3 +632,5 @@ GitHub Dependabot helps surface dependencies with known vulnerabilities and avai
 [AGPL-3.0](LICENSE)
 
 Opening a pull request agrees to [CLA v2](.github/CLA.md). That does not replace AGPL-3.0 on the public repository. It lets the project owner sublicense that work under additional terms (for example a commercial license) while keeping the AGPL-3.0 grant from the submission date.
+
+[Open Source Alternative](https://opensourcealternative.dev/)
