@@ -53,9 +53,10 @@ export function windowsModelStabilityExpression(choice: string, provider?: strin
   })()`;
 }
 
-/** A refused-before-dispatch runtime read only means "not readable yet"; the caller's deadline still bounds the wait. */
-export function isWindowsHostReadNotDispatched(error: unknown): boolean {
-  return /Host team operation runtime-unavailable \(not-dispatched\)/u.test(String(error));
+/** Retry transient snapshot observations within the caller's existing read deadline. */
+export function isRetryableWindowsHostRead(error: unknown): boolean {
+  const message = String(error).split('\n', 1)[0];
+  return /^(?:Error: )*(?:HostTeamOperationError: (?:Host team operation runtime-unavailable|Host runtime state unavailable) \(not-dispatched\)|Stale Host product snapshot)$/u.test(message);
 }
 
 export function readWindowsHostMemberGeneration(value: unknown): string {

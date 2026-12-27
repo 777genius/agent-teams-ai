@@ -16,7 +16,7 @@ import {readAppLogCensus,readCreateCheckDiagnostics} from './opencode-diagnostic
 import {processes, ownedTree, sameIdentity, powershell} from './opencode-diagnostics/platform.mjs';
 import { windowsNativeToolchainEnvironment } from './opencode-diagnostics/windows-build-environment.mjs';
 import {createWindowsProductHostUi, readWindowsHostMemberGeneration,
-readWindowsHostRestartGeneration,isWindowsHostReadNotDispatched} from './windows-product-host-ui.ts';
+readWindowsHostRestartGeneration,isRetryableWindowsHostRead} from './windows-product-host-ui.ts';
 import {captureWindowsNativeActor, nativeIdentityCommand,
 readDefaultWindowsHostSelection, readWindowsHostStartupFailure} from './windows-product-native-identity.mjs';
 assert.equal(process.platform,'win32','Native Windows runner required');
@@ -124,7 +124,7 @@ while(Date.now()<deadline){
 if(protocolFailure)throw new Error(protocolFailure);
 assert(app.exitCode===null&&app.signalCode===null,'Original owned Desktop exited');
 try{const v=await read();if(v)return v;}catch(e){
-if(!/execution context was destroyed|cannot find.*execution context/i.test(String(e))&&!isWindowsHostReadNotDispatched(e))throw e;
+if(!/execution context was destroyed|cannot find.*execution context/i.test(String(e))&&!isRetryableWindowsHostRead(e))throw e;
 last=e;}await delay(250);}throw new Error('Timeout: '+label+(last?': '+String(last).slice(0,400):''));}
 async function api(exp){assert(client);return client.evaluate('(async()=>await ('+exp+'))()');}
 async function main(exp){assert(inspector);const r=await inspector.send('Runtime.evaluate',
@@ -360,7 +360,7 @@ result.controlledModelRouteObserved=true;result.apiKeyAuthenticationTested=false
 result.uiSteps=uiSteps;result.success=true;result.phase='product-local-model-qualified';
 }catch(e){result.error=String(e).slice(0,1500);result.toolNames=toolsAvailable;result.toolRequests=toolRequests;
  result.hostStartup=await readWindowsHostStartupFailure(repo,originalLauncherIdentity?.birth,logs);
- if(result.phase==='create-real-team') result.createChecks=await readCreateCheckDiagnostics(
+ result.createChecks=await readCreateCheckDiagnostics(
    env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR).catch(()=>undefined);
  // Closed counts of the app log (no message text), read before cleanup removes the profile.
  result.appLog=await readAppLogCensus(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR);

@@ -3,8 +3,18 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 import { createDesktopUiControls } from '../legacy-agent-host/desktop-ui-controls.ts';
-import { readWindowsHostMemberGeneration, readWindowsHostRestartGeneration,
+import { isRetryableWindowsHostRead, readWindowsHostMemberGeneration, readWindowsHostRestartGeneration,
   readWindowsHostTeam, retainWindowsCreateFailure, windowsModelStabilityExpression } from './windows-product-host-ui.ts';
+
+test('only transient Host read errors qualify for waiting', () => {
+  assert.equal(isRetryableWindowsHostRead(new Error(
+    'HostTeamOperationError: Host team operation runtime-unavailable (not-dispatched)')), true);
+  assert.equal(isRetryableWindowsHostRead(new Error(
+    'HostTeamOperationError: Host runtime state unavailable (not-dispatched)\n    at alive')), true);
+  assert.equal(isRetryableWindowsHostRead(new Error('Error: Stale Host product snapshot')), true);
+  assert.equal(isRetryableWindowsHostRead(new Error('HostTeamOperationError: Host runtime state unavailable (dispatched)')), false);
+  assert.equal(isRetryableWindowsHostRead(new Error('Original provisioning ended before Restart')), false);
+});
 
 test('model stability follows the selected grid, not an unrelated provider spinner', () => {
   let now = 0, x = 10, gridBusy = false, visible = true, duplicate = false;
