@@ -111,16 +111,64 @@ export async function runDesktopOpenCodeV2ReviewUiSmoke(cdp: UiCdpPort, options:
   await captureReadiness(cdp, fixture.handleId, proof, options.assertOwnedRenderer, 'before-original-submit');
   await ui.scrollTo('[role="dialog"] button', 'original V2 Launch team ready', 'Launch team');
   await ui.click('[role="dialog"] button', 'original V2 Launch team once', 'Launch team');
-  await ui.waitRead(`!document.querySelector('[role="dialog"] #dialog-prompt')`, 'Launch dialog closes', 180_000);
-  const initial = await poll(owner, state => Array.isArray(state.runtimeCaptures) && state.runtimeCaptures.length === 1, 'one original runtime capture');
+  const launchObservedAt = Date.now();
+  const dialogDeadline = launchObservedAt + 180_000;
+  const dispatchDeadline = dialogDeadline + 60_000;
+  const bootstrapDeadline = dispatchDeadline + 60_000;
+  await ui.waitRead(`!document.querySelector('[role="dialog"] #dialog-prompt')`, 'Launch dialog closes',
+    dialogDeadline - Date.now(), Boolean, { deadline: dialogDeadline });
+  const initial = await poll(owner, state => Array.isArray(state.runtimeCaptures) && state.runtimeCaptures.length === 1,
+    'one original runtime capture', Math.min(60_000, dispatchDeadline - Date.now()));
   const capture = record((initial.runtimeCaptures as unknown[])[0]);
   assert.equal(record(initial.savedSettings).model, 'test-local/TEST-model');
   assert.equal(record(initial.savedSettings).skipPermissions, true);
-  const taskId = await poll(async () => model.taskId(), id => id.length > 0, 'actual native MCP Task');
-  assert.match(taskId, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/, 'canonical Host task UUID');
   const sessions = () => readDesktopNativeStopSessions(fixture.root).then(values => values.filter(row => record(row.binding).runId === capture.launchId));
+  const timing: Row = {};
+  proof.bootstrapLaunchTiming = timing;
+  const bootstrapOutboxes = await poll(async () => {
+    const outboxes = await files(join(team, '.host-owner/outbox')).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    const original = outboxes.filter(row => record(row.binding).runId === capture.launchId &&
+      row.content === V2_REVIEW_BOOTSTRAP);
+    assert.ok(original.length <= 1, 'no repeated original V2 Review bootstrap');
+    return original;
+  }, values => values.length === 1, 'one original V2 Review bootstrap outbox', dispatchDeadline - Date.now());
+  const bootstrapOutbox = bootstrapOutboxes[0]!;
+  assert.equal(bootstrapOutbox.principalId, 'TEST-human');
+  assert.equal(typeof bootstrapOutbox.inputId, 'string');
+  assert.equal(bootstrapOutbox.inputId, bootstrapOutbox.deliveryId);
+  timing.outboxObservedMs = Date.now() - launchObservedAt;
+  // Capturing the run can precede native open and dispatch. Only the original
+  // runtime's durable submit claim starts the MCP result window.
+  const dispatched = await poll(sessions, values => {
+    if (values.length !== 1) return false;
+    const runtime = values[0]!;
+    if (runtime.phase !== 'allocated' || runtime.custody !== 'owned' ||
+      runtime.nativeReady !== true || runtime.sealed !== false) return false;
+    assert.deepEqual(runtime.binding, bootstrapOutbox.binding);
+    const inputs = (runtime.inputs as unknown[]).map(record);
+    if (inputs.length === 0) return false;
+    assert.equal(inputs.length, 1, 'only the original V2 Review bootstrap before Task Start');
+    const input = inputs[0]!;
+    assert.equal(record(input.intent).inputId, bootstrapOutbox.inputId);
+    return input.phase === 'claimed' || input.phase === 'consumed' || input.phase === 'terminal';
+  }, 'original V2 Review bootstrap claimed by its ready runtime', dispatchDeadline - Date.now());
+  options.assertOwnedRenderer();
+  const dispatchedAt = Date.now();
+  assert.ok(dispatchedAt < dispatchDeadline, 'original V2 Review bootstrap dispatch deadline expired');
+  timing.dispatchObservedMs = dispatchedAt - launchObservedAt;
+  timing.dispatchPhase = record((dispatched[0]!.inputs as unknown[])[0]).phase;
+  const taskDeadline = Math.min(dispatchedAt + 60_000, bootstrapDeadline);
+  const taskId = await poll(async () => model.taskId(), id => id.length > 0,
+    'actual native MCP Task', taskDeadline - Date.now());
+  assert.ok(Date.now() < taskDeadline, 'original V2 Review MCP Task deadline expired');
+  timing.taskObservedMs = Date.now() - launchObservedAt;
+  assert.match(taskId, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/, 'canonical Host task UUID');
   const boot = await poll(sessions, values => values.length === 1 && (values[0]!.inputs as unknown[]).map(record).some(input => input.phase === 'terminal'), 'bootstrap terminal');
   const originalRuntimeInput = (boot[0]!.inputs as unknown[]).map(record)[0]!;
+  assert.equal(record(originalRuntimeInput.intent).inputId, bootstrapOutbox.inputId);
   assert.equal(originalRuntimeInput.terminal, 'succeeded');
   const eventPath = join(team, '.host-evidence/.board-task-changes/events', taskId + '.jsonl');
   assert.deepEqual(await rows(eventPath), []); assert.equal(await readFile(seed.filePath, 'utf8'), seed.before);
