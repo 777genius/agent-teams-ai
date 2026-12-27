@@ -88,15 +88,28 @@ function isTeamTool(name: string, operation: 'task_complete' | 'task_add_comment
   ].includes(name);
 }
 
-/** Unknown versions and failed reads cannot fall back to the V1 evidence policy. */
-export function classifyTeamTranscriptGeneration(transcript: unknown): 'v1' | 'v2' {
+const legacyVersion = /^1\.\d+\.\d+(?:[-+][\w.-]+)?$/;
+
+/**
+ * Unknown versions and failed reads cannot fall back to the V1 evidence policy.
+ * The V1 runtime adapter reports `version: null`; that is legacy only when the
+ * caller measured the selected native binary itself as a 1.x release.
+ */
+export function classifyTeamTranscriptGeneration(
+  transcript: unknown,
+  options: { measuredNativeVersion?: string } = {}
+): 'v1' | 'v2' {
   required(own(transcript, 'ok') === true);
   const runtime = own(transcript, 'runtime');
   required(runtime === undefined || row(runtime));
   const version = own(runtime, 'version');
+  const measuredLegacy =
+    typeof options.measuredNativeVersion === 'string' &&
+    legacyVersion.test(options.measuredNativeVersion);
   if (
     version === undefined ||
-    (typeof version === 'string' && /^1\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(version))
+    (version === null && measuredLegacy) ||
+    (typeof version === 'string' && legacyVersion.test(version))
   ) {
     const data = own(transcript, 'data');
     required(
