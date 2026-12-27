@@ -104,6 +104,33 @@ describe('V2 composite team evidence', () => {
     expect(() => classifyTeamTranscriptGeneration(missingVersion)).toThrow();
   });
 
+  it('treats an unreported V1 adapter version as legacy only for a measured 1.x native', () => {
+    const unreported = { ok: true, runtime: { version: null } };
+    expect(classifyTeamTranscriptGeneration(unreported, { measuredNativeVersion: '1.18.31' })).toBe('v1');
+    for (const measuredNativeVersion of [undefined, '', '2.0.32', '1.18', 'opencode v1.18.31'])
+      expect(() => classifyTeamTranscriptGeneration(unreported, { measuredNativeVersion })).toThrow(
+        'V2 original team evidence unavailable'
+      );
+    // A measured legacy native never admits a V2 producer marker or an unknown reported version.
+    const marked = fixture();
+    marked.runtime.version = null;
+    expect(() =>
+      classifyTeamTranscriptGeneration(marked, { measuredNativeVersion: '1.18.31' })
+    ).toThrow();
+    expect(() =>
+      classifyTeamTranscriptGeneration(
+        { ok: true, runtime: { version: '2.0.32' } },
+        { measuredNativeVersion: '1.18.31' }
+      )
+    ).not.toThrow();
+    expect(() =>
+      classifyTeamTranscriptGeneration(
+        { ok: true, runtime: { version: '3.0.0' } },
+        { measuredNativeVersion: '1.18.31' }
+      )
+    ).toThrow();
+  });
+
   it.each(['transcript', 'projection'])('requires the %s producer marker', (where) => {
     const value = fixture();
     (where === 'transcript' ? value.data : value.data.logProjection).diagnostics = [];

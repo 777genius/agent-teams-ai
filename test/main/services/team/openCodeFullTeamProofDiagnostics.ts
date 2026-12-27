@@ -42,6 +42,7 @@ export function initialLaunchFailureMetadata(
 ) {
   let state: string | null = null;
   let failure: string | null = null;
+  let nativeCustody: string | null = null;
   let frame: { owner: string; line: number; column: number } | null = null;
   try {
     const latest = record(progress);
@@ -63,8 +64,11 @@ export function initialLaunchFailureMetadata(
       ].includes(observedState)
     )
       state = observedState;
-    if (typeof observedError === 'string' && observedError.length <= 16 * 1024)
+    if (typeof observedError === 'string' && observedError.length <= 16 * 1024) {
       failure = classifyFailure(observedError);
+      // The Linux runtime's finite custody code (for example native_custody_timeout) is not provider text.
+      nativeCustody = /(?:^|[^a-z_])(native_custody_[a-z_]{1,48})(?![a-z_])/u.exec(observedError)?.[1] ?? null;
+    }
   } catch {
     /* Observation cannot replace the original failure. */
   }
@@ -115,6 +119,7 @@ export function initialLaunchFailureMetadata(
       step !== null && ['create', 'ready', 'snapshot', 'assertions'].includes(step) ? step : null,
     state,
     failure,
+    nativeCustody,
     frame,
   };
 }

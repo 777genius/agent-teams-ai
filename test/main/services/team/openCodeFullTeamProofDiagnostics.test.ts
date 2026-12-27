@@ -124,6 +124,7 @@ describe('initial FULL launch failure projection', () => {
         step,
         state: 'failed',
         failure: 'runtime_connection_lost',
+        nativeCustody: null,
         frame: { owner: 'OpenCodeFullTeamCollaboration.live.test.ts', line: 731, column: 11 },
       });
       expect(JSON.stringify(result)).not.toContain(secret);
@@ -155,6 +156,7 @@ describe('initial FULL launch failure projection', () => {
         step: 'create',
         state: null,
         failure: null,
+        nativeCustody: null,
         frame: null,
       });
     }
@@ -169,8 +171,32 @@ describe('initial FULL launch failure projection', () => {
       'timed out'.repeat(2049),
     ]) {
       const result = initialLaunchFailureMetadata('ready', { state: 'private', error }, undefined);
-      expect(result).toEqual({ step: 'ready', state: null, failure: null, frame: null });
+      expect(result).toEqual({
+        step: 'ready',
+        state: null,
+        failure: null,
+        nativeCustody: null,
+        frame: null,
+      });
     }
+  });
+  it('keeps only the finite Linux custody code from a failed launch', () => {
+    const secret = 'synthetic-test-secret-not-for-output';
+    const failed = (error: string) =>
+      initialLaunchFailureMetadata('ready', { state: 'failed', error }, undefined);
+    expect(
+      failed(`OpenCode is temporarily unavailable. Retry the launch.\nnative_custody_timeout ${secret}`)
+    ).toEqual({
+      step: 'ready',
+      state: 'failed',
+      failure: 'observation_timeout',
+      nativeCustody: 'native_custody_timeout',
+      frame: null,
+    });
+    expect(failed('native_custody_unavailable').nativeCustody).toBe('native_custody_unavailable');
+    for (const text of ['xnative_custody_timeout', 'native_custody_', `native_custody_${'a'.repeat(49)}`])
+      expect(failed(text).nativeCustody).toBeNull();
+    expect(JSON.stringify(failed(`native_custody_timeout ${secret}`))).not.toContain(secret);
   });
   it('does not invoke progress accessors and contains stack observation errors', () => {
     let progressReads = 0;
@@ -189,6 +215,7 @@ describe('initial FULL launch failure projection', () => {
       step: 'create',
       state: null,
       failure: null,
+      nativeCustody: null,
       frame: null,
     });
     expect(progressReads).toBe(0);
