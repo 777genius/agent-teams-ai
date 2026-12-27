@@ -1870,3 +1870,25 @@ that waits through transient read-only Host snapshots within existing
 deadlines and retains closed custody diagnostics on provisioning failure.
 All 61 focused helper and diagnostics tests passed on Hetzner. Native
 Restart remains subject to the Windows run.
+
+The three-leg macOS diagnostic `52072848056` used application source
+`19900028e22`. Codex source selection showed that dev PATH shadowed the pinned
+A alias with the sentinel. The fixture now preserves the exact alias prefix;
+the direct resolver reproduced the old refusal and selected A after the change.
+Mixed V2 recognized both original metadata owners, then observed outstanding
+preflight resources during the strict census. The fixture now waits for the
+existing release record within the same window.
+
+The native V2 Review fixture starts the MCP receipt window after the original
+bootstrap claim, joined through the persisted admission receipt. The pinned
+pre-cutover donor at `175f7b7b23a` supplies the original native stopped history;
+the Host candidate still owns import and Launch. Mac diagnostic
+`52075569949` exercises those two changes plus the Codex and Mixed V2 updates
+on application source `5078c60097b`.
+
+Windows run `52074108780` admitted native prepare with 257 ms left and held the
+operation after the absolute deadline. The previous trace showed ordinary
+read bursts near custody RPC completions. The Restart fixture now defers
+the full census until original provisioning is ready and drains issued reads
+before polling again. The focused helper suite passed 21 cases. Native Restart
+and the required Full qualification remain open.
