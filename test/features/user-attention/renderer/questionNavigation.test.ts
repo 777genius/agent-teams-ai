@@ -1,5 +1,6 @@
 import { countOpenQuestions } from '@features/user-attention/renderer';
 import { describe, expect, it } from 'vitest';
+import { consumeQuestionsViewRequest } from '@features/user-attention/renderer/hooks/questionNavigation';
 
 import type { AttentionModel } from '@features/user-attention/core/domain/buildAttention';
 
@@ -20,5 +21,15 @@ describe('question indicator', () => {
   it('counts unresolved questions once per physical board and task', () => {
     expect(countOpenQuestions(model(true))).toBe(2);
     expect(countOpenQuestions(model(false))).toBe(0);
+  });
+});
+
+describe('question navigation requests', () => {
+  it('consumes each request only once per purpose, including after remount', () => {
+    expect(consumeQuestionsViewRequest(1000, 'filter')).toBe(true);
+    expect(consumeQuestionsViewRequest(1000, 'open')).toBe(true);
+    expect(consumeQuestionsViewRequest(1000, 'filter')).toBe(false);
+    expect(consumeQuestionsViewRequest(1000, 'open')).toBe(false);
+    expect(consumeQuestionsViewRequest(1001, 'open')).toBe(true);
   });
 });

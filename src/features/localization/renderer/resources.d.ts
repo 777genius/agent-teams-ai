@@ -74,6 +74,7 @@ export default interface Resources {
         "previous": string;
         "next": string;
         "blocks": string;
+        "humanDecision": string;
         "investigating": string;
         "agentResolved": string;
         "discardTitle": string;

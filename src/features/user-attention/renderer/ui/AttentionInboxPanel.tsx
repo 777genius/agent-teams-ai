@@ -9,7 +9,7 @@ import { getBaseName } from '@renderer/utils/pathUtils';
 import { hasClarificationOutcome } from '@shared/utils/clarificationQuestions';
 import { AlertCircle, Inbox, MessageCircle, RefreshCw } from 'lucide-react';
 
-import { taskHasOpenQuestions, useQuestionsViewRequest } from '../hooks/questionNavigation';
+import { consumeQuestionsViewRequest, taskHasOpenQuestions, useQuestionsViewRequest } from '../hooks/questionNavigation';
 import {
   attentionFilterCount,
   type AttentionFilters,
@@ -65,7 +65,8 @@ export const AttentionInboxPanel = ({
     if (
       variant === 'full' &&
       questionIntent.version > 0 &&
-      questionIntent.contextId === contextId
+      questionIntent.contextId === contextId &&
+      consumeQuestionsViewRequest(questionIntent.version, 'filter')
     ) {
       setSearchQuery('');
       setFilters({ ...DEFAULT_ATTENTION_FILTERS });

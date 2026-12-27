@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 
-import { useQuestionsViewRequest } from '../hooks/questionNavigation';
+import { consumeQuestionsViewRequest, useQuestionsViewRequest } from '../hooks/questionNavigation';
 import { useAttentionInbox } from '../hooks/useAttentionInbox';
 import { useAttentionInboxNavigation } from '../hooks/useAttentionInboxNavigation';
 import { useClarificationAnswers } from '../hooks/useClarificationAnswers';
@@ -28,17 +28,15 @@ export const AttentionInboxView = ({
   } | null>(null);
   const active = selection?.epoch === epoch ? selection.task : null;
   const { intent, contextId } = useQuestionsViewRequest();
-  const handledIntent = useRef(0);
   useEffect(() => {
     if (
       variant !== 'full' ||
       !intent.task ||
       intent.contextId !== contextId ||
-      intent.version === handledIntent.current ||
       !canSave
     )
       return;
-    handledIntent.current = intent.version;
+    if (!consumeQuestionsViewRequest(intent.version, 'open')) return;
     void open(intent.task).then((current) => {
       if (current?.questionSet) setSelection({ task: current, epoch });
       else if (current) onOpenTask(current);

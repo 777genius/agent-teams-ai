@@ -24,7 +24,7 @@ export const ClarificationHistory = ({
 }): React.JSX.Element | null => {
   const { t } = useAppTranslation('common');
   const [selected, setSelected] = useState<ClarificationQuestionSet | null>(null);
-  const { canSave, open, save, disagree, reloadRound } = useClarificationAnswers(() => undefined);
+  const { canSave, open, openError, save, disagree, reloadRound } = useClarificationAnswers(() => undefined);
   const current = getOpenClarificationQuestionSet(task);
   const rounds = useMemo(() => {
     const found = new Map<string, ClarificationQuestionSet>();
@@ -70,6 +70,7 @@ export const ClarificationHistory = ({
             : t('attention.questionSets.historyRound', { count: index + 1 })}
         </Button>
       ))}
+      {openError && <p role="alert" className="text-xs text-red-500">{t('attention.loadFailed')}</p>}
       {selected && (
         <ClarificationQuestionsDialog
           key={selected.requestId}

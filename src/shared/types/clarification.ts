@@ -3,6 +3,8 @@ export interface ClarificationQuestion {
   prompt: string;
   required: boolean;
   blocksProgress?: boolean;
+  /** Missing or true means only the user can decide; false permits agent resolution. */
+  requiresHumanDecision?: boolean;
   investigatingBy?: string;
   agentResolution?: { actor: string; text: string; resolvedAt: string };
   answer?: string;

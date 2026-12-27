@@ -34,6 +34,7 @@ export function registerTaskClarificationTools(server: Pick<FastMCP, 'addTool'>)
                 prompt: z.string().trim().min(1).max(400),
                 required: z.boolean().optional(),
                 blocksProgress: z.boolean().optional(),
+                requiresHumanDecision: z.boolean().optional().describe('Defaults to true. Set false only when the agent may resolve this question without the user choosing or approving.'),
                 mode: z.enum(['single', 'multiple']).optional(),
                 options: z
                   .array(
@@ -73,7 +74,7 @@ export function registerTaskClarificationTools(server: Pick<FastMCP, 'addTool'>)
   server.addTool({
     name: 'task_update_clarification_question',
     description:
-      'Mark one task clarification question as being investigated or record an agent resolution. Read task_get before acting. Only the lead or task owner can act. Do not resolve questions requiring the user’s personal consent.',
+      'Mark one task clarification question as being investigated or record an agent resolution. Read task_get before acting. Only the lead or task owner can act. An agent may resolve only questions explicitly marked requiresHumanDecision: false.',
     parameters: z.object({
       ...toolContextSchema,
       taskId: z.string().min(1),

@@ -809,7 +809,7 @@ export function buildTeamCtlOpsInstructions(teamName: string, leadName: string):
       `  1) Open a question set on the task so Attention shows the decisions the user needs to make:`,
       `     task_set_clarification { teamName: "${teamName}", taskId: "<taskId>", value: "user", questionSet: { from: "${leadName}", purpose: "<why the decision is needed>", questions: [{ prompt: "<specific decision>", required: true, blocksProgress: true }] } }`,
       `  2) If applicable, tell the teammate the task is waiting for the user. Send a separate message to the user only for urgency.`,
-      `  3) Set blocksProgress only when the answer is needed for a dependent action. Continue independent work. required controls when the question set closes. Read task_get before dependent actions.\n  4) The task owner or lead can use task_update_clarification_question to investigate or record an evidence-based resolution. Never substitute an agent decision for the user's personal approval.`,
+      `  3) Set blocksProgress only when the answer is needed for a dependent action. Continue independent work. required controls when the question set closes. Read task_get before dependent actions.\n  4) Questions default to requiresHumanDecision=true. Set it false only when an evidence-based agent resolution is appropriate; keep it true for a personal choice or approval. The owner or lead can investigate any question, but can resolve only those marked false.`,
     ].join('\n')
   );
 }

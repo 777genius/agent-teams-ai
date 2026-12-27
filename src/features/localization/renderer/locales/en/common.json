@@ -1042,6 +1042,7 @@
       "previous": "Previous",
       "next": "Next",
       "blocks": "Answer needed to continue dependent work",
+      "humanDecision": "Only you can decide this question.",
       "investigating": "{{actor}} is investigating. You can still answer.",
       "agentResolved": "Resolved by {{actor}} on {{time}}",
       "discardTitle": "Discard unsaved answers?",

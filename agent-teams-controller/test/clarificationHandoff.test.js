@@ -122,6 +122,9 @@ describe('atomic human clarification answers', () => {
     controller.taskBoard.setNeedsClarification(task.id, null, undefined, { requestId: first.clarificationRequestId, revision: first.clarificationQuestionSet.revision });
     const current = controller.taskBoard.setNeedsClarification(task.id, 'user');
     expect(current.clarificationRequestId).not.toBe(first.clarificationRequestId);
+    expect(() => controller.taskBoard.setNeedsClarification(task.id, null, undefined, {
+      requestId: first.clarificationRequestId, revision: first.clarificationQuestionSet.revision,
+    })).toThrow('changed');
     expect(() =>
       controller.taskBoard.setNeedsClarification(task.id, 'user', {
         ...input,
@@ -347,10 +350,30 @@ describe('atomic human clarification answers', () => {
     expect(readTask(task.id).needsClarification).toBe('user');
   });
 
+  it('allows investigation but reserves human decisions for the user by default', () => {
+    const task = controller.taskBoard.createTask({ subject: 'Consent', owner: 'bob', notifyOwner: false });
+    const opened = controller.taskBoard.setNeedsClarification(task.id, 'user', {
+      from: 'alice', questions: [{ prompt: 'May we proceed?' }],
+    });
+    const requestId = opened.clarificationQuestionSet.requestId;
+    expect(opened.clarificationQuestionSet.questions[0].requiresHumanDecision).toBe(true);
+    controller.taskBoard.updateClarificationQuestion(task.id, {
+      requestId, questionId: '1', revision: 0, actor: 'bob', action: 'investigate',
+    });
+    expect(() => controller.taskBoard.updateClarificationQuestion(task.id, {
+      requestId, questionId: '1', revision: 1, actor: 'bob', action: 'resolve', text: 'Yes',
+    })).toThrow('Only the user');
+    expect(readTask(task.id).needsClarification).toBe('user');
+    controller.taskBoard.saveClarificationAnswers(task.id, {
+      requestId, revision: 1, answers: [{ questionId: '1', text: 'Yes' }],
+    });
+    expect(readTask(task.id).clarificationQuestionSet.resolvedAt).toBeTruthy();
+  });
+
   it('lets the owner investigate and resolve without overriding a human answer', () => {
     const task = controller.taskBoard.createTask({ subject: 'Decision', owner: 'bob', notifyOwner: false });
     const opened = controller.taskBoard.setNeedsClarification(task.id, 'user', {
-      from: 'alice', questions: [{ prompt: 'Choose?', blocksProgress: true }, { prompt: 'Other?' }],
+      from: 'alice', questions: [{ prompt: 'Choose?', blocksProgress: true, requiresHumanDecision: false }, { prompt: 'Other?' }],
     });
     const requestId = opened.clarificationQuestionSet.requestId;
     expect(() => controller.taskBoard.updateClarificationQuestion(task.id, {
@@ -378,7 +401,7 @@ describe('atomic human clarification answers', () => {
   it('never replaces a human answer and retries an agent resolution without duplication', () => {
     const task = controller.taskBoard.createTask({ subject: 'Race', owner: 'bob', notifyOwner: false });
     const opened = controller.taskBoard.setNeedsClarification(task.id, 'user', {
-      from: 'alice', questions: [{ prompt: 'Human?' }, { prompt: 'Agent?' }],
+      from: 'alice', questions: [{ prompt: 'Human?', requiresHumanDecision: false }, { prompt: 'Agent?', requiresHumanDecision: false }],
     });
     const requestId = opened.clarificationQuestionSet.requestId;
     controller.taskBoard.saveClarificationAnswers(task.id, {
@@ -470,7 +493,7 @@ describe('atomic human clarification answers', () => {
   it('keeps disagreement tied to the old resolution across new rounds', () => {
     const task = controller.taskBoard.createTask({ subject: 'Disagreement', owner: 'bob', notifyOwner: false });
     const first = controller.taskBoard.setNeedsClarification(task.id, 'user', {
-      from: 'alice', questions: [{ prompt: 'Decision?' }],
+      from: 'alice', questions: [{ prompt: 'Decision?', requiresHumanDecision: false }],
     }).clarificationQuestionSet;
     controller.taskBoard.updateClarificationQuestion(task.id, {
       requestId: first.requestId, questionId: '1', revision: 0, actor: 'bob', action: 'resolve', text: 'Agent decision',
@@ -505,7 +528,7 @@ describe('atomic human clarification answers', () => {
   it('requires the current version and lead identity when an agent clears a structured round', () => {
     const task = controller.taskBoard.createTask({ subject: 'Guarded clear', owner: 'bob', notifyOwner: false });
     const opened = controller.taskBoard.setNeedsClarification(task.id, 'user', {
-      from: 'alice', questions: [{ prompt: 'Decision?' }],
+      from: 'alice', questions: [{ prompt: 'Decision?', requiresHumanDecision: false }],
     }).clarificationQuestionSet;
     const agent = createController({ teamName: 'test-team', claudeDir, allowUserMessageSender: false });
     expect(() => agent.taskBoard.setNeedsClarification(task.id, null)).toThrow('changed');

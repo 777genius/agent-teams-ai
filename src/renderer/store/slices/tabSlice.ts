@@ -302,7 +302,8 @@ export const createTabSlice: StateCreator<AppState, [], [], TabSlice> = (set, ge
     set({ ...syncFromLayout(newLayout), ...teamNavigationIntentAfterTabActivation(state, tab) });
     // For session tabs, sync sidebar state to match
     if (tab.type === 'session' && tab.sessionId && tab.projectId) {
-      set(supersedeProjectNavigation(get));
+      const sameProject = state.selectedProjectId === tab.projectId || state.selectedWorktreeId === tab.projectId;
+      set(sameProject ? { teamTabProjectNavigationIntent: null } : supersedeProjectNavigation(get));
       const sessionId = tab.sessionId;
       const projectId = tab.projectId;
       const sessionChanged = state.selectedSessionId !== sessionId;

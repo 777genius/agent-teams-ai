@@ -100,10 +100,15 @@ export const ClarificationQuestionsDialog = ({
   const count = saved.questions.filter(hasClarificationOutcome).length;
   const project = task.projectPath && (getBaseName(task.projectPath) || task.projectPath);
   const completed = Boolean(saved.resolvedAt);
+  const hasConflictDraft = saved.questions.some((question) => {
+    if (!question.agentResolution || submittedDisagreements[question.id]) return false;
+    const selection = choiceDraft[question.id];
+    return Boolean(draft[question.id]?.trim() || selection?.optionIds.length || selection?.customText.trim());
+  });
 
   const requestExit = (action: 'close' | 'task'): void => {
     if (savingRef.current) return;
-    if (edits.length) setExitAction(action);
+    if (edits.length || hasConflictDraft) setExitAction(action);
     else if (action === 'close') onClose();
     else onOpenTask();
   };
@@ -120,8 +125,9 @@ export const ClarificationQuestionsDialog = ({
         answers: edits,
       });
       setSaved(result);
-      setDraft({});
-      setChoiceDraft({});
+      const submittedIds = new Set(edits.map((edit) => edit.questionId));
+      setDraft((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !submittedIds.has(id))));
+      setChoiceDraft((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !submittedIds.has(id))));
     } catch {
       setError(true);
       if (onReload) {
@@ -193,6 +199,7 @@ export const ClarificationQuestionsDialog = ({
                 required,
                 answer,
                 blocksProgress,
+                requiresHumanDecision,
                 investigatingBy,
                 agentResolution,
                 mode,
@@ -221,6 +228,9 @@ export const ClarificationQuestionsDialog = ({
                     <p className="text-xs text-text-secondary">
                       {t('attention.questionSets.blocks')}
                     </p>
+                  )}
+                  {requiresHumanDecision !== false && !agentResolution && (
+                    <p className="text-xs text-text-secondary">{t('attention.questionSets.humanDecision')}</p>
                   )}
                   {investigatingBy && !hasClarificationOutcome(saved.questions[questionIndex]) && (
                     <p className="text-xs text-text-secondary">
@@ -413,7 +423,7 @@ export const ClarificationQuestionsDialog = ({
               {t('attention.questionSets.openTask')}
             </Button>
             {completed ? (
-              <Button type="button" onClick={onClose}>
+              <Button type="button" onClick={() => requestExit('close')}>
                 {t('actions.close')}
               </Button>
             ) : (
@@ -491,6 +501,8 @@ export const ClarificationQuestionsDialog = ({
                 void onDisagree(questionId, text)
                   .then(() => {
                     setSubmittedDisagreements((current) => ({ ...current, [questionId]: text }));
+                    setDraft((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== questionId)));
+                    setChoiceDraft((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== questionId)));
                     setDisagreementId(null);
                   })
                   .catch(() => setDisagreementError(true))

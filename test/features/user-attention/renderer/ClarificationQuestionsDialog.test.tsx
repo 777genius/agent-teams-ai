@@ -178,14 +178,22 @@ it('keeps a human draft when the agent resolves the question during save', async
     questionSet.questions[1],
   ] };
   const onDisagree = vi.fn().mockResolvedValue({});
+  const onSave = vi.fn().mockRejectedValueOnce(new Error('changed')).mockResolvedValueOnce({
+    ...latest, revision: 2, resolvedAt: '2026-01-01T00:01:00.000Z',
+    questions: [latest.questions[0], { ...latest.questions[1], answer: 'PostgreSQL' }],
+  });
   try {
     act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={questionSet} onClose={() => {}} onOpenTask={() => {}}
-      onSave={vi.fn().mockRejectedValue(new Error('changed'))} onReload={vi.fn().mockResolvedValue(latest)} onDisagree={onDisagree} />));
+      onSave={onSave} onReload={vi.fn().mockResolvedValue(latest)} onDisagree={onDisagree} />));
     act(() => enterAnswer(0, 'My preference'));
     await act(async () => { document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(); await Promise.resolve(); await Promise.resolve(); });
     expect(document.body.textContent).toContain('Already decided');
     expect(document.body.textContent).not.toContain('attention.questionSets.blocks');
     expect(document.querySelector('textarea')).toBeNull();
+    act(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.next')?.click());
+    act(() => enterAnswer(0, 'PostgreSQL'));
+    await act(async () => { document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(); await Promise.resolve(); });
+    act(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.previous')?.click());
     const disagree = [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.disagree');
     act(() => disagree?.click());
     expect(document.querySelector<HTMLTextAreaElement>('[role="alertdialog"] textarea')?.value).toBe('My preference');

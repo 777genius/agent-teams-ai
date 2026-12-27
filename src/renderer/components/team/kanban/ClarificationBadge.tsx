@@ -17,7 +17,7 @@ export const ClarificationBadge = ({ task, teamName, contextId, onTaskClick }: {
   if (!task.needsClarification) return null;
   const set = getOpenClarificationQuestionSet(task);
   const unresolved = set?.questions.filter((question) => !hasClarificationOutcome(question)) ?? [];
-  return <button type="button" onClick={(event) => {
+  return <button type="button" onKeyDown={(event) => event.stopPropagation()} onClick={(event) => {
     event.stopPropagation();
     if (!set || task.needsClarification !== 'user') { onTaskClick?.(task); return; }
     const state = useStore.getState();

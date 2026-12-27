@@ -11,6 +11,14 @@ let intent: { version: number; contextId: string | null; task?: AttentionTaskCan
   contextId: null,
 };
 const listeners = new Set<() => void>();
+const consumed: Record<'filter' | 'open', number> = { filter: 0, open: 0 };
+
+/** Each mounted consumer handles a navigation request at most once, including after remount. */
+export function consumeQuestionsViewRequest(version: number, consumer: 'filter' | 'open'): boolean {
+  if (version <= consumed[consumer]) return false;
+  consumed[consumer] = version;
+  return true;
+}
 
 export function requestQuestionsView(
   contextId: string | null,
@@ -34,13 +42,7 @@ export function useQuestionsViewRequest(): { intent: typeof intent; contextId: s
 }
 
 export function taskHasOpenQuestions(task: AttentionTaskCandidate): boolean {
-  return (task.questionSet?.questions ?? []).some(
-    (question) =>
-      !question.answer &&
-      !question.agentResolution &&
-      !question.selection?.optionIds.length &&
-      !question.selection?.customText
-  );
+  return (task.questionSet?.questions ?? []).some((question) => !hasClarificationOutcome(question));
 }
 
 export function countOpenQuestions(model: AttentionModel | null): number {

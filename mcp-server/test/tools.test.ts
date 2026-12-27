@@ -305,7 +305,7 @@ describe('agent-teams-mcp tools', () => {
     ] });
     const task = parseJsonToolResult(await getTool('task_create').execute({ claudeDir, teamName, subject: 'Decision', owner: 'bob' }));
     const opened = parseJsonToolResult(await getTool('task_set_clarification').execute({ claudeDir, teamName, taskId: task.id,
-      value: 'user', questionSet: { from: 'lead', questions: [{ prompt: 'How?', required: true, blocksProgress: true }] } }));
+      value: 'user', questionSet: { from: 'lead', questions: [{ prompt: 'How?', required: true, blocksProgress: true, requiresHumanDecision: false }] } }));
     const set = opened.clarificationQuestionSet;
     expect(set.questions[0].id).toBe('1');
     expect(getTool('task_update_clarification_question').parameters?.safeParse({ teamName, projectPath: claudeDir,

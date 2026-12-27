@@ -309,7 +309,7 @@ async function checkClarifications(env) {
     const task = await call('task_create', { subject: 'CLARIFICATION_E2E_TASK', owner: 'alice', createdBy: 'team-lead' });
     const opened = await call('task_set_clarification', { taskId: task.id, value: 'user', questionSet: {
       from: 'team-lead', questions: [
-        { prompt: 'Is the existing setup enough?', required: true, blocksProgress: true },
+        { prompt: 'Is the existing setup enough?', required: true, blocksProgress: true, requiresHumanDecision: false },
         { prompt: 'Which region?', required: true, blocksProgress: false },
         { prompt: 'Which features?', required: true, blocksProgress: false, mode: 'multiple', options: [
           { id: 'a', label: 'Alpha, beta' }, { id: 'b', label: 'Gamma' },
@@ -363,7 +363,8 @@ async function checkClarifications(env) {
       }
     }, 'task on team board', 120000);
     await until(() => cdp.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.getClientRects().length && b.textContent.includes('Answer questions'))`), 'board question button');
-    await cdp.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length && b.textContent.includes('Answer questions')).click()`);
+    const badgeText = await cdp.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length && b.textContent.includes('Answer questions')).textContent.trim()`);
+    await activateByKeyboard(badgeText);
     await until(() => cdp.evaluate(`Boolean(document.querySelector('[role=dialog]')?.textContent.includes('Existing setup verified'))`), 'board opens same resolution');
     assert.equal(await cdp.evaluate(`document.querySelector('[role=dialog]')?.textContent.includes('Answer needed to continue dependent work')`), false, 'a resolved question must not claim it still blocks work');
     await until(() => cdp.evaluate(`Array.from(document.querySelectorAll('button')).some(button => button.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)}) && button.textContent.includes('2 of 3 answers saved') && button.textContent.includes('Which features?'))`), 'attention row reflects agent resolution and previews the open question');

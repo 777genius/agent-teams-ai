@@ -87,7 +87,7 @@ liveDescribe('clarification disagreement live handoff', () => {
       const actor = useCodex ? leadName : 'bob';
       const task = board.createTask({ subject: 'Sandbox clarification', owner: actor, notifyOwner: false }) as TeamTask;
       const opened = board.setNeedsClarification(task.id, 'user', {
-        from: leadName, questions: [{ prompt: 'Which setup?', blocksProgress: false }],
+        from: leadName, questions: [{ prompt: 'Which setup?', blocksProgress: false, requiresHumanDecision: false }],
       }) as TeamTask;
       const requestId = opened.clarificationQuestionSet!.requestId;
       board.updateClarificationQuestion(task.id, {

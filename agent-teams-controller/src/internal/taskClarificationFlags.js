@@ -4,6 +4,10 @@ const { archiveQuestionSet } = require('./taskClarificationQuestions.js');
 function updateClarificationFlag(task, value, expected) {
   const wasAwaitingUser = task.needsClarification === 'user';
   const active = task.clarificationQuestionSet;
+  if (value !== 'user' && expected && task.needsClarification &&
+      (!wasAwaitingUser || expected.requestId !== task.clarificationRequestId)) {
+    throw new Error('Clarification request changed; reload the task before clearing');
+  }
   if (value !== 'user' && wasAwaitingUser && active &&
       active.requestId === task.clarificationRequestId && !active.resolvedAt) {
     if (active.questions.some((question) => question.blocksProgress !== undefined) &&

@@ -57,6 +57,9 @@ function openQuestionSet(task, input, now) {
     if (question.blocksProgress === true && !required) {
       throw new Error('A question that blocks progress must be required');
     }
+    if (question.requiresHumanDecision !== undefined && typeof question.requiresHumanDecision !== 'boolean') {
+      throw new Error('Invalid clarification decision owner');
+    }
     let choices;
     if (question.mode !== undefined || question.options !== undefined) {
       if (
@@ -85,6 +88,7 @@ function openQuestionSet(task, input, now) {
       prompt: boundedText(question.prompt, 400, 'question'),
       required,
       blocksProgress: question.blocksProgress === true,
+      requiresHumanDecision: question.requiresHumanDecision !== false,
     };
   });
   if (!questions.some((question) => question.required)) {
@@ -122,6 +126,7 @@ function openQuestionSet(task, input, now) {
           (prior.questions[index].blocksProgress === blocksProgress ||
             (prior.questions[index].blocksProgress === undefined &&
               input.questions[index].blocksProgress === undefined)) &&
+          (prior.questions[index].requiresHumanDecision ?? true) === questions[index].requiresHumanDecision &&
           prior.questions[index].mode === questions[index].mode &&
           JSON.stringify(prior.questions[index].options) ===
             JSON.stringify(questions[index].options)
@@ -300,6 +305,8 @@ function applyAgentQuestionAction(task, input, now) {
   const text = input.action === 'resolve' ? boundedText(input.text, 2000, 'resolution') : undefined;
   if (input.action !== 'resolve' && input.action !== 'investigate')
     throw new Error('Invalid action');
+  if (input.action === 'resolve' && question.requiresHumanDecision !== false && !question.agentResolution)
+    throw new Error('Only the user may decide this question');
   const identical =
     input.action === 'investigate'
       ? question.investigatingBy === actor && !hasQuestionAnswer(question)

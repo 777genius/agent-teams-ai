@@ -40,6 +40,7 @@ export function readClarificationQuestionSet(value: unknown): ClarificationQuest
       typeof question.required !== 'boolean' ||
       (question.blocksProgress !== undefined && typeof question.blocksProgress !== 'boolean') ||
       (question.blocksProgress === true && !question.required) ||
+      (question.requiresHumanDecision !== undefined && typeof question.requiresHumanDecision !== 'boolean') ||
       (question.investigatingBy !== undefined &&
         (typeof question.investigatingBy !== 'string' ||
           !question.investigatingBy.trim() ||
@@ -113,6 +114,7 @@ export function readClarificationQuestionSet(value: unknown): ClarificationQuest
       prompt: question.prompt,
       required: question.required,
       ...(question.blocksProgress !== undefined ? { blocksProgress: question.blocksProgress } : {}),
+      ...(question.requiresHumanDecision !== undefined ? { requiresHumanDecision: question.requiresHumanDecision } : {}),
       ...(question.investigatingBy !== undefined
         ? { investigatingBy: question.investigatingBy }
         : {}),
