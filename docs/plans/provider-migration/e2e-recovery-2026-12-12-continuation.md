@@ -1897,3 +1897,14 @@ The cross-team F08 macOS diagnostic passed in job `161011407962` on
 `19900028e22`, including the original source task navigation and stale-response
 checks. Windows backpressure is under native test in run `52075880337` on
 `5e5bddaa382`.
+
+V2 Review and cold readback passed macOS job `161020051901` on
+`5078c60097b`. The same run confirmed A version 0.162.0 and Update availability
+for Codex. The renderer had marked the freshly read model-only catalog stale.
+The reconciliation fix preserves only the current scoped, exact-ready catalog
+and keeps launch disabled. All 76 renderer reconciliation tests passed.
+
+The Windows backpressure run `52075880337` completed native prepare before the
+cutoff. Host then reached the original absolute deadline while constructing
+resume for the affected member. Resume was never sent and Restart remains
+unverified. The deadline and custody checks are unchanged.
