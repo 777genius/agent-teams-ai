@@ -75,19 +75,24 @@ export async function runDesktopMixedMemberRestartUiSmoke(
   const source = one(before, (value) => row(value.binding).memberId === bob.memberId);
   const principalId = options.models.principalId('codex');
   const profile = await read(join(options.root, 'host-profile.json'));
+  const templates = rows(row(profile.runtime).providerTemplates);
+  const openCodeTemplate = one(templates, (value) => value.provider === 'opencode');
+  assert.equal(typeof openCodeTemplate.accountBinding, 'string');
   const executablePaths = Object.fromEntries(
     ['claude', 'codex', 'opencode'].map((provider) => [
       provider,
       String(
         row(
-          one(rows(row(profile.runtime).providerTemplates), (value) => value.provider === provider)
-            .executable
+          one(templates, (value) => value.provider === provider).executable
         ).path
       ),
     ])
   ) as { claude: string; codex: string; opencode: string };
   const codexPath = executablePaths.codex;
-  const managementProfile = one(rows(profile.management), (value) => value.provider === 'opencode');
+  const managementProfile = one(
+    rows(profile.management),
+    (value) => value.provider === 'opencode' && value.accountBinding === openCodeTemplate.accountBinding
+  );
   assert.equal(row(managementProfile.executable).path, executablePaths.opencode);
   const managementEndpoint = new URL(String(managementProfile.endpoint));
   assert.equal(managementEndpoint.protocol, 'http:');
