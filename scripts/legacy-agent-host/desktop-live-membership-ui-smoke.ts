@@ -428,7 +428,13 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     assert.equal(rows(capture.members).length, 2);
     const launch = () => read(join(ownerDirectory, 'launches', runtimeDigest(launchId) + '.json'));
     const sessions = async () => (await readDesktopNativeStopSessions(fixture.root)).filter(row => record(row.binding).runId === launchId);
-    await ui.waitRead('/Team is ready\\.|Team launched/.test(document.body.innerText)', 'original two-member native readiness', 90_000);
+    // Launch hands over to the Team page once accepted. A per-project run reports readiness on its own
+    // progress, which the logical Team page does not always render as text; read that exact run's progress.
+    await ui.waitRead('(()=>{if(/Team is ready\\.|Team launched/.test(document.body.innerText))return true;' +
+      'const runs=Object.values(window.__agentTeamsDevStore?.getState()?.provisioningRuns??{});' +
+      'return runs.some(p=>{if(p?.state!=="ready"||!/Team is ready\\.|Team launched/.test(String(p.message??""))||' +
+      '!String(p.runId).startsWith("host-run:"))return false;try{return JSON.parse(decodeURIComponent(String(p.runId).slice(9)))[1]===' +
+      literal(launchId) + '}catch{return false}})})()', 'original two-member native readiness', 90_000);
     const initialSessions = await poll(sessions, value => value.length === 2 && value.every(row =>
       row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true && row.sealed === false), 'two original native sessions ready');
     for (const row of initialSessions) assert.deepEqual(row.inputs, []);

@@ -216,7 +216,8 @@ export async function runDesktopFiniteStoppedImportUi(cdp: UiCdpPort, options: {
     return;
   }
 
-  await closeDialog(); await reload(); await openTeam(FINITE_SOURCE_TEAM); await openDialog(String(saved.prompt));
+  // After the import publishes, Teams lists the Host Team in place of its legacy source (one card per team).
+  await closeDialog(); await reload(); await openTeam(String(originalLookup.selection)); await openDialog(String(saved.prompt));
   assert.deepEqual(await dialogTarget(), target); assert.deepEqual(await lookup(), originalLookup);
   assert.deepEqual(await finiteImportRecords(importsPath), imported); await assertSource();
   proof.reloadedDialogScreenshot = await screenshot('ui-finite-import-dialog-reloaded.png');
