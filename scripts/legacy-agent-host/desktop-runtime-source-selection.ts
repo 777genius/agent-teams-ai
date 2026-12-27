@@ -21,7 +21,7 @@ import { waitFor } from '../e2e/release-updater/cdp.mts';
 import { fileDigest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts'; import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
 import { readDesktopNativeHostProcesses, readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
-import { originalCmdline, readJson, reservePort, SnapshotChanged } from './desktop-source-selection-observation.ts';
+import { choice, own, originalCmdline, projectRuntimeSourceStatus, readJson, reservePort, SnapshotChanged } from './desktop-source-selection-observation.ts';
 import { assertDesktopSourceChildClassified, assertStableDesktopSourceChildren } from './desktop-source-process-snapshot.ts';
 import { linuxProcessIdentity, originalLinuxProcessPresent, snapshotLinuxProcesses, startRetainedOpenCodeApp,
   testNamespaceLinuxProcesses } from './desktop-retained-opencode-app.ts';
@@ -232,28 +232,9 @@ export async function runDesktopRuntimeSourceSelection(input: {
           phase.pollTimeoutObservation ??= { label, statusAttempts, statusAttemptOverflow, lastStatus };
           return app!.cdp.evaluate<unknown>('window.__agentTeamsOpenCodeInstallTrace ?? null').then(trace => { phase.installStageTrace = Array.isArray(trace) ? trace.slice(0, 64) : null; }, () => undefined).then(() => { throw error; });
         });
-      const own = (value: unknown, key: string): unknown => value && typeof value === 'object'
-        ? Object.getOwnPropertyDescriptor(value, key)?.value : undefined;
-      const bool = (value: unknown) => typeof value === 'boolean' ? value : null;
-      const choice = (value: unknown, allowed: readonly string[]) =>
-        typeof value === 'string' && allowed.includes(value) ? value : null;
       const eventKinds = ['Runtime.executionContextCreated', 'Runtime.executionContextDestroyed',
         'Runtime.executionContextsCleared', 'Runtime.exceptionThrown', 'Runtime.consoleAPICalled', 'Log.entryAdded',
         'Page.frameNavigated', 'Page.frameDetached', 'Page.loadEventFired', 'Inspector.detached', 'Inspector.targetCrashed'];
-      const closedStatus = (value: unknown, purpose: string, attempt: number, expected?: string): Row => {
-        const version = own(value, 'version'), revision = own(value, 'sourceRevision'), scope = own(value, 'scopeRevision');
-        const latest = own(value, 'latestVersion');
-        const revisionPresent = revision === null ? false : typeof revision === 'string' && revision.length > 0 ? true : null;
-        return { purpose, attempt, present: value === null ? false : value && typeof value === 'object' && !Array.isArray(value) ? true : null,
-          installed: bool(own(value, 'installed')), loading: bool(own(value, 'loading')),
-          updateAvailable: bool(own(value, 'updateAvailable')),
-          latestVersionMatches: typeof latest !== 'string' ? null : latest === versionC,
-          state: choice(own(value, 'state'), ['idle', 'checking', 'downloading', 'installing', 'ready', 'failed']),
-          source: choice(own(value, 'source'), ['missing', 'path', 'override', 'app-managed', 'captured-host']),
-          version: typeof version !== 'string' || !version ? null : version === versionA ? 'a' : version === versionB ? 'b' : version === versionC ? 'c' : version === '2.1.4' ? 'engine' : 'other',
-          revisionPresent, revisionMatches: expected === undefined || revisionPresent === null ? null : revision === expected,
-          scopeRevision: typeof scope === 'number' && Number.isSafeInteger(scope) && scope >= 0 ? scope : null };
-      };
       const status = async (purpose: 'published-source' | 'missing-before-install' | 'path-before-support' |
         'path-before-refresh' | 'published-update' | 'repair-before-confirm' | 'repair-completion', expectedRevision?: string) => {
         if (statusAttempts < 1024) statusAttempts++; else statusAttemptOverflow = true;
@@ -268,7 +249,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
           engineVersion:s.engineVersion??null,v2Support:s.v2Support??null,maintenance:s.cliMaintenance??null,
           loading:window.__agentTeamsDevStore.getState().openCodeRuntimeStatusLoading,
           scopeRevision:window.__agentTeamsDevStore.getState().cliProviderStatusScopeRevision}:null})()`);
-          try { lastStatus = closedStatus(value, purpose, attempt, expectedRevision); } catch { lastStatus = null; }
+          try { lastStatus = projectRuntimeSourceStatus(value, purpose, attempt, { versionA, versionB, versionC }, expectedRevision); } catch { lastStatus = null; }
           return value;
         } catch (error) {
           if (!statusFailureCaptured) {
