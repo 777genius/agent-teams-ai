@@ -675,7 +675,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   assert.deepEqual(configuredAfterStop, configuredAfterLaunch);
   // Permit a single new TEST probe only after observing the original cold UI boundary.
   // This grants neither a new native business input nor a repeated Launch submission.
-  const nativeClaudeProbeCount = models.beginColdReadbackProbes();
+  const nativeClaudeProbeCount = models.beginColdReadbackProbes(probesBeforeLaunch[0]!);
   proof.nativeClaudeProbeCount = nativeClaudeProbeCount;
   await projectUi.click('button', 'reopen original mixed Launch after Stop/reload', 'Launch');
   try {
