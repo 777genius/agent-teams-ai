@@ -334,6 +334,7 @@ async function checkClarifications(env) {
     await fill('[role=dialog] textarea', 'Northern region');
     await clickByText('Save answers');
     await until(async () => (await call('task_get', { taskId: task.id })).clarificationQuestionSet.questions[1].answer === 'Northern region', 'partial answer in MCP task_get');
+    await until(() => cdp.evaluate(`(() => { const d = document.querySelector('[role=dialog]'); const close = [...(d?.querySelectorAll('button') ?? [])].find((button) => button.textContent.trim() === 'Close'); return d?.textContent.includes('Answers saved.') && close && !close.disabled; })()`), 'save confirmation and enabled close');
     await cdp.evaluate(`(() => { const d = document.querySelector('[role=dialog]'); [...(d?.querySelectorAll('button') ?? [])].find((button) => button.textContent.trim() === 'Close')?.click(); })()`);
     await until(() => cdp.evaluate(`!document.querySelector('[role=dialog]')`), 'close question dialog');
     const savedPartial = await call('task_get', { taskId: task.id });
