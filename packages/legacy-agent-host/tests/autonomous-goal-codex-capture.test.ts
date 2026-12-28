@@ -79,7 +79,8 @@ test('codex overlapping input windows leave tool-less notices that do not hold g
     'completed');
   f.session('worker').finish(0);
   f.session('lead').finish(0);
-  await eventually(() => f.session('lead').submits.length === 2, 'lead receives the completion notice');
+  // The notice follows two finished sessions' durable writes; a loaded CI runner needed more than 5 s.
+  await eventually(() => f.session('lead').submits.length === 2, 'lead receives the completion notice', 15_000);
   await consumed('lead', 1);
 
   const proposal = await f.tool('lead', 'goal_propose', { commandId: 'TEST-codex-propose',
