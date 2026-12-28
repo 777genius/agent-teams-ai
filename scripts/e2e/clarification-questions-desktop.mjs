@@ -430,6 +430,11 @@ async function checkClarifications(env) {
     const finished = await call('task_get', { taskId: task.id });
     assert.deepEqual(finished.clarificationQuestionSet.questions[2].selection, { optionIds: ['a'], customText: 'Own feature' });
     assert.equal(finished.clarificationQuestionSet.questions[0].agentResolution.actor, 'alice');
+    const summary = finished.comments.find((comment) => comment.id === `clarification-questions-answer-${requestId}`);
+    assert(summary?.text.includes('Agent alice: Existing setup verified'), 'summary attributes agent resolution');
+    assert(summary?.text.includes('User: Northern region'), 'summary attributes human answer');
+    assert(summary?.text.includes('User: Alpha, beta, Own feature'), 'summary attributes structured human choice');
+    evidence.checks.push('completion summary identifies human and agent answers');
     await cdp.screenshot(path.join(artifactRoot, 'user-disagreement.png'));
     await clickByText('Close');
     await cdp.evaluate(`window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(first)}, ${JSON.stringify(path.join(artifactRoot, 'project'))})`);
@@ -454,6 +459,12 @@ try {
   assert(['linux', 'darwin'].includes(process.platform), 'Unsupported desktop platform');
   await mkdir(artifactRoot, { recursive: true, mode: 0o700 });
   const env = await setup();
+  // The MCP server bundles controller code, so a stale dist file would test a
+  // different implementation than this checkout. Build it for every proof.
+  execFileSync('pnpm', ['--config.verify-deps-before-run=ignore', '--filter', 'agent-teams-mcp', 'build'], {
+    cwd: repo, env: { ...process.env, GOMAXPROCS: '2' }, timeout: 120000, stdio: 'pipe',
+  });
+  evidence.mcpBundleSha256 = createHash('sha256').update(await readFile(path.join(repo, 'mcp-server/dist/index.js'))).digest('hex');
   await startDesktop(env);
   await checkClarifications(env);
   evidence.passed = true;

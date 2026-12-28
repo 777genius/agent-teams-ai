@@ -108,7 +108,7 @@ describe('atomic human clarification answers', () => {
       expect.objectContaining({
         id: 'clarification-questions-answer-' + requestId,
         author: 'user',
-        text: 'Region?\nEU\n\nDatabase?\nPostgreSQL',
+        text: 'Region?\nUser: EU\n\nDatabase?\nUser: PostgreSQL',
       }),
     ]);
     reopened.taskBoard.saveClarificationAnswers(task.id, second);
@@ -402,7 +402,9 @@ describe('atomic human clarification answers', () => {
     controller.taskBoard.saveClarificationAnswers(task.id, {
       requestId, revision: 2, answers: [{ questionId: '2', text: 'Human answer' }],
     });
-    expect(readTask(task.id).clarificationQuestionSet.resolvedAt).toBeTruthy();
+    const finished = readTask(task.id);
+    expect(finished.clarificationQuestionSet.resolvedAt).toBeTruthy();
+    expect(finished.comments[0].text).toBe('Choose?\nAgent bob: Already configured\n\nOther?\nUser: Human answer');
   });
 
   it('never replaces a human answer and retries an agent resolution without duplication', () => {
@@ -423,6 +425,7 @@ describe('atomic human clarification answers', () => {
     expect(saved.clarificationQuestionSet.resolvedAt).toBeTruthy();
     expect(saved.comments).toHaveLength(1);
     expect(saved.comments[0].author).toBe('bob');
+    expect(saved.comments[0].text).toBe('Human?\nUser: Human choice\n\nAgent?\nAgent bob: Done');
     expect(saved.comments[0].clarificationQuestionSet.questions[0].answer).toBe('Human choice');
     controller.taskBoard.updateClarificationQuestion(task.id, resolution);
     expect(readTask(task.id)).toEqual(saved);
@@ -470,7 +473,7 @@ describe('atomic human clarification answers', () => {
     controller.taskBoard.saveClarificationAnswers(task.id, {
       requestId, revision: 1, answers: [{ questionId: '2', text: 'done' }],
     });
-    expect(readTask(task.id).comments[0].text).toContain('Alpha, beta, Custom');
+    expect(readTask(task.id).comments[0].text).toContain('User: Alpha, beta, Custom');
   });
 
   it('keeps identical option labels distinct across questions and rejects ambiguous single selections atomically', () => {

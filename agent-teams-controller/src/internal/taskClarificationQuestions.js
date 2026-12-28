@@ -164,14 +164,14 @@ function hasQuestionAnswer(question) {
 }
 
 function displayQuestionAnswer(question) {
-  if (question.answer) return question.answer;
+  if (question.answer) return `User: ${question.answer}`;
   if (question.agentResolution)
-    return `${question.agentResolution.actor}: ${question.agentResolution.text}`;
+    return `Agent ${question.agentResolution.actor}: ${question.agentResolution.text}`;
   const chosen = (question.selection?.optionIds || []).map(
     (id) => question.options.find((option) => option.id === id)?.label || id
   );
   if (question.selection?.customText) chosen.push(question.selection.customText);
-  return chosen.join(', ');
+  return `User: ${chosen.join(', ')}`;
 }
 
 // Legacy user clarifications keep their original waiting semantics.
