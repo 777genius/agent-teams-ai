@@ -608,6 +608,24 @@ try {
           project:await read(()=>window.electronAPI.cliInstaller.getProviderStatus('anthropic',{projectPath:${JSON.stringify(data.project)}})),
           storedLeadModel:localStorage.getItem('team:lastSelectedModel:anthropic'),
           leadRow:lead?lead.slice(0,160):null,
+          // The Create page's own provider-status Map, read from its React hooks (no product hook):
+          createStatus:(()=>{try{
+            const row=document.querySelector('[data-role="lead-row"]');
+            const key=row&&Object.keys(row).find(k=>k.startsWith('__reactFiber$'));
+            for(let fiber=key?row[key]:null,depth=0;fiber&&depth<80;fiber=fiber.return,depth++){
+              for(let hook=fiber.memoizedState,n=0;hook&&typeof hook==='object'&&n<400;hook=hook.next,n++){
+                const value=Array.isArray(hook.memoizedState)?hook.memoizedState[0]:hook.memoizedState;
+                if(value instanceof Map&&value.get('anthropic')?.providerId==='anthropic'){
+                  const p=value.get('anthropic'),c=p.modelCatalog;
+                  const launch=Array.isArray(c?.models)?c.models.map(m=>m.launchModel):[];
+                  return {depth,...facts(p),catalogProvider:c?.providerId??null,
+                    opusInCatalog:launch.some(m=>/opus/i.test(String(m))),
+                    opusInModels:Array.isArray(p.models)&&p.models.some(m=>/opus/i.test(String(m)))};
+                }
+              }
+            }
+            return 'not-found';
+          }catch(e){return 'error:'+String(e?.message??e).slice(0,80);}})(),
         };
       })()`)
       .catch(() => 'renderer unavailable');
