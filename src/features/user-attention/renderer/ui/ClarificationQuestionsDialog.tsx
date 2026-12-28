@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import {
@@ -80,6 +80,12 @@ export const ClarificationQuestionsDialog = ({
     ...priorDisagreements,
   });
   const savingRef = useRef(false);
+  const questionLabelRef = useRef<HTMLLabelElement>(null);
+  const previousIndex = useRef(index);
+  useLayoutEffect(() => {
+    if (previousIndex.current !== index && visible) questionLabelRef.current?.focus();
+    previousIndex.current = index;
+  }, [index, visible]);
   const edits: SaveClarificationAnswersRequest['answers'] = [];
   for (const question of saved.questions) {
     if (question.agentResolution) continue;
@@ -231,7 +237,7 @@ export const ClarificationQuestionsDialog = ({
               const fieldId = `clarification-${saved.requestId}-${id}`;
               return (
                 <div key={id} className="space-y-2">
-                  <Label htmlFor={fieldId} className="block whitespace-pre-wrap break-words">
+                  <Label ref={questionLabelRef} tabIndex={-1} htmlFor={fieldId} className="block whitespace-pre-wrap break-words">
                     {prompt}{' '}
                     <span className="text-xs font-normal text-text-secondary">
                       (

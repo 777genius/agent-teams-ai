@@ -421,8 +421,10 @@ async function checkClarifications(env) {
     evidence.checks.push('saved disagreement remains visible when an active round is reopened');
     await clickByText('Next');
     assert.equal(await cdp.evaluate(`document.querySelector('[role=dialog] textarea')?.value`), 'Northern region', 'board reopens the saved partial answer');
-    await clickByText('Next');
+    await activateByKeyboard('Next');
     await until(() => cdp.evaluate(`Boolean(document.querySelector('[role=dialog] [role=checkbox]'))`), 'choice option');
+    assert.equal(await cdp.evaluate(`Boolean(document.querySelector('[role=dialog]')?.contains(document.activeElement) && !document.activeElement.disabled)`), true, 'keyboard focus remains on an enabled control at the last question');
+    evidence.checks.push('keyboard navigation keeps focus on the new question');
     await cdp.evaluate(`document.querySelector('[role=dialog] [role=checkbox]').click()`);
     await fill('[role=dialog] textarea', 'Own feature');
     await clickByText('Save answers');

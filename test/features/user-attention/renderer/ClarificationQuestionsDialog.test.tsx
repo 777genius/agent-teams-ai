@@ -263,6 +263,11 @@ it('asks before closing a round with unanswered optional questions', async () =>
     act(() => document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click());
     expect(onSave).not.toHaveBeenCalled();
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('attention.questionSets.optionalTitle');
+    act(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.reviewOptional')?.click());
+    expect(document.body.textContent).toContain('Database?');
+    expect(document.activeElement?.textContent).toContain('Database?');
+    act(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.previous')?.click());
+    act(() => document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click());
     await act(async () => {
       [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.closeRequest')?.click();
       await Promise.resolve();
@@ -346,5 +351,20 @@ it('keeps an optional choice draft selectable when an agent closes the round fir
     expect(document.querySelector('[role="checkbox"][data-state="checked"]')).not.toBeNull();
     expect(document.querySelector('button[type="submit"]')).toBeNull();
     expect(onDisagree).not.toHaveBeenCalled();
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+
+it('moves keyboard focus to the new question when navigation disables the next button', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={questionSet}
+      onClose={() => {}} onOpenTask={() => {}} onSave={vi.fn()} />));
+    const next = [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.next');
+    act(() => { next?.focus(); next?.click(); });
+    expect(document.activeElement?.textContent).toContain('Database?');
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
   } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });
