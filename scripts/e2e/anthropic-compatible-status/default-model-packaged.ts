@@ -587,6 +587,20 @@ try {
 } catch (error) {
   evidence.error = redact(error instanceof Error ? error.stack : error);
   process.exitCode = 1;
+  try {
+    // TEST-only closed diagnostics: provider status, preflight and launch-hold rows (namespace + message).
+    const rows = readFileSync(path.join(data.userData, 'logs/app-errors.ndjson'), 'utf8').split('\n').flatMap((line) => {
+      try {
+        const row = JSON.parse(line) as { namespace?: unknown; message?: unknown };
+        return typeof row.namespace === 'string' &&
+          /^(?:RuntimeProvider|Preflight|IPC:AgentBackend|Feature:AgentBackendLaunchHold|Host:ClaudeManagement)/.test(row.namespace)
+          ? [{ namespace: row.namespace, message: String(row.message ?? '').slice(0, 400) }] : [];
+      } catch { return []; }
+    });
+    evidence.providerDiagnostics = rows.slice(-80);
+  } catch (capture) {
+    evidence.providerDiagnosticsError = String(capture).slice(0, 200);
+  }
   if (cdp) {
     evidence.failureUi = await cdp
       .evaluate('document.querySelector("[data-testid=create-team-page]")?.innerText ?? document.body.innerText')
