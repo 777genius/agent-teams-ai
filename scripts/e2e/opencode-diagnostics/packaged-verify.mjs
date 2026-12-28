@@ -1346,7 +1346,7 @@ export async function verifyPackaged({
       const rows = logs.split('\n').flatMap((line) => {
         try {
           const row = JSON.parse(line);
-          return typeof row?.namespace === 'string' && /^(?:Host:(?:OpenCode|Management|RuntimeSource)|RuntimeProvider:Management|Feature:AgentBackendConnections)/.test(row.namespace)
+          return typeof row?.namespace === 'string' && /^(?:Host:(?:OpenCode|Management|RuntimeSource|UnexpectedHold)|RuntimeProvider:Management|Feature:AgentBackendConnections)/.test(row.namespace)
             ? [{ namespace: row.namespace, message: String(row.message ?? '').slice(0, 400) }] : [];
         } catch { return []; }
       });

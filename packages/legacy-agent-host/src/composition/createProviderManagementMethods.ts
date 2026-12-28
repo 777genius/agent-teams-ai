@@ -42,6 +42,7 @@ import type { PreparedOpenCodeV2Credential } from '../adapters/providers/Prepare
 import type { ProviderManagementCatalog } from '../management/contracts.js';
 import type { ProviderProbeProcessSelection as ProcessSelection } from './ProviderModelProbePreparation.js';
 import type { PreparedRuntimeSourceManagement } from './runtimeSourceContracts.js';
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 
 function providerAccountHeld(): never {
   throw new ManagementCommandError('held');
@@ -496,7 +497,12 @@ export async function readProviderCatalog(
     ports.assertWriter();
     if (ports.sealed) throw new OpenCodeManagementError('unavailable');
     return { ...result, runtime: { generation: 'v1' } };
-  } catch (error) { observeFailure(failurePhase); throw error; }
+  } catch (error) {
+    observeFailure(failurePhase);
+    // Name the refused catalog step, so a held read after a restart is not silent.
+    reportUnexpectedHostHold(`catalog.${(failurePhase ?? 'lane').replace(/[0-9]/g, '').replace(/-/g, '.')}`, error);
+    throw error;
+  }
 }
 
 async function prepareSelectedManagementSource(
