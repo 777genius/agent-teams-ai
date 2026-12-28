@@ -928,8 +928,23 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
               v &&
               typeof v === 'object' &&
               !Array.isArray(v) &&
-              Object.keys(v).sort().join(',') ===
-                'category,configurationHash,hostPid,observedAtMs,phase,profileHash,source' &&
+              [
+                'category,configurationHash,hostPid,observedAtMs,phase,profileHash,source',
+                'category,configurationHash,hostPid,observedAtMs,phase,profileHash,readinessPhase,readinessReason,source',
+              ].includes(Object.keys(v).sort().join(',')) &&
+              (v.readinessPhase === undefined ||
+                ([
+                  'initial-authority',
+                  'read-consumer',
+                  'identity',
+                  'continuation',
+                  'requirements',
+                  'cutoff',
+                  'reference',
+                  'equality',
+                  'final-authority',
+                ].includes(v.readinessPhase) &&
+                  ['held', 'threw'].includes(v.readinessReason))) &&
               Number.isSafeInteger(v.hostPid) &&
               v.hostPid > 0 &&
               Number.isSafeInteger(v.observedAtMs) &&
@@ -955,6 +970,9 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
                 source: v.source,
                 phase: v.phase,
                 category: v.category,
+                ...(v.readinessPhase === undefined
+                  ? {}
+                  : { readinessPhase: v.readinessPhase, readinessReason: v.readinessReason }),
               });
               if (receipt.runtimeOpenRefusals.length > 64) {
                 receipt.runtimeOpenRefusals.shift();

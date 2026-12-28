@@ -58,6 +58,17 @@ const runtimeOpenCategories = new Set([
   'deadline',
   'unknown',
 ]);
+const readinessRefusalPhases = new Set([
+  'initial-authority',
+  'read-consumer',
+  'identity',
+  'continuation',
+  'requirements',
+  'cutoff',
+  'reference',
+  'equality',
+  'final-authority',
+]);
 export interface RuntimeOpenDiagnostic {
   readonly profileHash: string;
   readonly configurationHash: string;
@@ -65,6 +76,9 @@ export interface RuntimeOpenDiagnostic {
   readonly phase: string;
   readonly category: string;
   readonly observedAtMs: number;
+  /** The model-readiness consumer refusal seen just before a model-readiness open refusal. */
+  readonly readinessPhase?: string;
+  readonly readinessReason?: 'held' | 'threw';
 }
 const metadataPrefix = 'legacy-agent-host: opencode-metadata ';
 const catalogPrefix = 'legacy-agent-host: opencode-catalog ';
@@ -313,15 +327,29 @@ export function decodeClaudeCloseDiagnostics(
       if (text.startsWith(runtimeOpenPrefix)) {
         if (!retainRuntimeOpen) return;
         const value: unknown = JSON.parse(text.slice(runtimeOpenPrefix.length));
+        const base = [
+          'profileHash',
+          'configurationHash',
+          'source',
+          'phase',
+          'category',
+          'observedAtMs',
+        ];
+        const readiness =
+          value !== null &&
+          typeof value === 'object' &&
+          Object.hasOwn(value, 'readinessPhase') &&
+          exact(value, [...base, 'readinessPhase', 'readinessReason']) &&
+          typeof value.readinessPhase === 'string' &&
+          readinessRefusalPhases.has(value.readinessPhase) &&
+          (value.readinessReason === 'held' || value.readinessReason === 'threw')
+            ? {
+                readinessPhase: value.readinessPhase,
+                readinessReason: value.readinessReason as 'held' | 'threw',
+              }
+            : undefined;
         if (
-          !exact(value, [
-            'profileHash',
-            'configurationHash',
-            'source',
-            'phase',
-            'category',
-            'observedAtMs',
-          ]) ||
+          !exact(value, readiness ? [...base, 'readinessPhase', 'readinessReason'] : base) ||
           !hash(value.profileHash) ||
           !hash(value.configurationHash) ||
           !(value.source === 'factory' || value.source === 'runtime') ||
@@ -341,6 +369,7 @@ export function decodeClaudeCloseDiagnostics(
           phase: value.phase,
           category: value.category,
           observedAtMs: value.observedAtMs,
+          ...readiness,
         });
         void Promise.resolve(retainRuntimeOpen(diagnostic)).catch(() => {
           /* Diagnostic loss cannot settle an original Runtime open or cleanup. */
