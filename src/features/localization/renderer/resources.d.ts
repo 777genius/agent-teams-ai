@@ -65,6 +65,8 @@ export default interface Resources {
         "viewQuestions": string;
         "historyRound": string;
         "disagree": string;
+        "disagreementAlreadySaved": string;
+        "unsentDisagreement": string;
         "disagreeHint": string;
         "sendDisagreement": string;
         "openQuestions": string;

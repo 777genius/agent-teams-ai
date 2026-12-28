@@ -71,6 +71,7 @@ export const ClarificationQuestionsDialog = ({
   const [disagreementId, setDisagreementId] = useState<string | null>(null);
   const [disagreementText, setDisagreementText] = useState('');
   const [disagreementError, setDisagreementError] = useState(false);
+  const [unsentDisagreements, setUnsentDisagreements] = useState<Record<string, string>>({});
   const [submittedDisagreements, setSubmittedDisagreements] = useState<Record<string, string>>({
     ...priorDisagreements,
   });
@@ -109,7 +110,7 @@ export const ClarificationQuestionsDialog = ({
 
   const requestExit = (action: 'close' | 'task'): void => {
     if (savingRef.current) return;
-    if (edits.length || hasConflictDraft) setExitAction(action);
+    if (edits.length || hasConflictDraft || Object.keys(unsentDisagreements).length) setExitAction(action);
     else if (action === 'close') onClose();
     else onOpenTask();
   };
@@ -250,7 +251,16 @@ export const ClarificationQuestionsDialog = ({
                       </p>
                       <p className="whitespace-pre-wrap">{agentResolution.text}</p>
                       {submittedDisagreements[id] ? (
-                        <p className="mt-2 whitespace-pre-wrap">{submittedDisagreements[id]}</p>
+                        <div className="mt-2">
+                          <p className="whitespace-pre-wrap">{submittedDisagreements[id]}</p>
+                          {unsentDisagreements[id] && (
+                            <div className="mt-2">
+                              <p role="alert">{t('attention.questionSets.disagreementAlreadySaved')}</p>
+                              <Label htmlFor={`${fieldId}-unsent`}>{t('attention.questionSets.unsentDisagreement')}</Label>
+                              <Textarea id={`${fieldId}-unsent`} readOnly value={unsentDisagreements[id]} />
+                            </div>
+                          )}
+                        </div>
                       ) : (
                         onDisagree && (
                           <Button
@@ -507,8 +517,10 @@ export const ClarificationQuestionsDialog = ({
                 savingRef.current = true;
                 setSaving(true);
                 void onDisagree(questionId, text)
-                  .then(() => {
-                    setSubmittedDisagreements((current) => ({ ...current, [questionId]: text }));
+                  .then((result) => {
+                    const confirmed = result && typeof result === 'object' && 'text' in result && typeof result.text === 'string' ? result.text : text;
+                    if (confirmed !== text) setUnsentDisagreements((current) => ({ ...current, [questionId]: text }));
+                    setSubmittedDisagreements((current) => ({ ...current, [questionId]: confirmed }));
                     setDraft((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== questionId)));
                     setChoiceDraft((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== questionId)));
                     setDisagreementId(null);

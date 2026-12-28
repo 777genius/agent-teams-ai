@@ -203,6 +203,27 @@ it('keeps a human draft when the agent resolves the question during save', async
   } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });
 
+it('shows the earlier saved disagreement when a concurrent response wins', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const resolved: ClarificationQuestionSet = { ...questionSet, questions: [
+    { ...questionSet.questions[0], agentResolution: { actor: 'bob', text: 'Agent decision', resolvedAt: '2026-01-01T00:00:00Z' } },
+    questionSet.questions[1],
+  ] };
+  try {
+    act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={resolved}
+      onClose={() => {}} onOpenTask={() => {}} onSave={vi.fn()}
+      onDisagree={vi.fn().mockResolvedValue({ text: 'Already saved response' })} />));
+    act(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.disagree')?.click());
+    act(() => enterAnswer(0, 'Different response'));
+    await act(async () => { [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.sendDisagreement')?.click(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain('Already saved response');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('attention.questionSets.disagreementAlreadySaved');
+    expect(document.querySelector<HTMLTextAreaElement>('textarea[readonly]')?.value).toBe('Different response');
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
 it('preserves unsaved text when navigating between questions', () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');

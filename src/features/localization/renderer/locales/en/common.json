@@ -1032,6 +1032,8 @@
       "historyRound": "Questions, round {{count}}",
 
       "disagree": "Disagree",
+      "disagreementAlreadySaved": "A different response was already saved. Your new response was not sent; copy it to a task comment.",
+      "unsentDisagreement": "Your unsent response",
       "disagreeHint": "Explain what should change. Your response will be saved on the task for the team lead.",
       "sendDisagreement": "Send response",
 

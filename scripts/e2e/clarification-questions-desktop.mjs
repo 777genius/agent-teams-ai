@@ -389,6 +389,21 @@ async function checkClarifications(env) {
     await cdp.send('Emulation.clearDeviceMetricsOverride');
     await cdp.evaluate(`window.__agentTeamsDevStore.getState().updateConfig('general', { theme: 'dark' })`);
     await until(() => cdp.evaluate(`document.documentElement.classList.contains('dark') && !document.body.classList.contains('theme-transitioning')`), 'dark theme');
+    await clickByText('Disagree');
+    await fill('[role=alertdialog] textarea', 'Please use a different setup');
+    await clickByText('Send response');
+    const disagreementId = `clarification-disagreement-${requestId}-1`;
+    await until(async () => (await call('task_get', { taskId: task.id })).comments?.some((comment) => comment.id === disagreementId && comment.text === 'Please use a different setup'), 'saved disagreement');
+    await until(async () => {
+      const inbox = JSON.parse(await readFile(path.join(claude, 'teams', first, 'inboxes', 'team-lead.json'), 'utf8'));
+      return inbox.some((message) => message.commentId === disagreementId || String(message.text).includes('Please use a different setup'));
+    }, 'durable disagreement in lead inbox', 60000);
+    await clickByText('Close');
+    await until(() => cdp.evaluate(`!document.querySelector('[role=dialog]')`), 'close unanswered round');
+    await cdp.evaluate(`(() => { const p = ${panels}; const button = Array.from(p[1].querySelectorAll('button')).find(b => b.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)})); if (!button) throw new Error('Target question button missing'); button.click(); })()`);
+    await until(() => cdp.evaluate(`document.querySelector('[role=dialog]')?.textContent.includes('Please use a different setup')`), 'reopened active round retains disagreement');
+    assert.equal(await cdp.evaluate(`Array.from(document.querySelector('[role=dialog]').querySelectorAll('button')).some(b => b.textContent.trim() === 'Disagree')`), false, 'saved disagreement cannot be resubmitted');
+    evidence.checks.push('saved disagreement remains visible when an active round is reopened');
     await clickByText('Next');
     assert.equal(await cdp.evaluate(`document.querySelector('[role=dialog] textarea')?.value`), 'Northern region', 'board reopens the saved partial answer');
     await clickByText('Next');
@@ -400,16 +415,6 @@ async function checkClarifications(env) {
     const finished = await call('task_get', { taskId: task.id });
     assert.deepEqual(finished.clarificationQuestionSet.questions[2].selection, { optionIds: ['a'], customText: 'Own feature' });
     assert.equal(finished.clarificationQuestionSet.questions[0].agentResolution.actor, 'alice');
-    await clickByText('Previous'); await clickByText('Previous');
-    await clickByText('Disagree');
-    await fill('[role=alertdialog] textarea', 'Please use a different setup');
-    await clickByText('Send response');
-    const disagreementId = `clarification-disagreement-${requestId}-1`;
-    await until(async () => (await call('task_get', { taskId: task.id })).comments?.some((comment) => comment.id === disagreementId && comment.text === 'Please use a different setup'), 'saved disagreement');
-    await until(async () => {
-      const inbox = JSON.parse(await readFile(path.join(claude, 'teams', first, 'inboxes', 'team-lead.json'), 'utf8'));
-      return inbox.some((message) => message.commentId === disagreementId || String(message.text).includes('Please use a different setup'));
-    }, 'durable disagreement in lead inbox', 60000);
     await cdp.screenshot(path.join(artifactRoot, 'user-disagreement.png'));
     await clickByText('Close');
     await cdp.evaluate(`window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(first)}, ${JSON.stringify(path.join(artifactRoot, 'project'))})`);

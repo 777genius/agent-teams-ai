@@ -25,6 +25,7 @@ export const ClarificationHistory = ({
   const { t } = useAppTranslation('common');
   const [selection, setSelection] = useState<{
     round: ClarificationQuestionSet; epoch: number; teamName: string; taskId: string; projectPath?: string;
+    priorDisagreements?: Record<string, string>;
   } | null>(null);
   const { epoch, canSave, open, openError, save, disagree, reloadRound } = useClarificationAnswers(() => undefined);
   const scope = useRef(0);
@@ -34,8 +35,8 @@ export const ClarificationHistory = ({
   }, [epoch, teamName, task.id, task.projectPath]);
   const selected = selection?.epoch === epoch && selection.teamName === teamName &&
     selection.taskId === task.id && selection.projectPath === task.projectPath ? selection.round : null;
-  const selectRound = (round: ClarificationQuestionSet) =>
-    setSelection({ round, epoch, teamName, taskId: task.id, projectPath: task.projectPath });
+  const selectRound = (round: ClarificationQuestionSet, priorDisagreements?: Record<string, string>) =>
+    setSelection({ round, epoch, teamName, taskId: task.id, projectPath: task.projectPath, priorDisagreements });
   const current = getOpenClarificationQuestionSet(task);
   const rounds = useMemo(() => {
     const found = new Map<string, ClarificationQuestionSet>();
@@ -69,7 +70,7 @@ export const ClarificationHistory = ({
             if (round.requestId === current?.requestId) {
               const openingScope = scope.current;
               void open({ ...candidate, questionSet: current }).then((fresh) => {
-                if (fresh?.questionSet && openingScope === scope.current) selectRound(fresh.questionSet);
+                if (fresh?.questionSet && openingScope === scope.current) selectRound(fresh.questionSet, fresh.priorDisagreements);
               });
             } else
               selectRound(
@@ -88,13 +89,13 @@ export const ClarificationHistory = ({
           key={selected.requestId}
           task={candidate}
           questionSet={selected}
-          priorDisagreements={Object.fromEntries(
+          priorDisagreements={{ ...Object.fromEntries(
             (task.comments ?? [])
               .filter(
                 (comment) => comment.clarificationDisagreement?.requestId === selected.requestId
               )
               .map((comment) => [comment.clarificationDisagreement!.questionId, comment.text])
-          )}
+          ), ...selection?.priorDisagreements }}
           onClose={() => setSelection(null)}
           onOpenTask={() => setSelection(null)}
           onSave={(request) => save(candidate, request)}

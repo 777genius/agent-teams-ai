@@ -11,11 +11,15 @@ const state = vi.hoisted(() => ({
   epoch: 0,
   getUserAttentionSnapshot: vi.fn(),
   saveClarificationAnswers: vi.fn(),
+  getTask: vi.fn(),
+  disagreeClarification: vi.fn(),
 }));
 vi.mock('@renderer/api', () => ({
   api: {
     getUserAttentionSnapshot: state.getUserAttentionSnapshot,
     saveClarificationAnswers: state.saveClarificationAnswers,
+    disagreeClarification: state.disagreeClarification,
+    teams: { getTask: state.getTask },
   },
   isElectronMode: () => true,
 }));
@@ -97,11 +101,13 @@ it('opens the current server question set instead of the cached row after a reje
     complete: true,
     teams: [{ teamName: task.teamName, tasks: [latest] }],
   });
+  state.getTask.mockResolvedValueOnce({ id: task.taskId, needsClarification: 'user',
+    clarificationRequestId: latest.questionSet!.requestId, clarificationQuestionSet: latest.questionSet, comments: [] });
   let opened: AttentionTaskCandidate | undefined;
   await act(async () => {
     opened = await answers.open(task);
   });
-  expect(opened).toEqual(latest);
+  expect(opened).toMatchObject(latest);
   expect(state.getUserAttentionSnapshot).toHaveBeenCalledWith(task.teamName);
 });
 
@@ -152,11 +158,13 @@ it('opens an authoritative task when only another source in the snapshot failed'
     complete: false,
     teams: [{ teamName: task.teamName, tasks: [task], error: 'Messages unavailable' }],
   });
+  state.getTask.mockResolvedValueOnce({ id: task.taskId, needsClarification: 'user',
+    clarificationRequestId: task.questionSet!.requestId, clarificationQuestionSet: task.questionSet, comments: [] });
   let opened: AttentionTaskCandidate | undefined;
   await act(async () => {
     opened = await answers.open(task);
   });
-  expect(opened).toEqual(task);
+  expect(opened).toMatchObject(task);
   expect(answers.openError).toBeNull();
 });
 
@@ -171,4 +179,40 @@ it('rejects a partial snapshot without an authoritative task instead of opening 
     expect(await answers.open(task)).toBeUndefined();
   });
   expect(answers.openError).toBeTruthy();
+});
+
+it('reloads a saved disagreement for the current round when reopening', async () => {
+  mount();
+  const round = { ...task.questionSet!, questions: [{ ...task.questionSet!.questions[0],
+    agentResolution: { actor: 'bob', text: 'Agent choice', resolvedAt: '2026-01-01T00:00:00Z' } },
+    { id: '2', prompt: 'Still open?', required: true }] };
+  state.getUserAttentionSnapshot.mockResolvedValueOnce({ contextId: 'local', complete: true,
+    teams: [{ teamName: task.teamName, tasks: [{ ...task, questionSet: round }] }] });
+  state.getTask.mockResolvedValueOnce({ id: task.taskId, needsClarification: 'user',
+    clarificationRequestId: round.requestId, clarificationQuestionSet: round, comments: [
+      { author: 'user', text: 'Use another approach', clarificationDisagreement: { requestId: round.requestId, questionId: '1' } },
+      { author: 'user', text: 'Old round', clarificationDisagreement: { requestId: 'older', questionId: '1' } },
+    ] });
+  await act(async () => {
+    const opened = await answers.open(task);
+    expect(opened?.priorDisagreements).toEqual({ '1': 'Use another approach' });
+  });
+});
+
+it('returns the saved disagreement after a conflicting retry', async () => {
+  mount();
+  const saved = { id: 'saved', author: 'user', text: 'Already saved',
+    clarificationDisagreement: { requestId: 'round', questionId: '1' } };
+  state.disagreeClarification.mockRejectedValueOnce(new Error('already saved'));
+  state.getTask.mockResolvedValueOnce({ id: task.taskId, comments: [saved] });
+  await act(async () => expect(await answers.disagree(task, 'round', '1', 'Different')).toEqual(saved));
+});
+
+it('does not reopen a question set replaced during the task refresh', async () => {
+  mount();
+  state.getUserAttentionSnapshot.mockResolvedValueOnce({ contextId: 'local', complete: true,
+    teams: [{ teamName: task.teamName, tasks: [task] }] });
+  state.getTask.mockResolvedValueOnce({ id: task.taskId, needsClarification: 'user',
+    clarificationRequestId: 'new-round', clarificationQuestionSet: { ...task.questionSet!, requestId: 'new-round' } });
+  await act(async () => expect((await answers.open(task))?.questionSet).toBeUndefined());
 });

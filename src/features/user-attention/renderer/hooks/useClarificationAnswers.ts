@@ -7,10 +7,12 @@ import {
   isContextScopedRequestEpochCurrent,
   subscribeContextScopedRequestEpoch,
 } from '@renderer/store/utils/contextScopedRequestEpoch';
-import { readClarificationQuestionSet } from '@shared/utils/clarificationQuestions';
+import { getOpenClarificationQuestionSet, readClarificationQuestionSet } from '@shared/utils/clarificationQuestions';
 
 import type { AttentionTaskCandidate } from '../../contracts';
 import type { SaveClarificationAnswersRequest } from '@shared/types/clarification';
+
+export type OpenClarificationTask = AttentionTaskCandidate & { priorDisagreements?: Record<string, string> };
 
 export function useClarificationAnswers(refresh: () => void) {
   const contextId = useStore((state) => state.activeContextId);
@@ -26,7 +28,7 @@ export function useClarificationAnswers(refresh: () => void) {
 
   const open = async (
     task: AttentionTaskCandidate
-  ): Promise<AttentionTaskCandidate | undefined> => {
+  ): Promise<OpenClarificationTask | undefined> => {
     if (!isCurrent() || pendingOpen.current?.epoch === epoch) return undefined;
     const request = { epoch };
     pendingOpen.current = request;
@@ -45,7 +47,17 @@ export function useClarificationAnswers(refresh: () => void) {
         throw new Error('Task refresh unavailable');
       }
       // A resolved/plain request remains reachable through its normal task view.
-      return current ?? { ...task, questionSet: undefined };
+      if (!current?.questionSet) return current ?? { ...task, questionSet: undefined };
+      const latest = await api.teams.getTask(task.teamName, task.taskId);
+      if (!isCurrent()) return undefined;
+      if (!latest) throw new Error('The task is unavailable');
+      const round = getOpenClarificationQuestionSet(latest);
+      if (!round || round.requestId !== current.questionSet.requestId)
+        return { ...current, questionSet: undefined };
+      const priorDisagreements = Object.fromEntries((latest.comments ?? [])
+        .filter((comment) => comment.author === 'user' && comment.clarificationDisagreement?.requestId === round.requestId)
+        .map((comment) => [comment.clarificationDisagreement!.questionId, comment.text]));
+      return { ...current, questionSet: round, priorDisagreements };
     } catch {
       if (isCurrent()) setErrorEpoch(epoch);
       return undefined;
@@ -112,6 +124,15 @@ export function useClarificationAnswers(refresh: () => void) {
         questionId,
         text,
       });
+    } catch (error) {
+      if (isCurrent()) {
+        const latest = await api.teams.getTask(task.teamName, task.taskId).catch(() => null);
+        const existing = latest?.comments?.find((comment) =>
+          comment.author === 'user' && comment.clarificationDisagreement?.requestId === requestId &&
+          comment.clarificationDisagreement.questionId === questionId);
+        if (isCurrent() && existing) return existing;
+      }
+      throw error;
     } finally {
       if (isCurrent()) refresh();
     }

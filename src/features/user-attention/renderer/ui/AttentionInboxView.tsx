@@ -10,7 +10,7 @@ import { useClarificationAnswers } from '../hooks/useClarificationAnswers';
 import { AttentionInboxPanel } from './AttentionInboxPanel';
 import { ClarificationQuestionsDialog } from './ClarificationQuestionsDialog';
 
-import type { AttentionTaskCandidate } from '../../contracts';
+import type { OpenClarificationTask } from '../hooks/useClarificationAnswers';
 
 export const AttentionInboxView = ({
   variant = 'full',
@@ -25,7 +25,7 @@ export const AttentionInboxView = ({
   const { canSave, epoch, save, disagree, reloadRound, open, retry, opening, openError } =
     useClarificationAnswers(refresh);
   const [selection, setSelection] = useState<{
-    task: AttentionTaskCandidate;
+    task: OpenClarificationTask;
     epoch: number;
   } | null>(null);
   const active = selection?.epoch === epoch ? selection.task : null;
@@ -78,6 +78,7 @@ export const AttentionInboxView = ({
             key={active.questionSet.requestId}
             task={active}
             questionSet={active.questionSet}
+            priorDisagreements={active.priorDisagreements}
             onClose={() => setSelection(null)}
             onOpenTask={() => {
               setSelection(null);

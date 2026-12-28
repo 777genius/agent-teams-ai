@@ -11,11 +11,13 @@ const state = vi.hoisted(() => ({
   activeContextId: 'local',
   refresh: vi.fn(),
   getUserAttentionSnapshot: vi.fn(),
+  getTask: vi.fn(),
 }));
 vi.mock('@renderer/api', () => ({
   api: {
     getUserAttentionSnapshot: state.getUserAttentionSnapshot,
     saveClarificationAnswers: vi.fn(),
+    teams: { getTask: state.getTask },
   },
   isElectronMode: () => true,
 }));
@@ -106,6 +108,8 @@ it('opens a requested task only in the targeted Attention tab', async () => {
     } };
   state.getUserAttentionSnapshot.mockResolvedValue({ contextId: 'local', complete: true,
     teams: [{ teamName: task.teamName, tasks: [task] }] });
+  state.getTask.mockResolvedValue({ id: task.taskId, needsClarification: 'user',
+    clarificationRequestId: task.questionSet!.requestId, clarificationQuestionSet: task.questionSet, comments: [] });
   try {
     act(() => root.render(<><div data-testid="pane-a"><AttentionInboxView tabId="tab-a" /></div>
       <div data-testid="pane-b"><AttentionInboxView tabId="tab-b" /></div></>));
