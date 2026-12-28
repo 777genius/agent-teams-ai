@@ -48,7 +48,8 @@ jobs:
     name: Offline Host Desktop (${{ matrix.platform || 'linux-x64' }}, ${{ matrix.lane }})
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
-    timeout-minutes: 45
+    # The Darwin V2 job runs two journeys whose cold V2 member opens take about 100 s each.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -591,7 +592,8 @@ jobs:
       - &v2_journey
         name: Exercise original OpenCode V2 native Desktop journey (${{ env.HOST_EMULATED_V2_LANE }})
         if: ${{ !cancelled() && steps.inputs.outcome == 'success' && steps.v2-native.outcome == 'success' && env.HOST_EMULATED_V2_LANE }}
-        timeout-minutes: 12
+        # Launch, cold restart and Resume each wait out a cold V2 member open on the macOS runner.
+        timeout-minutes: 18
         env:
           HOST_EMULATED_LANE: ${{ env.HOST_EMULATED_V2_LANE }}
           LEGACY_DESKTOP_PROOF_MODE: ${{ env.HOST_EMULATED_V2_MODE }}
