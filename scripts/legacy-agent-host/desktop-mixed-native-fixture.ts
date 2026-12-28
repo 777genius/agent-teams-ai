@@ -331,12 +331,14 @@ export async function startDesktopMixedModels(root: () => string, options: {
             settingsExpected.length);
         },
       },
-      beginColdReadbackProbes: () => {
+      beginColdReadbackProbes: (configurationProbeCount: number) => {
         assert.equal(claudeProbePhase, 'native', 'one original cold readback phase');
         const nativeProbeCount = claude.probes.length;
-        // Launch may reuse a fresh verified receipt from the Create checks instead of probing again.
-        assert.ok(nativeProbeCount >= 7 && nativeProbeCount <= 9,
-          'seven configuration probes and at most two original Launch probes');
+        // Create/Edit checks reuse fresh verified receipts, so their count is read at Launch; Launch may
+        // likewise reuse one instead of probing again.
+        assert.ok(Number.isSafeInteger(configurationProbeCount) && configurationProbeCount >= 1 &&
+          nativeProbeCount >= configurationProbeCount && nativeProbeCount <= configurationProbeCount + 2,
+          'configuration probes and at most two original Launch probes');
         assert.deepEqual(claude.failures, []);
         claudeProbePhase = 'cold-readback';
         return nativeProbeCount;
