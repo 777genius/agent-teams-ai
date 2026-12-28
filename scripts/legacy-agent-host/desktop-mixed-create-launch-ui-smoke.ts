@@ -466,10 +466,11 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   );
   assert.ok(Date.now() <= allocationDeadline, 'all3 original native sessions allocated in time');
   await settings.assertCapture(capture, initialSessions);
+  // The aggregate includes the OpenCode V2 lane, whose original open may use its full window.
   await ui.waitRead(
     desktopExactRunReadyExpression(String(capture.launchId)),
     'original UI aggregate native readiness/progress',
-    90_000
+    MIXED_OPENCODE_V2_OPEN_MS
   );
   for (const [provider, name, turn, reply] of [
     ['claude', 'team-lead', 'NATIVE_TEAM_ONE', 'REPLY_NATIVE_ONE'],
