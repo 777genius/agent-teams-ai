@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   refresh: vi.fn(),
   getUserAttentionSnapshot: vi.fn(),
   getTask: vi.fn(),
+  onOpenTask: vi.fn(),
 }));
 vi.mock('@renderer/api', () => ({
   api: {
@@ -45,7 +46,7 @@ vi.mock('@features/user-attention/renderer/hooks/useAttentionInbox', () => ({
 }));
 vi.mock('@features/user-attention/renderer/hooks/useAttentionInboxNavigation', () => ({
   useAttentionInboxNavigation: () => ({
-    onOpenTask: vi.fn(),
+    onOpenTask: state.onOpenTask,
     onOpenChat: vi.fn(),
     onOpenFull: vi.fn(),
   }),
@@ -172,4 +173,23 @@ it('does not open a late question after leaving and returning to the tab', async
     });
     expect(host.querySelector('[data-testid="question-dialog"]')).toBeNull();
   } finally { act(() => root.unmount()); host.remove(); vi.resetAllMocks(); vi.unstubAllGlobals(); }
+});
+
+
+it('does not navigate after its Attention tab is closed during a question load', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  let resolveSnapshot!: (value: unknown) => void;
+  state.getUserAttentionSnapshot.mockImplementationOnce(() => new Promise((resolve) => { resolveSnapshot = resolve; }));
+  try {
+    act(() => root.render(<AttentionInboxView tabId="tab-a" />));
+    act(() => host.querySelector<HTMLButtonElement>('button')!.click());
+    act(() => root.unmount());
+    await act(async () => {
+      resolveSnapshot({ contextId: 'local', complete: true, teams: [{ teamName: 'test-team', tasks: [] }] });
+      await Promise.resolve();
+    });
+    expect(state.onOpenTask).not.toHaveBeenCalled();
+  } finally { host.remove(); vi.resetAllMocks(); vi.unstubAllGlobals(); }
 });

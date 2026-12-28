@@ -33,8 +33,12 @@ export const AttentionInboxView = ({
   const active = selection?.epoch === epoch ? selection.task : null;
   const activation = useRef({ active: isActive, generation: 0 });
   useLayoutEffect(() => {
-    if (!isActive) activation.current.generation += 1;
-    activation.current.active = isActive;
+    const current = activation.current;
+    current.active = isActive;
+    return () => {
+      current.active = false;
+      current.generation += 1;
+    };
   }, [isActive]);
   const openQuestion = useCallback((task: Parameters<typeof open>[0]): void => {
     const generation = activation.current.generation;
