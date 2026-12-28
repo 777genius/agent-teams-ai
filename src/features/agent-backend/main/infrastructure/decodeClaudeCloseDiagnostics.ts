@@ -7,6 +7,7 @@ import {
   isOpenCodeCatalogPhase,
 } from './claudeManagementDiagnosticValues';
 import { createHostPreparationTimingDecoder } from './decodeHostPreparationTiming';
+import { retainUnexpectedHostHold } from './decodeUnexpectedHostHold';
 import { createWindowsLaunchRefusalDecoder } from './decodeWindowsLaunchRefusal';
 import { probePhases } from './openCodeProbePhases';
 
@@ -301,7 +302,7 @@ export function decodeClaudeCloseDiagnostics(
   const emit = (line: Buffer): void => {
     try {
       const text = new TextDecoder('utf-8', { fatal: true }).decode(line);
-      if (preparation(text) || windowsLaunch(text)) return;
+      if (preparation(text) || windowsLaunch(text) || retainUnexpectedHostHold(text)) return;
       if (text.startsWith(catalogPrefix)) {
         if (!retainCatalog || line.length + 1 > 256) return;
         const value: unknown = JSON.parse(text.slice(catalogPrefix.length));
