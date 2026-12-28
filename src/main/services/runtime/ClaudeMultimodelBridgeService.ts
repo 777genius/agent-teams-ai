@@ -653,6 +653,8 @@ function mapRuntimeSubscriptionRateLimits(
 
 export class ClaudeMultimodelBridgeService {
   private providerStatusHydrationGeneration = 0;
+  /** Counts invalidations; a hydration superseded only by a newer read of its scope stays valid. */
+  private providerStatusHydrationInvalidations = 0;
 
   private readonly providerStatusHydrationGenerations = new Map<string, number>();
 
@@ -662,6 +664,7 @@ export class ClaudeMultimodelBridgeService {
   >();
 
   invalidateProviderStatusHydrations(): void {
+    this.providerStatusHydrationInvalidations += 1;
     this.providerStatusHydrationGeneration += 1;
     this.providerStatusHydrationGenerations.clear();
     this.providerStatusHydrationInFlight.clear();
@@ -738,9 +741,10 @@ export class ClaudeMultimodelBridgeService {
         return inFlight.promise;
       }
 
+      const invalidations = this.providerStatusHydrationInvalidations;
       return inFlight.promise
         .catch(() => undefined)
-        .then(() => {
+        .then((joined) => {
           if (
             !this.isProviderStatusHydrationCurrent(
               binaryPath,
@@ -749,7 +753,10 @@ export class ClaudeMultimodelBridgeService {
               options.projectPath
             )
           ) {
-            return null;
+            // Superseded by a newer read of this scope (not invalidated): the joined read stays valid.
+            return joined && invalidations === this.providerStatusHydrationInvalidations
+              ? joined
+              : null;
           }
           return this.getProviderCatalogHydration(binaryPath, providerId, generation, options);
         });
@@ -1650,6 +1657,7 @@ export class ClaudeMultimodelBridgeService {
     // otherwise a healthy installed CLI is misclassified as runtime_missing.
     const summary = providerId !== 'opencode' || !projectPath;
     const generation = this.beginProviderStatusHydration(binaryPath, [providerId], projectPath);
+    const invalidations = this.providerStatusHydrationInvalidations;
     let backgroundHydrationOwnsGenerationCleanup = false;
     try {
       const provider = await this.getProviderStatusFromScopedRuntimeStatus(binaryPath, providerId, {
@@ -1664,14 +1672,18 @@ export class ClaudeMultimodelBridgeService {
             generation,
             { projectPath }
           );
+          // A newer read of the same project supersedes this generation without making its catalog
+          // wrong; only an invalidation (changed configuration) does. Reporting a superseded read as a
+          // failed refresh left the caller with a stale catalog and no runtime default.
           if (
             hydratedProvider &&
-            this.isProviderStatusHydrationCurrent(
+            (this.isProviderStatusHydrationCurrent(
               binaryPath,
               provider.providerId,
               generation,
               projectPath
-            )
+            ) ||
+              invalidations === this.providerStatusHydrationInvalidations)
           ) {
             return sanitizeProviderStatusAuthority(
               mergeProviderStatusDisplayEvidence(hydratedProvider, provider)
