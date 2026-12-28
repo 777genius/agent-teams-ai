@@ -121,3 +121,17 @@ it('projects a Main hold of a member open the same way as a launch mutation', ()
     { operation: 'runtime.open', source: 'host', reason: null, outcome: 'unknown' },
   ]);
 });
+
+it('projects a held roster read or Add, which the Add dialog shows only as unavailable', () => {
+  observeMainLaunchHold('team.roster.read', new Error('Host saved configuration unavailable'));
+  observeHostLaunchHold('team.roster.replace', {
+    ok: false,
+    code: 'hold',
+    outcome: 'not-dispatched',
+  });
+  observeHostLaunchHold('team.lifecycle.read', { ok: false, code: 'hold', outcome: 'unknown' });
+  expect(state.rows.map((row) => (row as { operation: unknown }).operation)).toEqual([
+    'team.roster.read',
+    'team.roster.replace',
+  ]);
+});

@@ -80,6 +80,7 @@ function readOriginalLog(path: string, check: () => void): Buffer {
 
 const HOLD_OPERATIONS = new Set([
   'team.launch.capture', 'team.launch.start', 'team.launch.retry', 'team.launch.probe.start', 'runtime.open',
+  'team.roster.read', 'team.roster.replace',
 ]);
 const HOLD_TOKEN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const HOLD_ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
