@@ -564,7 +564,8 @@ export function createEmulatedSourceLaunch(options: {
           return view.nativeReady === true;
         },
         'Original source Team readiness',
-        undefined,
+        // Windows custody stages each launch for about 30 s before the native member is ready.
+        process.platform === 'win32' ? 90000 : undefined,
         memberReadinessDeadline,
         observation && 'attemptDeadlineMs' in observation
           ? observation.attemptDeadlineMs
