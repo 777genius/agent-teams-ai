@@ -19,7 +19,7 @@ import { resolveRuntimeRecipe } from '../../packages/legacy-agent-host/dist/comp
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { prepareMainWindowsRuntimeSource } from '../../src/features/agent-backend/main/infrastructure/capturedWindowsRuntimeSourceOwners';
 import { capturedRuntimeSourceGrant } from '../../src/features/agent-backend/main/infrastructure/capturedRuntimeSourceGrant';
-import { loadDesktopBackendDescriptor } from '../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
+import { loadRetainedDesktopBackendDescriptor } from '../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
 import { createNativeGateEvents } from './nativeGateEvents';
 import { fileHash } from './nativeEmulatedProfile';
 import { finiteSourceProbe, prepareEmulatedSourceProfile } from './nativeEmulatedSourceProfile';
@@ -90,9 +90,11 @@ export async function nativeEmulatedSourceScenario(
     writeFileSync(path, configuration, { mode: 0o600, flag: 'wx' });
     fixture.pins.push({ path, sha256: fileHash(path) });
   }
-  const descriptor = await loadDesktopBackendDescriptor(fixture.descriptorSelection);
+  // Fresh OpenCode source authority requires the retained descriptor as its issuer, as in Main.
+  const retained = await loadRetainedDesktopBackendDescriptor(fixture.descriptorSelection);
+  const descriptor = retained.descriptor;
   const selected = descriptor.management![0]!,
-    grant = capturedRuntimeSourceGrant(descriptor, selected);
+    grant = capturedRuntimeSourceGrant(descriptor, selected, retained);
   const events = createNativeGateEvents(),
     observedChildren: ChildProcess[] = [];
   const track = (child: ChildProcess) => observedChildren.push(child);
