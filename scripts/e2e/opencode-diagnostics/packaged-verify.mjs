@@ -1338,11 +1338,15 @@ export async function verifyPackaged({
       const rows = logs.split('\n').flatMap((line) => {
         try {
           const row = JSON.parse(line);
-          return typeof row?.namespace === 'string' && /^Host:(?:OpenCode|Management|RuntimeSource)/.test(row.namespace)
+          return typeof row?.namespace === 'string' && /^(?:Host:(?:OpenCode|Management|RuntimeSource)|RuntimeProvider:Management|Feature:AgentBackendConnections)/.test(row.namespace)
             ? [{ namespace: row.namespace, message: String(row.message ?? '').slice(0, 400) }] : [];
         } catch { return []; }
       });
-      await save('host-opencode-diagnostics.ndjson', rows.slice(-80).map((row) => JSON.stringify(row)).join('\n'));
+      // Catalog request stages repeat per poll; keep their last 20 beside the last 60 other rows.
+      const stages = rows.filter((row) => row.message.startsWith('OpenCode catalog request stage'));
+      const others = rows.filter((row) => !row.message.startsWith('OpenCode catalog request stage'));
+      await save('host-opencode-diagnostics.ndjson',
+        [...others.slice(-60), ...stages.slice(-20)].map((row) => JSON.stringify(row)).join('\n'));
       evidence.hostOpenCodeDiagnosticRows = rows.length;
     } catch (capture) {
       evidence.hostOpenCodeDiagnosticsError = String(capture).slice(0, 200);

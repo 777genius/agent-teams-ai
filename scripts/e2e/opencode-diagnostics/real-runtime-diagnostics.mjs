@@ -1033,7 +1033,19 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
               object &&
               v.stage === 'association' &&
               Object.keys(v).sort().join(',') ===
-                'associationPresent,connectionMatches,inheritedTransportMatches,originKind,provider,stage,transportMatches' &&
+                'associationPresent,connectionMatches,inheritedTransportMatches,mismatch,originKind,provider,stage,transportMatches' &&
+              (v.mismatch === null ||
+                [
+                  'association',
+                  'transport',
+                  'project-path',
+                  'management-selection',
+                  'runtime-origin',
+                  'runtime-selection',
+                  'recipe-identity',
+                  'base-identity',
+                  'thrown',
+                ].includes(v.mismatch)) &&
               ['claude', 'codex', 'opencode'].includes(v.provider) &&
               ['management', 'runtime'].includes(v.originKind) &&
               [
