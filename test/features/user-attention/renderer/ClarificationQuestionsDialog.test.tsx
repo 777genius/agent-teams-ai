@@ -295,3 +295,21 @@ it('does not show investigation as ongoing after a user answer is saved', () => 
     vi.unstubAllGlobals();
   }
 });
+
+it('hides a question dialog on tab deactivation and preserves its draft on return', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const noop = () => undefined;
+  const render = (visible: boolean) => root.render(<ClarificationQuestionsDialog
+    task={task} questionSet={questionSet} visible={visible}
+    onClose={noop} onOpenTask={noop} onSave={vi.fn()} />);
+  try {
+    act(() => render(true));
+    act(() => enterAnswer(0, 'Draft while switching'));
+    act(() => render(false));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    act(() => render(true));
+    expect(document.querySelector('textarea')?.value).toBe('Draft while switching');
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});

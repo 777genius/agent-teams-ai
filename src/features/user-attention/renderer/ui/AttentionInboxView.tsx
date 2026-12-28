@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 
@@ -15,9 +15,11 @@ import type { OpenClarificationTask } from '../hooks/useClarificationAnswers';
 export const AttentionInboxView = ({
   variant = 'full',
   tabId,
+  isActive = true,
 }: Readonly<{
   variant?: 'compact' | 'full';
   tabId?: string;
+  isActive?: boolean;
 }>): React.JSX.Element | null => {
   const { t } = useAppTranslation('common');
   const { model, loading, error, refresh, supported } = useAttentionInbox();
@@ -29,21 +31,32 @@ export const AttentionInboxView = ({
     epoch: number;
   } | null>(null);
   const active = selection?.epoch === epoch ? selection.task : null;
+  const activation = useRef({ active: isActive, generation: 0 });
+  useLayoutEffect(() => {
+    if (!isActive) activation.current.generation += 1;
+    activation.current.active = isActive;
+  }, [isActive]);
+  const openQuestion = useCallback((task: Parameters<typeof open>[0]): void => {
+    const generation = activation.current.generation;
+    void open(task).then((current) => {
+      if (!activation.current.active || activation.current.generation !== generation) return;
+      if (current?.questionSet) setSelection({ task: current, epoch });
+      else if (current) onOpenTask(current);
+    });
+  }, [open, epoch, onOpenTask]);
   const { intent, contextId } = useQuestionsViewRequest();
   useEffect(() => {
     if (
       variant !== 'full' ||
+      !isActive ||
       !intent.task ||
       intent.contextId !== contextId ||
       !canSave
     )
       return;
     if (!consumeQuestionsViewRequest(intent.version, 'open', tabId)) return;
-    void open(intent.task).then((current) => {
-      if (current?.questionSet) setSelection({ task: current, epoch });
-      else if (current) onOpenTask(current);
-    });
-  }, [intent, contextId, variant, tabId, canSave, epoch, open, onOpenTask]);
+    openQuestion(intent.task);
+  }, [intent, contextId, variant, tabId, canSave, isActive, openQuestion]);
 
   if (!supported) return null;
 
@@ -59,10 +72,7 @@ export const AttentionInboxView = ({
           onRetry={retry}
           onOpenTask={(task) => {
             if (canSave && task.questionSet) {
-              void open(task).then((current) => {
-                if (current?.questionSet) setSelection({ task: current, epoch });
-                else if (current) onOpenTask(current);
-              });
+              openQuestion(task);
             } else onOpenTask(task);
           }}
           onOpenChat={onOpenChat}
@@ -77,6 +87,7 @@ export const AttentionInboxView = ({
           <ClarificationQuestionsDialog
             key={active.questionSet.requestId}
             task={active}
+            visible={isActive}
             questionSet={active.questionSet}
             priorDisagreements={active.priorDisagreements}
             onClose={() => setSelection(null)}

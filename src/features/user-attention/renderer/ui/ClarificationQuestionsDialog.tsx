@@ -35,6 +35,7 @@ import type {
 
 interface Props {
   task: AttentionTaskCandidate;
+  visible?: boolean;
   questionSet: ClarificationQuestionSet;
   onDisagree?: (questionId: string, text: string) => Promise<unknown>;
   onReload?: (requestId: string) => Promise<ClarificationQuestionSet>;
@@ -48,6 +49,7 @@ interface Props {
 
 export const ClarificationQuestionsDialog = ({
   task,
+  visible = true,
   questionSet,
   onDisagree,
   onReload,
@@ -150,7 +152,7 @@ export const ClarificationQuestionsDialog = ({
 
   return (
     <Dialog
-      open
+      open={visible}
       onOpenChange={(open) => {
         if (!open) requestExit('close');
       }}
@@ -453,7 +455,7 @@ export const ClarificationQuestionsDialog = ({
         </form>
       </DialogContent>
       <AlertDialog
-        open={exitAction !== null}
+        open={visible && exitAction !== null}
         onOpenChange={(open) => {
           if (!open) setExitAction(null);
         }}
@@ -479,7 +481,7 @@ export const ClarificationQuestionsDialog = ({
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog
-        open={disagreementId !== null}
+        open={visible && disagreementId !== null}
         onOpenChange={(open) => {
           if (!open && !savingRef.current) setDisagreementId(null);
         }}
@@ -537,7 +539,7 @@ export const ClarificationQuestionsDialog = ({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
+      <AlertDialog open={visible && confirmClose} onOpenChange={setConfirmClose}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t('attention.questionSets.optionalTitle')}</AlertDialogTitle>

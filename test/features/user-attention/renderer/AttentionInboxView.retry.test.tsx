@@ -147,3 +147,29 @@ it('clears a failed question-load alert and reconciles the inbox when its Retry 
     vi.unstubAllGlobals();
   }
 });
+
+it('does not open a late question after leaving and returning to the tab', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  let resolveSnapshot!: (value: unknown) => void;
+  state.getUserAttentionSnapshot.mockImplementationOnce(() => new Promise((resolve) => { resolveSnapshot = resolve; }));
+  const task: AttentionTaskCandidate = { teamName: 'test-team', teamDisplayName: 'Builders',
+    taskId: 'scope', subject: 'Scope', requestedAt: null, questionSet: {
+      requestId: 'request', revision: 0, requestedBy: 'lead',
+      questions: [{ id: '1', prompt: 'Region?', required: true }],
+    } };
+  state.getTask.mockResolvedValue({ id: task.taskId, needsClarification: 'user',
+    clarificationRequestId: 'request', clarificationQuestionSet: task.questionSet, comments: [] });
+  try {
+    act(() => root.render(<AttentionInboxView tabId="tab-a" isActive />));
+    act(() => host.querySelector<HTMLButtonElement>('button')!.click());
+    act(() => root.render(<AttentionInboxView tabId="tab-a" isActive={false} />));
+    act(() => root.render(<AttentionInboxView tabId="tab-a" isActive />));
+    await act(async () => {
+      resolveSnapshot({ contextId: 'local', complete: true, teams: [{ teamName: task.teamName, tasks: [task] }] });
+      await Promise.resolve();
+    });
+    expect(host.querySelector('[data-testid="question-dialog"]')).toBeNull();
+  } finally { act(() => root.unmount()); host.remove(); vi.resetAllMocks(); vi.unstubAllGlobals(); }
+});
