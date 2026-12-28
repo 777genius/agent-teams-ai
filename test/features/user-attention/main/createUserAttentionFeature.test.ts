@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildAttentionModel } from '../../../../src/features/user-attention/core/domain/buildAttention';
 import { createUserAttentionFeature } from '../../../../src/features/user-attention/main/composition/createUserAttentionFeature';
 
+const contextToken = {};
+
 describe('User Attention read facade', () => {
   it('selects old awaiting tasks without the global 500-task list', async () => {
     const listTeams = vi.fn(async () => [
@@ -15,6 +17,7 @@ describe('User Attention read facade', () => {
     const getMessageFeed = vi.fn(async () => ({ teamName: 'a', feedRevision: '1', messages: [] }));
     const facade = createUserAttentionFeature({
       getContextId: () => 'root-1',
+      getContextToken: () => contextToken,
       getTeamDataService: () => ({ listTeams, getUserAttentionTasks, getMessageFeed } as never),
     });
     const result = await facade.getUserAttentionSnapshot();
@@ -29,6 +32,7 @@ describe('User Attention read facade', () => {
   it('supports one-team refresh and returns degraded state on partial failures', async () => {
     const facade = createUserAttentionFeature({
       getContextId: () => 'root-1',
+      getContextToken: () => contextToken,
       getTeamDataService: () => ({
         listTeams: async () => [
           { teamName: 'ok', displayName: 'Ok' },
@@ -53,6 +57,7 @@ describe('User Attention read facade', () => {
   it('does not drop awaiting tasks when the message feed fails', async () => {
     const facade = createUserAttentionFeature({
       getContextId: () => 'root-1',
+      getContextToken: () => contextToken,
       getTeamDataService: () => ({
         listTeams: async () => [{ teamName: 'alpha', displayName: 'Alpha' }],
         getUserAttentionTasks: async () => [
@@ -81,6 +86,7 @@ describe('User Attention read facade', () => {
     };
     const facade = createUserAttentionFeature({
       getContextId: () => 'local',
+      getContextToken: () => contextToken,
       getTeamDataService: () => source as never,
     });
     const snapshot = await facade.getUserAttentionSnapshot();
@@ -96,6 +102,7 @@ describe('User Attention read facade', () => {
   it('uses canonical active member summaries and routes removed senders to team-feed', async () => {
     const facade = createUserAttentionFeature({
       getContextId: () => 'local',
+      getContextToken: () => contextToken,
       getTeamDataService: () => ({
         listTeams: async () => [{ teamName: 'alpha', displayName: 'Alpha',
           members: [{ name: 'alice' }], leadName: 'team-lead' }],
@@ -128,6 +135,7 @@ describe('User Attention read facade', () => {
     const text = 'x'.repeat(260);
     const facade = createUserAttentionFeature({
       getContextId: () => 'local',
+      getContextToken: () => contextToken,
       getTeamDataService: () => ({
         listTeams: async () => [{ teamName: 'alpha', displayName: 'Alpha',
           members: [{ name: 'alice' }] }],
@@ -172,6 +180,7 @@ describe('User Attention read facade', () => {
       };
       const facade = createUserAttentionFeature({
         getContextId: () => 'local',
+        getContextToken: () => contextToken,
         getTeamDataService: () => ({
           listTeams: async () => [{ teamName: 'alpha', displayName: 'Alpha',
             members: [{ name: 'alice' }] }],
@@ -203,6 +212,7 @@ describe('User Attention read facade', () => {
     });
     const facade = createUserAttentionFeature({
       getContextId: () => context,
+      getContextToken: () => contextToken,
       getTeamDataService: () => ({
         listTeams: async () => [{ teamName: 'x', displayName: 'X' }],
         getUserAttentionTasks: async () => [],

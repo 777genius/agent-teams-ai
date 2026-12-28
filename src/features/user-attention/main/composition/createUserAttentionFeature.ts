@@ -9,6 +9,7 @@ export type UserAttentionFeatureFacade = UserAttentionApi;
 /** Main composition root; no domain policy or transport-specific behavior. */
 export function createUserAttentionFeature(deps: {
   getContextId(): string;
+  getContextToken(): object;
   listGroupNames?: (teamName: string) => Promise<Record<string, string>>;
   getTeamDataService(): Pick<
     TeamDataService,
@@ -20,16 +21,23 @@ export function createUserAttentionFeature(deps: {
   const snapshot = new GetAttentionSnapshot(source);
   return {
     disagreeClarification: (request) => {
-      const isCurrent = () => deps.getContextId() === request.contextId;
+      const token = deps.getContextToken();
+      const isCurrent = () => deps.getContextId() === request.contextId && deps.getContextToken() === token;
       if (!isCurrent()) throw new Error('The task workspace changed');
       const data = deps.getTeamDataService();
       if (!data.disagreeTaskClarification)
         throw new Error('Clarification disagreement unavailable');
       return data.disagreeTaskClarification(request, isCurrent);
     },
-    getUserAttentionSnapshot: (teamName) => snapshot.getUserAttentionSnapshot(teamName),
+    getUserAttentionSnapshot: async (teamName) => {
+      const token = deps.getContextToken();
+      const result = await snapshot.getUserAttentionSnapshot(teamName);
+      if (deps.getContextToken() !== token) throw new Error('Attention snapshot context changed');
+      return result;
+    },
     saveClarificationAnswers: (request) => {
-      const isCurrent = () => deps.getContextId() === request.contextId;
+      const token = deps.getContextToken();
+      const isCurrent = () => deps.getContextId() === request.contextId && deps.getContextToken() === token;
       if (!isCurrent()) throw new Error('The task workspace changed');
       const data = deps.getTeamDataService();
       if (!data.saveTaskClarificationAnswers) throw new Error('Question sets are unavailable');
