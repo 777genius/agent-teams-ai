@@ -678,7 +678,7 @@ try {
     modelErrors: model?.errors ?? [],
     logTail: log.slice(-3500),
     // Closed Create refusal codes and app log counts, read before cleanup removes the profile.
-    createChecks: phase === 'real-product-team-create'
+    createChecks: phase === 'real-product-team-create' || phase === 'app-managed-teammate-attach'
       ? await readCreateCheckDiagnostics(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR,
         { includeWindowsCustody: true }) : undefined,
     appLog: await readAppLogCensus(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR),

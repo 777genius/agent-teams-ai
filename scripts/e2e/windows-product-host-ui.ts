@@ -368,8 +368,15 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     await ui.scrollTo('[role="dialog"] > div:last-child > button', 'original Add submit', 'Add member');
     await selected(team);
     await ui.click('[role="dialog"] > div:last-child > button', 'add original member once', 'Add member');
-    await ui.waitRead('!document.querySelector(\'[role="dialog"] input[aria-label="Member 1 name"]\')',
-      'original Add completed', 180_000);
+    try {
+      await ui.waitRead('!document.querySelector(\'[role="dialog"] input[aria-label="Member 1 name"]\')',
+        'original Add completed', 180_000);
+    } catch (error) {
+      // TEST-only evidence: the still-open Add dialog shows whether Add is pending, refused or never submitted.
+      const visible = await cdp.evaluate('document.querySelector(\'[role="dialog"]\')?.innerText?.slice(-800) ?? null')
+        .catch(() => null);
+      throw new Error(`${String(error)}; Add dialog: ${JSON.stringify(typeof visible === 'string' ? visible : null)}`);
+    }
     await options.wait('original added Host member ready', async () => {
       const member = row((await readTeam(team)).runtime.members)[name];
       return member && row(member).alive === true;
