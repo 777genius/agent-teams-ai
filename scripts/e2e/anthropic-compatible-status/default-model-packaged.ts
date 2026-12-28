@@ -593,7 +593,7 @@ try {
       try {
         const row = JSON.parse(line) as { namespace?: unknown; message?: unknown };
         return typeof row.namespace === 'string' &&
-          /^(?:RuntimeProvider|Preflight|IPC:AgentBackend|Feature:AgentBackendLaunchHold|Host:ClaudeManagement)/.test(row.namespace)
+          /^(?:RuntimeProvider|Preflight|IPC:AgentBackend|Feature:AgentBackendLaunchHold|Host:ClaudeManagement|ClaudeMultimodelBridgeService|IPC:cliInstaller|CliInstallerService)/.test(row.namespace)
           ? [{ namespace: row.namespace, message: String(row.message ?? '').slice(0, 400) }] : [];
       } catch { return []; }
     });
