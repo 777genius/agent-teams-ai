@@ -18,15 +18,29 @@ export function shouldInheritCompatibleLeadDefault(input: {
   managedRoute: boolean;
 }): boolean {
   const { providerStatus } = input;
+  const catalog = providerStatus?.modelCatalog;
+  // A stale catalog withholds launch authority, but its listing still shows the endpoint does not
+  // offer the model; Default then lets the runtime use its own configured default.
+  if (
+    !providerStatus ||
+    !catalog ||
+    catalog.providerId !== 'anthropic' ||
+    (catalog.status !== 'ready' && catalog.status !== 'stale') ||
+    catalog.models.length === 0
+  )
+    return false;
+  const listed: CliProviderStatus = {
+    ...providerStatus,
+    modelCatalog: { ...catalog, status: 'ready' },
+    modelCatalogRefreshState: 'ready',
+  };
   return (
     input.providerId === 'anthropic' &&
     !input.managedRoute &&
     Boolean(input.selectedModel.trim()) &&
     isAnthropicCompatibleRuntime(providerStatus) &&
-    providerStatus?.modelCatalog?.providerId === 'anthropic' &&
-    providerStatus.modelCatalog.status === 'ready' &&
     providerStatus.modelCatalogRefreshState !== 'loading' &&
-    !isTeamModelAvailableForUi('anthropic', input.selectedModel, providerStatus)
+    !isTeamModelAvailableForUi('anthropic', input.selectedModel, listed)
   );
 }
 
