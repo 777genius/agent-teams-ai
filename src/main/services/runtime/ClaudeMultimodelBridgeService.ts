@@ -1626,7 +1626,8 @@ export class ClaudeMultimodelBridgeService {
     binaryPath: string,
     providerId: CliProviderId,
     onCatalogUpdate?: (provider: CliProviderStatus) => void,
-    options: CliProviderStatusRequestOptions = {}
+    options: CliProviderStatusRequestOptions = {},
+    retriedAfterInvalidation = false
   ): Promise<CliProviderStatus> {
     const requestedProjectPath = options.projectPath?.trim() ?? '';
     const projectPath = requestedProjectPath
@@ -1689,6 +1690,14 @@ export class ClaudeMultimodelBridgeService {
               mergeProviderStatusDisplayEvidence(hydratedProvider, provider)
             );
           }
+          // An invalidation while this read ran makes it outdated, not failed. Answering a failed
+          // refresh left the caller's project status stale with no runtime default and nothing to
+          // trigger another read; read the project once more instead.
+          if (
+            !retriedAfterInvalidation &&
+            invalidations !== this.providerStatusHydrationInvalidations
+          )
+            return this.getProviderStatus(binaryPath, providerId, onCatalogUpdate, options, true);
           return sanitizeProviderStatusAuthority(markProviderCatalogRefreshFailed(provider));
         } catch (error) {
           logger.warn(
