@@ -449,7 +449,12 @@ export async function nativeEmulatedSourceScenario(
           budgetCapture.memberId,
           scheduled.config.providerId
         );
-        assert.equal(runtimeDigest(recipe), budgetCapture.recipeDigest);
+        // A capture with a recipe identity holds a Host-keyed fingerprint (salt plus private profile material),
+        // which the Host itself verifies; only an unkeyed legacy capture is a plain runtime digest.
+        if (budgetCapture.recipeIdentity) {
+          assert.match(budgetCapture.recipeDigest, /^[a-f0-9]{64}$/);
+          assert.notEqual(budgetCapture.recipeDigest, runtimeDigest(recipe));
+        } else assert.equal(runtimeDigest(recipe), budgetCapture.recipeDigest);
         // Functional observation uses the captured recipe ceiling, not a product latency requirement.
         standaloneDeadline = standaloneStarted + recipe.limits.timeoutMs;
       }
