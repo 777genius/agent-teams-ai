@@ -502,9 +502,9 @@ export async function nativeEmulatedSourceScenario(
             return completed.phase === 'completed';
           },
           'Original standalone completion',
-          // Without a captured Codex recipe ceiling, use the profile's 90 s member ceiling: a Windows
-          // standalone run includes custody staging and outlives the generic 15 s poll budget.
-          90_000,
+          // Without a captured Codex recipe ceiling a Windows standalone run includes custody staging
+          // and outlives the generic 15 s budget; elsewhere the original relative default stays.
+          process.platform === 'win32' ? 90_000 : undefined,
           standaloneDeadline
         );
       } finally {
