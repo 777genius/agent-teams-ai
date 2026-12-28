@@ -28,6 +28,9 @@ const HTTP_TIMEOUT_MS = 15_000; // 15 seconds
 const MAX_REDIRECTS = 5;
 const MAX_BODY_SIZE = 10 * 1024 * 1024; // 10MB safety limit
 const MAX_README_CACHE_SIZE = 50; // Max README entries to cache
+/** raw.githubusercontent.com briefly answers 5xx; a short bounded retry avoids a failed catalog. */
+const MARKETPLACE_SERVER_ERROR_ATTEMPTS = 3;
+const MARKETPLACE_RETRY_DELAY_MS = 500;
 
 // ── HTTP helpers (adapted from CliInstallerService) ────────────────────────
 
@@ -246,7 +249,16 @@ export class PluginCatalogService {
     }
 
     try {
-      const response = await httpsGetFollowRedirects(MARKETPLACE_URL, { headers });
+      let response = await httpsGetFollowRedirects(MARKETPLACE_URL, { headers });
+      for (
+        let attempt = 1;
+        response.statusCode >= 500 && attempt < MARKETPLACE_SERVER_ERROR_ATTEMPTS;
+        attempt += 1
+      ) {
+        logger.warn(`Marketplace answered HTTP ${response.statusCode}; retrying`);
+        await new Promise((resolve) => setTimeout(resolve, MARKETPLACE_RETRY_DELAY_MS * attempt));
+        response = await httpsGetFollowRedirects(MARKETPLACE_URL, { headers });
+      }
 
       // 304 Not Modified — cache is still valid
       if (response.statusCode === 304 && this.cache) {
