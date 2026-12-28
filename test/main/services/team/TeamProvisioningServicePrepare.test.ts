@@ -3890,10 +3890,14 @@ describe('TeamProvisioningService prepare/auth behavior', () => {
         effort: undefined,
       },
     ]);
+    const isMacOS = process.platform === 'darwin';
     expect(execCliMock).toHaveBeenCalledWith(
       '/fake/claude',
-      ['model', 'list', '--json', '--provider', 'opencode'],
-      expect.objectContaining({ cwd: tempRoot, timeout: 90_000 })
+      [
+        'model', 'list', '--json', '--provider', 'opencode',
+        ...(isMacOS ? ['--project-path', path.resolve(tempRoot)] : []),
+      ],
+      expect.objectContaining({ cwd: isMacOS ? path.resolve(os.homedir()) : tempRoot, timeout: 90_000 })
     );
   });
 
