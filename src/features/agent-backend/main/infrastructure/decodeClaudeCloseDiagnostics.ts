@@ -335,18 +335,18 @@ export function decodeClaudeCloseDiagnostics(
           'category',
           'observedAtMs',
         ];
+        const rawReason: unknown =
+          value !== null && typeof value === 'object'
+            ? Object.getOwnPropertyDescriptor(value, 'readinessReason')?.value
+            : undefined;
+        const readinessReason: 'held' | 'threw' | undefined =
+          rawReason === 'held' ? 'held' : rawReason === 'threw' ? 'threw' : undefined;
         const readiness =
-          value !== null &&
-          typeof value === 'object' &&
-          Object.hasOwn(value, 'readinessPhase') &&
+          readinessReason !== undefined &&
           exact(value, [...base, 'readinessPhase', 'readinessReason']) &&
           typeof value.readinessPhase === 'string' &&
-          readinessRefusalPhases.has(value.readinessPhase) &&
-          (value.readinessReason === 'held' || value.readinessReason === 'threw')
-            ? {
-                readinessPhase: value.readinessPhase,
-                readinessReason: value.readinessReason as 'held' | 'threw',
-              }
+          readinessRefusalPhases.has(value.readinessPhase)
+            ? { readinessPhase: value.readinessPhase, readinessReason }
             : undefined;
         if (
           !exact(value, readiness ? [...base, 'readinessPhase', 'readinessReason'] : base) ||
