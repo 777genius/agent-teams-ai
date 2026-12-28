@@ -156,7 +156,7 @@ describe('AttentionInboxPanel renderer', () => {
     expect(rows[0].textContent).toContain('TEST-A');
     expect(rows[1].textContent).toContain('TEST-B');
     await act(async () => (rows[1] as HTMLButtonElement).click());
-    expect(onOpenTask).toHaveBeenCalledWith(expect.objectContaining({ projectPath: 'C:/TEST-B' }));
+    expect(onOpenTask).toHaveBeenCalledWith(expect.objectContaining({ projectPath: 'C:/TEST-B' }), rows[1]);
     expect(rows[0].querySelector('img')?.getAttribute('alt')).toBe('');
     await act(async () => root.unmount());
   });
@@ -234,7 +234,7 @@ describe('AttentionInboxPanel renderer', () => {
       .toContain('attention.chats: 10');
 
     await act(async () => (rootEl.querySelector('[aria-label^="attention.openTask"]') as HTMLButtonElement).click());
-    expect(onOpenTask).toHaveBeenCalledWith(tasks[0]);
+    expect(onOpenTask).toHaveBeenCalledWith(tasks[0], rootEl.querySelector('[aria-label^="attention.openTask"]'));
     await act(async () => (rootEl.querySelector('[data-testid="chat-row"]') as HTMLButtonElement).click());
     expect(onOpenChat).toHaveBeenCalledWith(chats[0], chats[0].scope);
     await act(async () => taskMore.click());

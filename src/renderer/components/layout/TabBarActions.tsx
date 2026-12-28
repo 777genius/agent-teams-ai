@@ -41,6 +41,8 @@ export const TabBarActions = (): React.JSX.Element => {
   const { model: attentionModel, supported: attentionSupported } = useAttentionInbox();
   const attentionCountDescriptionId = useId();
   const questionCount = countOpenQuestions(attentionModel);
+  const showQuestionBadge = attentionSupported && isElectronMode() &&
+    typeof api.saveClarificationAnswers === 'function' && questionCount > 0;
   const {
     unreadCount,
     openNotificationsTab,
@@ -188,7 +190,7 @@ export const TabBarActions = (): React.JSX.Element => {
               type="button"
               aria-label={t('attention.title')}
               aria-describedby={attentionModel ? attentionCountDescriptionId : undefined}
-              className="relative inline-flex items-center gap-1 rounded-md px-2 py-2 text-text-muted transition-colors hover:bg-surface-raised hover:text-text"
+              className={`relative inline-flex items-center gap-1 rounded-md px-2 py-2 text-text-muted transition-colors hover:bg-surface-raised hover:text-text ${showQuestionBadge ? 'pr-0' : ''}`}
               onClick={() => {
                 const state = useStore.getState();
                 const focused = state.paneLayout.panes.find(
@@ -239,37 +241,36 @@ export const TabBarActions = (): React.JSX.Element => {
         </Tooltip>
       )}
 
-      {attentionSupported &&
-        isElectronMode() &&
-        typeof api.saveClarificationAnswers === 'function' &&
-        questionCount > 0 && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-md px-2 py-2 text-text-muted hover:bg-surface-raised hover:text-text"
-                aria-label={t('attention.questionSets.openQuestions', { count: questionCount })}
-                onClick={() => {
-                  const state = useStore.getState();
-                  const focused = state.paneLayout.panes.find(
-                    (pane) => pane.id === state.paneLayout.focusedPaneId
-                  );
-                  const existing = focused?.tabs.find((tab) => tab.type === 'attention');
-                  if (existing) state.setActiveTab(existing.id);
-                  else state.openTab({ type: 'attention', label: t('attention.tab') });
-                  const target = useStore.getState().getActiveTab();
-                  if (target?.type === 'attention') requestQuestionsView(state.activeContextId, target.id);
-                }}
-              >
-                <HelpCircle className="size-4" aria-hidden="true" />
-                <span>{questionCount > 99 ? '99+' : questionCount}</span>
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {t('attention.questionSets.openQuestions', { count: questionCount })}
-            </TooltipContent>
-          </Tooltip>
-        )}
+      {showQuestionBadge && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex rounded-full transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-emphasis"
+              aria-label={t('attention.questionSets.openQuestions', { count: questionCount })}
+              onClick={() => {
+                const state = useStore.getState();
+                const focused = state.paneLayout.panes.find(
+                  (pane) => pane.id === state.paneLayout.focusedPaneId
+                );
+                const existing = focused?.tabs.find((tab) => tab.type === 'attention');
+                if (existing) state.setActiveTab(existing.id);
+                else state.openTab({ type: 'attention', label: t('attention.tab') });
+                const target = useStore.getState().getActiveTab();
+                if (target?.type === 'attention') requestQuestionsView(state.activeContextId, target.id);
+              }}
+            >
+              <Badge className="h-6 min-w-6 justify-center gap-1 rounded-full px-1.5 text-xs">
+                <HelpCircle size={12} aria-hidden="true" />
+                {questionCount > 99 ? '99+' : questionCount}
+              </Badge>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {t('attention.questionSets.openQuestions', { count: questionCount })}
+          </TooltipContent>
+        </Tooltip>
+      )}
 
       {/* GitHub link */}
       <Tooltip>

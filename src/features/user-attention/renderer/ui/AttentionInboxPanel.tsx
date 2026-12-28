@@ -34,7 +34,7 @@ export interface AttentionInboxPanelProps {
   loading: boolean;
   error: string | null;
   onRetry(): void;
-  onOpenTask(task: AttentionTaskCandidate): void;
+  onOpenTask(task: AttentionTaskCandidate, source?: HTMLButtonElement): void;
   onOpenChat(chat: AttentionChat, scope: ConversationScope): void;
   onOpenFull?(): void;
 }
@@ -270,7 +270,7 @@ export const AttentionInboxPanel = ({
                   <button
                     type="button"
                     key={['task', task.teamName, task.taskId].join(':')}
-                    onClick={() => onOpenTask(task)}
+                    onClick={(event) => onOpenTask(task, event.currentTarget)}
                     className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-surface-overlay focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-emphasis"
                     aria-label={
                       t(questions ? 'attention.questionSets.open' : 'attention.openTask', {

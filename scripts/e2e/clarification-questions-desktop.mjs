@@ -325,6 +325,19 @@ async function checkClarifications(env) {
     await until(async () => (await getSnapshot()).teams.some((team) => team.teamName === first && team.tasks.some((item) => item.taskId === task.id && item.questionSet?.questions.length === 3)), 'new structured question set');
     await cdp.evaluate('window.__agentTeamsDevStore.getState().openDashboard()');
     await until(() => cdp.evaluate(`Boolean(document.querySelector('button[aria-label="Open questions (3)"]'))`), 'question indicator');
+    const badgeLayout = await cdp.evaluate(`(() => {
+      const question = document.querySelector('button[aria-label="Open questions (3)"]');
+      const badge = question.querySelector('span');
+      const existing = document.querySelector('[data-testid="attention-toolbar-counts"] > span:last-child');
+      const a = existing.getBoundingClientRect(), b = badge.getBoundingClientRect();
+      return { gap: b.left - a.right, height: b.height, existingHeight: a.height,
+        color: getComputedStyle(badge).backgroundColor, existingColor: getComputedStyle(existing).backgroundColor };
+    })()`);
+    assert(badgeLayout.gap >= 0 && badgeLayout.gap <= 8, 'question badge sits beside the attention badges');
+    assert.equal(badgeLayout.height, badgeLayout.existingHeight, 'question badge matches the existing badge height');
+    assert.equal(badgeLayout.color, badgeLayout.existingColor, 'question badge uses the existing light badge color');
+    await cdp.screenshot(path.join(artifactRoot, 'header-question-badge.png'));
+    evidence.checks.push('question badge matches the adjacent attention badge and remains independently clickable');
     await cdp.evaluate(`document.querySelector('button[aria-label="Open questions (3)"]').click()`);
     const taskLabel = `Answer questions for CLARIFICATION_E2E_TASK in ${first}`;
     await until(() => cdp.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.getClientRects().length && b.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)}))`), 'question task in Attention');
@@ -337,7 +350,7 @@ async function checkClarifications(env) {
     await cdp.evaluate(`document.querySelector('button[aria-label="Open questions (3)"]').click()`);
     const panels = `Array.from(document.querySelectorAll('[data-testid="user-attention-inbox"]')).filter(p => p.getClientRects().length && p.querySelector('input')).sort((a,b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)`;
     await until(() => cdp.evaluate(`(() => { const p = ${panels}; return p.length === 2 && p[0].textContent.includes('ATTENTION_E2E_SECOND_TEAM') && !p[1].textContent.includes('ATTENTION_E2E_SECOND_TEAM') && p[1].textContent.includes('CLARIFICATION_E2E_TASK'); })()`), 'question filter applies only to the focused pane');
-    await cdp.evaluate(`(() => { const p = ${panels}; const button = Array.from(p[1].querySelectorAll('button')).find(b => b.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)})); if (!button) throw new Error('Target question button missing'); button.click(); })()`);
+    await cdp.evaluate(`(() => { const p = ${panels}; const button = Array.from(p[1].querySelectorAll('button')).find(b => b.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)})); if (!button) throw new Error('Target question button missing'); button.focus(); button.click(); })()`);
     evidence.checks.push('question indicator targets the focused Attention pane');
     await activateByKeyboard('Next');
     await until(() => cdp.evaluate(`document.querySelector('[role=dialog]')?.textContent.includes('Which region?')`), 'keyboard advances to the second question');
@@ -347,6 +360,8 @@ async function checkClarifications(env) {
     await until(() => cdp.evaluate(`(() => { const d = document.querySelector('[role=dialog]'); const close = [...(d?.querySelectorAll('button') ?? [])].find((button) => button.textContent.trim() === 'Close'); return d?.textContent.includes('Answers saved.') && close && !close.disabled; })()`), 'save confirmation and enabled close');
     await cdp.evaluate(`(() => { const d = document.querySelector('[role=dialog]'); [...(d?.querySelectorAll('button') ?? [])].find((button) => button.textContent.trim() === 'Close')?.click(); })()`);
     await until(() => cdp.evaluate(`!document.querySelector('[role=dialog]')`), 'close question dialog');
+    await until(() => cdp.evaluate(`document.activeElement?.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)})`), 'keyboard focus returns to the originating question');
+    evidence.checks.push('keyboard focus returns to the originating question');
     const savedPartial = await call('task_get', { taskId: task.id });
     const investigated = await call('task_update_clarification_question', { taskId: task.id, requestId, questionId: '1', revision: savedPartial.clarificationQuestionSet.revision, actor: 'alice', action: 'investigate' });
     assert.equal(investigated.clarificationQuestionSet.questions[0].investigatingBy, 'alice');

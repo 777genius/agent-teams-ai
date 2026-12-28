@@ -36,6 +36,7 @@ import type {
 interface Props {
   task: AttentionTaskCandidate;
   visible?: boolean;
+  returnFocus?: HTMLElement;
   questionSet: ClarificationQuestionSet;
   onDisagree?: (questionId: string, text: string) => Promise<unknown>;
   onReload?: (requestId: string) => Promise<ClarificationQuestionSet>;
@@ -50,6 +51,7 @@ interface Props {
 export const ClarificationQuestionsDialog = ({
   task,
   visible = true,
+  returnFocus,
   questionSet,
   onDisagree,
   onReload,
@@ -157,7 +159,16 @@ export const ClarificationQuestionsDialog = ({
         if (!open) requestExit('close');
       }}
     >
-      <DialogContent className="sm:max-w-2xl" closeDisabled={saving}>
+      <DialogContent
+        className="sm:max-w-2xl"
+        closeDisabled={saving}
+        onCloseAutoFocus={(event) => {
+          if (returnFocus?.isConnected && returnFocus.getClientRects().length) {
+            event.preventDefault();
+            returnFocus.focus();
+          }
+        }}
+      >
         <DialogHeader className="pr-8 text-left">
           <DialogTitle className="break-words">{task.subject}</DialogTitle>
           <DialogDescription className="break-words">

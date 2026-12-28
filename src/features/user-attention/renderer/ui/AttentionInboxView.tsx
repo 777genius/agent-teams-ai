@@ -29,6 +29,7 @@ export const AttentionInboxView = ({
   const [selection, setSelection] = useState<{
     task: OpenClarificationTask;
     epoch: number;
+    returnFocus?: HTMLElement;
   } | null>(null);
   const active = selection?.epoch === epoch ? selection.task : null;
   const activation = useRef({ active: isActive, generation: 0 });
@@ -40,11 +41,11 @@ export const AttentionInboxView = ({
       current.generation += 1;
     };
   }, [isActive]);
-  const openQuestion = useCallback((task: Parameters<typeof open>[0]): void => {
+  const openQuestion = useCallback((task: Parameters<typeof open>[0], returnFocus?: HTMLElement): void => {
     const generation = activation.current.generation;
     void open(task).then((current) => {
       if (!activation.current.active || activation.current.generation !== generation) return;
-      if (current?.questionSet) setSelection({ task: current, epoch });
+      if (current?.questionSet) setSelection({ task: current, epoch, returnFocus });
       else if (current) onOpenTask(current);
     });
   }, [open, epoch, onOpenTask]);
@@ -74,9 +75,9 @@ export const AttentionInboxView = ({
           loading={loading || opening}
           error={error || openError}
           onRetry={retry}
-          onOpenTask={(task) => {
+          onOpenTask={(task, source) => {
             if (canSave && task.questionSet) {
-              openQuestion(task);
+              openQuestion(task, source);
             } else onOpenTask(task);
           }}
           onOpenChat={onOpenChat}
@@ -92,6 +93,7 @@ export const AttentionInboxView = ({
             key={active.questionSet.requestId}
             task={active}
             visible={isActive}
+            returnFocus={selection?.returnFocus}
             questionSet={active.questionSet}
             priorDisagreements={active.priorDisagreements}
             onClose={() => setSelection(null)}

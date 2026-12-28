@@ -26,6 +26,7 @@ export const ClarificationHistory = ({
   const [selection, setSelection] = useState<{
     round: ClarificationQuestionSet; epoch: number; teamName: string; taskId: string; projectPath?: string;
     priorDisagreements?: Record<string, string>;
+    returnFocus?: HTMLElement;
   } | null>(null);
   const { epoch, canSave, open, openError, save, disagree, reloadRound } = useClarificationAnswers(() => undefined);
   const scope = useRef(0);
@@ -35,8 +36,8 @@ export const ClarificationHistory = ({
   }, [epoch, teamName, task.id, task.projectPath]);
   const selected = selection?.epoch === epoch && selection.teamName === teamName &&
     selection.taskId === task.id && selection.projectPath === task.projectPath ? selection.round : null;
-  const selectRound = (round: ClarificationQuestionSet, priorDisagreements?: Record<string, string>) =>
-    setSelection({ round, epoch, teamName, taskId: task.id, projectPath: task.projectPath, priorDisagreements });
+  const selectRound = (round: ClarificationQuestionSet, priorDisagreements?: Record<string, string>, returnFocus?: HTMLElement) =>
+    setSelection({ round, epoch, teamName, taskId: task.id, projectPath: task.projectPath, priorDisagreements, returnFocus });
   const current = getOpenClarificationQuestionSet(task);
   const rounds = useMemo(() => {
     const found = new Map<string, ClarificationQuestionSet>();
@@ -66,15 +67,16 @@ export const ClarificationHistory = ({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => {
+          onClick={(event) => {
+            const returnFocus = event.currentTarget;
             if (round.requestId === current?.requestId) {
               const openingScope = scope.current;
               void open({ ...candidate, questionSet: current }).then((fresh) => {
-                if (fresh?.questionSet && openingScope === scope.current) selectRound(fresh.questionSet, fresh.priorDisagreements);
+                if (fresh?.questionSet && openingScope === scope.current) selectRound(fresh.questionSet, fresh.priorDisagreements, returnFocus);
               });
             } else
               selectRound(
-                round.resolvedAt ? round : { ...round, resolvedAt: new Date(0).toISOString() }
+                round.resolvedAt ? round : { ...round, resolvedAt: new Date(0).toISOString() }, undefined, returnFocus
               );
           }}
         >
@@ -88,6 +90,7 @@ export const ClarificationHistory = ({
         <ClarificationQuestionsDialog
           key={selected.requestId}
           task={candidate}
+          returnFocus={selection?.returnFocus}
           questionSet={selected}
           priorDisagreements={{ ...Object.fromEntries(
             (task.comments ?? [])
