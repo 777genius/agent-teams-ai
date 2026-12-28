@@ -313,6 +313,8 @@ export function createEmulatedSourceLaunch(options: {
   }[];
   evidence: Record<string, unknown>;
   lastRuntimeViewDigest: string | undefined;
+  /** Team readiness poll budget; the default when absent. */
+  readinessBudgetMs?: number;
   sourceRef(value: Pick<RuntimeSourceSummary, 'sourceId' | 'revision'>): {
     sourceId: string;
     revision: string;
@@ -564,8 +566,7 @@ export function createEmulatedSourceLaunch(options: {
           return view.nativeReady === true;
         },
         'Original source Team readiness',
-        // Windows custody stages each launch for about 30 s before the native member is ready.
-        process.platform === 'win32' ? 90000 : undefined,
+        options.readinessBudgetMs,
         memberReadinessDeadline,
         observation && 'attemptDeadlineMs' in observation
           ? observation.attemptDeadlineMs
