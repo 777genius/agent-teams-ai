@@ -64,7 +64,9 @@ int wmain(int argc,wchar_t** argv) {
   if(ResumeThread(process.hThread)!=1) emergency=true;
   CloseHandle(process.hThread);
   if(!emergency) {
-    auto result=WaitForSingleObject(process.hProcess,120000);
+    // Bounds only an abandoned root. Hosted Windows gates (Codex source A/B, packaged UI through Quit)
+    // include 30 s custody staging per launch and now exceed two minutes.
+    auto result=WaitForSingleObject(process.hProcess,300000);
     rootExited=result==WAIT_OBJECT_0;
     if(!rootExited||!GetExitCodeProcess(process.hProcess,&code)) emergency=true;
   }
