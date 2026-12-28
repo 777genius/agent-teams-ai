@@ -1013,9 +1013,10 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
             const guard =
               object &&
               v.stage === 'guard' &&
-              Object.keys(v).sort().join(',') === 'checkSite,code,matchCount,recipeCount,stage' &&
-              (v.matchCount === null ||
-                (Number.isSafeInteger(v.matchCount) && v.matchCount >= 0 && v.matchCount <= 512)) &&
+              Object.keys(v).sort().join(',') === 'checkSite,code,filterCounts,recipeCount,stage' &&
+              (v.filterCounts === null ||
+                (Array.isArray(v.filterCounts) && v.filterCounts.length === 5 &&
+                  v.filterCounts.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 512))) &&
               [
                 'unknown',
                 'protected-candidate',
