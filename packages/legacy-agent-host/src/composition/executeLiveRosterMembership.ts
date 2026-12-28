@@ -68,6 +68,7 @@ import type { RetainedNativeLaunch } from './createRuntimeNativeMemberCreation.j
 import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
 import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 
 export interface LiveRosterOperation {
   teamId: string;
@@ -574,6 +575,8 @@ async function captureFirst(
     flight.owner.captured(flight.original, flight.captured.view);
     return parseLiveRosterResponse({ ok: true, liveRosterCapture: flight.captured.view });
   } catch (error) {
+    // An Add or Remove capture failure otherwise holds silently; name its error class.
+    if (flight.intent.kind !== 'update') reportUnexpectedHostHold('liveRoster.capture', error);
     // The current member still runs with its saved settings, so a finite refusal keeps them.
     return flight.intent.kind === 'update' ? rejectReleased(options, flight, error) : hold(flight);
   } finally {
