@@ -328,7 +328,17 @@ async function checkClarifications(env) {
     await cdp.evaluate(`document.querySelector('button[aria-label="Open questions (3)"]').click()`);
     const taskLabel = `Answer questions for CLARIFICATION_E2E_TASK in ${first}`;
     await until(() => cdp.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.getClientRects().length && b.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)}))`), 'question task in Attention');
-    await cdp.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length && b.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)})).click()`);
+    // Keep an already-mounted Attention tab in the left pane and open another
+    // in the focused right pane. The indicator must filter only its target.
+    await clickByText('Show all attention');
+    await until(() => cdp.evaluate(`Array.from(document.querySelectorAll('[data-testid="user-attention-inbox"]')).some(p => p.getClientRects().length && p.querySelector('input') && p.textContent.includes('ATTENTION_E2E_SECOND_TEAM'))`), 'unfiltered first Attention tab');
+    await cdp.evaluate(`(() => { const s = window.__agentTeamsDevStore.getState(); const source = s.paneLayout.focusedPaneId; s.openTab({ type: 'dashboard', label: 'Sandbox split' }); const tab = window.__agentTeamsDevStore.getState().getActiveTab(); if (!tab) throw new Error('Sandbox dashboard tab missing'); window.__agentTeamsDevStore.getState().splitPane(source, tab.id, 'right'); })()`);
+    await until(() => cdp.evaluate(`window.__agentTeamsDevStore.getState().paneLayout.panes.length === 2`), 'two sandbox panes');
+    await cdp.evaluate(`document.querySelector('button[aria-label="Open questions (3)"]').click()`);
+    const panels = `Array.from(document.querySelectorAll('[data-testid="user-attention-inbox"]')).filter(p => p.getClientRects().length && p.querySelector('input')).sort((a,b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)`;
+    await until(() => cdp.evaluate(`(() => { const p = ${panels}; return p.length === 2 && p[0].textContent.includes('ATTENTION_E2E_SECOND_TEAM') && !p[1].textContent.includes('ATTENTION_E2E_SECOND_TEAM') && p[1].textContent.includes('CLARIFICATION_E2E_TASK'); })()`), 'question filter applies only to the focused pane');
+    await cdp.evaluate(`(() => { const p = ${panels}; const button = Array.from(p[1].querySelectorAll('button')).find(b => b.getAttribute('aria-label')?.startsWith(${JSON.stringify(taskLabel)})); if (!button) throw new Error('Target question button missing'); button.click(); })()`);
+    evidence.checks.push('question indicator targets the focused Attention pane');
     await activateByKeyboard('Next');
     await until(() => cdp.evaluate(`document.querySelector('[role=dialog]')?.textContent.includes('Which region?')`), 'keyboard advances to the second question');
     await fill('[role=dialog] textarea', 'Northern region');

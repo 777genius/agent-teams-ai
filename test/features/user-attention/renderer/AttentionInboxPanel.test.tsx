@@ -73,6 +73,23 @@ afterEach(() => {
 });
 
 describe('AttentionInboxPanel renderer', () => {
+  it('keeps the requested filter when a new Attention tab mounts in Strict Mode', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div'); document.body.append(host);
+    const root = createRoot(host);
+    const questionSet = { requestId: 'c43b90bf-caae-4b9d-a26c-93437d55af37', revision: 0,
+      requestedBy: 'lead', questions: [{ id: '1', prompt: 'Question?', required: true }] };
+    const mixedModel = { ...model, tasks: [{ ...tasks[0], questionSet }, tasks[1]], chats: [], taskCount: 2, chatCount: 0 };
+    try {
+      requestQuestionsView(useStore.getState().activeContextId, 'new-tab');
+      await act(async () => root.render(<React.StrictMode><AttentionInboxPanel variant="full" tabId="new-tab"
+        model={mixedModel} loading={false} error={null} onOpenTask={onOpenTask}
+        onOpenChat={onOpenChat} onRetry={onRetry} /></React.StrictMode>));
+      expect(host.textContent).toContain('Awaiting task 0');
+      expect(host.textContent).not.toContain('Awaiting task 1');
+    } finally { await act(async () => root.unmount()); host.remove(); }
+  });
+
   it('filters only the Attention tab targeted by a questions request', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div'); document.body.append(host);

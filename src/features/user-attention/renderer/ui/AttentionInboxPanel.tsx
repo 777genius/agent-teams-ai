@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { ChatListRow } from '@features/team-direct-chats/renderer';
@@ -59,8 +59,12 @@ export const AttentionInboxPanel = ({
   const { intent: questionIntent, contextId } = useQuestionsViewRequest();
   const [filters, setFilters] = useState<AttentionFilters>({ ...DEFAULT_ATTENTION_FILTERS });
 
+  const previousContext = useRef(contextId);
   useEffect(() => {
-    setQuestionsOnly(false);
+    if (previousContext.current !== contextId) {
+      previousContext.current = contextId;
+      setQuestionsOnly(false);
+    }
   }, [contextId]);
 
   useEffect(() => {
