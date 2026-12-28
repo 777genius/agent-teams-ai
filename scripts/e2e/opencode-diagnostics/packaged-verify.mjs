@@ -1342,11 +1342,16 @@ export async function verifyPackaged({
             ? [{ namespace: row.namespace, message: String(row.message ?? '').slice(0, 400) }] : [];
         } catch { return []; }
       });
-      // Catalog request stages repeat per poll; keep their last 20 beside the last 60 other rows.
-      const stages = rows.filter((row) => row.message.startsWith('OpenCode catalog request stage'));
-      const others = rows.filter((row) => !row.message.startsWith('OpenCode catalog request stage'));
+      // Catalog request stages repeat per poll. The Host reports only its first 32 catalog failures, so
+      // keep the first 30 failure phases, the last 10 ordinary stages and the last 50 other rows.
+      const stage = (row) => row.message.startsWith('OpenCode catalog request stage');
+      const ordinary = /"phase":"(?:main-admitted|queued|joined|started|returned)"/;
+      const stages = rows.filter((row) => stage(row) && ordinary.test(row.message));
+      const failures = rows.filter((row) => stage(row) && !ordinary.test(row.message));
+      const others = rows.filter((row) => !stage(row));
       await save('host-opencode-diagnostics.ndjson',
-        [...others.slice(-60), ...stages.slice(-20)].map((row) => JSON.stringify(row)).join('\n'));
+        [...others.slice(-50), ...failures.slice(0, 30), ...stages.slice(-10)]
+          .map((row) => JSON.stringify(row)).join('\n'));
       evidence.hostOpenCodeDiagnosticRows = rows.length;
     } catch (capture) {
       evidence.hostOpenCodeDiagnosticsError = String(capture).slice(0, 200);
