@@ -9,7 +9,7 @@ import { candidateDigest } from './candidate-closure.ts';
 import type { CandidatePackage } from './candidate-closure.ts';
 import type { StagedNode } from './stage-node.ts';
 import type { PackagedNativeHostInputs } from '../../packages/legacy-agent-host/tests/opencode-v2-embedded-host.native.ts';
-import { RENAME_TREE_RETRY, retryOnTransientFsError } from '../../packages/task-change-ledger/src/review/io/transientFsRetry.ts';
+import { retryOnTransientFsError } from '../../packages/task-change-ledger/src/review/io/transientFsRetry.ts';
 
 export interface PackagedOpenCodeV2Capture {
   resourcesRoot: string;
@@ -43,6 +43,13 @@ const inside = (root: string, target: string) => {
   return value !== '' && value !== '..' && !value.startsWith(`..${sep}`) && !isAbsolute(value);
 };
 
+/** A just-exited packaged tree can stay locked by Windows for several seconds; the shared
+ * tree budget (about 2 s) gave up while a cancelled scenario's handles were still closing. */
+export const PACKAGED_BUNDLE_RENAME_RETRY = {
+  maxAttempts: 16,
+  delayMs: (attempt: number) => Math.min(150 * attempt, 1_000),
+};
+
 /** Windows TEST relocation/restoration only; a retry never proves process cleanup. */
 export async function renameCapturedPackagedBundle(source: string, destination: string): Promise<void> {
   const parent = dirname(destination);
@@ -71,7 +78,7 @@ export async function renameCapturedPackagedBundle(source: string, destination: 
       throw new Error('Captured packaged relocation binding changed', { cause: error });
     }
     await fs.rename(source, destination);
-  }, RENAME_TREE_RETRY);
+  }, PACKAGED_BUNDLE_RENAME_RETRY);
 }
 
 /** No acquisition, repair, PATH lookup or source fallback occurs in the reader. */
