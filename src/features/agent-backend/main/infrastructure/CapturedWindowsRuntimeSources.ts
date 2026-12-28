@@ -31,12 +31,12 @@ import { startMainSelectionTiming, timeMainPhase } from './capturedHostMainTimin
 import { createOriginalRegionCheck } from './capturedOriginalRegionCheck';
 import {
   matchesWindowsSourceAssociation,
-  matchesWindowsSourceOriginObserved as matchesWindowsSourceOrigin,
   observeWindowsSourceSelection,
   projectWindowsSourcePrivateReferences,
   sameWindowsSourceCoordinates as sameSourceCoordinates,
   selectWindowsSourceOriginal,
   windowsSourceOriginDetail,
+  windowsSourceOriginMismatch,
 } from './capturedWindowsSourceAssociation';
 import {
   applyWindowsEnvironmentSource,
@@ -662,7 +662,10 @@ export class CapturedWindowsRuntimeSources {
         origin,
         cell.value!.base ? { base: cell.value!.base, identity: cell.identity } : undefined
       );
-    const selected = coordinates.filter((cell) => relate(cell, matchesWindowsSourceOrigin));
+    // Quiet: sibling misses must not spend the refusal budget; a refusal records the relation.
+    const selected = coordinates.filter(
+      (cell) => relate(cell, windowsSourceOriginMismatch) === null
+    );
     observeMatches?.(
       [launchers, ready, current, coordinates, selected].map((rows) => rows.length),
       !selected.length && coordinates[0] ? relate(coordinates[0], windowsSourceOriginDetail) : null
