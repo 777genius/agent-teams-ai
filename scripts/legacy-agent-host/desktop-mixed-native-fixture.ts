@@ -655,8 +655,10 @@ stream_max_retries = 0
       timeoutMs: 15000,
       modelProbeTimeoutMs: 30000,
     },
-    ...(options.openCodeV2 ? [desktopOpenCodeV2ManagementProfile(opencode,
-      options.openCodeManagementEndpoint, `${profile.owner.profileId}:opencode`)] : [{
+    // A live add consumes the V2 member readiness only after its slow member preparation, which
+    // outlasted a 120 s probe window on CI; use the product window (MODEL_PROBE_WINDOW_MS) here.
+    ...(options.openCodeV2 ? [{ ...desktopOpenCodeV2ManagementProfile(opencode,
+      options.openCodeManagementEndpoint, `${profile.owner.profileId}:opencode`), modelProbeTimeoutMs: 180_000 }] : [{
       provider: 'opencode',
       profileId: `${profile.owner.profileId}:opencode`,
       accountBinding: opencode.accountBinding,
