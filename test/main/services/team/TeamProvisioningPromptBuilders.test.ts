@@ -3,6 +3,7 @@ import {
   buildMemberSpawnPrompt,
   buildPersistentLeadContext,
   buildReconnectMemberSpawnPrompt,
+  buildTeamCtlOpsInstructions,
 } from '@main/services/team/provisioning/TeamProvisioningPromptBuilders';
 import { describe, expect, it } from 'vitest';
 
@@ -22,6 +23,18 @@ function buildPromptWithStatus(status: MemberSpawnStatusEntry): string {
 }
 
 describe('TeamProvisioningPromptBuilders', () => {
+  it('guides the lead to continue independent work and respect disputed resolutions', () => {
+    const prompt = buildTeamCtlOpsInstructions('signal-ops', 'lead');
+    const persistent = buildPersistentLeadContext({ teamName: 'signal-ops', leadName: 'lead',
+      isSolo: false, members: [] });
+    for (const text of [prompt, persistent]) {
+      expect(text).toContain('required: true, blocksProgress: false');
+      expect(text).toContain('Tell the teammate which action depends on the answer, if any');
+      expect(text).toContain('stop relying on the disputed decision');
+      expect(text).toContain('open a new question set only if more information is needed');
+    }
+  });
+
   it('clarifies that assigned teammates may inspect and edit files for implementation work', () => {
     const prompt = buildMemberSpawnPrompt(
       { name: 'tom', role: 'developer' },

@@ -46,6 +46,13 @@ describe('atomic human clarification answers', () => {
     );
   }
 
+  it('instructs members to avoid disputed decisions while keeping independent work actionable', async () => {
+    const briefing = await controller.tasks.memberBriefing('bob');
+    expect(briefing).toContain('otherwise continue independent work');
+    expect(briefing).toContain('do not rely on the disputed decision');
+    expect(briefing).toContain('Do NOT start work from Awareness');
+  });
+
   it('persists partial answers across controllers and completes with one durable handoff', () => {
     const task = controller.taskBoard.createTask({
       subject: 'Scope',

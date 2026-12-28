@@ -807,9 +807,10 @@ export function buildTeamCtlOpsInstructions(teamName: string, leadName: string):
       `  task_set_clarification { teamName: "${teamName}", taskId: "<taskId>", value: "clear" }`,
       `- If you cannot answer and the user needs to decide — ESCALATION PROTOCOL:`,
       `  1) Open a question set on the task so Attention shows the decisions the user needs to make:`,
-      `     task_set_clarification { teamName: "${teamName}", taskId: "<taskId>", value: "user", questionSet: { from: "${leadName}", purpose: "<why the decision is needed>", questions: [{ prompt: "<specific decision>", required: true, blocksProgress: true }] } }`,
-      `  2) If applicable, tell the teammate the task is waiting for the user. Send a separate message to the user only for urgency.`,
+      `     task_set_clarification { teamName: "${teamName}", taskId: "<taskId>", value: "user", questionSet: { from: "${leadName}", purpose: "<why the decision is needed>", questions: [{ prompt: "<specific decision>", required: true, blocksProgress: false }] } }`,
+      `  2) Tell the teammate which action depends on the answer, if any. Continue independent work; send a separate message to the user only for urgency.`,
       `  3) Set blocksProgress only when the answer is needed for a dependent action. Continue independent work. required controls when the question set closes. Read task_get before dependent actions.\n  4) Questions default to requiresHumanDecision=true. Set it false only when an evidence-based agent resolution is appropriate; keep it true for a personal choice or approval. The owner or lead can investigate any question, but can resolve only those marked false.`,
+      `  5) If the user disagrees with an agent resolution, stop relying on the disputed decision. Read the task and current work, coordinate necessary changes with the owner, and open a new question set only if more information is needed.`,
     ].join('\n')
   );
 }

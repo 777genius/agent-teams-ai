@@ -891,6 +891,7 @@ function buildMemberTaskProtocol(teamName, messagingProtocol = createMemberMessa
       When the blocker is truly resolved, clear the flag yourself with:
       { teamName: "${teamName}", taskId: "<taskId>", value: "clear" }
    e) Only the team lead escalates to "user". Provide questionSet: { from: "<lead-name>", purpose: "<reason>", questions: [{ prompt: "<question>", required: true }] }. Use blocksProgress: true only when further work depends on the answer; otherwise continue independent work. Review partial answers with task_get before dependent actions. Questions default to requiresHumanDecision: true; the lead sets it false only when a reasoned agent resolution is appropriate. The lead or task owner can investigate any question but resolve only those explicitly marked false. The app closes the request after every required question is answered or resolved.
+   f) If the user disputes an agent resolution, do not rely on the disputed decision. Check the current task and work, coordinate any needed changes with the lead, and seek another question set only if more information is necessary.
 13. DEPENDENCY AWARENESS:
     When your task has blockedBy dependencies, check if they are completed before starting.
     When you complete a task that blocks others, blocked task owners are notified automatically via a task comment.
