@@ -777,24 +777,52 @@ const launchHoldPhrase = /^(?:The original |Original )?Host [A-Za-z ]{1,80}$/;
 const launchHoldFrame = /^[A-Za-z_$][\w$.<>]{0,127}$/;
 /** Closed fields of Main's launch hold observer only; anything else is dropped. */
 function projectLaunchHold(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.operation !== 'string' ||
-      !/^[a-z][a-z.]{0,63}$/.test(value.operation)) return undefined;
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    typeof value.operation !== 'string' ||
+    !/^[a-z][a-z.]{0,63}$/.test(value.operation)
+  )
+    return undefined;
   const nullable = (field, pattern) =>
     field === null ? null : typeof field === 'string' && pattern.test(field) ? field : undefined;
   if (value.source === 'host') {
     if (Object.keys(value).sort().join(',') !== 'operation,outcome,reason,source') return undefined;
-    const reason = nullable(value.reason, launchHoldToken), outcome = nullable(value.outcome, launchHoldToken);
-    return reason === undefined || outcome === undefined ? undefined
+    const reason = nullable(value.reason, launchHoldToken),
+      outcome = nullable(value.outcome, launchHoldToken);
+    return reason === undefined || outcome === undefined
+      ? undefined
       : { operation: value.operation, source: 'host', reason, outcome };
   }
-  if (!['routing', 'client', 'main'].includes(value.source) ||
-      Object.keys(value).sort().join(',') !== 'code,frames,message,name,operation,outcome,source') return undefined;
-  const name = nullable(value.name, launchHoldName), code = nullable(value.code, launchHoldToken),
-    outcome = nullable(value.outcome, launchHoldToken), message = nullable(value.message, launchHoldPhrase);
-  if (name === undefined || code === undefined || outcome === undefined || message === undefined ||
-      !Array.isArray(value.frames) || value.frames.length > 6 ||
-      !value.frames.every((frame) => typeof frame === 'string' && launchHoldFrame.test(frame))) return undefined;
-  return { operation: value.operation, source: value.source, name, code, outcome, message, frames: [...value.frames] };
+  if (
+    !['routing', 'client', 'main'].includes(value.source) ||
+    Object.keys(value).sort().join(',') !== 'code,frames,message,name,operation,outcome,source'
+  )
+    return undefined;
+  const name = nullable(value.name, launchHoldName),
+    code = nullable(value.code, launchHoldToken),
+    outcome = nullable(value.outcome, launchHoldToken),
+    message = nullable(value.message, launchHoldPhrase);
+  if (
+    name === undefined ||
+    code === undefined ||
+    outcome === undefined ||
+    message === undefined ||
+    !Array.isArray(value.frames) ||
+    value.frames.length > 6 ||
+    !value.frames.every((frame) => typeof frame === 'string' && launchHoldFrame.test(frame))
+  )
+    return undefined;
+  return {
+    operation: value.operation,
+    source: value.source,
+    name,
+    code,
+    outcome,
+    message,
+    frames: [...value.frames],
+  };
 }
 
 export async function readCreateCheckDiagnostics(userData, { includeWindowsCustody = false } = {}) {
@@ -862,26 +890,72 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
         try {
           const row = JSON.parse(line);
           if (
-            original && row?.v === 1 && row.process === 'main' && row.level === 'diagnostic' &&
-            row.namespace === 'Host:RuntimeOpen' && typeof row.message === 'string' &&
+            original &&
+            row?.v === 1 &&
+            row.process === 'main' &&
+            row.level === 'diagnostic' &&
+            row.namespace === 'Host:RuntimeOpen' &&
+            typeof row.message === 'string' &&
             row.message.startsWith('Runtime open refusal ')
           ) {
             const v = JSON.parse(row.message.slice('Runtime open refusal '.length));
             const phases = {
-              factory: ['selection', 'authority', 'worktree', 'model-readiness', 'bindings', 'endpoint',
-                'provider-prepare', 'provider-create', 'interactions', 'driver-open', 'driver-wrap'],
-              runtime: ['authority', 'driver-open', 'session-ref', 'publish', 'observe', 'sealed-close',
-                'readiness', 'readiness-publish'],
+              factory: [
+                'selection',
+                'authority',
+                'worktree',
+                'model-readiness',
+                'bindings',
+                'endpoint',
+                'provider-prepare',
+                'provider-create',
+                'interactions',
+                'driver-open',
+                'driver-wrap',
+              ],
+              runtime: [
+                'authority',
+                'driver-open',
+                'session-ref',
+                'publish',
+                'observe',
+                'sealed-close',
+                'readiness',
+                'readiness-publish',
+              ],
             };
-            if (v && typeof v === 'object' && !Array.isArray(v) &&
-              Object.keys(v).sort().join(',') === 'category,configurationHash,hostPid,observedAtMs,phase,profileHash,source' &&
-              Number.isSafeInteger(v.hostPid) && v.hostPid > 0 &&
-              Number.isSafeInteger(v.observedAtMs) && v.observedAtMs >= 0 &&
-              typeof v.profileHash === 'string' && /^[0-9a-f]{64}$/.test(v.profileHash) &&
-              typeof v.configurationHash === 'string' && /^[0-9a-f]{64}$/.test(v.configurationHash) &&
-              (v.source === 'factory' || v.source === 'runtime') && phases[v.source].includes(v.phase) &&
-              ['invalid', 'conflict', 'forbidden', 'held', 'busy', 'aborted', 'deadline', 'unknown'].includes(v.category)) {
-              receipt.runtimeOpenRefusals.push({ source: v.source, phase: v.phase, category: v.category });
+            if (
+              v &&
+              typeof v === 'object' &&
+              !Array.isArray(v) &&
+              Object.keys(v).sort().join(',') ===
+                'category,configurationHash,hostPid,observedAtMs,phase,profileHash,source' &&
+              Number.isSafeInteger(v.hostPid) &&
+              v.hostPid > 0 &&
+              Number.isSafeInteger(v.observedAtMs) &&
+              v.observedAtMs >= 0 &&
+              typeof v.profileHash === 'string' &&
+              /^[0-9a-f]{64}$/.test(v.profileHash) &&
+              typeof v.configurationHash === 'string' &&
+              /^[0-9a-f]{64}$/.test(v.configurationHash) &&
+              (v.source === 'factory' || v.source === 'runtime') &&
+              phases[v.source].includes(v.phase) &&
+              [
+                'invalid',
+                'conflict',
+                'forbidden',
+                'held',
+                'busy',
+                'aborted',
+                'deadline',
+                'unknown',
+              ].includes(v.category)
+            ) {
+              receipt.runtimeOpenRefusals.push({
+                source: v.source,
+                phase: v.phase,
+                category: v.category,
+              });
               if (receipt.runtimeOpenRefusals.length > 64) {
                 receipt.runtimeOpenRefusals.shift();
                 receipt.runtimeOpenRefusalsTruncated = true;
@@ -900,21 +974,28 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
           ) {
             const v = JSON.parse(row.message.slice('Windows launch refusal '.length));
             const budget = v?.resumeBudgetMs;
-            const keys = budget === undefined
-              ? 'checkSite,deadlineExpired,dispatched,phase,reason,rootCaptured,staged'
-              : 'checkSite,deadlineExpired,dispatched,phase,reason,resumeBudgetMs,rootCaptured,staged';
+            const keys =
+              budget === undefined
+                ? 'checkSite,deadlineExpired,dispatched,phase,reason,rootCaptured,staged'
+                : 'checkSite,deadlineExpired,dispatched,phase,reason,resumeBudgetMs,rootCaptured,staged';
             if (
               v &&
               typeof v === 'object' &&
               !Array.isArray(v) &&
               Object.keys(v).sort().join(',') === keys &&
-              (budget === undefined || (
-                v.phase === 'resume' && v.reason === 'launch-deadline' &&
-                v.deadlineExpired === true && v.checkSite === 'request-builder' &&
-                Array.isArray(budget) && budget.length === 3 &&
-                budget.every((ms) => Number.isSafeInteger(ms) && ms >= -86_400_000 && ms <= 20_000) &&
-                budget[0] >= budget[1] && budget[1] >= budget[2] && budget[2] <= 0
-              )) &&
+              (budget === undefined ||
+                (v.phase === 'resume' &&
+                  v.reason === 'launch-deadline' &&
+                  v.deadlineExpired === true &&
+                  v.checkSite === 'request-builder' &&
+                  Array.isArray(budget) &&
+                  budget.length === 3 &&
+                  budget.every(
+                    (ms) => Number.isSafeInteger(ms) && ms >= -86_400_000 && ms <= 20_000
+                  ) &&
+                  budget[0] >= budget[1] &&
+                  budget[1] >= budget[2] &&
+                  budget[2] <= 0)) &&
               [
                 'capture',
                 'staging',
@@ -1015,7 +1096,8 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
               v.stage === 'guard' &&
               Object.keys(v).sort().join(',') === 'checkSite,code,filterCounts,recipeCount,stage' &&
               (v.filterCounts === null ||
-                (Array.isArray(v.filterCounts) && v.filterCounts.length === 5 &&
+                (Array.isArray(v.filterCounts) &&
+                  v.filterCounts.length === 5 &&
                   v.filterCounts.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 512))) &&
               [
                 'unknown',
@@ -1032,8 +1114,12 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
             const association =
               object &&
               v.stage === 'association' &&
-              Object.keys(v).sort().join(',') ===
-                'associationPresent,connectionMatches,inheritedTransportMatches,mismatch,originKind,provider,stage,transportMatches' &&
+              [
+                'associationPresent,connectionMatches,inheritedTransportMatches,mismatch,originKind,provider,stage,transportMatches',
+                'associationPresent,connectionMatches,inheritedTransportMatches,mismatch,originKind,projectPathRelation,provider,stage,transportMatches',
+              ].includes(Object.keys(v).sort().join(',')) &&
+              (v.projectPathRelation === undefined ||
+                ['folded-equal', 'different'].includes(v.projectPathRelation)) &&
               (v.mismatch === null ||
                 [
                   'association',
@@ -1064,11 +1150,13 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
             continue;
           }
           const main = detailed || windowsCustody ? projectMainTiming(row) : undefined;
-          if (main && (detailed || (
-            (main.kind === 'custody' || main.kind === 'overdue') &&
-            ['allocate', 'prepare', 'resume'].includes(main.operation) &&
-            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(main.at)
-          ))) {
+          if (
+            main &&
+            (detailed ||
+              ((main.kind === 'custody' || main.kind === 'overdue') &&
+                ['allocate', 'prepare', 'resume'].includes(main.operation) &&
+                /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(main.at)))
+          ) {
             pushMainTiming(receipt, main);
             continue;
           }
@@ -1160,7 +1248,9 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
             // Closed hold class, code and throw-site names only (the packaged gate's strict projection).
             let value;
             try {
-              value = projectLaunchHold(JSON.parse(row.message.slice('Launch operation held '.length)));
+              value = projectLaunchHold(
+                JSON.parse(row.message.slice('Launch operation held '.length))
+              );
             } catch {
               value = undefined;
             }
