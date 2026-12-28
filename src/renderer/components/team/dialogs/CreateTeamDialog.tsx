@@ -146,7 +146,6 @@ import { OpenCodeProviderScopedDialogCatalogLoaders as ScopedCatalogLoaders } fr
 import { OpenCodeSourceDirectoryProvider } from './OpenCodeSourceDirectoryProvider';
 import * as optionalPreflight from './optionalProviderPreflight';
 import { OptionalSettingsSection } from './OptionalSettingsSection';
-import { resolvePersistedTeamModel } from './persistedTeamModel';
 import {
   isDeletedProjectPathSelection,
   isLaunchPreflightProjectSelectionReady,
@@ -200,6 +199,7 @@ import { getNextSuggestedTeamName } from './teamNameSets';
 import { useCreateConfigSubmission } from './useCreateConfigSubmission';
 import { useCreatedTeamLaunchReadiness } from './useCreatedTeamLaunchReadiness';
 import { useCreateTeamLaunchModel } from './useCreateTeamLaunchModel';
+import { useCreateTeamPersistedModel } from './useCreateTeamPersistedModel';
 import { useCreateTeamSubmission } from './useCreateTeamSubmission';
 import { useCreateTeamTemplateSelection } from './useCreateTeamTemplateSelection';
 import { useCustomProjectFolder } from './useCustomProjectFolder';
@@ -1545,10 +1545,19 @@ export const CreateTeamDialog = ({
     ]
   );
   const hostBackendSelected = useHostBackendSelected(open);
+  const persistedModel = useCreateTeamPersistedModel({
+    request,
+    selectedModel: effectiveSelectedModel,
+    projectSelectionReady: launchPreflightSelectionReady,
+    cwd: effectiveCwd,
+    limitContext: effectiveAnthropicRuntimeLimitContext,
+    globalStatus: globalRuntimeProviderStatusById.get('anthropic'),
+    scopedStatus: runtimeProviderStatusById.get(selectedProviderId),
+  });
   const createdReadiness = useCreatedTeamLaunchReadiness({
     connectionContextToken: openCodeAccounts.connectionContextToken,
     open: open && launchTeam,
-    request,
+    request: persistedModel.preflightRequest,
     checks: prepareChecks,
     fence: submissionFence,
     hostSelected: hostBackendSelected,
@@ -2262,21 +2271,7 @@ export const CreateTeamDialog = ({
           };
           await gatewayBindings.run(async () => {
             const created = await createConfig(
-              toConfigOnlyTeamRequest(
-                request,
-                configOnlyCwd,
-                resolvePersistedTeamModel({
-                  model: request.model,
-                  selectedModel: effectiveSelectedModel,
-                  providerId: request.providerId,
-                  globalStatus: globalRuntimeProviderStatusById.get('anthropic'),
-                  scopedStatus: runtimeProviderStatusById.get(selectedProviderId),
-                  projectSelectionReady: launchPreflightSelectionReady,
-                  probedCwd: effectiveCwd,
-                  persistedCwd: configOnlyCwd,
-                  limitContext: effectiveAnthropicRuntimeLimitContext,
-                })
-              )
+              toConfigOnlyTeamRequest(request, configOnlyCwd, persistedModel.resolve(configOnlyCwd))
             );
             let handingOff = false;
             const complete = createTeamSetupCompletion({
@@ -2345,7 +2340,11 @@ export const CreateTeamDialog = ({
         }
         const createdName = await gatewayBindings.run(() =>
           submitCreate(
-            { ...request, createdTeamReadiness: createdReadiness.readiness },
+            // The created-Team proof covers the request it checked, Default resolved like a save.
+            {
+              ...persistedModel.preflightRequest,
+              createdTeamReadiness: createdReadiness.readiness,
+            },
             (captured) => onCreate(captured, selectedOrganizationPlacement ?? undefined),
             selectedMemberProviders.includes('opencode')
               ? (openCodeAccounts.connectionContextToken ?? 'opencode-account-unselected')
