@@ -1,6 +1,6 @@
 import { countOpenQuestions } from '@features/user-attention/renderer';
 import { describe, expect, it } from 'vitest';
-import { consumeQuestionsViewRequest } from '@features/user-attention/renderer/hooks/questionNavigation';
+import { consumeQuestionsViewRequest, requestQuestionsView } from '@features/user-attention/renderer/hooks/questionNavigation';
 
 import type { AttentionModel } from '@features/user-attention/core/domain/buildAttention';
 
@@ -25,11 +25,15 @@ describe('question indicator', () => {
 });
 
 describe('question navigation requests', () => {
-  it('consumes each request only once per purpose, including after remount', () => {
-    expect(consumeQuestionsViewRequest(1000, 'filter')).toBe(true);
-    expect(consumeQuestionsViewRequest(1000, 'open')).toBe(true);
-    expect(consumeQuestionsViewRequest(1000, 'filter')).toBe(false);
-    expect(consumeQuestionsViewRequest(1000, 'open')).toBe(false);
-    expect(consumeQuestionsViewRequest(1001, 'open')).toBe(true);
+  it('delivers each request only to its target tab and consumes each purpose once', () => {
+    const first = requestQuestionsView('local', 'tab-b');
+    expect(consumeQuestionsViewRequest(first, 'filter', 'tab-a')).toBe(false);
+    expect(consumeQuestionsViewRequest(first, 'open', 'tab-a')).toBe(false);
+    expect(consumeQuestionsViewRequest(first, 'filter', 'tab-b')).toBe(true);
+    expect(consumeQuestionsViewRequest(first, 'open', 'tab-b')).toBe(true);
+    expect(consumeQuestionsViewRequest(first, 'filter', 'tab-b')).toBe(false);
+    const second = requestQuestionsView('local', 'tab-a');
+    expect(consumeQuestionsViewRequest(first, 'open', 'tab-b')).toBe(false);
+    expect(consumeQuestionsViewRequest(second, 'open', 'tab-a')).toBe(true);
   });
 });

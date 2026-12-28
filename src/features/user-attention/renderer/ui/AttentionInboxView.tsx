@@ -14,8 +14,10 @@ import type { AttentionTaskCandidate } from '../../contracts';
 
 export const AttentionInboxView = ({
   variant = 'full',
+  tabId,
 }: Readonly<{
   variant?: 'compact' | 'full';
+  tabId?: string;
 }>): React.JSX.Element | null => {
   const { t } = useAppTranslation('common');
   const { model, loading, error, refresh, supported } = useAttentionInbox();
@@ -36,12 +38,12 @@ export const AttentionInboxView = ({
       !canSave
     )
       return;
-    if (!consumeQuestionsViewRequest(intent.version, 'open')) return;
+    if (!consumeQuestionsViewRequest(intent.version, 'open', tabId)) return;
     void open(intent.task).then((current) => {
       if (current?.questionSet) setSelection({ task: current, epoch });
       else if (current) onOpenTask(current);
     });
-  }, [intent, contextId, variant, canSave, epoch, open, onOpenTask]);
+  }, [intent, contextId, variant, tabId, canSave, epoch, open, onOpenTask]);
 
   if (!supported) return null;
 
@@ -50,6 +52,7 @@ export const AttentionInboxView = ({
       <div className={variant === 'compact' ? undefined : 'mx-auto max-w-5xl'}>
         <AttentionInboxPanel
           variant={variant}
+          tabId={tabId}
           model={model}
           loading={loading || opening}
           error={error || openError}

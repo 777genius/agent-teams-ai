@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AttentionInboxPanel } from '../../../../src/features/user-attention/renderer/ui/AttentionInboxPanel';
+import { requestQuestionsView } from '@features/user-attention/renderer/hooks/questionNavigation';
+import { useStore } from '@renderer/store';
 
 import type { AttentionModel } from '../../../../src/features/user-attention/core/domain/buildAttention';
 
@@ -71,6 +73,27 @@ afterEach(() => {
 });
 
 describe('AttentionInboxPanel renderer', () => {
+  it('filters only the Attention tab targeted by a questions request', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div'); document.body.append(host);
+    const root = createRoot(host);
+    const questionSet = { requestId: 'c43b90bf-caae-4b9d-a26c-93437d55af37', revision: 0,
+      requestedBy: 'lead', questions: [{ id: '1', prompt: 'Question?', required: true }] };
+    const mixedModel = { ...model, tasks: [{ ...tasks[0], questionSet }, tasks[1]], chats: [], taskCount: 2, chatCount: 0 };
+    const panel = (tabId: string) => <AttentionInboxPanel variant="full" tabId={tabId}
+      model={mixedModel} loading={false} error={null} onOpenTask={onOpenTask}
+      onOpenChat={onOpenChat} onRetry={onRetry} />;
+    try {
+      await act(async () => root.render(<><div data-testid="first">{panel('tab-a')}</div><div data-testid="second">{panel('tab-b')}</div></>));
+      act(() => { requestQuestionsView(useStore.getState().activeContextId, 'tab-b'); });
+      const first = host.querySelector('[data-testid="first"]')!;
+      const second = host.querySelector('[data-testid="second"]')!;
+      expect(first.textContent).toContain('Awaiting task 1');
+      expect(second.textContent).not.toContain('Awaiting task 1');
+      expect(second.textContent).toContain('Awaiting task 0');
+    } finally { await act(async () => root.unmount()); host.remove(); }
+  });
+
   it('counts human answers, selected options, and agent resolutions and previews the open question', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');

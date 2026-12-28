@@ -257,7 +257,8 @@ export const TabBarActions = (): React.JSX.Element => {
                   const existing = focused?.tabs.find((tab) => tab.type === 'attention');
                   if (existing) state.setActiveTab(existing.id);
                   else state.openTab({ type: 'attention', label: t('attention.tab') });
-                  requestQuestionsView(state.activeContextId);
+                  const target = useStore.getState().getActiveTab();
+                  if (target?.type === 'attention') requestQuestionsView(state.activeContextId, target.id);
                 }}
               >
                 <HelpCircle className="size-4" aria-hidden="true" />

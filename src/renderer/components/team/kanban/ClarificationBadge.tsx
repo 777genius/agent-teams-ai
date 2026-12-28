@@ -25,7 +25,9 @@ export const ClarificationBadge = ({ task, teamName, contextId, onTaskClick }: {
     const existing = focused?.tabs.find((tab) => tab.type === 'attention');
     if (existing) state.setActiveTab(existing.id);
     else state.openTab({ type: 'attention', label: tCommon('attention.tab') });
-    requestQuestionsView(contextId, { teamName, taskId: task.id, teamDisplayName: teamName, subject: task.subject,
+    const target = useStore.getState().getActiveTab();
+    if (target?.type !== 'attention') return;
+    requestQuestionsView(contextId, target.id, { teamName, taskId: task.id, teamDisplayName: teamName, subject: task.subject,
       projectPath: task.projectPath, requestedAt: task.clarificationRequestedAt ?? null, questionSet: set });
   }} className={`mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${task.needsClarification === 'user' ? 'bg-red-500/15 text-red-400' : 'bg-blue-500/15 text-blue-600 dark:text-blue-400'}`}>
     <HelpCircle size={10} aria-hidden="true" />

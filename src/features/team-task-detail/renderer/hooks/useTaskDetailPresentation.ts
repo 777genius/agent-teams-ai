@@ -17,6 +17,7 @@ import {
   resolveTaskReferenceCandidate,
   type TaskIdClickHandler,
 } from '@renderer/utils/taskReferenceUtils';
+import { getOpenClarificationQuestionSet } from '@shared/utils/clarificationQuestions';
 import { isLeadMember } from '@shared/utils/leadDetection';
 import { getTeamTaskWorkflowColumn } from '@shared/utils/teamTaskState';
 
@@ -346,14 +347,15 @@ export function useTaskDetailPresentation(input: TaskDetailPresentationInput): {
           const request = ++clarificationRequest.current;
           setClarificationSaving(true);
           setClarificationError(false);
+          const activeQuestionSet = getOpenClarificationQuestionSet(currentTask);
           void setTaskNeedsClarification(
             teamName,
             currentTask.id,
             null,
-            currentTask.clarificationQuestionSet
+            activeQuestionSet
               ? {
-                  requestId: currentTask.clarificationQuestionSet.requestId,
-                  revision: currentTask.clarificationQuestionSet.revision,
+                  requestId: activeQuestionSet.requestId,
+                  revision: activeQuestionSet.revision,
                 }
               : undefined
           )

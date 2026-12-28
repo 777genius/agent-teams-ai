@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { AttentionInboxView } from '@features/user-attention/renderer/ui/AttentionInboxView';
+import { requestQuestionsView } from '@features/user-attention/renderer/hooks/questionNavigation';
 import { expect, it, vi } from 'vitest';
 
 import type { AttentionTaskCandidate } from '@features/user-attention/contracts';
@@ -89,6 +90,31 @@ vi.mock('@features/user-attention/renderer/ui/AttentionInboxPanel', () => ({
     </div>
   ),
 }));
+
+vi.mock('@features/user-attention/renderer/ui/ClarificationQuestionsDialog', () => ({
+  ClarificationQuestionsDialog: () => <span data-testid="question-dialog">Questions open</span>,
+}));
+
+it('opens a requested task only in the targeted Attention tab', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const task: AttentionTaskCandidate = { teamName: 'test-team', teamDisplayName: 'Builders',
+    taskId: 'scope', subject: 'Scope', requestedAt: null, questionSet: {
+      requestId: 'request', revision: 0, requestedBy: 'lead',
+      questions: [{ id: '1', prompt: 'Region?', required: true }],
+    } };
+  state.getUserAttentionSnapshot.mockResolvedValue({ contextId: 'local', complete: true,
+    teams: [{ teamName: task.teamName, tasks: [task] }] });
+  try {
+    act(() => root.render(<><div data-testid="pane-a"><AttentionInboxView tabId="tab-a" /></div>
+      <div data-testid="pane-b"><AttentionInboxView tabId="tab-b" /></div></>));
+    await act(async () => { requestQuestionsView('local', 'tab-b', task); await Promise.resolve(); });
+    expect(state.getUserAttentionSnapshot).toHaveBeenCalledOnce();
+    expect(host.querySelector('[data-testid="pane-a"] [data-testid="question-dialog"]')).toBeNull();
+    expect(host.querySelector('[data-testid="pane-b"] [data-testid="question-dialog"]')).not.toBeNull();
+  } finally { act(() => root.unmount()); host.remove(); vi.resetAllMocks(); vi.unstubAllGlobals(); }
+});
 
 it('clears a failed question-load alert and reconciles the inbox when its Retry action is clicked', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

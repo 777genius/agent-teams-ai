@@ -29,6 +29,7 @@ const COMPACT_CHAT_BATCH_SIZE = 4;
 
 export interface AttentionInboxPanelProps {
   variant: 'compact' | 'full';
+  tabId?: string;
   model: AttentionModel | null;
   loading: boolean;
   error: string | null;
@@ -40,6 +41,7 @@ export interface AttentionInboxPanelProps {
 
 export const AttentionInboxPanel = ({
   variant,
+  tabId,
   model,
   loading,
   error,
@@ -66,14 +68,14 @@ export const AttentionInboxPanel = ({
       variant === 'full' &&
       questionIntent.version > 0 &&
       questionIntent.contextId === contextId &&
-      consumeQuestionsViewRequest(questionIntent.version, 'filter')
+      consumeQuestionsViewRequest(questionIntent.version, 'filter', tabId)
     ) {
       setSearchQuery('');
       setFilters({ ...DEFAULT_ATTENTION_FILTERS });
       setQuestionsOnly(true);
       setTaskLimit(50);
     }
-  }, [questionIntent, contextId, variant]);
+  }, [questionIntent, contextId, variant, tabId]);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 60_000);
