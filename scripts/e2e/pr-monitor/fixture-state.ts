@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { rename, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const phases = [
   'queued',
@@ -146,7 +147,24 @@ export function parseFixtureState(contents: string): FixtureState {
 export async function writeFixtureState(file: string, state: FixtureState): Promise<void> {
   const next = file + '.next';
   await writeFile(next, JSON.stringify(state), { mode: 0o600 });
-  await rename(next, file);
+  // Windows refuses to replace a file that a reader (or a scanner) briefly holds open; the
+  // replacement stays atomic, so retry only that refusal within a bounded window.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await rename(next, file);
+      return;
+    } catch (error) {
+      const code: unknown =
+        error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+      if (
+        process.platform !== 'win32' ||
+        attempt >= 40 ||
+        (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')
+      )
+        throw error;
+      await delay(Math.min(25 * attempt, 200));
+    }
+  }
 }
 
 function isFixturePhase(value: unknown): value is FixturePhase {
