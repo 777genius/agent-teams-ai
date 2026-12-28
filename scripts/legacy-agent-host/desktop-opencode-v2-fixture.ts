@@ -175,6 +175,8 @@ export function desktopOpenCodeV2ManagementProfile(
     ...(member.nativeOptions.variant ? { variant: member.nativeOptions.variant } : {}),
     endpoint,
     timeoutMs: 120_000,
-    modelProbeTimeoutMs: 120_000,
+    // Match the product probe window (buildHostProfile MODEL_PROBE_WINDOW_MS): a live add consumes this
+    // readiness only after the slow V2 member preparation, which outlasted a 120 s window on CI.
+    modelProbeTimeoutMs: 180_000,
   });
 }
