@@ -353,13 +353,14 @@ type SourceRefusal =
 /** Failure diagnostics retain only closed relations, never source references or error text. */
 let refusalObservations = 0;
 /**
- * observeSourceRefusal retains at most eight closed observations per Main module.
+ * observeSourceRefusal retains at most 64 closed observations per Main module, so the refusal of a
+ * late launch in a long journey is not lost to earlier ones.
  * A failed sink consumes its observation budget and leaves the caller's original
  * refusal unchanged, without authorizing a retry.
  */
 function observeSourceRefusal(value: SourceRefusal): void {
   try {
-    if (refusalObservations++ >= 8) return;
+    if (refusalObservations++ >= 64) return;
     createLogger('Host:WindowsSourceSelection').diagnostic(
       'Windows source selection refusal',
       value

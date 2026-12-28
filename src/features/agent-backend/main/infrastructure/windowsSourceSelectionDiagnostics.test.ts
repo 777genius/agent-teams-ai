@@ -197,7 +197,7 @@ it('names why no single original profile matched a selected management source', 
 // The retained rows stay finite while every original refusal still reaches its caller.
 it('bounds retained refusal diagnostics without swallowing any original error', () => {
   const error = new Error('TEST original refusal');
-  for (let index = 0; index < 20; index++)
+  for (let index = 0; index < 80; index++)
     assert.throws(
       () =>
         observeWindowsSourceSelection(() => {
@@ -206,5 +206,5 @@ it('bounds retained refusal diagnostics without swallowing any original error', 
       (value) => value === error
     );
   expect(state.rows.length).toBeGreaterThan(0);
-  expect(state.rows.length).toBeLessThanOrEqual(8);
+  expect(state.rows.length).toBeLessThanOrEqual(64);
 });
