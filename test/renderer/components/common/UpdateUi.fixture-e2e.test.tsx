@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@features/user-attention/renderer', () => ({
   useAttentionInbox: () => ({ model: null, loading: false, error: null, refresh: vi.fn() }),
+  countOpenQuestions: () => 0,
+  requestQuestionsView: vi.fn(),
 }));
 
 vi.mock('@features/localization/renderer', () => ({
