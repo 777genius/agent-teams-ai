@@ -323,6 +323,8 @@ type SourceRefusal =
       transportMatches: boolean; // selected transport reference equality
       inheritedTransportMatches: boolean; // inherited transport matches its seed
       mismatch: WindowsSourceOriginMismatch | null; // first refusing closed relation
+      /** For project-path: same path after case and separator folding, or a different path. */
+      projectPathRelation?: 'folded-equal' | 'different';
     };
 /** Failure diagnostics retain only closed relations, never source references or error text. */
 let refusalObservations = 0;
@@ -406,6 +408,23 @@ export function selectWindowsSourceOriginal<T extends Original>(
  * A failed comparison reports fixed boolean relations only, allowing a Windows
  * owner to distinguish reference construction from later source-custody loss.
  */
+const foldPath = (value: string) =>
+  value
+    .replace(/[\\/]+/g, '\\')
+    .replace(/\\$/, '')
+    .toLowerCase();
+function projectPathRelation(
+  captured: Parameters<typeof windowsSourceOriginMismatch>[3]
+): 'folded-equal' | 'different' {
+  const connection = captured.claudeConnection?.projectPath;
+  const origin = captured.origin.kind === 'runtime' ? captured.origin.projectPath : null;
+  return typeof connection === 'string' &&
+    typeof origin === 'string' &&
+    foldPath(connection) === foldPath(origin)
+    ? 'folded-equal'
+    : 'different';
+}
+
 export function matchesWindowsSourceOriginObserved(
   ...args: Parameters<typeof matchesWindowsSourceOrigin>
 ): boolean {
@@ -433,6 +452,9 @@ export function matchesWindowsSourceOriginObserved(
           association?.raw.runtimeTransport === undefined ||
           isDeepStrictEqual(association.raw.runtimeTransport, selected.seed.runtimeTransport),
         mismatch,
+        ...(mismatch === 'project-path'
+          ? { projectPathRelation: projectPathRelation(captured) }
+          : {}),
       });
     } catch {
       // Diagnostic projection cannot turn the original false relation into a thrown admission result.
