@@ -133,14 +133,7 @@ export function revokeProviderLaunchAuthority(provider: CliProviderStatus): CliP
   const hasAuthoritativeStatusEvidence = hasAuthoritativeProviderStatusEvidence(provider);
   return {
     ...provider,
-    // The runtime default is authoritative status evidence, not launch authority: an
-    // Anthropic-compatible endpoint verifies its default before any model test enables launch.
-    effectiveDefaultModel:
-      provider.effectiveDefaultModel === undefined
-        ? undefined
-        : hasAuthoritativeStatusEvidence
-          ? provider.effectiveDefaultModel
-          : null,
+    effectiveDefaultModel: provider.effectiveDefaultModel === undefined ? undefined : null,
     teamLaunchAuthorityRestriction: hasProviderCatalogRefreshLaunchSupport(provider)
       ? provider.teamLaunchAuthorityRestriction
       : undefined,
@@ -156,13 +149,15 @@ export function revokeProviderLaunchAuthority(provider: CliProviderStatus): CliP
   };
 }
 
-/** An omitted provider keeps display evidence but no longer reports its runtime default. */
-export function revokeOmittedProviderStatus(provider: CliProviderStatus): CliProviderStatus {
-  return revokeProviderLaunchAuthority(
-    provider.effectiveDefaultModel === undefined
-      ? provider
-      : { ...provider, effectiveDefaultModel: null }
-  );
+/**
+ * A fresh status without launch authority still reports an authoritative runtime default:
+ * an Anthropic-compatible endpoint verifies its default before any model test enables launch.
+ */
+function revokeStatusLaunchAuthority(provider: CliProviderStatus): CliProviderStatus {
+  const revoked = revokeProviderLaunchAuthority(provider);
+  return hasAuthoritativeProviderStatusEvidence(provider)
+    ? { ...revoked, effectiveDefaultModel: provider.effectiveDefaultModel }
+    : revoked;
 }
 
 export function shouldRetryCliProviderStatusCheck(
@@ -259,5 +254,5 @@ export function reconcileCliProviderSnapshot(
   ) {
     return mergedProvider;
   }
-  return revokeProviderLaunchAuthority(mergedProvider);
+  return revokeStatusLaunchAuthority(mergedProvider);
 }
