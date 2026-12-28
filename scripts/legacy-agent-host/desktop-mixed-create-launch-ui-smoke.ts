@@ -546,7 +546,9 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   );
   const terminalSessions = await poll(sessions,
     value => mixedInputAccounting(fixture.root, value, models, initialMixedBusinessTurns).ready,
-    'exact original business and receipt-bound notifications terminal');
+    'exact original business and receipt-bound notifications terminal',
+    // Notifications include the OpenCode V2 member's turns, which share its cold-open budget.
+    MIXED_OPENCODE_V2_OPEN_MS);
   proof.nativeInputAccounting = assertMixedInputAccounting(fixture.root, terminalSessions, models, initialMixedBusinessTurns);
   proof.nativeTerminalInputs = terminalSessions;
   proof.mixedGroup = await runDesktopMixedGroupUiSmoke(cdp, {
