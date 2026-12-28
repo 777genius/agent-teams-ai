@@ -9,6 +9,7 @@ import { CLI_PROVIDER_STATUS_DEFERRED_MESSAGE } from '@shared/types/cliInstaller
 import { isTeamEffortLevelForProvider } from '@shared/utils/effortLevels';
 
 import { readCapturedClaudeStatus } from './capturedClaudeMetadata';
+import { observeCapturedClaudeStatusFailure } from './capturedClaudeStatusFailure';
 import { projectCapturedCodexCatalog } from './capturedCodexCatalog';
 import { readCapturedCodexMetadata } from './capturedCodexMetadata';
 import {
@@ -266,7 +267,8 @@ export function createCapturedRuntimeProviderStatusClient(
           );
           if (!current()) throw new Error('Native status context changed');
           return { ...status, catalogScope: scopeFor(target) };
-        } catch {
+        } catch (error) {
+          observeCapturedClaudeStatusFailure(error, options.projectPath != null);
           // An unavailable read keeps the runtime-default contract with an unknown value.
           return { ...failure(providerId), effectiveDefaultModel: null };
         }
