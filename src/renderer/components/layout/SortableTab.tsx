@@ -14,12 +14,14 @@ import { getTeamColorSet, getThemedBorder } from '@renderer/constants/teamColors
 import { useTheme } from '@renderer/hooks/useTheme';
 import { useStore } from '@renderer/store';
 import { isOrdinaryTeamTab, isTaskDetailTab, truncateLabel } from '@renderer/types/tabs';
+import { getBaseName } from '@renderer/utils/pathUtils';
 import { nameColorSet } from '@renderer/utils/projectColor';
 import {
   Activity,
   Bell,
   Calendar,
   FileText,
+  FolderOpen,
   Gauge,
   GitPullRequest,
   Inbox,
@@ -52,6 +54,8 @@ interface SortableTabProps {
 
 const TAB_ICONS = {
   dashboard: LayoutDashboard,
+  'project-overview': FolderOpen,
+  'team-profile': Users,
   notifications: Bell,
   attention: Inbox,
   settings: Settings,
@@ -79,7 +83,10 @@ export const SortableTab = ({
   setRef,
 }: SortableTabProps): React.JSX.Element => {
   const { t } = useAppTranslation('common');
-  const label = useTaskDetailTabLabel(tab);
+  const baseLabel = useTaskDetailTabLabel(tab);
+  const label = tab.teamProjectPath
+    ? `${getBaseName(tab.teamProjectPath) || tab.teamProjectPath} · ${baseLabel}`
+    : baseLabel;
   const [isHovered, setIsHovered] = useState(false);
   const { isLight } = useTheme();
 
@@ -242,7 +249,10 @@ export const SortableTab = ({
  * DragOverlayTab - Semi-transparent ghost of a tab shown during drag.
  */
 export const DragOverlayTab = ({ tab }: { tab: Tab }): React.JSX.Element => {
-  const label = useTaskDetailTabLabel(tab);
+  const baseLabel = useTaskDetailTabLabel(tab);
+  const label = tab.teamProjectPath
+    ? `${getBaseName(tab.teamProjectPath) || tab.teamProjectPath} · ${baseLabel}`
+    : baseLabel;
   const Icon = isTaskDetailTab(tab) ? FileText : TAB_ICONS[tab.type];
 
   return (

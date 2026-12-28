@@ -1284,10 +1284,8 @@ export class HttpAPIClient implements ElectronAPI {
         computedAt: new Date().toISOString(),
       };
     },
-    getAllTasks: async (): Promise<GlobalTask[]> => {
-      console.warn('[HttpAPIClient] getAllTasks is not available in browser mode');
-      return [];
-    },
+    getAllTasks: async (query): Promise<GlobalTask[]> =>
+      this.get(`/api/tasks/global${query?.includeHistory ? '?includeHistory=true' : ''}`, false),
     updateConfig: async () => {
       throw new Error('Team config update is not available in browser mode');
     },

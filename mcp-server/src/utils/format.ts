@@ -39,6 +39,7 @@ export function slimTask(full: Record<string, unknown>): Record<string, unknown>
     owner: full.owner,
     reviewState: full.reviewState,
     needsClarification: full.needsClarification,
+    clarificationRequestId: full.clarificationRequestId,
     blockedBy: full.blockedBy,
     blocks: full.blocks,
     commentCount: Array.isArray(full.comments) ? full.comments.length : 0,

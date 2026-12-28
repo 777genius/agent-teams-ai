@@ -9,6 +9,7 @@ import {
   getActiveTeamPendingReplyWaits,
   getCurrentProvisioningProgressForTeam,
   hasActiveTeamPendingReplyWait,
+  isTeamProvisioningActive,
   loadPersistedMessagesPanelMode,
   savePersistedMessagesPanelMode,
   selectMemberMessagesForTeamMember,
@@ -498,12 +499,13 @@ function createRuntimeSnapshot(
 }
 
 describe('teamSlice actions', () => {
-  it('reuses the existing team tab instead of opening a second one', () => {
+  it('reuses the same project team tab and opens a separate tab for another project', () => {
     const store = createSliceStore();
     const existing = createTestTab({
       id: 'team-tab',
       type: 'team',
       teamName: 'builders',
+      teamProjectPath: '/TEST/current-project',
       label: 'Builders',
     });
     store.setState({
@@ -523,6 +525,10 @@ describe('teamSlice actions', () => {
     store.getState().openTeamTab('builders', '/TEST/current-project');
     expect(store.getState().setActiveTab).toHaveBeenCalledWith('team-tab');
     expect(store.getState().openTab).not.toHaveBeenCalled();
+    store.getState().openTeamTab('builders', '/TEST/second-project');
+    expect(store.getState().openTab).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'team', teamName: 'builders', teamProjectPath: '/TEST/second-project',
+    }));
   });
 
   it('selects a grouped worktree before opening the logical project team tab', () => {
@@ -596,6 +602,177 @@ describe('teamSlice actions', () => {
     expect(store.getState().groupTaskNavigation).toBe(second);
     store.getState().consumeGroupTaskNavigation(second.token);
     expect(store.getState().groupTaskNavigation).toBeNull();
+  });
+
+  it('records a pending project navigation intent when openTeamTab hits a cold catalog', () => {
+    const store = createSliceStore();
+    store.setState({
+      projects: [],
+      repositoryGroups: [],
+      selectedProjectId: 'previous-project',
+      selectedWorktreeId: null,
+      selectedRepositoryId: null,
+    });
+
+    store.getState().openTeamTab('builders', '/TEST/not-loaded-yet');
+
+    // Never silently keep the previously selected project: capture the intent.
+    expect(store.getState().teamTabProjectNavigationIntent).toEqual({
+      teamName: 'builders',
+      projectPath: '/TEST/not-loaded-yet',
+    });
+    expect(store.getState().selectedProjectId).toBe('previous-project');
+    expect(store.getState().openTab).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'team', teamName: 'builders' })
+    );
+  });
+
+  it('clears the pending navigation intent when openTeamTab resolves a grouped worktree', () => {
+    const store = createSliceStore();
+    const fetchSessionsInitial = vi.fn().mockResolvedValue(undefined);
+    store.setState({
+      teamTabProjectNavigationIntent: { teamName: 'builders', projectPath: '/stale' },
+      projects: [],
+      repositoryGroups: [
+        {
+          id: 'repo-b',
+          identity: null,
+          name: 'B',
+          mostRecentSession: 0,
+          totalSessions: 0,
+          worktrees: [
+            {
+              id: 'worktree-b',
+              path: '/TEST/project-b',
+              name: 'project-b',
+              isMainWorktree: false,
+              source: 'git',
+              sessions: [],
+              totalSessions: 0,
+              createdAt: 1,
+            },
+          ],
+        },
+      ] as AppState['repositoryGroups'],
+      selectedProjectId: 'unrelated-project',
+      selectedWorktreeId: null,
+      selectedRepositoryId: null,
+      fetchSessionsInitial,
+    });
+
+    store.getState().openTeamTab('builders', '/TEST/project-b');
+
+    expect(store.getState()).toMatchObject({
+      selectedRepositoryId: 'repo-b',
+      selectedWorktreeId: 'worktree-b',
+      activeProjectId: 'worktree-b',
+    });
+    expect(store.getState().teamTabProjectNavigationIntent).toBeNull();
+    expect(fetchSessionsInitial).toHaveBeenCalledWith('worktree-b');
+  });
+
+  it('resolves a pending navigation intent to the intended worktree once the catalog loads', () => {
+    const store = createSliceStore();
+    const fetchSessionsInitial = vi.fn().mockResolvedValue(undefined);
+    store.setState({
+      teamTabProjectNavigationIntent: { teamName: 'builders', projectPath: '/TEST/project-b' },
+      projects: [],
+      repositoryGroups: [],
+      selectedProjectId: 'previous-project',
+      selectedWorktreeId: null,
+      selectedRepositoryId: null,
+      fetchSessionsInitial,
+    });
+
+    // Catalog still cold: the intent must survive untouched.
+    store.getState().resolveTeamTabProjectNavigationIntent();
+    expect(store.getState().teamTabProjectNavigationIntent).toEqual({
+      teamName: 'builders',
+      projectPath: '/TEST/project-b',
+    });
+    expect(store.getState().selectedProjectId).toBe('previous-project');
+
+    // Grouped catalog arrives (delayed live snapshot): bind and clear.
+    store.setState({
+      repositoryGroups: [
+        {
+          id: 'repo-b',
+          identity: null,
+          name: 'B',
+          mostRecentSession: 0,
+          totalSessions: 0,
+          worktrees: [
+            {
+              id: 'worktree-b',
+              path: '/TEST/project-b',
+              name: 'project-b',
+              isMainWorktree: false,
+              source: 'git',
+              sessions: [],
+              totalSessions: 0,
+              createdAt: 1,
+            },
+          ],
+        },
+      ] as AppState['repositoryGroups'],
+    });
+    store.getState().resolveTeamTabProjectNavigationIntent();
+
+    expect(store.getState()).toMatchObject({
+      selectedRepositoryId: 'repo-b',
+      selectedWorktreeId: 'worktree-b',
+      activeProjectId: 'worktree-b',
+    });
+    expect(store.getState().teamTabProjectNavigationIntent).toBeNull();
+    expect(fetchSessionsInitial).toHaveBeenCalledWith('worktree-b');
+  });
+
+  it('keeps the navigation intent pending for an unregistered project (counterproof)', () => {
+    const store = createSliceStore();
+    const fetchSessionsInitial = vi.fn().mockResolvedValue(undefined);
+    store.setState({
+      teamTabProjectNavigationIntent: {
+        teamName: 'builders',
+        projectPath: '/TEST/never-registered',
+      },
+      projects: [],
+      repositoryGroups: [
+        {
+          id: 'repo-b',
+          identity: null,
+          name: 'B',
+          mostRecentSession: 0,
+          totalSessions: 0,
+          worktrees: [
+            {
+              id: 'worktree-b',
+              path: '/TEST/project-b',
+              name: 'project-b',
+              isMainWorktree: false,
+              source: 'git',
+              sessions: [],
+              totalSessions: 0,
+              createdAt: 1,
+            },
+          ],
+        },
+      ] as AppState['repositoryGroups'],
+      selectedProjectId: 'previous-project',
+      selectedWorktreeId: null,
+      selectedRepositoryId: null,
+      fetchSessionsInitial,
+    });
+
+    store.getState().resolveTeamTabProjectNavigationIntent();
+
+    // Unknown project: never bind an unrelated worktree; the intent stays so the
+    // detail view reports the missing context instead of the previous project.
+    expect(store.getState().teamTabProjectNavigationIntent).toEqual({
+      teamName: 'builders',
+      projectPath: '/TEST/never-registered',
+    });
+    expect(store.getState().selectedProjectId).toBe('previous-project');
+    expect(fetchSessionsInitial).not.toHaveBeenCalled();
   });
 
   beforeEach(() => {
@@ -1960,9 +2137,15 @@ describe('teamSlice actions', () => {
     });
   });
 
-  it('syncs both team and graph tab labels when the team display name changes', async () => {
+  it('syncs team, graph and profile tab labels when the team display name changes', async () => {
     const store = createSliceStore();
     const getAllPaneTabs = vi.fn(() => [
+      createTestTab({
+        id: 'profile-tab',
+        type: 'team-profile',
+        teamName: 'my-team',
+        label: 'Old profile',
+      }),
       createTestTab({ id: 'team-tab', type: 'team', teamName: 'my-team', label: 'my-team' }),
       createTestTab({
         id: 'graph-tab',
@@ -1992,6 +2175,7 @@ describe('teamSlice actions', () => {
 
     expect(updateTabLabel).toHaveBeenCalledWith('team-tab', 'Northstar');
     expect(updateTabLabel).toHaveBeenCalledWith('graph-tab', 'Northstar Graph');
+    expect(updateTabLabel).toHaveBeenCalledWith('profile-tab', 'Northstar');
   });
 
   it('clears stale selectedTeamData immediately when selecting an uncached team', async () => {
@@ -8300,44 +8484,54 @@ describe('teamSlice actions', () => {
       );
     });
 
-    it('promotes a pending run to a real run without throwing', () => {
-      const store = createSliceStore();
-      store.setState({
-        provisioningRuns: {
-          'pending:my-team:1': {
-            runId: 'pending:my-team:1',
-            teamName: 'my-team',
-            state: 'spawning',
-            message: 'Launching',
-            startedAt: '2026-03-12T10:00:00.000Z',
-            updatedAt: '2026-03-12T10:00:00.000Z',
+    it.each([undefined, '/repo/explicit'])(
+      'preserves the project during pending-to-real promotion (incoming %s)',
+      (incomingPath) => {
+        const store = createSliceStore();
+        store.setState({
+          provisioningRuns: {
+            'pending:my-team:1': {
+              runId: 'pending:my-team:1',
+              teamName: 'my-team',
+              state: 'spawning',
+              message: 'Launching',
+              projectPath: '/repo/App',
+              startedAt: '2026-03-12T10:00:00.000Z',
+              updatedAt: '2026-03-12T10:00:00.000Z',
+            },
           },
-        },
-        currentProvisioningRunIdByTeam: {
-          'my-team': 'pending:my-team:1',
-        },
-      });
+          currentProvisioningRunIdByTeam: {
+            'my-team': 'pending:my-team:1',
+          },
+        });
 
-      expect(() =>
-        store.getState().onProvisioningProgress({
-          runId: 'run-real',
-          teamName: 'my-team',
-          state: 'assembling',
-          message: 'Real run',
-          startedAt: '2026-03-12T10:00:01.000Z',
-          updatedAt: '2026-03-12T10:00:01.000Z',
-        })
-      ).not.toThrow();
+        expect(() =>
+          store.getState().onProvisioningProgress({
+            runId: 'run-real',
+            teamName: 'my-team',
+            state: 'assembling',
+            projectPath: incomingPath,
+            message: 'Real run',
+            startedAt: '2026-03-12T10:00:01.000Z',
+            updatedAt: '2026-03-12T10:00:01.000Z',
+          })
+        ).not.toThrow();
 
-      expect(store.getState().currentProvisioningRunIdByTeam['my-team']).toBe('run-real');
-      expect(store.getState().provisioningRuns['pending:my-team:1']).toBeUndefined();
-      expect(store.getState().provisioningRuns['run-real']).toEqual(
-        expect.objectContaining({
-          runId: 'run-real',
-          state: 'assembling',
-        })
-      );
-    });
+        expect(store.getState().currentProvisioningRunIdByTeam['my-team']).toBe('run-real');
+        expect(store.getState().provisioningRuns['pending:my-team:1']).toBeUndefined();
+        expect(store.getState().provisioningRuns['run-real']).toEqual(
+          expect.objectContaining({
+            runId: 'run-real',
+            state: 'assembling',
+            projectPath: incomingPath ?? '/repo/App',
+          })
+        );
+        expect(
+          isTeamProvisioningActive(store.getState(), 'my-team', incomingPath ?? '/repo/App')
+        ).toBe(true);
+        expect(isTeamProvisioningActive(store.getState(), 'my-team', '/repo/app')).toBe(false);
+      }
+    );
 
     it('clears orphaned runs when polling reports Unknown runId', () => {
       const store = createSliceStore();
@@ -9244,7 +9438,10 @@ describe('teamSlice actions', () => {
           expect(starting.currentRuntimeRunIdByTeam.builders).toBeUndefined();
           expect(store.getState().currentProvisioningRunIdByTeam.builders).toBe(successor.runId);
           expect(store.getState().currentRuntimeRunIdByTeam.builders).toBe(successor.runId);
-          expect(getCurrentProvisioningProgressForTeam(store.getState(), 'builders')).toEqual(successor);
+          expect(getCurrentProvisioningProgressForTeam(store.getState(), 'builders')).toEqual({
+            ...successor,
+            projectPath: '/tmp/shared-run-relaunch-fixture',
+          });
           for (const state of [starting, store.getState()]) {
             expect(getCurrentProvisioningProgressForTeam(state, 'ptc-a')).toBe(old);
             expect(state.currentRuntimeRunIdByTeam['ptc-a']).toBe(old.runId);
@@ -9349,7 +9546,7 @@ describe('teamSlice actions', () => {
         response.reject(new Error('Launch failed'));
         await rejection;
 
-        expect(getCurrentProvisioningProgressForTeam(store.getState(), 'ptc-a')).toBe(promoted);
+        expect(getCurrentProvisioningProgressForTeam(store.getState(), 'ptc-a')).toEqual({ ...promoted, projectPath: '/tmp/shared-failed-launch-fixture' });
         expect(store.getState().currentRuntimeRunIdByTeam['ptc-a']).toBe(old.runId);
         expect(store.getState().provisioningErrorByTeam['ptc-a']).toBeUndefined();
         expect(store.getState().memberSpawnStatusesByTeam['ptc-a']).toBe(spawn.statuses);

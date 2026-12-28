@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { ChatListRow } from '@features/team-direct-chats/renderer';
 import { ParticipantAvatar } from '@renderer/components/team/ParticipantAvatar';
 import { Input } from '@renderer/components/ui/input';
 import { agentAvatarUrl, displayMemberName } from '@renderer/utils/memberHelpers';
+import { getBaseName } from '@renderer/utils/pathUtils';
+import { hasClarificationOutcome } from '@shared/utils/clarificationQuestions';
 import { AlertCircle, Inbox, MessageCircle, RefreshCw } from 'lucide-react';
 
+import { consumeQuestionsViewRequest, taskHasOpenQuestions, useQuestionsViewRequest } from '../hooks/questionNavigation';
 import {
   attentionFilterCount,
   type AttentionFilters,
@@ -26,17 +29,19 @@ const COMPACT_CHAT_BATCH_SIZE = 4;
 
 export interface AttentionInboxPanelProps {
   variant: 'compact' | 'full';
+  tabId?: string;
   model: AttentionModel | null;
   loading: boolean;
   error: string | null;
   onRetry(): void;
-  onOpenTask(task: AttentionTaskCandidate): void;
+  onOpenTask(task: AttentionTaskCandidate, source?: HTMLButtonElement): void;
   onOpenChat(chat: AttentionChat, scope: ConversationScope): void;
   onOpenFull?(): void;
 }
 
 export const AttentionInboxPanel = ({
   variant,
+  tabId,
   model,
   loading,
   error,
@@ -50,7 +55,31 @@ export const AttentionInboxPanel = ({
   const [taskLimit, setTaskLimit] = useState(variant === 'compact' ? 8 : 50);
   const [chatLimit, setChatLimit] = useState(variant === 'compact' ? COMPACT_CHAT_BATCH_SIZE : 50);
   const [searchQuery, setSearchQuery] = useState('');
+  const [questionsOnly, setQuestionsOnly] = useState(false);
+  const { intent: questionIntent, contextId } = useQuestionsViewRequest();
   const [filters, setFilters] = useState<AttentionFilters>({ ...DEFAULT_ATTENTION_FILTERS });
+
+  const previousContext = useRef(contextId);
+  useEffect(() => {
+    if (previousContext.current !== contextId) {
+      previousContext.current = contextId;
+      setQuestionsOnly(false);
+    }
+  }, [contextId]);
+
+  useEffect(() => {
+    if (
+      variant === 'full' &&
+      questionIntent.version > 0 &&
+      questionIntent.contextId === contextId &&
+      consumeQuestionsViewRequest(questionIntent.version, 'filter', tabId)
+    ) {
+      setSearchQuery('');
+      setFilters({ ...DEFAULT_ATTENTION_FILTERS });
+      setQuestionsOnly(true);
+      setTaskLimit(50);
+    }
+  }, [questionIntent, contextId, variant, tabId]);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -60,15 +89,20 @@ export const AttentionInboxPanel = ({
   // One shared pure policy combines search and the full-page filters.
   // The compact Dashboard always shows the original unfiltered priority order.
   const applied = variant === 'full' ? filters : DEFAULT_ATTENTION_FILTERS;
-  const { tasks, chats } = useMemo(
+  const filtered = useMemo(
     () => filterAttentionEntries(model, applied, variant === 'full' ? searchQuery : '', now),
     [model, applied, searchQuery, variant, now]
   );
+  const tasks =
+    questionsOnly && variant === 'full'
+      ? filtered.tasks.filter(taskHasOpenQuestions)
+      : filtered.tasks;
+  const chats = questionsOnly && variant === 'full' ? [] : filtered.chats;
   const teams = useMemo(() => attentionTeamOptions(model), [model]);
   const filteredEmpty =
     variant === 'full' &&
     model?.complete &&
-    (searchQuery.trim().length > 0 || attentionFilterCount(filters) > 0) &&
+    (questionsOnly || searchQuery.trim().length > 0 || attentionFilterCount(filters) > 0) &&
     tasks.length === 0 &&
     chats.length === 0;
 
@@ -149,6 +183,15 @@ export const AttentionInboxPanel = ({
         </div>
       </header>
 
+      {variant === 'full' && questionsOnly && (
+        <button
+          type="button"
+          onClick={() => setQuestionsOnly(false)}
+          className="mb-3 text-xs text-text-secondary underline"
+        >
+          {t('attention.questionSets.allAttention')}
+        </button>
+      )}
       {variant === 'full' && (
         <div className="mb-4 flex min-w-0 items-center gap-2">
           <Input
@@ -217,16 +260,22 @@ export const AttentionInboxPanel = ({
             <div className="flex flex-col gap-1">
               {shownTasks.map((task) => {
                 const age = relativeAttentionAge(task.requestedAt, now, resolvedLanguage, '');
+                const questions = task.questionSet;
+                const project =
+                  task.projectPath && (getBaseName(task.projectPath) || task.projectPath);
+                const teamContext = project
+                  ? `${task.teamDisplayName} · ${project}`
+                  : task.teamDisplayName;
                 return (
                   <button
                     type="button"
                     key={['task', task.teamName, task.taskId].join(':')}
-                    onClick={() => onOpenTask(task)}
+                    onClick={(event) => onOpenTask(task, event.currentTarget)}
                     className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-surface-overlay focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-emphasis"
                     aria-label={
-                      t('attention.openTask', {
+                      t(questions ? 'attention.questionSets.open' : 'attention.openTask', {
                         subject: task.subject,
-                        team: task.teamDisplayName,
+                        team: teamContext,
                       }) + (task.owner ? ` · ${displayMemberName(task.owner)}` : '')
                     }
                   >
@@ -237,7 +286,7 @@ export const AttentionInboxPanel = ({
                       </span>
                       <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-text-secondary">
                         <span className="truncate">
-                          {task.teamDisplayName}
+                          {teamContext}
                           {age ? ' · ' + age : ''}
                         </span>
                         {task.owner && (
@@ -252,6 +301,19 @@ export const AttentionInboxPanel = ({
                           </span>
                         )}
                       </span>
+                      <span className="mt-1 block text-xs text-text-secondary">
+                        {questions
+                          ? t('attention.questionSets.progress', {
+                              answered: questions.questions.filter(hasClarificationOutcome).length,
+                              total: questions.questions.length,
+                            })
+                          : t('attention.questionSets.missing')}
+                      </span>
+                      {questions && (
+                        <span className="mt-1 block truncate text-xs text-text-muted">
+                          {questions.purpose || questions.questions.find((question) => !hasClarificationOutcome(question))?.prompt || questions.questions[0]?.prompt}
+                        </span>
+                      )}
                     </span>
                   </button>
                 );
@@ -296,6 +358,9 @@ export const AttentionInboxPanel = ({
                   <div key={['chat', chat.teamName, item.scope.kind, scopeKey].join(':')}>
                     <div className="px-2 text-xs text-text-secondary">
                       {chat.teamDisplayName}
+                      {chat.projectPath
+                        ? ` · ${getBaseName(chat.projectPath) || chat.projectPath}`
+                        : ''}
                       {age ? ' · ' + age : ''}
                     </div>
                     <ChatListRow
@@ -322,7 +387,8 @@ export const AttentionInboxPanel = ({
                 {Math.min(
                   variant === 'compact' ? COMPACT_CHAT_BATCH_SIZE : 50,
                   chats.length - shownChats.length
-                )})
+                )}
+                )
               </button>
             )}
           </div>

@@ -129,7 +129,7 @@ export const DashboardView = ({ isActive = true }: DashboardViewProps): React.JS
         <WebPreviewBanner />
         <WindowsAdministratorBanner />
         <DashboardUpdateBanner />
-        <AttentionInboxView variant="compact" />
+        <AttentionInboxView variant="compact" isActive={isActive} />
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-stretch">
           {isElectronMode() && (
             <button

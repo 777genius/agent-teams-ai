@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "Rispondi alle domande su {{subject}} in {{team}}",
+      "openTask": "Apri attività",
+      "progress": "{{answered}} risposte su {{total}} salvate",
+      "required": "obbligatoria",
+      "optional": "facoltativa",
+      "missing": "Il testo della domanda non è disponibile. Apri l’attività per vedere il contesto.",
+      "save": "Salva risposte",
+      "saving": "Salvataggio delle risposte…",
+      "saveHint": "Puoi salvare le risposte man mano. La richiesta si chiude quando tutte le domande obbligatorie hanno una risposta.",
+      "resolved": "Risposte salvate. La richiesta è chiusa.",
+      "saveFailed": "Impossibile salvare le risposte. Se la richiesta è cambiata, riaprila per vedere le ultime domande e le risposte salvate."
+    },
     "title": "Richiede la tua attenzione",
     "tab": "Attenzione",
     "viewAll": "Mostra tutto",

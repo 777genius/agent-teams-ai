@@ -569,13 +569,52 @@ async function verifyUi(f: Fixture) {
   assert.equal(await cdp.evaluate(hasVisibleTeam(f.nativeB)), false);
   await cdp.screenshot(path.join(f.screenshots, 'history-a.png'));
 
+  const scopedTabs = '(() => window.__agentTeamsDevStore.getState().getAllPaneTabs()' +
+    '.filter(tab => tab.type === "team" && !tab.taskDetail && tab.teamName === ' +
+    JSON.stringify(f.logical) + ').map(tab => ({ id: tab.id, projectPath: tab.teamProjectPath })))()';
+  const tabsBeforeSwitch = await cdp.evaluate(scopedTabs) as { id: string; projectPath: string }[];
+  assert.deepEqual(tabsBeforeSwitch.map(tab => tab.projectPath).sort(),
+    [f.projectA, f.projectB].sort(), 'Attention opened separate project-bound A and B tabs');
+  const tabA = tabsBeforeSwitch.find(tab => tab.projectPath === f.projectA)!;
+  const tabB = tabsBeforeSwitch.find(tab => tab.projectPath === f.projectB)!;
+  assert.notEqual(tabA.id, tabB.id, 'Project histories must not share a mutable team tab');
+
+  // The project is fixed on a scoped tab. Changing the sidebar must not replace
+  // A's mounted history. Open B through the ordinary Team profile navigation.
   await selectProject(f, 'project-b');
+  await cdp.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  assert.equal(await cdp.evaluate(visibleTask(f.nativeA, 'PROJECT_A_TASK_ONLY')), true,
+    'Sidebar selection must not retarget project A\'s scoped tab');
+  assert.equal(await cdp.evaluate(hasVisibleTeam(f.nativeB)), false,
+    'Project B must stay hidden until its own tab is activated');
+  await waitFor('(() => { const nav = Array.from(document.querySelectorAll("nav[aria-label]"))' +
+    '.find(node => node.getClientRects().length > 0 && node.getAttribute("aria-label") === "History fixture");' +
+    'const button = nav && Array.from(nav.querySelectorAll("button"))' +
+    '.find(node => node.textContent?.trim() === "Team profile");' +
+    'if (!button) return false; button.click(); return true; })()', 'open the visible Team profile');
+  await waitFor('(() => { const row = Array.from(document.querySelectorAll("main li"))' +
+    '.find(node => node.getClientRects().length > 0 && Array.from(node.querySelectorAll("p"))' +
+    '.some(label => label.textContent === ' + JSON.stringify(f.projectB) + '));' +
+    'const button = row && Array.from(row.querySelectorAll("button"))' +
+    '.find(node => node.textContent?.trim() === "Open team work");' +
+    'if (!button) return false; button.click(); return true; })()', 'open project B work from Team profile');
   await waitFor(visibleTask(f.nativeB, 'PROJECT_B_TASK_ONLY'), 'B task through UI');
   assert.equal(await cdp.evaluate(hasVisibleTeam(f.nativeA)), false);
+  assert.equal(await cdp.evaluate('window.__agentTeamsDevStore.getState().activeTabId'), tabB.id,
+    'The user navigation must reuse B\'s existing scoped tab');
   await cdp.screenshot(path.join(f.screenshots, 'history-b.png'));
 
-  await selectProject(f, 'project-a');
+  await waitFor('(() => { const tab = Array.from(document.querySelectorAll("[role=tab]"))' +
+    '.find(node => node.getClientRects().length > 0 && node.textContent?.includes("project-a · History fixture"));' +
+    'if (!tab) return false; tab.click(); return true; })()', 'activate project A through its visible tab');
   await waitFor(visibleTask(f.nativeA, 'PROJECT_A_TASK_ONLY'), 'restored A task through UI');
+  assert.equal(await cdp.evaluate(hasVisibleTeam(f.nativeB)), false,
+    'Project B must not remain visible after returning to A');
+  assert.equal(await cdp.evaluate('window.__agentTeamsDevStore.getState().activeTabId'), tabA.id);
+  assert.equal(await cdp.evaluate('window.__agentTeamsDevStore.getState().selectedProjectId'), 'project-a',
+    'Activating A must synchronize the sidebar without a direct state write');
+  assert.deepEqual(await cdp.evaluate(scopedTabs), tabsBeforeSwitch,
+    'A-B-A navigation must preserve both scoped tabs and their project identities');
 
   try {
     await cdp.send('Page.reload');

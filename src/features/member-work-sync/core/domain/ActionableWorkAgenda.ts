@@ -1,3 +1,4 @@
+import { isTaskWaitingForClarification } from '@shared/utils/clarificationQuestions';
 import {
   getTeamTaskWorkflowColumn,
   isTeamTaskFinishedForDependency,
@@ -18,6 +19,7 @@ import type {
   MemberWorkSyncAgenda,
   MemberWorkSyncProviderId,
 } from '../../contracts';
+import type { ClarificationQuestionSet } from '@shared/types/clarification';
 
 export interface MemberWorkSyncTaskLike {
   id: string;
@@ -28,6 +30,8 @@ export interface MemberWorkSyncTaskLike {
   reviewState?: string | null;
   kanbanColumn?: string | null;
   needsClarification?: 'lead' | 'user' | null;
+  clarificationRequestId?: string;
+  clarificationQuestionSet?: ClarificationQuestionSet;
   blockedBy?: string[];
   blocks?: string[];
   deletedAt?: string | null;
@@ -219,7 +223,7 @@ export function buildActionableWorkAgenda(
       }
 
       // Lead clarification stays actionable above; the waiting owner/reviewer has no work yet.
-      if (task.needsClarification === 'lead' || task.needsClarification === 'user') {
+      if (isTaskWaitingForClarification(task)) {
         continue;
       }
 

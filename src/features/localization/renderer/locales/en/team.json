@@ -137,6 +137,10 @@
     "unknown": "The previous run in project “{{project}}” has not been confirmed stopped. Check its status before launching again.",
     "retryLaunch": "Retry launch",
     "recoveryProject": "Check the unfinished launch in project “{{project}}” before editing this team.",
+    "launchBlockedRunning": "This team is already running in “{{project}}”. Open that project to check the running team.",
+    "launchBlockedTransition": "The team is still starting or stopping in “{{project}}”. Wait for it to finish, then try again.",
+    "launchBlockedUnresolved": "The team’s previous run in “{{project}}” needs attention. Open that project to check its status, then try again.",
+    "openBlockingProject": "Open team in that project",
     "openProject": "Open project"
   },
   "create": {

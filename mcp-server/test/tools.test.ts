@@ -297,6 +297,27 @@ describe('agent-teams-mcp tools', () => {
     expect([...tools.keys()]).not.toContain('set_human_only_approval');
   });
 
+  it('opens and resolves an individual clarification through the project-board tools', async () => {
+    const claudeDir = makeClaudeDir();
+    const teamName = 'question-fixture';
+    writeTeamConfig(claudeDir, teamName, { projectPath: claudeDir, members: [
+      { name: 'lead', role: 'team-lead' }, { name: 'bob', role: 'developer' },
+    ] });
+    const task = parseJsonToolResult(await getTool('task_create').execute({ claudeDir, teamName, subject: 'Decision', owner: 'bob' }));
+    const opened = parseJsonToolResult(await getTool('task_set_clarification').execute({ claudeDir, teamName, taskId: task.id,
+      value: 'user', questionSet: { from: 'lead', questions: [{ prompt: 'How?', required: true, blocksProgress: true, requiresHumanDecision: false }] } }));
+    const set = opened.clarificationQuestionSet;
+    expect(set.questions[0].id).toBe('1');
+    expect(getTool('task_update_clarification_question').parameters?.safeParse({ teamName, projectPath: claudeDir,
+      taskId: task.id, requestId: set.requestId, questionId: '1', revision: 0, actor: 'bob', action: 'investigate' }).success).toBe(true);
+    const updated = parseJsonToolResult(await getTool('task_update_clarification_question').execute({ claudeDir, teamName,
+      taskId: task.id, requestId: set.requestId, questionId: '1', revision: 0, actor: 'bob', action: 'investigate' }));
+    expect(updated.clarificationQuestionSet.questions[0].investigatingBy).toBe('bob');
+    const resolved = parseJsonToolResult(await getTool('task_update_clarification_question').execute({ claudeDir, teamName,
+      taskId: task.id, requestId: set.requestId, questionId: '1', revision: 1, actor: 'bob', action: 'resolve', text: 'Found existing setting' }));
+    expect(resolved.clarificationQuestionSet.resolvedAt).toBeTruthy();
+  });
+
   it('registers the full expected MCP tool surface', () => {
     expect([...tools.keys()].sort()).toEqual([...AGENT_TEAMS_REGISTERED_TOOL_NAMES].sort());
   });

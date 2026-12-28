@@ -6,6 +6,7 @@ import { create } from 'zustand';
 import { selectRegisteredFixtureProject } from '../../../scripts/e2e/pr-monitor/packaged-launch';
 import { createProjectSlice } from '../../../src/renderer/store/slices/projectSlice';
 import { createRepositorySlice } from '../../../src/renderer/store/slices/repositorySlice';
+import { createTeamTabNavigationActions } from '../../../src/renderer/store/team/teamTabNavigation';
 import { resetContextScopedRequestEpochForTests } from '../../../src/renderer/store/utils/contextScopedRequestEpoch';
 import { resolveProjectIdByPath } from '../../../src/renderer/utils/projectLookup';
 
@@ -46,6 +47,8 @@ function renderer() {
       ({
         ...createProjectSlice(set, get, api),
         ...createRepositorySlice(set, get, api),
+        ...createTeamTabNavigationActions(set, get),
+        teamTabProjectNavigationIntent: null,
         activeContextId: 'local',
         activeProjectId: null,
         fetchSessionsInitial: vi.fn(async () => undefined),
@@ -104,7 +107,9 @@ describe('native and packaged project entry', () => {
     const existingLoad = store.getState().fetchRepositoryGroups();
     const selection = selectRegisteredFixtureProject(client, project);
 
-    await vi.waitUntil(() => client.waitFor.mock.calls.length > 0);
+    // The selection now joins the production request before checking the registry.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(client.waitFor).not.toHaveBeenCalled();
     expect(store.getState().repositoryGroupsLoading).toBe(true);
     expect(store.getState().selectedProjectId).toBeNull();
     expect(apiMock.getRepositoryGroups).toHaveBeenCalledTimes(1);

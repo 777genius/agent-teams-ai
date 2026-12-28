@@ -3315,6 +3315,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "이 팀은 이미 “{{project}}”에서 실행 중입니다. 해당 프로젝트를 열어 실행 중인 팀을 확인하세요.",
+    "launchBlockedTransition": "팀이 아직 “{{project}}”에서 시작 또는 중지 중입니다. 완료될 때까지 기다린 후 다시 시도하세요.",
+    "launchBlockedUnresolved": "“{{project}}”에서 팀의 이전 실행에 대한 확인이 필요합니다. 해당 프로젝트를 열어 상태를 확인한 후 다시 시도하세요.",
+    "openBlockingProject": "해당 프로젝트에서 팀 열기",
     "incomplete": "프로젝트 “{{project}}”에서 팀 시작이 완료되지 않았습니다. 다시 시작해 주세요.",
     "unknown": "프로젝트 “{{project}}”의 이전 실행이 중지되었는지 확인되지 않았습니다. 다시 시작하기 전에 상태를 확인해 주세요.",
     "retryLaunch": "시작 다시 시도",

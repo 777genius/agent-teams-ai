@@ -22,6 +22,7 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock('@renderer/api', () => ({
+  isElectronMode: () => false,
   api: {
     teams: {
       onTeamChange: vi.fn(() => vi.fn()),
@@ -370,6 +371,30 @@ describe('TaskDetailDialog changes summary loading', () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
+
+  it.each(['lead', 'new-user', 'active-user'] as const)(
+    'clears %s clarification using only the active structured round', async (scenario) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      hoisted.setTaskNeedsClarification.mockResolvedValue(undefined);
+      const requestId = '6d4a9eb2-e553-4e16-a64b-567b43de431c';
+      const set = { requestId, revision: 3, requestedBy: 'team-lead',
+        ...(scenario === 'active-user' ? {} : { resolvedAt: '2026-01-01T00:00:00.000Z' }),
+        questions: [{ id: '1', prompt: 'Earlier question?', required: true }] };
+      const task = { ...makeTask(`clear-${scenario}`),
+        needsClarification: scenario === 'lead' ? 'lead' : 'user',
+        clarificationRequestId: scenario === 'active-user' ? requestId : 'ef7d0ed2-8b80-4c52-a74e-5a7407f209cb',
+        clarificationQuestionSet: set } as TeamTaskWithKanban;
+      const host = document.createElement('div'); document.body.append(host);
+      const root = createRoot(host);
+      await act(async () => { root.render(renderDialog({ open: true, variant: 'team', teamName: 'team-a',
+        task, taskMap: readyTaskMap(task), members: [], onClose: vi.fn() })); });
+      const button = [...document.querySelectorAll('button')].find((item) => item.textContent?.includes('Mark resolved'));
+      expect(button).toBeTruthy();
+      await act(async () => { button!.click(); await Promise.resolve(); });
+      expect(hoisted.setTaskNeedsClarification).toHaveBeenCalledWith('team-a', task.id, null,
+        scenario === 'active-user' ? { requestId, revision: 3 } : undefined);
+    }
+  );
 
   it('preserves the authoritative unavailable read state and retries only for the captured current identity', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

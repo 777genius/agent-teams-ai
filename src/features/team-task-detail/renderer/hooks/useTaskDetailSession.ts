@@ -15,6 +15,7 @@ import {
 } from '@renderer/utils/taskReferenceUtils';
 import { MAX_TEXT_LENGTH } from '@shared/constants';
 import { categorizeFile, getEffectiveMimeType } from '@shared/constants/attachments';
+import { getLegacyClarificationRequestId } from '@shared/utils/clarificationQuestions';
 import { useShallow } from 'zustand/react/shallow';
 
 import {
@@ -238,29 +239,26 @@ export function useTaskDetailSession({
     );
   }, [identity, identityKey, isOriginCurrent, scope, session.ownerRevision, surfaceId]);
 
-  const persistDraft = useCallback(
-    () => {
-      const draft = useStore.getState().taskDetailSessionById[identityKey];
-      if (!draft) return;
-      setIsDraftSaved(false);
-      // Capture a COMPLETE same-revision snapshot. Persisting only one changed
-      // field could pair stale on-disk text with a new request identity if an
-      // earlier save failed. Never merge the generation with unrelated content.
-      void taskDraftStorage
-        .save(identity, {
-          text: draft.commentText,
-          commentChips: draft.commentChips,
-          answerClarificationRequestId: draft.answerClarificationRequestId ?? null,
-        })
-        .then(() => {
-          if (isOriginCurrent()) setIsDraftSaved(true);
-        })
-        .catch(() => {
-          if (isOriginCurrent()) setIsDraftSaved(false);
-        });
-    },
-    [identity, identityKey, isOriginCurrent, setIsDraftSaved]
-  );
+  const persistDraft = useCallback(() => {
+    const draft = useStore.getState().taskDetailSessionById[identityKey];
+    if (!draft) return;
+    setIsDraftSaved(false);
+    // Capture a COMPLETE same-revision snapshot. Persisting only one changed
+    // field could pair stale on-disk text with a new request identity if an
+    // earlier save failed. Never merge the generation with unrelated content.
+    void taskDraftStorage
+      .save(identity, {
+        text: draft.commentText,
+        commentChips: draft.commentChips,
+        answerClarificationRequestId: draft.answerClarificationRequestId ?? null,
+      })
+      .then(() => {
+        if (isOriginCurrent()) setIsDraftSaved(true);
+      })
+      .catch(() => {
+        if (isOriginCurrent()) setIsDraftSaved(false);
+      });
+  }, [identity, identityKey, isOriginCurrent, setIsDraftSaved]);
 
   const setCommentText = useCallback(
     (text: string) => {
@@ -413,14 +411,16 @@ export function useTaskDetailSession({
     // The bound generation is captured when the draft was FIRST composed,
     // not at send time. A late task refresh must never rebind A's text to B.
     const boundCycle = current.answerClarificationRequestId;
-    const activeCycle =
-      activeTask?.needsClarification === 'user' ? activeTask.clarificationRequestId : undefined;
+    const activeCycle = getLegacyClarificationRequestId(activeTask);
     const revision = state.beginTaskDetailSubmitSession(identity);
     if (activeCycle && boundCycle !== activeCycle) {
-      useStore.getState().failTaskDetailSubmitSession(
-        identity, revision,
-        'The clarification changed while this answer was drafted. Copy your text and start a fresh answer.'
-      );
+      useStore
+        .getState()
+        .failTaskDetailSubmitSession(
+          identity,
+          revision,
+          'The clarification changed while this answer was drafted. Copy your text and start a fresh answer.'
+        );
       return;
     }
     const answerClarificationRequestId = typeof boundCycle === 'string' ? boundCycle : undefined;

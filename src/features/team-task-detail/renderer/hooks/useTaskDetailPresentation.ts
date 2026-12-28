@@ -17,6 +17,7 @@ import {
   resolveTaskReferenceCandidate,
   type TaskIdClickHandler,
 } from '@renderer/utils/taskReferenceUtils';
+import { getOpenClarificationQuestionSet } from '@shared/utils/clarificationQuestions';
 import { isLeadMember } from '@shared/utils/leadDetection';
 import { getTeamTaskWorkflowColumn } from '@shared/utils/teamTaskState';
 
@@ -35,6 +36,8 @@ export interface TaskDetailPresentationModel {
   colorMap: Map<string, string>;
   commentImageAttachments: TaskDetailCommentImage[];
   commentReadEnabled: boolean;
+  clarificationSaving: boolean;
+  clarificationError: boolean;
   currentTask: TeamTaskWithKanban;
   descriptionDraft: string;
   editingDescription: boolean;
@@ -139,6 +142,16 @@ export function useTaskDetailPresentation(input: TaskDetailPresentationInput): {
   const getTaskAttachmentData = useStore((state) => state.getTaskAttachmentData);
   const setTaskNeedsClarification = useStore((state) => state.setTaskNeedsClarification);
   const handoffIntentRef = useRef(false);
+  const clarificationPending = useRef(false);
+  const clarificationRequest = useRef(0);
+  const [clarificationSaving, setClarificationSaving] = useState(false);
+  const [clarificationError, setClarificationError] = useState(false);
+  useEffect(() => {
+    clarificationRequest.current += 1;
+    clarificationPending.current = false;
+    setClarificationSaving(false);
+    setClarificationError(false);
+  }, [teamName, currentTask.id]);
   const [rootElement, setRootElement] = useState<HTMLElement | null>(null);
   const [logsRefreshing, setLogsRefreshing] = useState(false);
   const [executionPreviewOnline, setExecutionPreviewOnline] = useState(false);
@@ -283,6 +296,8 @@ export function useTaskDetailPresentation(input: TaskDetailPresentationInput): {
       colorMap,
       commentImageAttachments,
       commentReadEnabled: resourceVisible,
+      clarificationSaving,
+      clarificationError,
       currentTask,
       descriptionDraft: sessionController.session.descriptionDraft,
       editingDescription: sessionController.session.editingDescription,
@@ -327,7 +342,33 @@ export function useTaskDetailPresentation(input: TaskDetailPresentationInput): {
         sessionController.setReply({ taskId: currentTask.id, author, text }),
       markClarificationResolved: () => {
         if (sessionController.canEditNow()) {
-          void setTaskNeedsClarification(teamName, currentTask.id, null);
+          if (clarificationPending.current) return;
+          clarificationPending.current = true;
+          const request = ++clarificationRequest.current;
+          setClarificationSaving(true);
+          setClarificationError(false);
+          const activeQuestionSet = getOpenClarificationQuestionSet(currentTask);
+          void setTaskNeedsClarification(
+            teamName,
+            currentTask.id,
+            null,
+            activeQuestionSet
+              ? {
+                  requestId: activeQuestionSet.requestId,
+                  revision: activeQuestionSet.revision,
+                }
+              : undefined
+          )
+            .catch(() => {
+              if (request === clarificationRequest.current && sessionController.isOriginCurrent())
+                setClarificationError(true);
+            })
+            .finally(() => {
+              if (request === clarificationRequest.current) {
+                clarificationPending.current = false;
+                if (sessionController.isOriginCurrent()) setClarificationSaving(false);
+              }
+            });
         }
       },
       refreshChanges: taskChanges.actions.refresh,

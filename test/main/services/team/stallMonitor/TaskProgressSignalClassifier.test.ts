@@ -117,6 +117,29 @@ describe('TaskProgressSignalClassifier', () => {
     ).toMatchObject({ signal: 'unknown' });
   });
 
+  it('does not classify a nonblocking request or investigation as work progress or a blocker', () => {
+    const requestId = '6d4a9eb2-e553-4e16-a64b-567b43de431c';
+    const task: TeamTask = {
+      ...createTask(), needsClarification: 'user', clarificationRequestId: requestId,
+      clarificationQuestionSet: { requestId, revision: 0, requestedBy: 'lead', questions: [
+        { id: '1', prompt: 'Check?', required: true, blocksProgress: false, investigatingBy: 'alice' },
+      ] },
+    };
+    const record = createCommentRecord();
+    expect(classifyTaskProgressTouch({ task, record: { ...record,
+      action: { ...record.action!, canonicalToolName: 'task_set_clarification' },
+    } }).signal).toBe('unknown');
+    expect(classifyTaskProgressTouch({ task, record: { ...record,
+      action: { ...record.action!, canonicalToolName: 'task_update_clarification_question' },
+    } }).signal).toBe('unknown');
+    const blocking: TeamTask = { ...task, clarificationQuestionSet: {
+      ...task.clarificationQuestionSet!, questions: [{ ...task.clarificationQuestionSet!.questions[0], blocksProgress: true }],
+    } };
+    expect(classifyTaskProgressTouch({ task: blocking, record: { ...record,
+      action: { ...record.action!, canonicalToolName: 'task_set_clarification' },
+    } }).signal).toBe('blocker_or_clarification');
+  });
+
   it('returns the matching task comment for an activity record', () => {
     const task = createTask('Начинаю работу.');
 

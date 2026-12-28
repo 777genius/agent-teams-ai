@@ -45,7 +45,11 @@ import {
 import { getBaseName } from '@renderer/utils/pathUtils';
 import { nameColorSet } from '@renderer/utils/projectColor';
 import { buildPendingRuntimeSummaryCopy } from '@renderer/utils/teamLaunchSummaryCopy';
-import { isTeamListStatusRunning, resolveTeamStatus } from '@renderer/utils/teamListStatus';
+import {
+  isTeamListStatusRunning,
+  resolveTeamStatus,
+  resolveTeamStatusProjectPath,
+} from '@renderer/utils/teamListStatus';
 import {
   Copy,
   FolderOpen,
@@ -60,6 +64,10 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { assignCreatedTeamToOrganization } from './dialogs/assignCreatedTeamToOrganization';
 import { CreateTeamPageLoadingFallback } from './dialogs/CreateTeamPageLoadingFallback';
+import {
+  resolveLaunchDialogMembers,
+  resolveSavedLaunchDialogMembers,
+} from './dialogs/launchDialogMembers';
 import { LaunchTeamDialogLoadingFallback } from './dialogs/LaunchTeamDialogLoadingFallback';
 import { executeTeamRelaunch } from './dialogs/teamRelaunchFlow';
 import { buildCopiedTeamMembers, generateUniqueName } from './teamCopyData';
@@ -95,7 +103,6 @@ import type {
   ResolvedTeamMember,
   TeamCreateRequest,
   TeamLaunchRequest,
-  TeamMemberSnapshot,
   TeamSummary,
 } from '@shared/types';
 
@@ -122,31 +129,6 @@ function getRecentProjects(team: TeamSummary): string[] {
 
 function folderName(fullPath: string): string {
   return getBaseName(fullPath) || fullPath;
-}
-
-function resolveLaunchDialogMembers(members: readonly TeamMemberSnapshot[]): ResolvedTeamMember[] {
-  return members.map((member) => {
-    return {
-      ...member,
-      status: member.currentTaskId ? 'active' : 'idle',
-      messageCount: 0,
-      lastActiveAt: null,
-    };
-  });
-}
-
-function resolveSavedLaunchDialogMembers(
-  members: TeamCreateRequest['members']
-): ResolvedTeamMember[] {
-  return members.map((member) => ({
-    ...member,
-    joinedAt: 0,
-    currentTaskId: null,
-    taskCount: 0,
-    messageCount: 0,
-    lastActiveAt: null,
-    status: 'idle' as const,
-  }));
 }
 
 function renderTeamRecentPaths(
@@ -200,6 +182,7 @@ function renderTeamRecentPaths(
 }
 type TeamT = ReturnType<typeof useAppTranslation>['t'];
 interface ActiveTeamCardProps {
+  statusProjectPath?: string;
   managementChange?: TeamManagementCommittedChange;
   team: TeamSummary;
   budgetStatus: ReturnType<typeof useTeamBudgetStatus>;
@@ -234,6 +217,7 @@ const ActiveTeamCard = ({
   isLight,
   matchesCurrentProject,
   currentProjectPath,
+  statusProjectPath,
   branchName,
   taskCounts,
   launchingTeamName,
@@ -246,9 +230,9 @@ const ActiveTeamCard = ({
   t,
 }: Readonly<ActiveTeamCardProps>): React.JSX.Element => {
   const targetProjectPath =
-    team.projectContextMode === 'per_project'
+    status === 'offline' && team.projectContextMode === 'per_project'
       ? (currentProjectPath ?? team.projectPath)
-      : team.projectPath;
+      : statusProjectPath;
   const canLaunch =
     (status === 'offline' ||
       status === 'partial_failure' ||
@@ -270,11 +254,11 @@ const ActiveTeamCard = ({
       role="button"
       tabIndex={0}
       className="team-row-zebra-card group relative flex cursor-pointer flex-col overflow-hidden rounded-lg border border-[var(--color-border)] p-4 transition-colors duration-200 hover:border-[var(--color-border-emphasis)]"
-      onClick={() => onOpenTeam(team.teamName, targetProjectPath ?? undefined)}
+      onClick={() => onOpenTeam(team.teamName, targetProjectPath)}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          onOpenTeam(team.teamName, targetProjectPath ?? undefined);
+          onOpenTeam(team.teamName, targetProjectPath);
         }
       }}
     >
@@ -291,8 +275,12 @@ const ActiveTeamCard = ({
             <h3 className="line-clamp-2 min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-[var(--color-text)]">
               {team.displayName}
             </h3>
-            <div className="pointer-events-none shrink-0">
-              <TeamStatusBadge status={status} teamName={team.teamName} />
+            <div className="pointer-events-none min-w-0 max-w-[55%]">
+              <TeamStatusBadge
+                status={status}
+                teamName={team.teamName}
+                projectPath={targetProjectPath}
+              />
             </div>
           </div>
           <div className="flex min-h-6 items-center justify-between gap-2">
@@ -704,7 +692,10 @@ export const TeamListView = memo(function TeamListView({
 
   const handleProjectSelectionChange = useCallback(
     (projectPath: string | null): void => {
-      useStore.setState({ teamsProjectNavigationIntent: null });
+      useStore.setState({
+        teamsProjectNavigationIntent: null,
+        teamTabProjectNavigationIntent: null,
+      });
       if (!projectPath) {
         setTeamPriorityProjectPath(null);
         useStore.setState(getProjectSelectionResetState());
@@ -1367,11 +1358,15 @@ export const TeamListView = memo(function TeamListView({
                   ) : null}
                   <div className="team-row-zebra-grid grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                     {visibleTeams.map((team) => {
+                      const progress = getCurrentProvisioningProgressForTeam(
+                        provisioningState,
+                        team.teamName
+                      );
                       const status = resolveTeamStatus(
                         team,
                         team.teamName,
                         aliveTeams,
-                        getCurrentProvisioningProgressForTeam(provisioningState, team.teamName),
+                        progress,
                         leadActivityByTeam
                       );
                       const teamColorSet = team.color
@@ -1387,6 +1382,12 @@ export const TeamListView = memo(function TeamListView({
                           budgetStatus={budgetStatus}
                           managementChange={teamManagementNoticeByTeam[team.teamName]}
                           status={status}
+                          statusProjectPath={resolveTeamStatusProjectPath(
+                            team,
+                            status,
+                            aliveTeams,
+                            progress
+                          )}
                           teamColorSet={teamColorSet}
                           isLight={isLight}
                           matchesCurrentProject={matchesCurrentProject}

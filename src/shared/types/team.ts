@@ -252,7 +252,7 @@ export type TaskHistoryEvent =
 
 export type TaskCommentType = 'regular' | 'review_request' | 'review_approved';
 
-export interface TaskComment {
+export type TaskComment = import('./clarification').ClarificationCommentMetadata & {
   id: string;
   author: string;
   text: string;
@@ -261,7 +261,7 @@ export interface TaskComment {
   taskRefs?: TaskRef[];
   /** Attachments on this comment. Metadata only — files stored on disk. */
   attachments?: TaskAttachmentMeta[];
-}
+};
 
 /**
  * Snapshot of a user message captured at task-creation time.
@@ -388,6 +388,7 @@ export interface TeamTask {
   clarificationRequestedAt?: string;
   /** Opaque identity of the current human clarification cycle; absent on legacy tasks. */
   clarificationRequestId?: string;
+  clarificationQuestionSet?: import('./clarification').ClarificationQuestionSet;
   /** ISO timestamp — when the task was soft-deleted. Only set for status === 'deleted'. */
   deletedAt?: string;
   /** Attachments associated with this task. Metadata only — actual files stored on disk. */
@@ -399,7 +400,6 @@ export interface TeamTask {
   /** Snapshot of the source message at creation time (sanitized, no blobs). */
   sourceMessage?: SourceMessageSnapshot;
 }
-
 /** Task enriched for UI/DTO use (overlay from kanban-state.json). */
 export type TaskChangePresenceState = 'has_changes' | 'needs_attention' | 'no_changes' | 'unknown';
 
@@ -1447,6 +1447,7 @@ export interface TeamProvisioningPrepareResult {
 export interface TeamProvisioningProgress {
   runId: string;
   teamName: string;
+  projectPath?: string;
   state: Exclude<TeamProvisioningState, 'idle'>;
   message: string;
   /** Visual severity for the message subtitle: 'error' (red), 'warning' (amber), or default (muted). */
@@ -1529,6 +1530,7 @@ export interface GlobalTask extends TeamTaskWithKanban {
   teamName: string;
   teamDisplayName: string;
   projectPath?: string;
+  projectPathInferred?: true; // Display fallback from the team, without a recorded task path.
   /** True when the parent team has been soft-deleted. */
   teamDeleted?: boolean;
 }

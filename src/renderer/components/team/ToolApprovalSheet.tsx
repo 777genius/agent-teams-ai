@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { QuestionOptionContent } from '@renderer/components/ui/QuestionOptionContent';
 import { getTeamColorSet, getThemedBadge } from '@renderer/constants/teamColors';
 import { useOverlayOccupancy } from '@renderer/hooks/useOverlayOccupancy';
 import { useTheme } from '@renderer/hooks/useTheme';
@@ -567,26 +568,11 @@ const ToolInputPreview = ({
                       >
                         {q.multiSelect ? (isSelected ? '☑' : '☐') : isSelected ? '◉' : '○'}
                       </span>
-                      <div className="min-w-0">
-                        <span
-                          className="text-xs font-medium"
-                          style={{
-                            color: isSelected
-                              ? 'var(--color-positive-highlight-text)'
-                              : 'var(--color-text)',
-                          }}
-                        >
-                          {opt.label ?? `Option ${oi + 1}`}
-                        </span>
-                        {opt.description && (
-                          <p
-                            className="mt-0.5 text-[10px]"
-                            style={{ color: 'var(--color-text-muted)' }}
-                          >
-                            {opt.description}
-                          </p>
-                        )}
-                      </div>
+                      <QuestionOptionContent
+                        label={opt.label ?? `Option ${oi + 1}`}
+                        description={opt.description}
+                        selected={isSelected}
+                      />
                     </button>
                   );
                 })}

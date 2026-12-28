@@ -16,6 +16,7 @@ import {
   invalidateContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
 } from '../utils/contextScopedRequestEpoch';
+import { reconcilePinnedSessionsIfNeeded } from '../utils/pinnedSessionReconciliation';
 import { getContextScopedTeamResetState, getFullResetState } from '../utils/stateResetHelpers';
 
 import type { AppState } from '../types';
@@ -106,6 +107,26 @@ function stripTransientTeamsCreation(tab: Tab): Tab {
 
 function normalizeRestoredTab(tab: Tab, contextId: string): Tab | null {
   if (tab.type === 'teams') return stripTransientTeamsCreation(tab);
+  if (tab.type === 'project-overview') {
+    const project = tab.projectOverview;
+    if (
+      !project ||
+      typeof project.primaryPath !== 'string' ||
+      !project.primaryPath.trim() ||
+      typeof project.name !== 'string' ||
+      !Array.isArray(project.associatedPaths)
+    )
+      return null;
+    return {
+      ...tab,
+      projectOverview: {
+        ...project,
+        associatedPaths: project.associatedPaths.filter((path) => typeof path === 'string'),
+      },
+    };
+  }
+  if (tab.type === 'team-profile' && (typeof tab.teamName !== 'string' || !tab.teamName.trim()))
+    return null;
   if ((tab as { type?: string }).type !== 'usage') {
     if (!isTaskDetailTab(tab)) return tab;
     if (
@@ -439,6 +460,9 @@ export const createContextSlice: StateCreator<AppState, [], [], ContextSlice> = 
           selectedRepositoryId: targetSnapshot.selectedRepositoryId,
           selectedWorktreeId: targetSnapshot.selectedWorktreeId,
           viewMode: targetSnapshot.viewMode,
+          sessionsLoading: false,
+          sessionsLoadingMore: false,
+          sessionsError: null,
           sessions: targetSnapshot.sessions,
           selectedSessionId: targetSnapshot.selectedSessionId,
           sessionsCursor: targetSnapshot.sessionsCursor,
@@ -466,6 +490,7 @@ export const createContextSlice: StateCreator<AppState, [], [], ContextSlice> = 
           targetContextId,
         });
       }
+      reconcilePinnedSessionsIfNeeded(get);
       const switchRequestEpoch = captureContextScopedRequestEpoch();
 
       // Step 3: Fetch fresh data in background (slow over SSH)
@@ -492,7 +517,18 @@ export const createContextSlice: StateCreator<AppState, [], [], ContextSlice> = 
               '[contextSlice] Background fetch returned empty but snapshot had data — keeping snapshot'
             );
           } else {
-            set(validateSnapshot(targetSnapshot, freshProjects, freshRepoGroups));
+            const validated = validateSnapshot(targetSnapshot, freshProjects, freshRepoGroups);
+            // A session refresh, pin reconciliation or user edit may have completed since restoration.
+            const current = get();
+            if (current.selectedProjectId === validated.selectedProjectId) {
+              validated.pinnedSessionIds = current.pinnedSessionIds;
+              validated.sessions = current.sessions;
+              validated.selectedSessionId = current.selectedSessionId;
+              validated.sessionsCursor = current.sessionsCursor;
+              validated.sessionsHasMore = current.sessionsHasMore;
+              validated.sessionsTotalCount = current.sessionsTotalCount;
+            }
+            set(validated);
           }
         } else {
           // No cache (first visit) — apply empty state with fresh data
@@ -528,6 +564,7 @@ export const createContextSlice: StateCreator<AppState, [], [], ContextSlice> = 
       if (!isContextSwitchRequestCurrent(get, targetContextId, switchRequestEpoch)) {
         return;
       }
+      reconcilePinnedSessionsIfNeeded(get);
       void get().fetchNotifications();
       void get().fetchTeams();
       void get().fetchAllTasks();

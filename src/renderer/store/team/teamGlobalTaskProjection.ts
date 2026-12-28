@@ -30,6 +30,8 @@ function buildGlobalTaskProjection(
     ...task,
     subject: task.subject.slice(0, 300),
     projectPath: task.projectPath ?? snapshot.config.projectPath ?? previous.projectPath,
+    projectPathInferred:
+      !task.projectPath && (snapshot.config.projectPath || previous.projectPath) ? true : undefined,
     comments: buildLightweightComments(task.comments, previous.comments),
     teamName,
     teamDisplayName: snapshot.config.name || previous.teamDisplayName || teamName,

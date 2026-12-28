@@ -3315,6 +3315,10 @@
     }
   },
   "projectContextView": {
+    "launchBlockedRunning": "Esta equipe já está em execução em “{{project}}”. Abra esse projeto para verificar a equipe em execução.",
+    "launchBlockedTransition": "A equipe ainda está iniciando ou parando em “{{project}}”. Aguarde a conclusão e tente novamente.",
+    "launchBlockedUnresolved": "A execução anterior da equipe em “{{project}}” precisa de atenção. Abra esse projeto, verifique o status e tente novamente.",
+    "openBlockingProject": "Abrir equipe nesse projeto",
     "incomplete": "A inicialização da equipe no projeto “{{project}}” não terminou. Tente novamente.",
     "unknown": "Não foi confirmado que a execução anterior no projeto “{{project}}” parou. Verifique o estado antes de iniciar novamente.",
     "retryLaunch": "Tentar iniciar novamente",

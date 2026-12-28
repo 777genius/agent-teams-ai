@@ -157,15 +157,15 @@ import {
   setPendingReplyRefreshEnabled,
 } from '../team/teamPendingReplyWaits';
 import {
-  getCurrentProvisioningProgressForTeam,
+  isTeamProvisioningActive,
   isTeamRunIgnored,
   projectMissingProvisioningRunCleanup,
   projectProvisioningProgressOwners,
   projectProvisioningRuntimeAdoption,
+  provisioningProgressPayloadEqual,
   pruneProvisioningRuns,
 } from '../team/teamProvisioningRunIdentity';
 import {
-  isActiveProvisioningState,
   isTerminalProvisioningState,
   shouldIgnoreProvisioningProgressRegression,
 } from '../team/teamProvisioningStateRules';
@@ -202,6 +202,7 @@ import {
   structurallyShareTeamSnapshot,
 } from '../team/teamSnapshotStructuralSharing';
 import { buildTeamSummaryIndexes } from '../team/teamSummaryIndexes';
+import { createTeamTabNavigationActions } from '../team/teamTabNavigation';
 import {
   collectTaskChangeInvalidationState,
   preserveKnownTaskChangePresence,
@@ -264,7 +265,6 @@ import type {
   TeamAgentRuntimeSnapshot,
   TeamCreateRequest,
   TeamGetDataOptions,
-  TeamLaunchDiagnosticItem,
   TeamLaunchRequest,
   TeamMemberActivityMeta,
   TeamProvisioningProgress,
@@ -1277,14 +1277,16 @@ function recordTeamLaunchIpcFailure(
 function refreshAdoptedProvisioningRun(getState: () => AppState, runId: string): void {
   if (Object.hasOwn(getState().provisioningRuns, runId)) return;
   const requestScope = captureContextRequestScope(getState);
-  void getState().getProvisioningStatus(runId).catch((error: unknown) => {
-    if (
-      isContextRequestScopeCurrent(getState, requestScope) &&
-      isUnknownProvisioningRunError(error)
-    ) {
-      getState().clearMissingProvisioningRun(runId);
-    }
-  });
+  void getState()
+    .getProvisioningStatus(runId)
+    .catch((error: unknown) => {
+      if (
+        isContextRequestScopeCurrent(getState, requestScope) &&
+        isUnknownProvisioningRunError(error)
+      ) {
+        getState().clearMissingProvisioningRun(runId);
+      }
+    });
 }
 
 async function pollProvisioningStatus(
@@ -1405,6 +1407,17 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
     projectId: string;
     projectPath: string;
   } | null;
+  /**
+   * Pending project target for a logical team tab whose projectPath could not be
+   * resolved yet (cold projects/repositoryGroups catalog or a not-yet-registered
+   * worktree). Keeps the detail view bound to the intended physical path instead
+   * of silently inheriting the previously selected project, and is resolved once
+   * the catalog loads via resolveTeamTabProjectNavigationIntent.
+   */
+  teamTabProjectNavigationIntent: {
+    teamName: string;
+    projectPath: string;
+  } | null;
   /** Team-scoped detailed cache used by multi-pane views like agent graph. */
   teamDataCacheByName: Record<string, TeamViewSnapshot>;
   slotLayoutVersion: string;
@@ -1479,6 +1492,12 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
   fetchAllTasks: () => Promise<void>;
   openTeamsTab: (projectPath?: string) => void;
   openTeamTab: (teamName: string, projectPath?: string) => void;
+  /**
+   * Re-check a pending teamTabProjectNavigationIntent against the current
+   * projects/repositoryGroups and select the intended project when it becomes
+   * resolvable. Called after the catalog (re)loads.
+   */
+  resolveTeamTabProjectNavigationIntent: () => void;
   clearKanbanFilter: () => void;
   ensureTeamGraphSlotAssignments: (
     teamName: string,
@@ -1584,7 +1603,8 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
   setTaskNeedsClarification: (
     teamName: string,
     taskId: string,
-    value: 'lead' | 'user' | null
+    value: 'lead' | 'user' | null,
+    expected?: { requestId: string; revision: number }
   ) => Promise<void>;
   saveTaskAttachment: (
     teamName: string,
@@ -1646,75 +1666,11 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
 // --- Per-team launch params persistence ---
 const LAUNCH_PARAMS_PREFIX = 'team:launchParams:';
 
-export { getCurrentProvisioningProgressForTeam } from '../team/teamProvisioningRunIdentity';
-
-function stringArraysEqual(
-  a: readonly string[] | undefined,
-  b: readonly string[] | undefined
-): boolean {
-  if (a === b) return true;
-  if (!a || !b || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
-function launchDiagnosticsEqual(
-  a: readonly TeamLaunchDiagnosticItem[] | undefined,
-  b: readonly TeamLaunchDiagnosticItem[] | undefined
-): boolean {
-  if (a === b) return true;
-  if (!a || !b || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const left = a[i];
-    const right = b[i];
-    if (
-      !left ||
-      !right ||
-      left.id !== right.id ||
-      left.memberName !== right.memberName ||
-      left.severity !== right.severity ||
-      left.code !== right.code ||
-      left.label !== right.label ||
-      left.detail !== right.detail ||
-      left.observedAt !== right.observedAt
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function provisioningProgressPayloadEqual(
-  a: TeamProvisioningProgress,
-  b: TeamProvisioningProgress
-): boolean {
-  return (
-    a.runId === b.runId &&
-    a.teamName === b.teamName &&
-    a.state === b.state &&
-    a.message === b.message &&
-    a.messageSeverity === b.messageSeverity &&
-    a.startedAt === b.startedAt &&
-    a.pid === b.pid &&
-    a.error === b.error &&
-    a.cliLogsTail === b.cliLogsTail &&
-    a.assistantOutput === b.assistantOutput &&
-    a.configReady === b.configReady &&
-    a.retainedSecondaryRuntime === b.retainedSecondaryRuntime &&
-    stringArraysEqual(a.warnings, b.warnings) &&
-    launchDiagnosticsEqual(a.launchDiagnostics, b.launchDiagnostics)
-  );
-}
-
-export function isTeamProvisioningActive(
-  state: Pick<TeamSlice, 'currentProvisioningRunIdByTeam' | 'provisioningRuns'>,
-  teamName: string
-): boolean {
-  const current = getCurrentProvisioningProgressForTeam(state, teamName);
-  return current != null && isActiveProvisioningState(current.state);
-}
+export {
+  getCurrentProvisioningProgressForTeam,
+  isTeamDetailProvisioningActive,
+  isTeamProvisioningActive,
+} from '../team/teamProvisioningRunIdentity';
 
 function loadAllLaunchParams(): Record<string, TeamLaunchParams> {
   const result: Record<string, TeamLaunchParams> = {};
@@ -1778,6 +1734,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
   selectedTeamName: null,
   selectedTeamData: null,
   teamsProjectNavigationIntent: null,
+  teamTabProjectNavigationIntent: null,
   teamDataCacheByName: {},
   slotLayoutVersion: GRAPH_STABLE_SLOT_LAYOUT_VERSION,
   graphLayoutModeByTeam: {},
@@ -1844,12 +1801,18 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       const previousRuntimeRunId = get().currentRuntimeRunIdByTeam[teamName];
       set((prev) => {
         const projected = projectIncomingMemberSpawnSnapshot({
-          teamName, snapshot, prev,
+          teamName,
+          snapshot,
+          prev,
           onEqualSuppressed: maybeLogMemberSpawnUiEqualSuppressed,
         });
         return {
           ...projected,
-          ...projectProvisioningRuntimeAdoption(prev, teamName, projected.currentRuntimeRunIdByTeam?.[teamName]),
+          ...projectProvisioningRuntimeAdoption(
+            prev,
+            teamName,
+            projected.currentRuntimeRunIdByTeam?.[teamName]
+          ),
         };
       });
       const nextRuntimeRunId = get().currentRuntimeRunIdByTeam[teamName];
@@ -1903,7 +1866,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
           adoption,
           false
         );
-        const progressProjection = projectProvisioningRuntimeAdoption(prev, teamName, nextCurrentRuntimeRunIdByTeam[teamName]);
+        const progressProjection = projectProvisioningRuntimeAdoption(
+          prev,
+          teamName,
+          nextCurrentRuntimeRunIdByTeam[teamName]
+        );
         const visibleSnapshot = prev.teamAgentRuntimeByTeam[teamName];
         const previousSnapshot = getTeamAgentRuntimeFreshnessSnapshot(
           teamName,
@@ -1916,7 +1883,10 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
           if (nextCurrentRuntimeRunIdByTeam === prev.currentRuntimeRunIdByTeam) {
             return {};
           }
-          return { ...progressProjection, currentRuntimeRunIdByTeam: nextCurrentRuntimeRunIdByTeam };
+          return {
+            ...progressProjection,
+            currentRuntimeRunIdByTeam: nextCurrentRuntimeRunIdByTeam,
+          };
         }
         return {
           ...progressProjection,
@@ -1930,7 +1900,9 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         };
       });
       if (
-        snapshot.runId && previousRuntimeRunId && previousRuntimeRunId !== snapshot.runId &&
+        snapshot.runId &&
+        previousRuntimeRunId &&
+        previousRuntimeRunId !== snapshot.runId &&
         get().currentRuntimeRunIdByTeam[teamName] === snapshot.runId
       ) {
         refreshAdoptedProvisioningRun(get, snapshot.runId);
@@ -2255,13 +2227,14 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
           set({
             globalTasksLoading: false,
             globalTasksInitialized: true,
-            globalTasksError: isInitialLoad
-              ? error instanceof IpcError
-                ? error.message
-                : error instanceof Error
+            globalTasksError:
+              isInitialLoad || Boolean(get().globalTasksError)
+                ? error instanceof IpcError
                   ? error.message
-                  : 'Failed to fetch tasks'
-              : null,
+                  : error instanceof Error
+                    ? error.message
+                    : 'Failed to fetch tasks'
+                : null,
           });
         }
       } while (pendingFreshGlobalTasksRefresh);
@@ -2302,59 +2275,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     });
   },
 
-  openTeamTab: (teamName: string, projectPath?: string) => {
-    if (!teamName.trim()) {
-      return;
-    }
-    // If projectPath is provided, immediately select the matching project in the sidebar.
-    // This avoids a race condition where config.json hasn't been updated with projectPath yet.
-    if (projectPath) {
-      const stateForProject = get();
-      const normalizedPath = normalizePath(projectPath);
-      const matchingProject = (stateForProject.projects ?? []).find(
-        (p) => normalizePath(p.path) === normalizedPath
-      );
-      if (matchingProject && stateForProject.selectedProjectId !== matchingProject.id) {
-        stateForProject.selectProject(matchingProject.id);
-      } else if (!matchingProject) {
-        // Grouped worktrees are stored separately from the flat projects list.
-        // The path must select the matching worktree before opening a logical tab.
-        for (const group of stateForProject.repositoryGroups ?? []) {
-          const worktree = group.worktrees.find(
-            (candidate) => normalizePath(candidate.path) === normalizedPath
-          );
-          if (!worktree) continue;
-          if (stateForProject.selectedRepositoryId !== group.id ||
-              stateForProject.selectedWorktreeId !== worktree.id ||
-              stateForProject.selectedProjectId !== worktree.id) {
-            set(getWorktreeNavigationState(group.id, worktree.id));
-            void get().fetchSessionsInitial(worktree.id);
-          }
-          break;
-        }
-      }
-    }
-    const state = get();
-    // Use display name from teams list or selected team data if available
-    const teamSummary = state.teamByName[teamName];
-    const selectedTeamDisplayName =
-      state.selectedTeamName === teamName ? state.selectedTeamData?.config.name : undefined;
-    const displayName = teamSummary?.displayName || selectedTeamDisplayName || teamName;
-    const allTabs = state.getAllPaneTabs();
-    const existing = allTabs.find(
-      (tab) => isOrdinaryTeamTab(tab) && tab.teamName === teamName
-    );
-    if (existing) {
-      state.setActiveTab(existing.id);
-      if (existing.label !== displayName) state.updateTabLabel(existing.id, displayName);
-    } else {
-      state.openTab({
-        type: 'team',
-        label: displayName,
-        teamName,
-      });
-    }
-  },
+  ...createTeamTabNavigationActions(set, get),
 
   clearKanbanFilter: () => {
     set({ kanbanFilterQuery: null });
@@ -2900,11 +2821,15 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     try {
       // A throw after the loading write must still reach settlement, not leave the latch.
       scheduleToolApprovalSettingsSync(teamName, selectedSettings);
+      // The detail dialog can start a full read just before its team tab mounts.
+      // Join it so a later thin read cannot supersede that metadata.
+      const joinFullSnapshot =
+        !opts?.forceFreshSnapshot && teamDataReadWork.hasRead(teamName, 'full', requestScope);
       snapshotRead = (opts?.forceFreshSnapshot ? fetchTeamDataFresh : fetchTeamDataDeduped)(
         teamName,
         requestScope,
         () => isTeamRequestScopeCurrent(get, teamName, requestScope),
-        { includeMemberBranches: false }
+        joinFullSnapshot ? undefined : { includeMemberBranches: false }
       );
       recordSnapshotEligibility(toTaskDetailScope(teamName, requestScope), snapshotRead.token);
       const dataResult = await snapshotRead.result;
@@ -3072,7 +2997,9 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         const displayName = committedTeamData.config.name || teamName;
         const allTabs = get().getAllPaneTabs();
         const relatedTabs = allTabs.filter(
-          (tab) => (isOrdinaryTeamTab(tab) || tab.type === 'graph') && tab.teamName === teamName
+          (tab) =>
+            (isOrdinaryTeamTab(tab) || tab.type === 'graph' || tab.type === 'team-profile') &&
+            tab.teamName === teamName
         );
         for (const tab of relatedTabs) {
           const nextLabel = tab.type === 'graph' ? `${displayName} Graph` : displayName;
@@ -3297,7 +3224,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       const projectedTeamData = previousData
         ? {
             ...reliableData,
-            tasks: preserveKnownTaskChangePresence(teamName, previousData.tasks, reliableData.tasks),
+            tasks: preserveKnownTaskChangePresence(
+              teamName,
+              previousData.tasks,
+              reliableData.tasks
+            ),
           }
         : reliableData;
       const nextTeamData = structurallyShareTeamSnapshot(previousData, projectedTeamData);
@@ -3904,11 +3835,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       await get().refreshTeamData(teamName);
   },
 
-  setTaskNeedsClarification: async (teamName, taskId, value) => {
+  setTaskNeedsClarification: async (teamName, taskId, value, expected) => {
     const requestScope = captureTeamRequestScope(get, teamName);
     if (get().isContextSwitching) throw new Error('Task context is switching');
     await unwrapIpc('team:setTaskClarification', () =>
-      api.teams.setTaskClarification(teamName, taskId, value)
+      api.teams.setTaskClarification(teamName, taskId, value, expected)
     );
     invalidateAcceptedTaskDetailMutation(get, teamName, taskId, requestScope);
     if (!get().isContextSwitching && isTeamRequestScopeCurrent(get, teamName, requestScope)) {
@@ -4236,6 +4167,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         [pendingRunId]: {
           runId: pendingRunId,
           teamName: request.teamName,
+          projectPath: request.cwd,
           state: 'spawning',
           message: 'Starting agent runtime process...',
           startedAt: floor,
@@ -4422,6 +4354,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         [pendingRunId]: {
           runId: pendingRunId,
           teamName: request.teamName,
+          projectPath: request.cwd,
           state: 'spawning',
           message: 'Starting agent runtime process...',
           startedAt: floor,
@@ -4469,7 +4402,15 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       if (!isContextRequestScopeCurrent(get, requestScope)) {
         throw new Error('The project context changed before the team could launch. Try again.');
       }
-      const response = await unwrapIpc('team:launch', () => api.teams.launchTeam(request));
+      const response = await unwrapIpc('team:launch', async () => {
+        const teams = api.teams;
+        if (!teams.launchTeamResult) return teams.launchTeam(request);
+        const result = await teams.launchTeamResult(request);
+        if (result.success && result.data) return result.data;
+        throw Object.assign(new Error(result.error ?? 'Failed to launch team'), {
+          failure: result.failure,
+        });
+      });
       responseRunId = response.runId;
       if (!isContextRequestScopeCurrent(get, requestScope)) {
         teamProvisioningAttemptTracker.finish(request.teamName, attemptId);
@@ -4597,6 +4538,16 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
 
     const currentRunId = get().currentProvisioningRunIdByTeam[progress.teamName];
     const existingProgress = get().provisioningRuns[progress.runId];
+    const pendingProgress =
+      currentRunId &&
+      isPendingProvisioningRunId(currentRunId) &&
+      !isPendingProvisioningRunId(progress.runId)
+        ? get().provisioningRuns[currentRunId]
+        : undefined;
+    const inheritedProjectPath = existingProgress?.projectPath ?? pendingProgress?.projectPath;
+    if (!progress.projectPath && inheritedProjectPath) {
+      progress = { ...progress, projectPath: inheritedProjectPath };
+    }
     const becameConfigReady =
       progress.configReady === true && existingProgress?.configReady !== true;
     const isDuplicateProgress =
@@ -4655,7 +4606,9 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
             previousState: previousProgress?.state,
             nextRunId: progress.runId,
             currentRuntimeRunId: state.currentRuntimeRunIdByTeam[progress.teamName],
-            nextRunObserved: Object.values(state.currentRuntimeRunIdByTeam).includes(progress.runId),
+            nextRunObserved: Object.values(state.currentRuntimeRunIdByTeam).includes(
+              progress.runId
+            ),
             previousStartedAt: previousProgress?.startedAt,
             nextStartedAt: progress.startedAt,
             ignoredRuntimeRunIds: state.ignoredRuntimeRunIds,
@@ -4677,7 +4630,10 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
 
       nextRuns[progress.runId] = progress;
 
-      const progressOwners = projectProvisioningProgressOwners({ ...state, currentProvisioningRunIdByTeam: nextCurrentRunIdByTeam }, progress);
+      const progressOwners = projectProvisioningProgressOwners(
+        { ...state, currentProvisioningRunIdByTeam: nextCurrentRunIdByTeam },
+        progress
+      );
       // Clean up provisioning snapshot on terminal failure states
       const nextSnapshots =
         progress.state === 'failed' || progress.state === 'cancelled'
@@ -4688,7 +4644,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
             })()
           : state.provisioningSnapshotByTeam;
       return {
-        provisioningRuns: pruneProvisioningRuns(nextRuns, progressOwners.currentProvisioningRunIdByTeam, progress),
+        provisioningRuns: pruneProvisioningRuns(
+          nextRuns,
+          progressOwners.currentProvisioningRunIdByTeam,
+          progress
+        ),
         ...progressOwners,
         currentRuntimeRunIdByTeam: {
           ...state.currentRuntimeRunIdByTeam,

@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { writeJsonFileSync } = require('./atomicFile.js');
+const { updateClarificationFlag } = require('./taskClarificationFlags.js');
 const { getTeamBoardLockContext } = require('./boardLock.js');
 const reviewStateHelpers = require('./reviewState.js');
 const { normalizeCreationCommand } = require('./taskCreationCommand.js');
@@ -561,7 +562,7 @@ function wouldCreateBlockCycle(paths, sourceId, targetId) {
   return false;
 }
 
-function writeTask(paths, task) {
+function writeTask(paths, task, options = {}) {
   const storageIdentity = task[TASK_STORAGE_IDENTITY];
   const canonicalTaskId = storageIdentity?.canonicalTaskId || String(task.id);
   const persistedTaskId = storageIdentity?.persistedTaskId || canonicalTaskId;
@@ -572,6 +573,7 @@ function writeTask(paths, task) {
   }
   const persistedTask =
     persistedTaskId === canonicalTaskId ? task : { ...task, id: persistedTaskId };
+  if (options.maxBytes && Buffer.byteLength(JSON.stringify(persistedTask, null, 2), 'utf8') > options.maxBytes) throw new Error('Task is too large to save clarification history');
   try {
     writeJson(getTaskPath(paths, canonicalTaskId), persistedTask);
   } finally {
@@ -820,7 +822,7 @@ function updateTask(paths, taskRef, updater, options = {}) {
     attachTaskStorageIdentity(nextTask, storageIdentity);
   }
   nextTask.updatedAt = nowIso();
-  writeTask(paths, nextTask);
+  writeTask(paths, nextTask, options);
   return nextTask;
 }
 
@@ -940,7 +942,6 @@ function addTaskComment(paths, taskRef, text, options = {}) {
     nowIso,
     uuidPattern: UUID_TASK_ID_PATTERN,
   });
-
   if (answerRequestId) {
     // Called under the controller's team-board lock. A stale answer must never
     // clear a newer question, even if it was successfully recorded earlier.
@@ -961,6 +962,7 @@ function addTaskComment(paths, taskRef, text, options = {}) {
     if (answerRequestId &&
         (currentTask.needsClarification !== 'user' ||
          currentTask.clarificationRequestId !== answerRequestId ||
+         currentTask.clarificationQuestionSet?.requestId === answerRequestId ||
          currentTask.status === 'deleted' || currentTask.deletedAt)) {
       throw new Error('Clarification request changed; reload the task before replying');
     }
@@ -978,26 +980,8 @@ function addTaskComment(paths, taskRef, text, options = {}) {
   return { comment, task, inserted, clarificationCleared };
 }
 
-function setNeedsClarification(paths, taskRef, value) {
-  return updateTask(paths, taskRef, (task) => {
-    const wasAwaitingUser = task.needsClarification === 'user';
-    if (value === null || value === 'clear') {
-      delete task.needsClarification;
-    } else if (value === 'lead' || value === 'user') {
-      task.needsClarification = value;
-    } else {
-      throw new Error(`Invalid clarification value: ${String(value)}`);
-    }
-    if (value === 'user' && !wasAwaitingUser) {
-      task.clarificationRequestedAt = nowIso();
-      task.clarificationRequestId = crypto.randomUUID();
-    }
-    if (value !== 'user') {
-      delete task.clarificationRequestedAt;
-      delete task.clarificationRequestId;
-    }
-    return task;
-  });
+function setNeedsClarification(paths, taskRef, value, expected) {
+  return updateTask(paths, taskRef, (task) => updateClarificationFlag(task, value, expected), { maxBytes: 2 * 1024 * 1024 });
 }
 
 function addTaskAttachmentMeta(paths, taskRef, meta) {

@@ -59,6 +59,49 @@ export default interface Resources {
       "nothing": "Tasks awaiting your decision and unread team chats will appear here.",
       "openTask": "Open task: {{subject}} in {{team}}",
       "partial": "Some teams could not be loaded. Counts may be incomplete.",
+      "questionSets": {
+        "clearChoice": string;
+        "clearFailed": string;
+        "viewQuestions": string;
+        "historyRound": string;
+        "disagree": string;
+        "disagreementAlreadySaved": string;
+        "unsentDisagreement": string;
+        "disagreeHint": string;
+        "sendDisagreement": string;
+        "openQuestions": string;
+        "allAttention": string;
+        "customAnswer": string;
+        "step": string;
+        "previous": string;
+        "next": string;
+        "blocks": string;
+        "humanDecision": string;
+        "investigating": string;
+        "agentResolved": string;
+        "discardTitle": string;
+        "discardText": string;
+        "discard": string;
+        "optionalTitle": string;
+        "optionalText": string;
+        "closeRequest": string;
+        "reviewOptional": string;
+        "missing": "No question text is available. Open the task for context.",
+        "open": "Answer questions for {{subject}} in {{team}}",
+        "openTask": "Open task",
+        "optional": "optional",
+        "progress": "{{answered}} of {{total}} answers saved",
+        "required": "required",
+        "closed": "This request is closed.",
+        "closedWithUnsavedDraft": "This request is closed. Some changes were not saved. Copy your draft to a task comment, or disagree with an agent decision.",
+        "resolved": "Answers saved. The request is closed.",
+        "save": "Save answers",
+        "partialSaveRecovered": "Some answers were saved, but other changes still need attention.",
+        "saveFailed": "Answers could not be saved. If the request has changed, reopen it to see the latest questions and saved answers.",
+        "saveHint": "You can save answers as you go. The request closes once every required question has an answer.",
+        "saved": "Answers saved.",
+        "saving": "Saving answers…"
+      },
       "refresh": "Refresh attention status",
       "retry": "Retry",
       "tab": "Attention",
@@ -1317,6 +1360,42 @@ export default interface Resources {
         "singleApiKeyMissing": "{{provider}} is set to API key mode, but no API key is configured. Open Manage Providers to add a key or switch the connection mode.",
         "singleApiKeyNeedsAttention": "{{provider}} is set to API key mode, but it is not connected. Open Manage Providers to review the saved key or switch the connection mode."
       }
+    },
+    "projectWorkspace": {
+      "needsFix": "Needs fix",
+      "active": "In progress",
+      "approved": "Approved",
+      "attention": "Needs your answer",
+      "dashboard": "Dashboard",
+      "done": "Completed",
+      "folderMissing": "This project folder is unavailable. Saved tasks and team history are still shown.",
+      "loading": "Loading project tasks…",
+      "noMatchingTasks": "No tasks match your search.",
+      "noTasks": "There are no tasks in this project.",
+      "noTeamProjects": "There are no linked projects or teams yet.",
+      "notLaunched": "Not launched here",
+      "openSharedBoard": "Open shared board",
+      "openTeamWork": "Open team work",
+      "overview": "Overview",
+      "pending": "To do",
+      "profile": "Team profile",
+      "relatedFolders": "Project folders ({{count}})",
+      "retry": "Retry",
+      "review": "In review",
+      "roster": "Team members",
+      "runningElsewhere": "Running in {{project}}",
+      "searchTasks": "Search project tasks",
+      "sharedBoard": "Shared history",
+      "sharedHistory": "Shared history",
+      "sharedHistoryDescription": "These tasks have no confirmed project. They are outside the project totals.",
+      "showMore": "Show more",
+      "startingElsewhere": "Starting in {{project}}",
+      "statusUnavailable": "Status unavailable",
+      "tasks": "Tasks",
+      "tasksUnavailable": "Project tasks could not be loaded.",
+      "teamProjects": "Team projects",
+      "teamUnavailable": "Team details are unavailable.",
+      "teams": "Teams"
     },
     "recentProjects": {
       "card": {
@@ -6312,7 +6391,11 @@ export default interface Resources {
       "empty": "{{team}} has no tasks or chats in this project yet. Click Launch to start it here.",
       "emptyTitle": "Not launched in this project yet",
       "incomplete": "The team launch in project “{{project}}” did not finish. Retry the launch.",
+      "launchBlockedRunning": "This team is already running in “{{project}}”. Open that project to check the running team.",
+      "launchBlockedTransition": "The team is still starting or stopping in “{{project}}”. Wait for it to finish, then try again.",
+      "launchBlockedUnresolved": "The team’s previous run in “{{project}}” needs attention. Open that project to check its status, then try again.",
       "loading": "Loading team project history…",
+      "openBlockingProject": "Open team in that project",
       "openProject": "Open project",
       "pending": "Preparing this project's team context. Tasks and messages will appear once the runtime is ready.",
       "projectMissing": "This history belongs to a project that is no longer in your project list.",

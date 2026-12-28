@@ -19,6 +19,7 @@ import {
   resolveOptionalTaskCreateCommandId,
 } from '../utils/taskCreationIdempotency';
 import { buildCommentCompletionInstruction } from './taskCommentInstruction';
+import { registerTaskClarificationTools } from './taskClarificationTools';
 
 /** stripAgentBlocks from canonical agentBlocks module — single source of truth for the tag format. */
 const stripAgentBlocksFn = (text: string): string => agentBlocks.stripAgentBlocks(text);
@@ -632,28 +633,7 @@ export function registerTaskTools(server: Pick<FastMCP, 'addTool'>) {
     },
   });
 
-  server.addTool({
-    name: 'task_set_clarification',
-    description: 'Set or clear task clarification state',
-    parameters: z.object({
-      ...toolContextSchema,
-      taskId: z.string().min(1),
-      value: z.enum(['lead', 'user', 'clear']),
-    }),
-    execute: async ({ teamName, claudeDir, taskId, value }) => {
-      assertConfiguredTeam(teamName, claudeDir);
-      return await Promise.resolve(
-        jsonTextContent(
-          slimTask(
-            getController(teamName, claudeDir).taskBoard.setNeedsClarification(
-              taskId,
-              value === 'clear' ? null : value
-            ) as Record<string, unknown>
-          )
-        )
-      );
-    },
-  });
+  registerTaskClarificationTools(server);
 
   server.addTool({
     name: 'task_link',

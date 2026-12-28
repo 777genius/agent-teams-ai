@@ -3,6 +3,8 @@ import type { Tab } from '@renderer/types/tabs';
 const TAB_TYPES: Record<Tab['type'], true> = {
   session: true,
   dashboard: true,
+  'project-overview': true,
+  'team-profile': true,
   notifications: true,
   attention: true,
   settings: true,

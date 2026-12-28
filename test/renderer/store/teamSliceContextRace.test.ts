@@ -328,6 +328,22 @@ describe('team slice context races', () => {
     expect(store.getState().globalTasksLoading).toBe(false);
   });
 
+  it('retains an unresolved initial-load error across retries until a fetch succeeds', async () => {
+    const store = createSliceStore();
+    apiMock.teams.getAllTasks.mockRejectedValueOnce(new Error('first failure'));
+    await store.getState().fetchAllTasks();
+    expect(store.getState().globalTasksError).toBe('first failure');
+    apiMock.teams.getAllTasks.mockRejectedValueOnce(new Error('retry failure'));
+    await store.getState().fetchAllTasks();
+    expect(store.getState().globalTasksError).toBe('retry failure');
+    apiMock.teams.getAllTasks.mockResolvedValueOnce([]);
+    await store.getState().fetchAllTasks();
+    expect(store.getState().globalTasksError).toBeNull();
+    apiMock.teams.getAllTasks.mockRejectedValueOnce(new Error('background failure'));
+    await store.getState().fetchAllTasks();
+    expect(store.getState().globalTasksError).toBeNull();
+  });
+
   it('coalesces concurrent initial global task refreshes for the same context', async () => {
     const store = createSliceStore();
     const initialTasks = deferred<GlobalTaskLike[]>();

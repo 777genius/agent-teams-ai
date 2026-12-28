@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "Sagutin ang mga tanong tungkol sa {{subject}} sa {{team}}",
+      "openTask": "Buksan ang gawain",
+      "progress": "{{answered}} sa {{total}} sagot ang na-save",
+      "required": "kinakailangan",
+      "optional": "opsyonal",
+      "missing": "Hindi available ang teksto ng tanong. Buksan ang gawain para sa konteksto.",
+      "save": "I-save ang mga sagot",
+      "saving": "Sine-save ang mga sagot…",
+      "saveHint": "Maaari mong i-save ang mga sagot habang nagpapatuloy. Magsasara ang kahilingan kapag nasagot na ang lahat ng kinakailangang tanong.",
+      "resolved": "Na-save ang mga sagot. Sarado na ang kahilingan.",
+      "saveFailed": "Hindi ma-save ang mga sagot. Kung nagbago ang kahilingan, buksan itong muli para makita ang mga pinakabagong tanong at na-save na sagot."
+    },
     "title": "Kailangan ang iyong atensyon",
     "tab": "Atensyon",
     "viewAll": "Tingnan lahat",

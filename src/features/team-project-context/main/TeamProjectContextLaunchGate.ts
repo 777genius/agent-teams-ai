@@ -2,9 +2,7 @@ import type { PersistedTeamWorkContext } from './TeamProjectContextRegistry';
 import type { TeamRuntimeState } from '@shared/types';
 
 interface ContextRegistry {
-  list(
-    logicalTeamName: string
-  ): Promise<
+  list(logicalTeamName: string): Promise<
     readonly (Pick<PersistedTeamWorkContext, 'executionTeamName' | 'state'> & {
       projectPath?: string;
     })[]
@@ -167,30 +165,40 @@ export class TeamProjectContextLaunchGate {
     targetExecutionTeamName: string
   ): Promise<void> {
     const all = await this.contexts.list(logicalTeamName);
-    const others = [
-      logicalTeamName,
-      ...all
-        .filter((context) => context.executionTeamName !== targetExecutionTeamName)
-        .map((context) => {
-          if (context.state !== 'ready') {
-            throw new TeamProjectContextLaunchConflictError(
-              'Another project context is not yet reconciled; finish or stop it first'
-            );
-          }
-          return context.executionTeamName;
-        }),
-    ];
-    for (const name of others) {
+    const otherCopies = all.filter(
+      (context) => context.executionTeamName !== targetExecutionTeamName
+    );
+    const incomplete = otherCopies.find((context) => context.state !== 'ready');
+    if (incomplete) {
+      throw new TeamProjectContextLaunchConflictError(
+        'Another project context is not yet reconciled; finish or stop it first',
+        'unreconciled',
+        incomplete.projectPath
+      );
+    }
+    const others = [{ executionTeamName: logicalTeamName, projectPath: undefined }, ...otherCopies];
+    for (const { executionTeamName: name, projectPath } of others) {
       if (name === targetExecutionTeamName) continue;
-      if (this.runtime.hasProvisioningRun(name)) {
+      const state = await this.runtime.getRuntimeState(name);
+      if (state.isAlive) {
         throw new TeamProjectContextLaunchConflictError(
-          'Another project context is still launching or stopping'
+          'This team is already running in another project',
+          'running',
+          projectPath
         );
       }
-      const state = await this.runtime.getRuntimeState(name);
+      if (this.runtime.hasProvisioningRun(name)) {
+        throw new TeamProjectContextLaunchConflictError(
+          'Another project context is still launching or stopping',
+          'launching',
+          projectPath
+        );
+      }
       if (!isConfirmedStoppedTeamRuntime(state)) {
         throw new TeamProjectContextLaunchConflictError(
-          'This team is running or has unresolved runtime ownership in another project'
+          'Another project has unresolved runtime ownership',
+          'unreconciled',
+          projectPath
         );
       }
     }

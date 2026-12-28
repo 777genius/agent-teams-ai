@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { countProjectsTasks, indexProjectTasks } from '@features/project-workspace/renderer';
 import { type DashboardRecentProject } from '@features/recent-projects/contracts';
 import { api, isElectronMode } from '@renderer/api';
 import { useStore } from '@renderer/store';
-import { isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
+import {
+  getCurrentProvisioningProgressForTeam,
+  isTeamProvisioningActive,
+} from '@renderer/store/slices/teamSlice';
 import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
 } from '@renderer/store/utils/contextScopedRequestEpoch';
-import { buildTaskCountsByProject } from '@renderer/utils/pathNormalize';
+import { getReadyProgressExpiry } from '@renderer/utils/teamListStatus';
 import { useShallow } from 'zustand/react/shallow';
 
 import { browserRecentProjectsPreferencesRepository } from '../adapters/browserRecentProjectsPreferencesRepository';
@@ -111,6 +115,7 @@ export function useRecentProjectsSection(
   );
   const [aliveTeams, setAliveTeams] = useState<string[]>([]);
   const [openHistoryVersion, setOpenHistoryVersion] = useState(0);
+  const [readyExpiryVersion, setReadyExpiryVersion] = useState(0);
   const recentProjectsRef = useRef<DashboardRecentProject[]>(
     initialSnapshot?.payload.projects ?? []
   );
@@ -257,16 +262,33 @@ export function useRecentProjectsSection(
     []
   );
 
-  const taskCountsByProject = useMemo(() => buildTaskCountsByProject(globalTasks), [globalTasks]);
+  const taskCountsByProject = useMemo(
+    () => countProjectsTasks(indexProjectTasks(globalTasks, teams)),
+    [globalTasks, teams]
+  );
+
+  useEffect(() => {
+    const now = Date.now();
+    const expiries = teams
+      .map((team) => getReadyProgressExpiry(getCurrentProvisioningProgressForTeam(provisioningState, team.teamName)))
+      .filter((expiry): expiry is number => expiry !== null && expiry > now);
+    if (!expiries.length) return;
+    const delay = Math.min(Math.min(...expiries) - now, 2_147_483_647);
+    const timer = window.setTimeout(() => setReadyExpiryVersion((current) => current + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [teams, provisioningState, readyExpiryVersion]);
 
   const activeTeamsByProject = useMemo(() => {
+    void readyExpiryVersion;
     return buildActiveTeamsByProject({
       teams,
       aliveTeamNames: aliveTeams,
       provisioningTeamNames,
       provisioningSnapshotByTeam,
+      provisioningProgressForTeam: (name) =>
+        getCurrentProvisioningProgressForTeam(provisioningState, name),
     });
-  }, [aliveTeams, provisioningSnapshotByTeam, provisioningTeamNames, teams]);
+  }, [aliveTeams, provisioningSnapshotByTeam, provisioningState, provisioningTeamNames, readyExpiryVersion, teams]);
 
   const decoratedCards = useMemo(() => {
     void openHistoryVersion;

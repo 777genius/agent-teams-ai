@@ -1,6 +1,5 @@
-import { describe, expect, it } from 'vitest';
-
 import { buildActiveTeamsByProject } from '@features/recent-projects/renderer/utils/activeProjectTeams';
+import { describe, expect, it } from 'vitest';
 
 import type { TeamSummary } from '@shared/types';
 
@@ -19,6 +18,43 @@ function makeTeamSummary(
 }
 
 describe('buildActiveTeamsByProject', () => {
+  it('keeps the first recently ready team visible before aliveList catches up', () => {
+    const team = makeTeamSummary({
+      teamName: 'ready-team',
+      displayName: 'Ready',
+      projectPath: '/TEST/ready',
+    });
+    const result = buildActiveTeamsByProject({
+      teams: [team],
+      aliveTeamNames: [],
+      provisioningTeamNames: [],
+      provisioningSnapshotByTeam: {},
+      provisioningProgressForTeam: () =>
+        ({
+          state: 'ready',
+          projectPath: '/TEST/ready',
+          updatedAt: new Date().toISOString(),
+        }) as never,
+    });
+    expect(result.get('/TEST/ready')).toEqual([team]);
+    expect(
+      buildActiveTeamsByProject({
+        teams: [team],
+        aliveTeamNames: [],
+        provisioningTeamNames: [],
+        provisioningSnapshotByTeam: {},
+      }).size
+    ).toBe(0);
+  });
+
+  it.each(['cancelled', 'disconnected'] as const)('does not list a %s team from a stale alive cache', (state) => {
+    const team = makeTeamSummary({ teamName: 'demo', displayName: 'Demo', projectPath: '/TEST/project' });
+    const result = buildActiveTeamsByProject({ teams: [team], aliveTeamNames: ['demo'],
+      provisioningTeamNames: [], provisioningSnapshotByTeam: {},
+      provisioningProgressForTeam: () => ({ state, projectPath: '/TEST/project', updatedAt: new Date().toISOString() }) as never });
+    expect(result.size).toBe(0);
+  });
+
   it('treats provisioning-active existing teams as active before aliveList catches up', () => {
     const lintai = makeTeamSummary({
       teamName: 'signal-ops-3',
@@ -33,7 +69,7 @@ describe('buildActiveTeamsByProject', () => {
       provisioningSnapshotByTeam: {},
     });
 
-    expect(teamsByProject.get('/users/test/lintai')).toEqual([lintai]);
+    expect(teamsByProject.get('/Users/test/lintai')).toEqual([lintai]);
   });
 
   it('includes synthetic provisioning snapshots for teams not yet present in team summaries', () => {
@@ -52,6 +88,6 @@ describe('buildActiveTeamsByProject', () => {
       },
     });
 
-    expect(teamsByProject.get('/users/test/northstar')).toEqual([provisioningSnapshot]);
+    expect(teamsByProject.get('/Users/test/northstar')).toEqual([provisioningSnapshot]);
   });
 });

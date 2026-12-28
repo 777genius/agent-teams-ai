@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "Odpowiedz na pytania do zadania {{subject}} w zespole {{team}}",
+      "openTask": "Otwórz zadanie",
+      "progress": "Zapisano {{answered}} z {{total}} odpowiedzi",
+      "required": "wymagane",
+      "optional": "opcjonalne",
+      "missing": "Brak treści pytania. Otwórz zadanie, aby sprawdzić kontekst.",
+      "save": "Zapisz odpowiedzi",
+      "saving": "Zapisywanie odpowiedzi…",
+      "saveHint": "Możesz zapisywać odpowiedzi po kolei. Prośba zamknie się po udzieleniu odpowiedzi na wszystkie wymagane pytania.",
+      "resolved": "Odpowiedzi zapisane. Prośba została zamknięta.",
+      "saveFailed": "Nie udało się zapisać odpowiedzi. Jeśli prośba się zmieniła, otwórz ją ponownie, aby sprawdzić aktualne pytania i zapisane odpowiedzi."
+    },
     "title": "Wymaga Twojej uwagi",
     "tab": "Uwagi",
     "viewAll": "Pokaż wszystko",

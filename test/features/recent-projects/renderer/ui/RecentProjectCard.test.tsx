@@ -76,8 +76,51 @@ describe('RecentProjectCard', () => {
     expect(projectCell).not.toBeNull();
     expect(projectCell?.classList.contains('project-row-zebra-card')).toBe(true);
     expect(projectCell?.classList.contains('border')).toBe(false);
-    expect([...projectCell?.classList ?? []].some((name) => name.startsWith('rounded'))).toBe(
+    expect([...(projectCell?.classList ?? [])].some((name) => name.startsWith('rounded'))).toBe(
       false
     );
+  });
+
+  it('opens the project from path and badge while keeping the folder action separate', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const onClick = vi.fn();
+    const onOpenPath = vi.fn();
+    const decorated = {
+      ...card,
+      pathSummary: { badgeLabel: '2 folders', description: 'Related folders', paths: [] },
+    };
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <RecentProjectCard card={decorated} onClick={onClick} onOpenPath={onOpenPath} />
+        </TooltipProvider>
+      )
+    );
+    const button = (text: string) =>
+      [...host.querySelectorAll('button')].find((candidate) => candidate.textContent === text)!;
+    await act(async () => button('~/alpha').click());
+    await act(async () => button('2 folders').click());
+    expect(onClick).toHaveBeenCalledTimes(2);
+    expect(onOpenPath).not.toHaveBeenCalled();
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label]')!.click());
+    expect(onOpenPath).toHaveBeenCalledOnce();
+    expect(onClick).toHaveBeenCalledTimes(2);
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <RecentProjectCard
+            card={{ ...decorated, filesystemState: 'deleted' }}
+            onClick={onClick}
+            onOpenPath={onOpenPath}
+          />
+        </TooltipProvider>
+      )
+    );
+    expect([...host.querySelectorAll('button')].every((candidate) => candidate.disabled)).toBe(
+      true
+    );
+    await act(async () => root.unmount());
   });
 });

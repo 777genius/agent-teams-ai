@@ -90,6 +90,8 @@ export interface Tab {
   type:
     | 'session'
     | 'dashboard'
+    | 'project-overview'
+    | 'team-profile'
     | 'notifications'
     | 'attention'
     | 'settings'
@@ -116,8 +118,14 @@ export interface Tab {
   /** Context captured when a project-scoped tab is opened; prevents retargeting after context switches. */
   contextId?: string;
 
-  /** Team name (required when type === 'team'; optional for graph/token-usage deep links) */
+  /** Team name for team views; optional for graph/token-usage deep links. */
   teamName?: string;
+
+  /** A route to one team history, independent of the current sidebar selection. */
+  teamProjectPath?: string;
+
+  /** A recent-project card can represent several explicitly related worktree paths. */
+  projectOverview?: ProjectOverviewTarget;
 
   /** Discriminator for a full task-detail surface hosted by an otherwise rollback-compatible team tab. */
   taskDetail?: {
@@ -151,7 +159,14 @@ export function isTaskDetailTab(tab: Tab): boolean {
   return tab.type === 'team' && Boolean(tab.taskDetail);
 }
 
-export function isOrdinaryTeamTab(tab: Tab): boolean {
+export interface ProjectOverviewTarget {
+  name: string;
+  primaryPath: string;
+  associatedPaths: string[];
+  branch?: string;
+}
+
+export function isOrdinaryTeamTab(tab: Pick<Tab, 'type' | 'taskDetail'>): boolean {
   return tab.type === 'team' && !tab.taskDetail;
 }
 

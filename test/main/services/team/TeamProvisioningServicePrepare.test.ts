@@ -269,6 +269,7 @@ const REQUIRED_MOCK_AGENT_TEAMS_TOOLS = [
   'task_set_status',
   'task_start',
   'task_unlink',
+  'task_update_clarification_question',
 ] as const;
 
 function writeMockMcpServer(
@@ -3889,10 +3890,14 @@ describe('TeamProvisioningService prepare/auth behavior', () => {
         effort: undefined,
       },
     ]);
+    const isMacOS = process.platform === 'darwin';
     expect(execCliMock).toHaveBeenCalledWith(
       '/fake/claude',
-      ['model', 'list', '--json', '--provider', 'opencode'],
-      expect.objectContaining({ cwd: tempRoot, timeout: 90_000 })
+      [
+        'model', 'list', '--json', '--provider', 'opencode',
+        ...(isMacOS ? ['--project-path', path.resolve(tempRoot)] : []),
+      ],
+      expect.objectContaining({ cwd: isMacOS ? path.resolve(os.homedir()) : tempRoot, timeout: 90_000 })
     );
   });
 

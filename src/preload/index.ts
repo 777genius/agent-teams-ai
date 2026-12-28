@@ -459,6 +459,7 @@ import type {
   SkillUpsertRequest,
   SkillWatcherEvent,
 } from '@shared/types/extensions';
+import type { GlobalTaskQuery } from '@shared/types/globalTaskQuery';
 import type { TeamDefinitionEditRefusal } from '@shared/types/teamDefinitionEdit';
 import type { PtySpawnOptions } from '@shared/types/terminal';
 import type { CliArgsValidationResult } from '@shared/utils/cliArgsParser';
@@ -973,6 +974,7 @@ const electronAPI: ElectronAPI = {
     launchTeam: async (request: TeamLaunchRequest) => {
       return invokeIpcWithResult<TeamLaunchResponse>(TEAM_LAUNCH, request);
     },
+    launchTeamResult: (request: TeamLaunchRequest) => ipcRenderer.invoke(TEAM_LAUNCH, request),
     getProvisioningStatus: async (runId: string) => {
       return invokeIpcWithResult<TeamProvisioningProgress>(TEAM_PROVISIONING_STATUS, runId);
     },
@@ -1158,8 +1160,10 @@ const electronAPI: ElectronAPI = {
     getMemberStats: async (teamName: string, memberName: string) => {
       return invokeIpcWithResult<MemberFullStats>(TEAM_GET_MEMBER_STATS, teamName, memberName);
     },
-    getAllTasks: async () => {
-      return invokeIpcWithResult<GlobalTask[]>(TEAM_GET_ALL_TASKS);
+    getAllTasks: async (query?: GlobalTaskQuery) => {
+      return query === undefined
+        ? invokeIpcWithResult<GlobalTask[]>(TEAM_GET_ALL_TASKS)
+        : invokeIpcWithResult<GlobalTask[]>(TEAM_GET_ALL_TASKS, query);
     },
     ...createTeamDefinitionEditBridge<never>(invokeIpcWithResult),
     definitionEdits:
@@ -1222,9 +1226,10 @@ const electronAPI: ElectronAPI = {
     setTaskClarification: async (
       teamName: string,
       taskId: string,
-      value: 'lead' | 'user' | null
+      value: 'lead' | 'user' | null,
+      expected?: { requestId: string; revision: number }
     ) => {
-      return invokeIpcWithResult<void>(TEAM_SET_TASK_CLARIFICATION, teamName, taskId, value);
+      return invokeIpcWithResult<void>(TEAM_SET_TASK_CLARIFICATION, teamName, taskId, value, expected);
     },
     showMessageNotification: async (data: TeamMessageNotificationData) => {
       return invokeIpcWithResult<void>(TEAM_SHOW_MESSAGE_NOTIFICATION, data);

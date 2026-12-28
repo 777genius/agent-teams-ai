@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "Jibu maswali kuhusu {{subject}} katika {{team}}",
+      "openTask": "Fungua kazi",
+      "progress": "Majibu {{answered}} kati ya {{total}} yamehifadhiwa",
+      "required": "lazima",
+      "optional": "hiari",
+      "missing": "Maandishi ya swali hayapatikani. Fungua kazi ili kuona muktadha.",
+      "save": "Hifadhi majibu",
+      "saving": "Inahifadhi majibu…",
+      "saveHint": "Unaweza kuhifadhi majibu hatua kwa hatua. Ombi linafungwa maswali yote ya lazima yanapojibiwa.",
+      "resolved": "Majibu yamehifadhiwa. Ombi limefungwa.",
+      "saveFailed": "Majibu hayakuweza kuhifadhiwa. Ikiwa ombi limebadilika, lifungue tena kuona maswali ya sasa na majibu yaliyohifadhiwa."
+    },
     "title": "Inahitaji umakini wako",
     "tab": "Umakini",
     "viewAll": "Tazama yote",

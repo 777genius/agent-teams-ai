@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "Fragen zu {{subject}} im Team {{team}} beantworten",
+      "openTask": "Aufgabe öffnen",
+      "progress": "{{answered}} von {{total}} Antworten gespeichert",
+      "required": "erforderlich",
+      "optional": "optional",
+      "missing": "Kein Fragetext verfügbar. Öffnen Sie die Aufgabe für den Kontext.",
+      "save": "Antworten speichern",
+      "saving": "Antworten werden gespeichert…",
+      "saveHint": "Sie können Antworten nach und nach speichern. Die Anfrage wird geschlossen, sobald alle erforderlichen Fragen beantwortet sind.",
+      "resolved": "Antworten gespeichert. Die Anfrage ist geschlossen.",
+      "saveFailed": "Antworten konnten nicht gespeichert werden. Falls sich die Anfrage geändert hat, öffnen Sie sie erneut, um die aktuellen Fragen und gespeicherten Antworten zu sehen."
+    },
     "title": "Erfordert Ihre Aufmerksamkeit",
     "tab": "Aufmerksamkeit",
     "viewAll": "Alle anzeigen",

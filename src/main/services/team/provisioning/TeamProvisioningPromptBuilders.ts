@@ -803,14 +803,13 @@ export function buildTeamCtlOpsInstructions(teamName: string, leadName: string):
       `Clarification handling (CRITICAL — MANDATORY for correct task board state):`,
       `- When a teammate needs clarification (needsClarification: "lead"), you MUST reply via task comment first. This is the durable answer on the board.`,
       `- If you also send a SendMessage for urgency/visibility, treat it as an extra notification only — never as a substitute for the task-comment reply.`,
-      `- Clarification flags are not assumed to auto-clear. After the blocker is truly resolved, clear the flag explicitly with:`,
+      `- For a teammate's clarification, clear the flag explicitly after answering:`,
       `  task_set_clarification { teamName: "${teamName}", taskId: "<taskId>", value: "clear" }`,
       `- If you cannot answer and the user needs to decide — ESCALATION PROTOCOL:`,
-      `  1) FIRST, set the flag to "user" via MCP tool task_set_clarification (this updates the task board):`,
-      `     { teamName: "${teamName}", taskId: "<taskId>", value: "user" }`,
-      `  2) THEN, send a message to "user" explaining the question.`,
-      `  3) THEN, reply to the teammate telling them to wait.`,
-      `  IMPORTANT: Always update the task board BEFORE sending messages. Without the flag, the task board won't show that the task is blocked waiting for user input.`,
+      `  1) Open a question set on the task so Attention shows the decisions the user needs to make:`,
+      `     task_set_clarification { teamName: "${teamName}", taskId: "<taskId>", value: "user", questionSet: { from: "${leadName}", purpose: "<why the decision is needed>", questions: [{ prompt: "<specific decision>", required: true, blocksProgress: false }] } }`,
+      `  2) Tell the teammate which action depends on the answer, if any. Continue independent work; send a separate message to the user only for urgency.`,
+      `  3) Set blocksProgress only when the answer is needed for a dependent action. Continue independent work. required controls when the question set closes. Read task_get before dependent actions.\n  4) Questions default to requiresHumanDecision=true. Set it false only when an evidence-based agent resolution is appropriate; keep it true for a personal choice or approval. The owner or lead can investigate any question, but can resolve only those marked false.\n  5) If the user disagrees with an agent resolution, stop relying on the disputed decision. Read the task and current work, coordinate necessary changes with the owner, and open a new question set only if more information is needed.`,
     ].join('\n')
   );
 }
@@ -1024,9 +1023,10 @@ export function buildDeterministicLaunchHydrationPrompt(
   const startLabel = isResume ? 'Team Start (resume)' : 'Team Start';
   const startupLabel = isResume ? 'resume/bootstrap' : 'launch/bootstrap';
   const headerModeLabel = isResume ? 'Deterministic resume' : 'Deterministic launch';
-  const userPromptBlock = !request.bootstrapOnly && request.prompt?.trim()
-    ? `\nOriginal user instructions to apply now:\n${request.prompt.trim()}\n`
-    : '';
+  const userPromptBlock =
+    !request.bootstrapOnly && request.prompt?.trim()
+      ? `\nOriginal user instructions to apply now:\n${request.prompt.trim()}\n`
+      : '';
   const hasOriginalUserPrompt = Boolean(userPromptBlock);
   const taskBoardSnapshot = buildTaskBoardSnapshot(tasks);
   const persistentContext = buildPersistentLeadContext({

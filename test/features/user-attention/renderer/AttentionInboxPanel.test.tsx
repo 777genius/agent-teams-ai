@@ -1,14 +1,18 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { AttentionInboxPanel } from '../../../../src/features/user-attention/renderer/ui/AttentionInboxPanel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { AttentionInboxPanel } from '../../../../src/features/user-attention/renderer/ui/AttentionInboxPanel';
+import { requestQuestionsView } from '@features/user-attention/renderer/hooks/questionNavigation';
+import { useStore } from '@renderer/store';
 
 import type { AttentionModel } from '../../../../src/features/user-attention/core/domain/buildAttention';
 
 vi.mock('@features/localization/renderer', () => ({
   useAppTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { answered?: number; total?: number }) =>
+      key === 'attention.questionSets.progress' ? `${options?.answered}/${options?.total}` : key,
     resolvedLanguage: 'en',
   }),
 }));
@@ -69,19 +73,90 @@ afterEach(() => {
 });
 
 describe('AttentionInboxPanel renderer', () => {
+  it('keeps the requested filter when a new Attention tab mounts in Strict Mode', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div'); document.body.append(host);
+    const root = createRoot(host);
+    const questionSet = { requestId: 'c43b90bf-caae-4b9d-a26c-93437d55af37', revision: 0,
+      requestedBy: 'lead', questions: [{ id: '1', prompt: 'Question?', required: true }] };
+    const mixedModel = { ...model, tasks: [{ ...tasks[0], questionSet }, tasks[1]], chats: [], taskCount: 2, chatCount: 0 };
+    try {
+      requestQuestionsView(useStore.getState().activeContextId, 'new-tab');
+      await act(async () => root.render(<React.StrictMode><AttentionInboxPanel variant="full" tabId="new-tab"
+        model={mixedModel} loading={false} error={null} onOpenTask={onOpenTask}
+        onOpenChat={onOpenChat} onRetry={onRetry} /></React.StrictMode>));
+      expect(host.textContent).toContain('Awaiting task 0');
+      expect(host.textContent).not.toContain('Awaiting task 1');
+    } finally { await act(async () => root.unmount()); host.remove(); }
+  });
+
+  it('filters only the Attention tab targeted by a questions request', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div'); document.body.append(host);
+    const root = createRoot(host);
+    const questionSet = { requestId: 'c43b90bf-caae-4b9d-a26c-93437d55af37', revision: 0,
+      requestedBy: 'lead', questions: [{ id: '1', prompt: 'Question?', required: true }] };
+    const mixedModel = { ...model, tasks: [{ ...tasks[0], questionSet }, tasks[1]], chats: [], taskCount: 2, chatCount: 0 };
+    const panel = (tabId: string) => <AttentionInboxPanel variant="full" tabId={tabId}
+      model={mixedModel} loading={false} error={null} onOpenTask={onOpenTask}
+      onOpenChat={onOpenChat} onRetry={onRetry} />;
+    try {
+      await act(async () => root.render(<><div data-testid="first">{panel('tab-a')}</div><div data-testid="second">{panel('tab-b')}</div></>));
+      act(() => { requestQuestionsView(useStore.getState().activeContextId, 'tab-b'); });
+      const first = host.querySelector('[data-testid="first"]')!;
+      const second = host.querySelector('[data-testid="second"]')!;
+      expect(first.textContent).toContain('Awaiting task 1');
+      expect(second.textContent).not.toContain('Awaiting task 1');
+      expect(second.textContent).toContain('Awaiting task 0');
+    } finally { await act(async () => root.unmount()); host.remove(); }
+  });
+
+  it('counts human answers, selected options, and agent resolutions and previews the open question', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const questionSet = {
+      requestId: 'c43b90bf-caae-4b9d-a26c-93437d55af37', revision: 3, requestedBy: 'lead',
+      questions: [
+        { id: '1', prompt: 'Already answered', required: true, answer: 'Yes' },
+        { id: '2', prompt: 'Agent resolved', required: true, agentResolution: { actor: 'bob', text: 'Done', resolvedAt: '2026-01-01T00:00:00Z' } },
+        { id: '3', prompt: 'Already selected', required: true, mode: 'single' as const,
+          options: [{ id: 'a', label: 'A' }], selection: { optionIds: ['a'], customText: '' } },
+        { id: '4', prompt: 'Still open', required: true },
+      ],
+    };
+    try {
+      await act(async () => root.render(<AttentionInboxPanel variant="full" model={{ ...model,
+        tasks: [{ ...tasks[0], questionSet }], chats: [], taskCount: 1, chatCount: 0,
+      }} loading={false} error={null} onOpenTask={onOpenTask} onOpenChat={onOpenChat} onRetry={onRetry} />));
+      expect(host.textContent).toContain('3/4');
+      expect(host.textContent).toContain('Still open');
+      expect(host.textContent).not.toContain('Already answered');
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
   it('shows and announces the assigned member without changing ownerless labels', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);
     await act(async () => root.render(
-      <AttentionInboxPanel variant="full" model={{ ...model, tasks: [{ ...tasks[0], owner: 'team-lead' }, tasks[1]], taskCount: 2 }}
+      <AttentionInboxPanel variant="full" model={{ ...model, tasks: [
+        { ...tasks[0], owner: 'team-lead', projectPath: 'C:/TEST-A' },
+        { ...tasks[1], projectPath: 'C:/TEST-B' },
+      ], taskCount: 2 }}
         loading={false} error={null} onOpenTask={onOpenTask} onOpenChat={onOpenChat} onRetry={onRetry} />
     ));
     expect(host.textContent).toContain('lead');
     const rows = host.querySelectorAll('[aria-label^="attention.openTask"]');
     expect(rows[0].getAttribute('aria-label')).toBe('attention.openTask · lead');
     expect(rows[1].getAttribute('aria-label')).toBe('attention.openTask');
+    expect(rows[0].textContent).toContain('TEST-A');
+    expect(rows[1].textContent).toContain('TEST-B');
+    await act(async () => (rows[1] as HTMLButtonElement).click());
+    expect(onOpenTask).toHaveBeenCalledWith(expect.objectContaining({ projectPath: 'C:/TEST-B' }), rows[1]);
     expect(rows[0].querySelector('img')?.getAttribute('alt')).toBe('');
     await act(async () => root.unmount());
   });
@@ -159,7 +234,7 @@ describe('AttentionInboxPanel renderer', () => {
       .toContain('attention.chats: 10');
 
     await act(async () => (rootEl.querySelector('[aria-label^="attention.openTask"]') as HTMLButtonElement).click());
-    expect(onOpenTask).toHaveBeenCalledWith(tasks[0]);
+    expect(onOpenTask).toHaveBeenCalledWith(tasks[0], rootEl.querySelector('[aria-label^="attention.openTask"]'));
     await act(async () => (rootEl.querySelector('[data-testid="chat-row"]') as HTMLButtonElement).click());
     expect(onOpenChat).toHaveBeenCalledWith(chats[0], chats[0].scope);
     await act(async () => taskMore.click());

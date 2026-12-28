@@ -139,8 +139,10 @@ import {
   parseTeamMemberRestartResult,
   type TeamMemberRestartResult,
 } from '@shared/types/teamMemberRestart';
+import { isValidClarificationVersion } from '@shared/utils/clarificationQuestions';
 import { extractFlagsFromHelp, findInvalidUserFlags } from '@shared/utils/cliArgsParser';
 import { getErrorMessage } from '@shared/utils/errorHandling';
+import { parseGlobalTaskQuery } from '@shared/utils/globalTaskQuery';
 import { createLogger } from '@shared/utils/logger';
 import { migrateProviderBackendId } from '@shared/utils/providerBackend';
 import {
@@ -230,6 +232,7 @@ import { TeamPermanentDeletionTransactionCoordinator } from './teams/TeamPermane
 import { createTeamWithProjectContext } from './teams/teamProjectContextCreate';
 import {
   buildTeamProgressReporter,
+  projectContextLaunchFailureResult,
   type ProjectContextProgressMapper,
   withPreparedContextLaunch,
 } from './teams/teamProjectContextLaunch';
@@ -1004,7 +1007,7 @@ async function wrapTeamHandler<T>(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logger.error(`[teams:${operation}] ${message}`);
-    return teamReadFailureResult(error);
+    return projectContextLaunchFailureResult<T>(error);
   }
 }
 
@@ -1881,7 +1884,7 @@ async function handleLaunchTeamUnlocked(
           run: getTeamProvisioningRunApi(),
         },
         (selected, mapper) => handleLaunchTeamUnlocked(event, selected, mapper, true)
-      ).catch((error: unknown) => teamReadFailureResult<TeamLaunchResponse>(error));
+      ).catch(projectContextLaunchFailureResult);
   if (rerouted) return rerouted;
   const configPath = path.join(getTeamsBasePath(), tn, 'config.json');
   let isDraft = false;
@@ -3151,7 +3154,8 @@ async function handleSetTaskClarification(
   _event: IpcMainInvokeEvent,
   teamName: unknown,
   taskId: unknown,
-  value: unknown
+  value: unknown,
+  expected: unknown
 ): Promise<IpcResult<void>> {
   const validatedTeamName = validateTeamName(teamName);
   if (!validatedTeamName.valid) {
@@ -3163,21 +3167,18 @@ async function handleSetTaskClarification(
     return { success: false, error: validatedTaskId.error ?? 'Invalid taskId' };
   }
 
-  if (
-    value !== null &&
-    (typeof value !== 'string' || !VALID_CLARIFICATION_VALUES.includes(value as 'lead' | 'user'))
-  ) {
-    return {
-      success: false,
-      error: `value must be "lead", "user", or null`,
-    };
+  if (value !== null && (typeof value !== 'string' || !VALID_CLARIFICATION_VALUES.includes(value as 'lead' | 'user'))) {
+    return { success: false, error: 'value must be "lead", "user", or null' };
   }
+
+  if (!isValidClarificationVersion(expected)) return { success: false, error: 'Invalid clarification request version' };
 
   return wrapTeamHandler('setTaskClarification', () =>
     getTeamDataService().setTaskNeedsClarification(
       validatedTeamName.value!,
       validatedTaskId.value!,
-      value as 'lead' | 'user' | null
+      value as 'lead' | 'user' | null,
+      expected
     )
   );
 }
@@ -3887,13 +3888,18 @@ async function handleStartTaskByUser(
   );
 }
 
-async function handleGetAllTasks(_event: IpcMainInvokeEvent): Promise<IpcResult<GlobalTask[]>> {
+async function handleGetAllTasks(
+  _event: IpcMainInvokeEvent,
+  options?: unknown
+): Promise<IpcResult<GlobalTask[]>> {
+  const query = parseGlobalTaskQuery(options);
+  if (!query) return { success: false, error: 'Invalid global task query' };
   setCurrentMainOp('team:getAllTasks');
   const startedAt = Date.now();
   try {
     return await wrapTeamHandler('getAllTasks', () => {
-      const loadFresh = () => getTeamDataService().getAllTasks();
-      return launchIoGovernor
+      const loadFresh = () => getTeamDataService().getAllTasks(query);
+      return launchIoGovernor && !query.includeHistory
         ? launchIoGovernor.runSummaryOperation('teams:getAllTasks', loadFresh, {
             clone: cloneLaunchIoGovernorPayload,
           })

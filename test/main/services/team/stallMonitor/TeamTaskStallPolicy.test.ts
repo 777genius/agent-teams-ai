@@ -108,6 +108,26 @@ function createSnapshot(overrides: Partial<TeamTaskStallSnapshot>): TeamTaskStal
 describe('TeamTaskStallPolicy', () => {
   const policy = new TeamTaskStallPolicy();
 
+  it('excludes only a waiting clarification from stall detection', () => {
+    const requestId = '6d4a9eb2-e553-4e16-a64b-567b43de431c';
+    const task: TeamTask = {
+      id: 'task-a', displayId: 'abcd1234', subject: 'Task A', owner: 'alice', status: 'in_progress',
+      needsClarification: 'user', clarificationRequestId: requestId,
+      clarificationQuestionSet: { requestId, revision: 0, requestedBy: 'lead', questions: [
+        { id: '1', prompt: 'Check?', required: true, blocksProgress: false },
+      ] },
+    };
+    const evaluate = (candidate: TeamTask) => policy.evaluateWork({
+      now: new Date('2026-04-19T12:30:00.000Z'), task: candidate,
+      snapshot: createSnapshot({ activeTasks: [candidate], allTasksById: new Map([[candidate.id, candidate]]), inProgressTasks: [candidate] }),
+    });
+    expect(evaluate(task).skipReason).toBe('no_open_work_interval');
+    expect(evaluate({ ...task, clarificationQuestionSet: { ...task.clarificationQuestionSet!, questions: [
+      { ...task.clarificationQuestionSet!.questions[0], blocksProgress: true },
+    ] } }).skipReason).toBe('needs_clarification');
+    expect(evaluate({ ...task, clarificationQuestionSet: undefined }).skipReason).toBe('needs_clarification');
+  });
+
   it('does not treat malformed empty completedAt as an open work interval', () => {
     const task: TeamTask = {
       id: 'task-closed-empty',

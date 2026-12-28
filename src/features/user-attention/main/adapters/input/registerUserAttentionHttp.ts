@@ -17,7 +17,14 @@ export function registerUserAttentionHttp(
         return reply.code(400).send({ error: 'Invalid team name' });
       }
       try {
-        return await feature.getUserAttentionSnapshot(validated?.value);
+        const snapshot = await feature.getUserAttentionSnapshot(validated?.value);
+        return {
+          ...snapshot,
+          teams: snapshot.teams.map((team) => ({
+            ...team,
+            tasks: team.tasks.map(({ questionSet: _questionSet, ...task }) => task),
+          })),
+        };
       } catch {
         return reply.code(503).send({ error: 'Attention snapshot unavailable' });
       }

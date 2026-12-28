@@ -1,4 +1,8 @@
-import { isTeamListStatusRunning, resolveTeamStatus } from '@renderer/utils/teamListStatus';
+import {
+  isTeamListStatusRunning,
+  resolveTeamStatus,
+  resolveTeamStatusProjectPath,
+} from '@renderer/utils/teamListStatus';
 import { describe, expect, it } from 'vitest';
 
 import type { TeamProvisioningProgress, TeamSummary } from '@shared/types';
@@ -32,6 +36,30 @@ function progress(
 }
 
 describe('team list status', () => {
+  it('links the running status to project A when the team definition points to project B', () => {
+    const summary = team({
+      projectContextMode: 'per_project',
+      projectPath: 'C:/TEST-B',
+      projectHistoryContexts: [
+        { executionTeamName: 'ptc-a', projectPath: 'C:/TEST-A' },
+        { executionTeamName: 'ptc-b', projectPath: 'C:/TEST-B' },
+      ],
+    });
+    const alive = ['ptc-a', summary.teamName];
+    const status = resolveTeamStatus(summary, summary.teamName, alive, null, {
+      [summary.teamName]: 'offline',
+      'ptc-a': 'active',
+    });
+    expect(status).toBe('active');
+    expect(resolveTeamStatusProjectPath(summary, status, alive, null)).toBe('C:/TEST-A');
+    expect(
+      resolveTeamStatusProjectPath(summary, 'provisioning', [], {
+        ...progress('spawning', ''),
+        projectPath: 'C:/TEST-B',
+      })
+    ).toBe('C:/TEST-B');
+  });
+
   const nowMs = Date.parse('2026-04-28T20:00:00.000Z');
 
   it('treats active provisioning as launching even if the previous lead state was offline', () => {
@@ -131,5 +159,121 @@ describe('team list status', () => {
     expect(isTeamListStatusRunning('offline')).toBe(false);
     expect(isTeamListStatusRunning('partial_failure')).toBe(false);
     expect(isTeamListStatusRunning('partial_pending')).toBe(false);
+  });
+});
+
+describe('project runtime status regressions', () => {
+  const summary = team({
+    projectContextMode: 'per_project',
+    projectPath: '/repo/B',
+    projectHistoryContexts: [{ executionTeamName: 'ptc-a', projectPath: '/repo/A' }],
+    teamLaunchState: 'partial_skipped',
+  });
+
+  it('keeps relaunch available for a restored partial launch without runtime observations', () => {
+    const status = resolveTeamStatus(summary, summary.teamName, [], null, {});
+    expect(status).toBe('partial_skipped');
+    expect(resolveTeamStatusProjectPath(summary, status, [], null)).toBe('/repo/B');
+  });
+
+  it('attributes an accepted launch to its new project before the alive cache refreshes', () => {
+    const current = { ...progress('spawning', ''), projectPath: '/repo/B' };
+    const status = resolveTeamStatus(summary, summary.teamName, ['ptc-a'], current, {
+      'ptc-a': 'active',
+    });
+    expect(status).toBe('provisioning');
+    expect(resolveTeamStatusProjectPath(summary, status, ['ptc-a'], current)).toBe('/repo/B');
+  });
+
+  it('keeps terminal progress in a distinct POSIX project from stopping the live copy', () => {
+    const caseSensitive = {
+      ...summary,
+      projectHistoryContexts: [{ executionTeamName: 'ptc-a', projectPath: '/repo/App' }],
+    };
+    const status = resolveTeamStatus(
+      caseSensitive,
+      summary.teamName,
+      ['ptc-a'],
+      { ...progress('cancelled', ''), projectPath: '/repo/app' },
+      { 'ptc-a': 'active' }
+    );
+    expect(status).toBe('active');
+  });
+});
+
+describe('ready launch project ownership', () => {
+  const nowMs = Date.parse('2026-04-28T20:00:00.000Z');
+  const current = { ...progress('ready', '2026-04-28T19:59:45.000Z'), projectPath: '/repo/B' };
+  const previous = { executionTeamName: 'ptc-a', projectPath: '/repo/A' };
+  const accepted = { executionTeamName: 'ptc-b', projectPath: '/repo/B' };
+
+  it.each([
+    {
+      previousActivity: 'offline',
+      acceptedActivity: 'active',
+      registered: true,
+      expected: 'active',
+    },
+    {
+      previousActivity: 'offline',
+      acceptedActivity: undefined,
+      registered: true,
+      expected: 'idle',
+    },
+    {
+      previousActivity: undefined,
+      acceptedActivity: undefined,
+      registered: false,
+      expected: 'idle',
+    },
+  ] as const)(
+    'keeps the accepted project during a stale alive observation (%j)',
+    ({ previousActivity, acceptedActivity, registered, expected }) => {
+      const summary = team({
+        projectContextMode: 'per_project',
+        projectPath: '/repo/A',
+        projectHistoryContexts: registered ? [previous, accepted] : [previous],
+      });
+      const status = resolveTeamStatus(
+        summary,
+        summary.teamName,
+        ['ptc-a'],
+        current,
+        {
+          [summary.teamName]: 'offline',
+          'ptc-a': previousActivity,
+          'ptc-b': acceptedActivity,
+        },
+        nowMs
+      );
+      expect(status).toBe(expected);
+      expect(resolveTeamStatusProjectPath(summary, status, ['ptc-a'], current, nowMs)).toBe(
+        '/repo/B'
+      );
+    }
+  );
+
+  it('returns to the alive-list owner when the ready grace expires', () => {
+    const summary = team({
+      projectContextMode: 'per_project',
+      projectPath: '/repo/B',
+      projectHistoryContexts: [previous, accepted],
+    });
+    const afterGrace = nowMs + 45_001;
+    const status = resolveTeamStatus(
+      summary,
+      summary.teamName,
+      ['ptc-a'],
+      current,
+      {
+        'ptc-a': 'active',
+        'ptc-b': 'offline',
+      },
+      afterGrace
+    );
+    expect(status).toBe('active');
+    expect(resolveTeamStatusProjectPath(summary, status, ['ptc-a'], current, afterGrace)).toBe(
+      '/repo/A'
+    );
   });
 });

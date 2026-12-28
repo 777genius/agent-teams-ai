@@ -1,4 +1,5 @@
 import { stripAgentBlocks } from '@shared/constants/agentBlocks';
+import { isTaskWaitingForClarification } from '@shared/utils/clarificationQuestions';
 
 import type { BoardTaskActivityRecord } from '../taskLogs/activity/BoardTaskActivityRecord';
 import type { TaskComment, TeamTask } from '@shared/types';
@@ -246,6 +247,9 @@ export function classifyTaskProgressTouch(args: {
     return { signal: 'terminal_progress', reason: 'task_complete_is_terminal' };
   }
   if (toolName === 'task_set_clarification') {
+    if (!isTaskWaitingForClarification(args.task)) {
+      return { signal: 'unknown', reason: 'nonblocking_clarification' };
+    }
     return {
       signal: 'blocker_or_clarification',
       reason: 'task_set_clarification_is_blocker_signal',

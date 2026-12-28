@@ -27,13 +27,13 @@ import {
   Eye,
   FileCode,
   FilePenLine,
-  HelpCircle,
   Play,
   RotateCcw,
   Trash2,
   XCircle,
 } from 'lucide-react';
 
+import { ClarificationBadge } from './ClarificationBadge';
 import { KanbanTaskAttachmentMosaic } from './KanbanTaskAttachmentMosaic';
 import { useTaskCommentPulse } from './useTaskCommentPulse';
 
@@ -841,20 +841,7 @@ export const KanbanTaskCard = memo(
           ) : !compact ? (
             <TruncatedTitle text={task.subject} className="min-w-0" />
           ) : null}
-          {task.needsClarification ? (
-            <span
-              className={`mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-                task.needsClarification === 'user'
-                  ? 'bg-red-500/15 text-red-400'
-                  : 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
-              }`}
-            >
-              <HelpCircle size={10} />
-              {task.needsClarification === 'user'
-                ? t('kanban.taskCard.awaitingUser')
-                : t('kanban.taskCard.awaitingLead')}
-            </span>
-          ) : null}
+          <ClarificationBadge task={task} teamName={teamName} contextId={contextId} onTaskClick={onTaskClick} />
           {columnId === 'done' && task.reviewState === 'reviewed' ? (
             <span
               className={`mt-1 inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium ${REVIEW_STATE_DISPLAY.reviewed.bg} ${REVIEW_STATE_DISPLAY.reviewed.text}`}

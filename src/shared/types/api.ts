@@ -16,6 +16,7 @@ import type { CliInstallerAPI, OpenCodeRuntimeAPI } from './cliInstaller';
 import type { TelemetryAPI, WindowsElevationStatus } from './desktopShell';
 import type { EditorAPI, EditorFileChangeEvent, ProjectAPI } from './editor';
 import type { ApiKeysAPI, McpCatalogAPI, PluginCatalogAPI, SkillsCatalogAPI } from './extensions';
+import type { IpcResult } from './ipc';
 import type {
   AppConfig,
   DetectedError,
@@ -176,6 +177,7 @@ import type {
   SessionsPaginationOptions,
   SubagentDetail,
 } from '@main/types';
+import type { GlobalTaskQuery } from '@shared/types/globalTaskQuery';
 export type {
   ClaudeRootFolderSelection,
   ClaudeRootInfo,
@@ -526,7 +528,8 @@ export interface TeamsAPI
   ) => Promise<BoardTaskExactLogDetailResult>;
   getMemberStats: (teamName: string, memberName: string) => Promise<MemberFullStats>;
   launchTeam: (request: TeamLaunchRequest) => Promise<TeamLaunchResponse>;
-  getAllTasks: () => Promise<GlobalTask[]>;
+  launchTeamResult?: (request: TeamLaunchRequest) => Promise<IpcResult<TeamLaunchResponse>>;
+  getAllTasks: (query?: GlobalTaskQuery) => Promise<GlobalTask[]>;
   addTaskComment: (
     teamName: string,
     taskId: string,
@@ -535,7 +538,8 @@ export interface TeamsAPI
   setTaskClarification: (
     teamName: string,
     taskId: string,
-    value: 'lead' | 'user' | null
+    value: 'lead' | 'user' | null,
+    expected?: { requestId: string; revision: number }
   ) => Promise<void>;
   getProjectBranch: (projectPath: string) => Promise<string | null>;
   setProjectBranchTracking: (projectPath: string, enabled: boolean) => Promise<void>;

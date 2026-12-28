@@ -954,6 +954,19 @@
     }
   },
   "attention": {
+    "questionSets": {
+      "open": "Répondre aux questions sur {{subject}} dans {{team}}",
+      "openTask": "Ouvrir la tâche",
+      "progress": "{{answered}} réponses sur {{total}} enregistrées",
+      "required": "obligatoire",
+      "optional": "facultative",
+      "missing": "Le texte de la question est indisponible. Ouvrez la tâche pour voir le contexte.",
+      "save": "Enregistrer les réponses",
+      "saving": "Enregistrement des réponses…",
+      "saveHint": "Vous pouvez enregistrer vos réponses progressivement. La demande se ferme lorsque toutes les questions obligatoires ont une réponse.",
+      "resolved": "Réponses enregistrées. La demande est fermée.",
+      "saveFailed": "Impossible d’enregistrer les réponses. Si la demande a changé, rouvrez-la pour voir les dernières questions et les réponses enregistrées."
+    },
     "title": "Nécessite votre attention",
     "tab": "Attention",
     "viewAll": "Tout afficher",

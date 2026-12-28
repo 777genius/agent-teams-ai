@@ -1011,6 +1011,19 @@
     "counts": "{{active}} 個進行中、{{archived}} 個已封存、{{unavailable}} 個無法使用"
   },
   "attention": {
+    "questionSets": {
+      "open": "回答 {{team}} 中關於 {{subject}} 的問題",
+      "openTask": "開啟任務",
+      "progress": "已儲存 {{answered}} 個回答，共 {{total}} 個",
+      "required": "必填",
+      "optional": "選填",
+      "missing": "無法取得問題文字。請開啟任務查看上下文。",
+      "save": "儲存回答",
+      "saving": "正在儲存回答…",
+      "saveHint": "您可以逐步儲存回答。所有必填問題都獲得回答後，請求將關閉。",
+      "resolved": "回答已儲存。請求已關閉。",
+      "saveFailed": "無法儲存回答。如果請求已變更，請重新開啟以查看最新問題和已儲存的回答。"
+    },
     "title": "需要您處理",
     "tab": "待處理",
     "viewAll": "查看全部",

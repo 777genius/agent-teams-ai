@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { ClarificationHistory } from '@features/user-attention/renderer';
 import { MemberBadge } from '@renderer/components/team/MemberBadge';
 import { Badge } from '@renderer/components/ui/badge';
 import { Button } from '@renderer/components/ui/button';
@@ -75,6 +76,7 @@ export const TaskDetailHeader = ({
   sessionController,
 }: TaskDetailHeaderProps): React.JSX.Element => {
   const { t } = useAppTranslation('team');
+  const { t: tCommon } = useAppTranslation('common');
   const [focusSubjectOnMount, setFocusSubjectOnMount] = useState(false);
   const {
     avatarMap,
@@ -360,13 +362,20 @@ export const TaskDetailHeader = ({
             variant="ghost"
             size="sm"
             className="h-6 text-xs"
-            disabled={!sessionController.isOwner}
+            disabled={!sessionController.isOwner || model.clarificationSaving}
             onClick={actions.markClarificationResolved}
           >
             {t('taskDetail.actions.markResolved')}
           </Button>
         </div>
       ) : null}
+
+      {model.clarificationError && (
+        <p role="alert" className="text-xs text-red-500">
+          {tCommon('attention.questionSets.clearFailed')}
+        </p>
+      )}
+      <ClarificationHistory task={currentTask} teamName={model.teamName} />
 
       {relatedIds.length || relatedByIds.length || blockedByIds.length || blocksIds.length ? (
         <div className="space-y-2">

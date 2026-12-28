@@ -46,7 +46,8 @@ const storeState = vi.hoisted(() => ({
   provisioningSnapshotByTeam: {},
   repositoryGroups: [],
   fetchRepositoryGroups: vi.fn(),
-  openTeamsTab: vi.fn(),
+  getAllPaneTabs: () => [],
+  openTab: vi.fn(),
   fetchSessionsInitial: vi.fn(),
   selectedRepositoryId: null as string | null,
   selectedWorktreeId: null as string | null,
@@ -289,6 +290,21 @@ describe('useRecentProjectsSection', () => {
     expect(latest?.loading).toBe(false);
   });
 
+  it('expires a ready team when the alive list remains empty', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-04-14T12:00:00.000Z'));
+    try {
+      apiMock.getDashboardRecentProjects.mockResolvedValue(payload('alpha'));
+      storeState.teams = [team('ready-team', '/tmp/alpha')];
+      storeState.currentProvisioningRunIdByTeam = { 'ready-team': 'ready-run' };
+      storeState.provisioningRuns = { 'ready-run': { state: 'ready', updatedAt: new Date().toISOString(), projectPath: '/tmp/alpha' } };
+      await renderHarness();
+      expect(latest?.cards[0]?.activeTeams?.map((entry) => entry.teamName)).toEqual(['ready-team']);
+      await act(async () => { vi.advanceTimersByTime(45_001); await flushPromises(); });
+      expect(latest?.cards[0]?.activeTeams ?? []).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('cancels stale alive-list responses when only the active context changes', async () => {
     const oldAliveRequest = deferred<string[]>();
     const sshAliveRequest = deferred<string[]>();
@@ -339,7 +355,7 @@ describe('useRecentProjectsSection', () => {
     ]);
   });
 
-  it('passes an existing-worktree project path to Teams before repository groups load', async () => {
+  it('opens the project overview before repository groups load', async () => {
     const selectedProject = {
       ...project('alpha', '/tmp/alpha'),
       openTarget: {
@@ -370,8 +386,11 @@ describe('useRecentProjectsSection', () => {
       })
     );
     expect(storeState.fetchSessionsInitial).toHaveBeenCalledWith('worktree-alpha');
-    expect(storeState.openTeamsTab).toHaveBeenCalledOnce();
-    expect(storeState.openTeamsTab).toHaveBeenCalledWith('/tmp/alpha');
+    expect(storeState.openTab).toHaveBeenCalledOnce();
+    expect(storeState.openTab).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'project-overview',
+      projectOverview: expect.objectContaining({ primaryPath: '/tmp/alpha' }),
+    }));
   });
 
   it('opens a selected folder as a synthetic project without using a real dialog', async () => {
@@ -399,6 +418,9 @@ describe('useRecentProjectsSection', () => {
       })
     );
     expect(storeState.fetchSessionsInitial).toHaveBeenCalledWith(encodedId);
-    expect(storeState.openTeamsTab).toHaveBeenCalledWith(selectedPath);
+    expect(storeState.openTab).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'project-overview',
+      projectOverview: expect.objectContaining({ primaryPath: selectedPath }),
+    }));
   });
 });

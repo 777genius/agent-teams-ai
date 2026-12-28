@@ -31,6 +31,7 @@ const logger = createLogger('Infrastructure:ServiceContextRegistry');
 export class ServiceContextRegistry {
   private contexts = new Map<string, ServiceContext>();
   private activeContextId: string = 'local';
+  private activationToken: object = {};
 
   /**
    * Creates a new ServiceContextRegistry.
@@ -76,6 +77,7 @@ export class ServiceContextRegistry {
       return;
     }
 
+    if (this.activeContextId === contextId) this.activationToken = {};
     existing.retireDetailReads();
     replacement.retireDetailReads();
     this.contexts.set(contextId, replacement);
@@ -133,6 +135,7 @@ export class ServiceContextRegistry {
 
     logger.info(`Switching context: ${previous.id} → ${current.id}`);
 
+    this.activationToken = {};
     previous.retireDetailReads();
     current.retireDetailReads();
 
@@ -170,6 +173,7 @@ export class ServiceContextRegistry {
 
     logger.info(`Destroying context: ${contextId}`);
 
+    if (this.activeContextId === contextId) this.activationToken = {};
     // Dispose the context
     context.dispose();
 
@@ -208,12 +212,18 @@ export class ServiceContextRegistry {
     return this.activeContextId;
   }
 
+  /** Identifies one activation, including switches back to the same context ID. */
+  getActivationToken(): object {
+    return this.activationToken;
+  }
+
   /**
    * Disposes ALL contexts (including local).
    * Used only on app shutdown.
    */
   dispose(): void {
     logger.info('Disposing ServiceContextRegistry and all contexts');
+    this.activationToken = {};
 
     for (const context of this.contexts.values()) {
       context.dispose();

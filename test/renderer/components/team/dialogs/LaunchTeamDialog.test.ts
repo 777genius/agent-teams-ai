@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const openDashboard = vi.fn();
 const openTeamTab = vi.fn();
+const provisioningActive = vi.hoisted(() => ({ value: false }));
 const fetchCliStatus = vi.fn();
 const fetchCliProviderStatus = vi.fn<
   (
@@ -215,7 +216,7 @@ vi.mock('@renderer/store', () => ({
 }));
 
 vi.mock('@renderer/store/slices/teamSlice', () => ({
-  isTeamProvisioningActive: () => false,
+  isTeamProvisioningActive: () => provisioningActive.value,
   selectResolvedMembersForTeamName: () => [],
 }));
 
@@ -1797,6 +1798,7 @@ describe('LaunchTeamDialog', () => {
   );
 
   beforeEach(() => {
+    provisioningActive.value = false;
     vi.mocked(computeModelMock).mockImplementation((model) => model || undefined);
     if (typeof localStorage?.getItem !== 'function' || typeof localStorage?.clear !== 'function') {
       const store = new Map<string, string>();
@@ -3764,6 +3766,77 @@ describe('LaunchTeamDialog', () => {
       root.unmount();
       await flush();
     });
+  });
+
+  it('keeps the project B form open until admission and links a refusal to project A', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const projectB = '/tmp/project';
+    const projectA = '/tmp/project-a';
+    let rejectAdmission!: (error: Error) => void;
+    const admission = new Promise<void>((_resolve, reject) => {
+      rejectAdmission = reject;
+    });
+    const onLaunch = vi.fn(() => admission);
+    const onClose = vi.fn();
+    openTeamTab.mockClear();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const renderDialog = () =>
+      root.render(React.createElement(LaunchTeamDialog, {
+        mode: 'launch',
+        open: true,
+        teamName: 'team-alpha',
+        members: [],
+        rosterReadOnly: true,
+        defaultProjectPath: projectB,
+        provisioningError: null,
+        onClose,
+        onLaunch,
+      }));
+
+    try {
+      await act(async () => {
+        renderDialog();
+        await flush();
+      });
+      await confirmLaunchPreflight(host);
+      const submit = [...host.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Launch team'
+      );
+      expect(submit).toBeDefined();
+      await act(async () => {
+        submit!.click();
+        await flush();
+      });
+      expect(onLaunch).toHaveBeenCalledWith(expect.objectContaining({ cwd: projectB }));
+      await act(async () => {
+        provisioningActive.value = true;
+        renderDialog();
+        await flush();
+      });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(openTeamTab).not.toHaveBeenCalled();
+
+      await act(async () => {
+        provisioningActive.value = false;
+        rejectAdmission(Object.assign(new Error('Team already running'), {
+          failure: { code: 'TEAM_PROJECT_CONTEXT_RUNNING', reason: 'running', projectPath: projectA },
+        }));
+        await flush();
+      });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(host.querySelector('[data-testid="project-path"]')?.textContent).toBe(projectB);
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('project-a');
+      const openProjectA = [...host.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Open team in that project'
+      );
+      expect(openProjectA).toBeDefined();
+      await act(async () => openProjectA!.click());
+      expect(openTeamTab).toHaveBeenCalledWith('team-alpha', projectA);
+    } finally {
+      await act(async () => root.unmount());
+    }
   });
 
   it('preserves hidden teammate backend and fast mode metadata before draft launch', async () => {

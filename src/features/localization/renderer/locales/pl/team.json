@@ -3319,6 +3319,10 @@
     "unknown": "Nie potwierdzono zatrzymania poprzedniego uruchomienia w projekcie „{{project}}”. Sprawdź jego stan przed ponownym uruchomieniem.",
     "retryLaunch": "Uruchom ponownie",
     "recoveryProject": "Sprawdź nieukończone uruchomienie w projekcie „{{project}}” przed edycją zespołu.",
+    "launchBlockedRunning": "Zespół już działa w projekcie „{{project}}”. Otwórz ten projekt, aby sprawdzić jego stan.",
+    "launchBlockedTransition": "Zespół nadal uruchamia się lub zatrzymuje w projekcie „{{project}}”. Poczekaj na zakończenie tej operacji i spróbuj ponownie.",
+    "launchBlockedUnresolved": "Sprawdź stan poprzedniego uruchomienia zespołu w projekcie „{{project}}”, a potem spróbuj ponownie.",
+    "openBlockingProject": "Otwórz zespół w tym projekcie",
     "openProject": "Otwórz projekt"
   }
 }
