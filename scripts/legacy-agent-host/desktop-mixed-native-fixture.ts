@@ -191,7 +191,8 @@ export function readMixedLiveMembershipIdentity(root: string, provider: 'claude'
       target.memberId, String(decision.requestDigest));
     principalId = `agent:${fresh}`; commandId = target.commandId;
     assert.equal(published.principalId, principalId);
-    const { configurationDigest: _digest, runtimeGeneration: _generation, ...origin } = captured;
+    // The Host revision omits the same derived fields as nativeMemberRuntimeCapture.
+    const { configurationDigest: _digest, configurationIdentity: _identity, runtimeGeneration: _generation, ...origin } = captured;
     assert.equal(selected.configRevision, `live-${runtimeDigest(origin)}`);
   }
   const grants = rows(state.grants, 1024).filter(row => row.principalId === principalId && row.revoked !== true);
