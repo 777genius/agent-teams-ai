@@ -18,15 +18,17 @@ const dialogDirection = computed(() => {
   const meta = getLocaleMeta(locale.value as LocaleCode)
   return 'dir' in meta ? meta.dir : 'ltr'
 })
-
+const researchDate = computed(() => new Intl.DateTimeFormat(
+  getLocaleMeta(locale.value as LocaleCode).iso,
+  { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC', calendar: 'gregory' },
+).format(new Date('2026-12-27T00:00:00Z')))
 function note(text: string): string {
   return locale.value === 'ru' ? (ruNotes[text] ?? text) : text
 }
-
 const sourcesPrefix = computed(() => (
   locale.value === 'ru'
-    ? 'Источники проверены 27 декабря 2026: Gas Town v1.2.1, Paperclip v2026.1221.0, OpenRig v0.8.4, Claude Code v2.1.358, Grok Build, Meta Muse и OpenAI Dots. Прежние версии отмечены как исторические. Возможности основаны на документации, а не на практическом тесте. Источники:'
-    : 'Sources reviewed December 27, 2026: Gas Town v1.2.1, Paperclip v2026.1221.0, OpenRig v0.8.4, Claude Code v2.1.358, Grok Build, Meta Muse, and OpenAI Dots. Older versions are marked as historical. Capabilities reflect documentation, not hands-on tests. Sources:'
+    ? `Источники проверены ${researchDate.value}: Gas Town v1.2.1, Paperclip v2026.1221.0, OpenRig v0.8.4, Claude Code v2.1.358, Grok Build, Meta Muse и OpenAI Dots. Прежние версии отмечены как исторические. Возможности основаны на документации, а не на практическом тесте. Источники:`
+    : `Sources reviewed ${researchDate.value}: Gas Town v1.2.1, Paperclip v2026.1221.0, OpenRig v0.8.4, Claude Code v2.1.358, Grok Build, Meta Muse, and OpenAI Dots. Older versions are marked as historical. Capabilities reflect documentation, not hands-on tests. Sources:`
 ))
 
 const autonomyRatingNote = computed(() => (
@@ -320,7 +322,7 @@ function getPowerLabel(power: number): string {
         :prefix="sourcesPrefix"
         :links="localizedSources"
         :title="locale === 'ru' ? 'Исследование и источники' : 'Research and sources'"
-        :date="locale === 'ru' ? '6 ноября 2026' : 'November 6, 2026'"
+        :date="researchDate"
       />
     </v-container>
   </section>

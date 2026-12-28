@@ -419,33 +419,26 @@ onBeforeUnmount(() => {
   <div
     ref="containerRef"
     class="cyber-hero__light-tunnel"
+    style="position: absolute; inset: 0; z-index: -4; overflow: hidden; pointer-events: none"
     data-palette="dark"
     :data-renderer="ready ? 'webgl2' : 'fallback'"
     aria-hidden="true"
   >
-    <canvas ref="canvasRef" class="cyber-hero__light-tunnel-canvas" :class="{ 'is-ready': ready }" />
+    <canvas
+      ref="canvasRef"
+      class="cyber-hero__light-tunnel-canvas"
+      :class="{ 'is-ready': ready }"
+      style="display: block; width: 100%; height: 100%"
+      :style="{ opacity: ready ? 1 : 0 }"
+    />
   </div>
 </template>
 
 <style scoped>
-.cyber-hero__light-tunnel {
-  position: absolute;
-  inset: 0;
-  z-index: -4;
-  overflow: hidden;
-  pointer-events: none;
-}
-
 .cyber-hero__light-tunnel-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
   mask-image:
     radial-gradient(ellipse at center, transparent 7%, black 40%),
     linear-gradient(to bottom, black 84%, transparent 100%);
   mask-composite: intersect;
 }
-
-.cyber-hero__light-tunnel-canvas.is-ready { opacity: 1; }
 </style>
