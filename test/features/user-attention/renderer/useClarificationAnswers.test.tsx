@@ -75,7 +75,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('opens the current server question set instead of the cached row after a rejected save', async () => {
+it('routes to task details rather than substituting a replacement round after a rejected save', async () => {
   mount();
   state.saveClarificationAnswers.mockRejectedValueOnce(new Error('request changed'));
   await act(async () => {
@@ -107,7 +107,8 @@ it('opens the current server question set instead of the cached row after a reje
   await act(async () => {
     opened = await answers.open(task);
   });
-  expect(opened).toMatchObject(latest);
+  expect(opened).toMatchObject({ ...latest, questionSet: undefined });
+  expect(state.getTask).not.toHaveBeenCalled();
   expect(state.getUserAttentionSnapshot).toHaveBeenCalledWith(task.teamName);
 });
 
@@ -215,4 +216,52 @@ it('does not reopen a question set replaced during the task refresh', async () =
   state.getTask.mockResolvedValueOnce({ id: task.taskId, needsClarification: 'user',
     clarificationRequestId: 'new-round', clarificationQuestionSet: { ...task.questionSet!, requestId: 'new-round' } });
   await act(async () => expect((await answers.open(task))?.questionSet).toBeUndefined());
+});
+
+
+it('supersedes an older task open when the user selects a different task', async () => {
+  mount();
+  let resolveFirst!: (value: unknown) => void;
+  let resolveSecond!: (value: unknown) => void;
+  state.getUserAttentionSnapshot.mockReturnValueOnce(new Promise((done) => { resolveFirst = done; }))
+    .mockReturnValueOnce(new Promise((done) => { resolveSecond = done; }));
+  const second = { ...task, taskId: 'task-b', subject: 'Other task', questionSet: {
+    ...task.questionSet!, requestId: 'second-round', questions: [{ id: '1', prompt: 'Second?', required: true }],
+  } };
+  state.getTask.mockResolvedValueOnce({ id: second.taskId, needsClarification: 'user',
+    clarificationRequestId: second.questionSet.requestId, clarificationQuestionSet: second.questionSet, comments: [] });
+  let first!: Promise<AttentionTaskCandidate | undefined>;
+  let last!: Promise<AttentionTaskCandidate | undefined>;
+  act(() => { first = answers.open(task); last = answers.open(second); });
+  await act(async () => {
+    resolveSecond({ contextId: 'local', complete: true, teams: [{ teamName: task.teamName, tasks: [second] }] });
+    expect(await last).toMatchObject(second);
+  });
+  await act(async () => {
+    resolveFirst({ contextId: 'local', complete: true, teams: [{ teamName: task.teamName, tasks: [task] }] });
+    expect(await first).toBeUndefined();
+  });
+  expect(answers.opening).toBe(false);
+});
+
+
+it('allows reopening the same task after a tab activation changes', async () => {
+  mount();
+  let resolveOld!: (value: unknown) => void;
+  let resolveNew!: (value: unknown) => void;
+  state.getUserAttentionSnapshot.mockReturnValueOnce(new Promise((done) => { resolveOld = done; }))
+    .mockReturnValueOnce(new Promise((done) => { resolveNew = done; }));
+  state.getTask.mockResolvedValueOnce({ id: task.taskId, needsClarification: 'user',
+    clarificationRequestId: task.questionSet!.requestId, clarificationQuestionSet: task.questionSet, comments: [] });
+  let old!: Promise<AttentionTaskCandidate | undefined>;
+  let current!: Promise<AttentionTaskCandidate | undefined>;
+  act(() => { old = answers.open(task, 0); current = answers.open(task, 1); });
+  await act(async () => {
+    resolveNew({ contextId: 'local', complete: true, teams: [{ teamName: task.teamName, tasks: [task] }] });
+    expect(await current).toMatchObject(task);
+  });
+  await act(async () => {
+    resolveOld({ contextId: 'local', complete: true, teams: [{ teamName: task.teamName, tasks: [task] }] });
+    expect(await old).toBeUndefined();
+  });
 });

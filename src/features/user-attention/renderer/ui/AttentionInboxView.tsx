@@ -43,7 +43,7 @@ export const AttentionInboxView = ({
   }, [isActive]);
   const openQuestion = useCallback((task: Parameters<typeof open>[0], returnFocus?: HTMLElement): void => {
     const generation = activation.current.generation;
-    void open(task).then((current) => {
+    void open(task, generation).then((current) => {
       if (!activation.current.active || activation.current.generation !== generation) return;
       if (current?.questionSet) setSelection({ task: current, epoch, returnFocus });
       else if (current) onOpenTask(current);

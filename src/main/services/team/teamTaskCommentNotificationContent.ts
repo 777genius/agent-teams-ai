@@ -45,7 +45,7 @@ export function buildTaskCommentNotificationText(
         ...(isUserAnswer
           ? [
               `The user answered a previous clarification on this task.`,
-              `Re-read the task's CURRENT state before acting. If a newer user clarification is pending, wait for that answer rather than resuming. This notice does not approve or complete the task.`,
+              `Re-read the task's CURRENT state before dependent actions. Continue independent work. Wait for a newer clarification only before work that depends on its unresolved blocking question. This notice does not approve or complete the task.`,
             ]
           : []),
         `Reply on the task with task_add_comment only if you have a substantive board update to add.`,

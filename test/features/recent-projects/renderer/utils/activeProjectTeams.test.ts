@@ -47,6 +47,14 @@ describe('buildActiveTeamsByProject', () => {
     ).toBe(0);
   });
 
+  it.each(['cancelled', 'disconnected'] as const)('does not list a %s team from a stale alive cache', (state) => {
+    const team = makeTeamSummary({ teamName: 'demo', displayName: 'Demo', projectPath: '/TEST/project' });
+    const result = buildActiveTeamsByProject({ teams: [team], aliveTeamNames: ['demo'],
+      provisioningTeamNames: [], provisioningSnapshotByTeam: {},
+      provisioningProgressForTeam: () => ({ state, projectPath: '/TEST/project', updatedAt: new Date().toISOString() }) as never });
+    expect(result.size).toBe(0);
+  });
+
   it('treats provisioning-active existing teams as active before aliveList catches up', () => {
     const lintai = makeTeamSummary({
       teamName: 'signal-ops-3',

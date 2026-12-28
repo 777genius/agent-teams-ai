@@ -5,6 +5,16 @@
 import { api } from '@renderer/api';
 import { createLogger } from '@shared/utils/logger';
 
+import {
+  beginPinnedMutation,
+  canApplyPinnedReconciliation,
+  capturePinnedReconciliation,
+  finishPinnedMutation,
+  finishPinnedReconciliation,
+  isUncontendedPinnedMutation,
+  markPinnedSessionsStale,
+  schedulePinnedReconciliationRetry,
+} from '../utils/pinnedSessionReconciliation';
 import { supersedeProjectNavigation } from '../utils/projectNavigationRevision';
 import { createInitialSessionLoadAction } from '../utils/sessionInitialLoad';
 import {
@@ -321,10 +331,12 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
     const state = get();
     const projectId = state.selectedProjectId;
     if (!projectId) return;
+    const contextId = state.activeContextId;
 
     const isPinned = state.pinnedSessionIds.includes(sessionId);
     const isCurrent = captureSessionNavigationGuard(get);
     const previousPinnedIds = state.pinnedSessionIds;
+    const mutationToken = beginPinnedMutation(get, contextId, projectId);
 
     // Optimistic: update UI immediately
     if (isPinned) {
@@ -340,10 +352,12 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
         await api.config.pinSession(projectId, sessionId);
       }
     } catch (error) {
-      if (!isCurrent()) return;
-      // Rollback on failure
-      set({ pinnedSessionIds: previousPinnedIds });
+      if (isCurrent() && isUncontendedPinnedMutation(get, contextId, projectId, mutationToken))
+        set({ pinnedSessionIds: previousPinnedIds });
+      else markPinnedSessionsStale(get, contextId, projectId);
       logger.error('togglePinSession error:', error);
+    } finally {
+      finishPinnedMutation(get, contextId, projectId);
     }
   },
 
@@ -358,10 +372,11 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
     }
 
     const isCurrent = captureSessionNavigationGuard(get);
+    const reconciliationVersion = capturePinnedReconciliation(get, state.activeContextId, projectId);
     try {
       const { connectionMode } = get();
       const config = await api.config.get();
-      if (!isCurrent()) return;
+      if (!isCurrent() || !canApplyPinnedReconciliation(get, state.activeContextId, projectId, reconciliationVersion)) return;
       const pins = config.sessions?.pinnedSessions?.[projectId] ?? [];
       const pinnedIds = pins.map((p) => p.sessionId);
       set({ pinnedSessionIds: pinnedIds });
@@ -375,7 +390,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
         const missingSessions = await api.getSessionsByIds(projectId, missingIds, {
           metadataLevel: connectionMode === 'ssh' ? 'light' : 'deep',
         });
-        if (!isCurrent()) return;
+        if (!isCurrent() || !canApplyPinnedReconciliation(get, state.activeContextId, projectId, reconciliationVersion)) return;
         if (missingSessions.length > 0) {
           // Re-read sessions in case they changed during the async call
           const latestSessions = get().sessions;
@@ -386,10 +401,11 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
           }
         }
       }
+      finishPinnedReconciliation(get, state.activeContextId, projectId, reconciliationVersion);
     } catch (error) {
       if (!isCurrent()) return;
       logger.error('loadPinnedSessions error:', error);
-      set({ pinnedSessionIds: [] });
+      schedulePinnedReconciliationRetry(get, state.activeContextId, projectId);
     }
   },
 
@@ -536,22 +552,26 @@ export const createSessionSlice: StateCreator<AppState, [], [], SessionSlice> = 
     const state = get();
     const projectId = state.selectedProjectId;
     if (!projectId || sessionIds.length === 0) return;
+    const contextId = state.activeContextId;
 
     const isCurrent = captureSessionNavigationGuard(get);
     const previousPinnedIds = state.pinnedSessionIds;
     const existingSet = new Set(previousPinnedIds);
     const newIds = sessionIds.filter((id) => !existingSet.has(id));
+    if (!newIds.length) return;
+    beginPinnedMutation(get, contextId, projectId);
 
     // Optimistic update
     set({ pinnedSessionIds: [...newIds, ...previousPinnedIds] });
 
-    try {
-      // Pin each session individually (no bulk pin IPC)
-      await Promise.all(newIds.map((sessionId) => api.config.pinSession(projectId, sessionId)));
-    } catch (error) {
-      if (!isCurrent()) return;
-      set({ pinnedSessionIds: previousPinnedIds });
-      logger.error('pinMultipleSessions error:', error);
+    // Wait for every write: some pins may have succeeded even when another failed.
+    const results = await Promise.allSettled(newIds.map((sessionId) => Promise.resolve().then(() => api.config.pinSession(projectId, sessionId))));
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed) {
+      if (isCurrent()) set({ pinnedSessionIds: previousPinnedIds });
+      markPinnedSessionsStale(get, contextId, projectId);
+      logger.error('pinMultipleSessions error:', failed.reason);
     }
+    finishPinnedMutation(get, contextId, projectId);
   },
 });

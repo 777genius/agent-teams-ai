@@ -290,6 +290,21 @@ describe('useRecentProjectsSection', () => {
     expect(latest?.loading).toBe(false);
   });
 
+  it('expires a ready team when the alive list remains empty', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-04-14T12:00:00.000Z'));
+    try {
+      apiMock.getDashboardRecentProjects.mockResolvedValue(payload('alpha'));
+      storeState.teams = [team('ready-team', '/tmp/alpha')];
+      storeState.currentProvisioningRunIdByTeam = { 'ready-team': 'ready-run' };
+      storeState.provisioningRuns = { 'ready-run': { state: 'ready', updatedAt: new Date().toISOString(), projectPath: '/tmp/alpha' } };
+      await renderHarness();
+      expect(latest?.cards[0]?.activeTeams?.map((entry) => entry.teamName)).toEqual(['ready-team']);
+      await act(async () => { vi.advanceTimersByTime(45_001); await flushPromises(); });
+      expect(latest?.cards[0]?.activeTeams ?? []).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('cancels stale alive-list responses when only the active context changes', async () => {
     const oldAliveRequest = deferred<string[]>();
     const sshAliveRequest = deferred<string[]>();

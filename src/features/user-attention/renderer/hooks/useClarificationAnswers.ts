@@ -14,31 +14,41 @@ import type { SaveClarificationAnswersRequest } from '@shared/types/clarificatio
 
 export type OpenClarificationTask = AttentionTaskCandidate & { priorDisagreements?: Record<string, string> };
 
+function savedDisagreements(comments: NonNullable<import('@shared/types').TeamTask['comments']>, requestId: string): Record<string, string> {
+  return Object.fromEntries(comments
+    .filter((comment) => comment.author === 'user' && comment.clarificationDisagreement?.requestId === requestId)
+    .map((comment) => [comment.clarificationDisagreement!.questionId, comment.text]));
+}
+
 export function useClarificationAnswers(refresh: () => void) {
   const contextId = useStore((state) => state.activeContextId);
   const epoch = useSyncExternalStore(
     subscribeContextScopedRequestEpoch,
     captureContextScopedRequestEpoch
   );
-  const pendingOpen = useRef<{ epoch: number } | null>(null);
+  const pendingOpen = useRef<{ epoch: number; key: string } | null>(null);
   const [openingEpoch, setOpeningEpoch] = useState<number | null>(null);
   const [errorEpoch, setErrorEpoch] = useState<number | null>(null);
   const isCurrent = () =>
     useStore.getState().activeContextId === contextId && isContextScopedRequestEpochCurrent(epoch);
 
   const open = async (
-    task: AttentionTaskCandidate
+    task: AttentionTaskCandidate,
+    activation?: number
   ): Promise<OpenClarificationTask | undefined> => {
-    if (!isCurrent() || pendingOpen.current?.epoch === epoch) return undefined;
-    const request = { epoch };
+    if (!isCurrent()) return undefined;
+    const key = JSON.stringify([task.teamName, task.taskId, task.projectPath ?? null, task.questionSet?.requestId ?? null, activation ?? null]);
+    if (pendingOpen.current?.epoch === epoch && pendingOpen.current.key === key) return undefined;
+    const request = { epoch, key };
     pendingOpen.current = request;
     setOpeningEpoch(epoch);
     setErrorEpoch(null);
+    const isRequestCurrent = () => isCurrent() && pendingOpen.current === request;
     try {
       // A row may predate a rejected save or a replacement made by another client.
       // Fetch before opening so recovery cannot reopen the same stale question set.
       const snapshot = await api.getUserAttentionSnapshot(task.teamName);
-      if (!isCurrent()) return undefined;
+      if (!isRequestCurrent()) return undefined;
       if (snapshot.contextId !== contextId) throw new Error('The task workspace changed');
       const team = snapshot.teams.find((entry) => entry.teamName === task.teamName);
       const current = team?.tasks.find((entry) => entry.taskId === task.taskId);
@@ -48,25 +58,25 @@ export function useClarificationAnswers(refresh: () => void) {
       }
       // A resolved/plain request remains reachable through its normal task view.
       if (!current?.questionSet) return current ?? { ...task, questionSet: undefined };
+      if (task.questionSet && current.questionSet.requestId !== task.questionSet.requestId)
+        return { ...current, questionSet: undefined };
       const latest = await api.teams.getTask(task.teamName, task.taskId);
-      if (!isCurrent()) return undefined;
+      if (!isRequestCurrent()) return undefined;
       if (!latest) throw new Error('The task is unavailable');
       const round = getOpenClarificationQuestionSet(latest);
       if (!round || round.requestId !== current.questionSet.requestId)
         return { ...current, questionSet: undefined };
-      const priorDisagreements = Object.fromEntries((latest.comments ?? [])
-        .filter((comment) => comment.author === 'user' && comment.clarificationDisagreement?.requestId === round.requestId)
-        .map((comment) => [comment.clarificationDisagreement!.questionId, comment.text]));
+      const priorDisagreements = savedDisagreements(latest.comments ?? [], round.requestId);
       return { ...current, questionSet: round, priorDisagreements };
     } catch {
-      if (isCurrent()) setErrorEpoch(epoch);
+      if (isRequestCurrent()) setErrorEpoch(epoch);
       return undefined;
     } finally {
       if (pendingOpen.current === request) {
         pendingOpen.current = null;
         setOpeningEpoch(null);
+        if (isCurrent()) refresh();
       }
-      if (isCurrent()) refresh();
     }
   };
 
@@ -95,18 +105,26 @@ export function useClarificationAnswers(refresh: () => void) {
       if (isCurrent()) refresh();
     }
   };
-  const reloadRound = async (task: AttentionTaskCandidate, requestId: string) => {
+  const reloadRoundDetails = async (task: AttentionTaskCandidate, requestId: string) => {
     if (!isCurrent()) throw new Error('The task workspace changed');
     const latest = await api.teams.getTask(task.teamName, task.taskId);
     if (!isCurrent() || !latest) throw new Error('The task is unavailable');
     const direct = readClarificationQuestionSet(latest.clarificationQuestionSet);
-    if (direct?.requestId === requestId) return direct;
-    for (const comment of latest.comments ?? []) {
-      const archived = readClarificationQuestionSet(comment.clarificationQuestionSet);
-      if (archived?.requestId === requestId) return archived.resolvedAt ? archived : { ...archived, resolvedAt: comment.createdAt };
+    let round = direct?.requestId === requestId ? direct : undefined;
+    if (!round) {
+      for (const comment of latest.comments ?? []) {
+        const archived = readClarificationQuestionSet(comment.clarificationQuestionSet);
+        if (archived?.requestId === requestId) {
+          round = archived.resolvedAt ? archived : { ...archived, resolvedAt: comment.createdAt };
+          break;
+        }
+      }
     }
-    throw new Error('Clarification round is unavailable');
+    if (!round) throw new Error('Clarification round is unavailable');
+    return { round, priorDisagreements: savedDisagreements(latest.comments ?? [], requestId) };
   };
+  const reloadRound = async (task: AttentionTaskCandidate, requestId: string) =>
+    (await reloadRoundDetails(task, requestId)).round;
   const disagree = async (
     task: AttentionTaskCandidate,
     requestId: string,
@@ -147,5 +165,6 @@ export function useClarificationAnswers(refresh: () => void) {
     save,
     disagree,
     reloadRound,
+    reloadRoundDetails,
   };
 }

@@ -368,3 +368,77 @@ it('moves keyboard focus to the new question when navigation disables the next b
     expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
   } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });
+
+it('confirms a saved answer when the IPC reply is lost after the round closes', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const single: ClarificationQuestionSet = { ...questionSet, questions: [questionSet.questions[0]] };
+  const closed: ClarificationQuestionSet = { ...single, revision: 1, resolvedAt: '2026-01-01T00:00:00Z',
+    questions: [{ ...single.questions[0], answer: 'Europe' }] };
+  const onClose = vi.fn();
+  try {
+    act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={single}
+      onClose={onClose} onOpenTask={() => {}} onSave={vi.fn().mockRejectedValue(new Error('lost reply'))}
+      onReload={vi.fn().mockResolvedValue(closed)} />));
+    act(() => enterAnswer(0, 'Europe'));
+    await act(async () => { document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.textContent).toContain('attention.questionSets.resolved');
+    expect(document.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('Europe');
+    act(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'actions.close')?.click());
+    expect(onClose).toHaveBeenCalledOnce();
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it('confirms a lost partial-save reply and retains only conflicting edits for retry', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const set: ClarificationQuestionSet = { ...questionSet, questions: [questionSet.questions[0],
+    { id: '2', prompt: 'Choice?', required: true, mode: 'multiple', options: [
+      { id: 'a', label: 'First; option' }, { id: 'b', label: 'Second' },
+    ] },
+  ] };
+  const refreshed: ClarificationQuestionSet = { ...set, revision: 1, questions: [
+    { ...set.questions[0], answer: 'Europe' }, set.questions[1],
+  ] };
+  const onSave = vi.fn().mockRejectedValueOnce(new Error('lost reply')).mockResolvedValueOnce(refreshed);
+  try {
+    act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={set}
+      onClose={() => {}} onOpenTask={() => {}} onSave={onSave} onReload={vi.fn().mockResolvedValue(refreshed)} />));
+    act(() => enterAnswer(0, 'Europe'));
+    act(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.next')?.click());
+    act(() => document.querySelector<HTMLButtonElement>('[role="checkbox"]')?.click());
+    act(() => enterAnswer(0, 'Custom'));
+    await act(async () => { document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('attention.questionSets.partialSaveRecovered');
+    expect(document.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('Custom');
+    await act(async () => { document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(); await Promise.resolve(); });
+    expect(onSave).toHaveBeenLastCalledWith({ requestId: set.requestId, revision: 1, answers: [
+      { questionId: '2', selection: { optionIds: ['a'], customText: 'Custom' } },
+    ] });
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it('confirms a saved partial answer when the IPC reply is lost', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const partial: ClarificationQuestionSet = { ...questionSet, revision: 1, questions: [
+    { ...questionSet.questions[0], answer: 'Europe' }, questionSet.questions[1],
+  ] };
+  const onClose = vi.fn();
+  try {
+    act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={questionSet}
+      onClose={onClose} onOpenTask={() => {}} onSave={vi.fn().mockRejectedValue(new Error('lost reply'))}
+      onReload={vi.fn().mockResolvedValue(partial)} />));
+    act(() => enterAnswer(0, 'Europe'));
+    await act(async () => { document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.textContent).toContain('attention.questionSets.saved');
+    expect(document.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('Europe');
+    act(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'actions.close')?.click());
+    expect(onClose).toHaveBeenCalledOnce();
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});

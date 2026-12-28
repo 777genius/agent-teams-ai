@@ -5599,7 +5599,9 @@ describe('TeamDataService', () => {
       expect.objectContaining({ member: 'renamed-lead', from: 'user' }));
     const notice = (inboxWriter.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0][1];
     expect(notice.text).toContain('Re-read the task');
-    expect(notice.text).toContain('If a newer user clarification is pending');
+    expect(notice.text).toContain('Continue independent work');
+    expect(notice.text).toContain('depends on its unresolved blocking question');
+    expect(notice.text).not.toContain('wait for that answer rather than resuming');
     expect(notice.text).not.toContain('Continue the task, or request');
   });
 

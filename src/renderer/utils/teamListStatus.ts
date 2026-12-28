@@ -22,6 +22,13 @@ const ACTIVE_PROVISIONING_STATES = new Set<TeamProvisioningProgress['state']>([
 
 const READY_RUNNING_GRACE_MS = 45_000;
 
+/** First millisecond at which ready progress no longer implies a running team. */
+export function getReadyProgressExpiry(progress: TeamProvisioningProgress | null): number | null {
+  if (progress?.state !== 'ready') return null;
+  const updatedAt = Date.parse(progress.updatedAt);
+  return Number.isFinite(updatedAt) ? updatedAt + READY_RUNNING_GRACE_MS + 1 : null;
+}
+
 const STOPPED_PROVISIONING_STATES = new Set<TeamProvisioningProgress['state']>([
   'cancelled',
   'disconnected',

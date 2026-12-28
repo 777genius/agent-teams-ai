@@ -2313,7 +2313,6 @@ async function initializeServices(): Promise<void> {
   teamProvisioningService.setToolApprovalEventEmitter((event) => {
     safeSendToRenderer(mainWindow, TEAM_TOOL_APPROVAL_EVENT, event);
   });
-
   teamProvisioningService.setMainWindow(mainWindow);
   userAttentionFeature = createUserAttentionFeature({
     getContextId: () => contextRegistry.getActive().id,

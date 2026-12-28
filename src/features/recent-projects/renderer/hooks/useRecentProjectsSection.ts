@@ -12,6 +12,7 @@ import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
 } from '@renderer/store/utils/contextScopedRequestEpoch';
+import { getReadyProgressExpiry } from '@renderer/utils/teamListStatus';
 import { useShallow } from 'zustand/react/shallow';
 
 import { browserRecentProjectsPreferencesRepository } from '../adapters/browserRecentProjectsPreferencesRepository';
@@ -114,6 +115,7 @@ export function useRecentProjectsSection(
   );
   const [aliveTeams, setAliveTeams] = useState<string[]>([]);
   const [openHistoryVersion, setOpenHistoryVersion] = useState(0);
+  const [readyExpiryVersion, setReadyExpiryVersion] = useState(0);
   const recentProjectsRef = useRef<DashboardRecentProject[]>(
     initialSnapshot?.payload.projects ?? []
   );
@@ -265,7 +267,19 @@ export function useRecentProjectsSection(
     [globalTasks, teams]
   );
 
+  useEffect(() => {
+    const now = Date.now();
+    const expiries = teams
+      .map((team) => getReadyProgressExpiry(getCurrentProvisioningProgressForTeam(provisioningState, team.teamName)))
+      .filter((expiry): expiry is number => expiry !== null && expiry > now);
+    if (!expiries.length) return;
+    const delay = Math.min(Math.min(...expiries) - now, 2_147_483_647);
+    const timer = window.setTimeout(() => setReadyExpiryVersion((current) => current + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [teams, provisioningState, readyExpiryVersion]);
+
   const activeTeamsByProject = useMemo(() => {
+    void readyExpiryVersion;
     return buildActiveTeamsByProject({
       teams,
       aliveTeamNames: aliveTeams,
@@ -274,7 +288,7 @@ export function useRecentProjectsSection(
       provisioningProgressForTeam: (name) =>
         getCurrentProvisioningProgressForTeam(provisioningState, name),
     });
-  }, [aliveTeams, provisioningSnapshotByTeam, provisioningState, provisioningTeamNames, teams]);
+  }, [aliveTeams, provisioningSnapshotByTeam, provisioningState, provisioningTeamNames, readyExpiryVersion, teams]);
 
   const decoratedCards = useMemo(() => {
     void openHistoryVersion;

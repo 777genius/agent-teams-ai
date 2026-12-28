@@ -28,11 +28,15 @@ export const ClarificationHistory = ({
     priorDisagreements?: Record<string, string>;
     returnFocus?: HTMLElement;
   } | null>(null);
-  const { epoch, canSave, open, openError, save, disagree, reloadRound } = useClarificationAnswers(() => undefined);
+  const { epoch, canSave, open, openError, save, disagree, reloadRound, reloadRoundDetails } = useClarificationAnswers(() => undefined);
+  const [historyError, setHistoryError] = useState(false);
+  const [loading, setLoading] = useState(false);
   const scope = useRef(0);
   useEffect(() => {
     scope.current += 1;
     setSelection(null);
+    setHistoryError(false);
+    setLoading(false);
   }, [epoch, teamName, task.id, task.projectPath]);
   const selected = selection?.epoch === epoch && selection.teamName === teamName &&
     selection.taskId === task.id && selection.projectPath === task.projectPath ? selection.round : null;
@@ -67,13 +71,28 @@ export const ClarificationHistory = ({
           type="button"
           variant="outline"
           size="sm"
+          disabled={loading}
           onClick={(event) => {
             const returnFocus = event.currentTarget;
             if (round.requestId === current?.requestId) {
               const openingScope = scope.current;
-              void open({ ...candidate, questionSet: current }).then((fresh) => {
-                if (fresh?.questionSet && openingScope === scope.current) selectRound(fresh.questionSet, fresh.priorDisagreements, returnFocus);
-              });
+              setLoading(true);
+              setHistoryError(false);
+              void (async () => {
+                try {
+                  const fresh = await open({ ...candidate, questionSet: current }, openingScope);
+                  if (!fresh || openingScope !== scope.current) return;
+                  if (fresh.questionSet) selectRound(fresh.questionSet, fresh.priorDisagreements, returnFocus);
+                  else {
+                    const historical = await reloadRoundDetails(candidate, round.requestId);
+                    if (openingScope === scope.current) selectRound(historical.round, historical.priorDisagreements, returnFocus);
+                  }
+                } catch {
+                  if (openingScope === scope.current) setHistoryError(true);
+                } finally {
+                  if (openingScope === scope.current) setLoading(false);
+                }
+              })();
             } else
               selectRound(
                 round.resolvedAt ? round : { ...round, resolvedAt: new Date(0).toISOString() }, undefined, returnFocus
@@ -85,7 +104,7 @@ export const ClarificationHistory = ({
             : t('attention.questionSets.historyRound', { count: index + 1 })}
         </Button>
       ))}
-      {openError && <p role="alert" className="text-xs text-red-500">{t('attention.loadFailed')}</p>}
+      {(openError || historyError) && <p role="alert" className="text-xs text-red-500">{t('attention.loadFailed')}</p>}
       {selected && (
         <ClarificationQuestionsDialog
           key={selected.requestId}

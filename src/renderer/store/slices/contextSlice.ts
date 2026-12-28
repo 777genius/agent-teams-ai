@@ -16,6 +16,7 @@ import {
   invalidateContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
 } from '../utils/contextScopedRequestEpoch';
+import { reconcilePinnedSessionsIfNeeded } from '../utils/pinnedSessionReconciliation';
 import { getContextScopedTeamResetState, getFullResetState } from '../utils/stateResetHelpers';
 
 import type { AppState } from '../types';
@@ -489,6 +490,7 @@ export const createContextSlice: StateCreator<AppState, [], [], ContextSlice> = 
           targetContextId,
         });
       }
+      reconcilePinnedSessionsIfNeeded(get);
       const switchRequestEpoch = captureContextScopedRequestEpoch();
 
       // Step 3: Fetch fresh data in background (slow over SSH)
@@ -515,7 +517,18 @@ export const createContextSlice: StateCreator<AppState, [], [], ContextSlice> = 
               '[contextSlice] Background fetch returned empty but snapshot had data — keeping snapshot'
             );
           } else {
-            set(validateSnapshot(targetSnapshot, freshProjects, freshRepoGroups));
+            const validated = validateSnapshot(targetSnapshot, freshProjects, freshRepoGroups);
+            // A session refresh, pin reconciliation or user edit may have completed since restoration.
+            const current = get();
+            if (current.selectedProjectId === validated.selectedProjectId) {
+              validated.pinnedSessionIds = current.pinnedSessionIds;
+              validated.sessions = current.sessions;
+              validated.selectedSessionId = current.selectedSessionId;
+              validated.sessionsCursor = current.sessionsCursor;
+              validated.sessionsHasMore = current.sessionsHasMore;
+              validated.sessionsTotalCount = current.sessionsTotalCount;
+            }
+            set(validated);
           }
         } else {
           // No cache (first visit) — apply empty state with fresh data
@@ -551,6 +564,7 @@ export const createContextSlice: StateCreator<AppState, [], [], ContextSlice> = 
       if (!isContextSwitchRequestCurrent(get, targetContextId, switchRequestEpoch)) {
         return;
       }
+      reconcilePinnedSessionsIfNeeded(get);
       void get().fetchNotifications();
       void get().fetchTeams();
       void get().fetchAllTasks();

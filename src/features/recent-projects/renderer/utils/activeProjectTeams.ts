@@ -39,6 +39,7 @@ export function buildActiveTeamsByProject({
         : (progress?.projectPath ?? team.projectPath);
     if (
       !activeProject ||
+      (status === 'offline' && (progress?.state === 'cancelled' || progress?.state === 'disconnected')) ||
       (!activeTeamNames.has(team.teamName) && status !== 'idle' && status !== 'active')
     ) {
       continue;

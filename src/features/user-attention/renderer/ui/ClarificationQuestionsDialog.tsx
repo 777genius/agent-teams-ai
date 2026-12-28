@@ -69,6 +69,7 @@ export const ClarificationQuestionsDialog = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   const [saveConfirmed, setSaveConfirmed] = useState(false);
+  const [partiallyRecovered, setPartiallyRecovered] = useState(false);
   const [index, setIndex] = useState(0);
   const [exitAction, setExitAction] = useState<'close' | 'task' | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -131,6 +132,7 @@ export const ClarificationQuestionsDialog = ({
     setSaving(true);
     setError(false);
     setSaveConfirmed(false);
+    setPartiallyRecovered(false);
     try {
       const result = await onSave({
         requestId: saved.requestId,
@@ -147,7 +149,28 @@ export const ClarificationQuestionsDialog = ({
       if (onReload) {
         try {
           const refreshed = await onReload(saved.requestId);
-          if (refreshed.requestId === saved.requestId) setSaved(refreshed);
+          if (refreshed.requestId === saved.requestId) {
+            setSaved(refreshed);
+            const confirmedIds = new Set(edits.filter((edit) => {
+              const question = refreshed.questions.find((entry) => entry.id === edit.questionId);
+              if (!question || question.agentResolution) return false;
+              if (edit.selection) {
+                const stored = question.selection ?? { optionIds: [], customText: '' };
+                return JSON.stringify(stored.optionIds) === JSON.stringify(edit.selection.optionIds) &&
+                  stored.customText === edit.selection.customText.trim();
+              }
+              return (question.answer ?? '') === (edit.text ?? '').trim();
+            }).map((edit) => edit.questionId));
+            if (confirmedIds.size) {
+              setDraft((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !confirmedIds.has(id))));
+              setChoiceDraft((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !confirmedIds.has(id))));
+              setPartiallyRecovered(confirmedIds.size < edits.length);
+              if (confirmedIds.size === edits.length) {
+                setError(false);
+                setSaveConfirmed(true);
+              }
+            }
+          }
         } catch {
           // Keep the draft for copying if the original round is no longer available.
         }
@@ -442,7 +465,8 @@ export const ClarificationQuestionsDialog = ({
           )}
           {error && (
             <p role="alert" className="text-sm text-red-500">
-              {t(completed ? 'attention.questionSets.closedWithUnsavedDraft' : 'attention.questionSets.saveFailed')}
+              {t(completed ? 'attention.questionSets.closedWithUnsavedDraft' : partiallyRecovered
+                ? 'attention.questionSets.partialSaveRecovered' : 'attention.questionSets.saveFailed')}
             </p>
           )}
           <p role="status" aria-live="polite" className="text-sm text-text-secondary">

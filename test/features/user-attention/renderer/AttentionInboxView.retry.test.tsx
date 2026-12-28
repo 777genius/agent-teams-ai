@@ -193,3 +193,30 @@ it('does not navigate after its Attention tab is closed during a question load',
     expect(state.onOpenTask).not.toHaveBeenCalled();
   } finally { host.remove(); vi.resetAllMocks(); vi.unstubAllGlobals(); }
 });
+
+it('opens the same task after a tab round trip even when the first load is still pending', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  let resolveOld!: (value: unknown) => void;
+  let resolveNew!: (value: unknown) => void;
+  state.getUserAttentionSnapshot.mockReturnValueOnce(new Promise((done) => { resolveOld = done; }))
+    .mockReturnValueOnce(new Promise((done) => { resolveNew = done; }));
+  const task: AttentionTaskCandidate = { teamName: 'test-team', teamDisplayName: 'Builders',
+    taskId: 'scope', subject: 'Scope', requestedAt: null, questionSet: {
+      requestId: 'request', revision: 0, requestedBy: 'lead', questions: [{ id: '1', prompt: 'Region?', required: true }],
+    } };
+  state.getTask.mockResolvedValue({ id: task.taskId, needsClarification: 'user', clarificationRequestId: 'request',
+    clarificationQuestionSet: task.questionSet, comments: [] });
+  try {
+    act(() => root.render(<AttentionInboxView tabId="tab-a" isActive />));
+    act(() => host.querySelector<HTMLButtonElement>('button')!.click());
+    act(() => root.render(<AttentionInboxView tabId="tab-a" isActive={false} />));
+    act(() => root.render(<AttentionInboxView tabId="tab-a" isActive />));
+    act(() => host.querySelector<HTMLButtonElement>('button')!.click());
+    await act(async () => { resolveNew({ contextId: 'local', complete: true, teams: [{ teamName: task.teamName, tasks: [task] }] }); await Promise.resolve(); });
+    expect(host.querySelector('[data-testid="question-dialog"]')).not.toBeNull();
+    await act(async () => { resolveOld({ contextId: 'local', complete: true, teams: [{ teamName: task.teamName, tasks: [task] }] }); await Promise.resolve(); });
+    expect(host.querySelectorAll('[data-testid="question-dialog"]')).toHaveLength(1);
+  } finally { act(() => root.unmount()); host.remove(); vi.resetAllMocks(); vi.unstubAllGlobals(); }
+});
