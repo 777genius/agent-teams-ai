@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isLowEffectBudget } from "~/utils/effectBudget";
+import { isConstrainedEffectBudget, isLowEffectBudget } from "~/utils/effectBudget";
 // Native WebGL2 shader adapted from Vue Bits LightTunnel, pinned to
 // 2c2abc6e78f3e98df22e62e99e04d1be8cbdcb16, with GetTok's hero palette/settings
 // (LightTunnel blob 8c003163e2e720bfcaae3dc9b5028c1d3d8584c5).
@@ -186,6 +186,7 @@ onMounted(() => {
   const container = containerRef.value;
   const canvas = canvasRef.value;
   if (!container || !canvas || isLowEffectBudget(navigator)) return;
+  const constrained = isConstrainedEffectBudget(navigator);
   const gl = canvas.getContext("webgl2", {
     alpha: true, premultipliedAlpha: true, antialias: false,
     depth: false, stencil: false, powerPreference: "low-power",
@@ -337,7 +338,7 @@ onMounted(() => {
     const height = Math.max(1, container.clientHeight);
     const phone = window.matchMedia("(max-width: 767px)").matches;
     const ratio = Math.min(1, window.devicePixelRatio || 1, phone ? 0.75 : 1,
-      Math.sqrt((phone ? PHONE_PIXELS : MAX_PIXELS) / (width * height)));
+      Math.sqrt((phone || constrained ? PHONE_PIXELS : MAX_PIXELS) / (width * height)));
     canvas.width = Math.max(1, Math.floor(width * ratio));
     canvas.height = Math.max(1, Math.floor(height * ratio));
     dirty = true;

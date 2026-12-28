@@ -2,6 +2,7 @@
 // Vue Bits Galaxy adaptation; shader and full license provenance live alongside it
 // and under /licenses/LICENSE.vue-bits-galaxy.txt.
 import { GALAXY_FRAGMENT, GALAXY_VERTEX } from "./pageGalaxyShader";
+import { isConstrainedEffectBudget } from "~/utils/effectBudget";
 
 const props = defineProps<{ lightMode: boolean }>();
 const containerRef = ref<HTMLDivElement | null>(null);
@@ -20,6 +21,7 @@ onMounted(() => {
   if (window.matchMedia("(max-width: 767px), (prefers-reduced-motion: reduce)").matches) return;
   const container = containerRef.value;
   const canvas = canvasRef.value;
+  const pixelBudget = isConstrainedEffectBudget(navigator) ? 160_000 : MAX_PIXELS;
   const gl = canvas?.getContext("webgl2", {
     alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false,
     powerPreference: "low-power",
@@ -149,7 +151,7 @@ onMounted(() => {
   const resize = () => {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    const ratio = Math.min(1, window.devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (width * height)));
+    const ratio = Math.min(1, window.devicePixelRatio || 1, Math.sqrt(pixelBudget / (width * height)));
     const nextWidth = Math.max(1, Math.floor(width * ratio));
     const nextHeight = Math.max(1, Math.floor(height * ratio));
     if (canvas.width !== nextWidth || canvas.height !== nextHeight) {
