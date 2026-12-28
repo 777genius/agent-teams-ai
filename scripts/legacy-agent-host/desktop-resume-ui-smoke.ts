@@ -181,7 +181,10 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   if (opencode) {
     assert.ok(options.metadataGlobal);
     proof.originalGlobalMetadata = options.metadataGlobal;
-    const selected = await captureDesktopOpenCodeProjectMetadata(fixture, options.capturedGroup(), options.metadataGlobal);
+    // After the cold restart the project-scope catalog child can start after the dialog renders; wait for both scopes.
+    const metadataDeadline = Date.now() + 90_000;
+    const selected = await captureDesktopOpenCodeProjectMetadata(fixture, options.capturedGroup(), options.metadataGlobal,
+      { remainingMs: () => metadataDeadline - Date.now(), assertOwnedRenderer: options.assertOwnedRenderer });
     metadataObservation = selected.captured; proof.metadataSources = selected.metadataSources;
     proof.originalMetadataBeforeResume = metadataObservation;
   }
