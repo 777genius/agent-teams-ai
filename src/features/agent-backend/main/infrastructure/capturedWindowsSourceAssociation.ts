@@ -267,6 +267,10 @@ type SourceCheckSite =
   | 'host-header'
   | 'source-material'
   | 'prepared-references';
+const boundedCount = (value: unknown): number | null =>
+  Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 512
+    ? (value as number)
+    : null;
 /** Stack frames inspected for one guard category. */
 const MAX_SITE_FRAMES = 32;
 /** SourceRefusal contains only fixed comparison results, never private source material or raw errors. */
@@ -277,6 +281,8 @@ type SourceRefusal =
       code: 'held' | 'unknown'; // normalized source refusal code
       /** Current retained recipe count, or null when the size lies outside the closed diagnostic bound. */
       recipeCount: number | null;
+      /** Retained recipes matching the selected source coordinates, or null when not measured. */
+      matchCount: number | null;
     }
   | {
       stage: 'selection'; // no single original profile for a selected launcher source
@@ -420,7 +426,11 @@ export function matchesWindowsSourceOriginObserved(
  * Its diagnostic projects only an allowlisted function category and recipe count;
  * raw stacks, errors, paths and source identities never enter the logger.
  */
-export function observeWindowsSourceSelection(run: () => unknown, recipeCount: number): void {
+export function observeWindowsSourceSelection(
+  run: () => unknown,
+  recipeCount: number,
+  readMatchCount: () => number | null = () => null
+): void {
   try {
     run();
   } catch (error) {
@@ -451,6 +461,7 @@ export function observeWindowsSourceSelection(run: () => unknown, recipeCount: n
           Number.isSafeInteger(recipeCount) && recipeCount >= 0 && recipeCount <= 512
             ? recipeCount
             : null,
+        matchCount: boundedCount(readMatchCount()),
       });
     } catch {
       // An unavailable stack formatter cannot change the original refusal or cause a native retry.

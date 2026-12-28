@@ -43,7 +43,13 @@ it('retains a closed source refusal without private stack or message data', () =
   );
   expect(calls).toBe(1);
   expect(state.rows).toEqual([
-    { stage: 'guard', checkSite: 'source-material', code: 'held', recipeCount: 2 },
+    {
+      stage: 'guard',
+      checkSite: 'source-material',
+      code: 'held',
+      recipeCount: 2,
+      matchCount: null,
+    },
   ]);
   expect(JSON.stringify(state.rows)).not.toContain('TEST-private');
 });
@@ -94,7 +100,7 @@ it('rethrows the original source refusal without running a foreign stack formatt
   );
   expect(formatted).toBe(0);
   expect(state.rows).toEqual([
-    { stage: 'guard', checkSite: 'unknown', code: 'unknown', recipeCount: 1 },
+    { stage: 'guard', checkSite: 'unknown', code: 'unknown', recipeCount: 1, matchCount: null },
   ]);
 });
 
