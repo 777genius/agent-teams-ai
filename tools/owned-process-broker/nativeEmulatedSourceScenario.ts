@@ -229,6 +229,8 @@ export async function nativeEmulatedSourceScenario(
       fixture,
       descriptor,
       provider,
+      // Windows custody stages each launch for about 30 s before the native member is ready.
+      ...(process.platform === 'win32' ? { readinessBudgetMs: 90_000 } : {}),
       diagnosticLaunches,
       evidence,
       sourceRef,
