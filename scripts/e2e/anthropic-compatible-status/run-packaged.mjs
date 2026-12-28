@@ -511,7 +511,8 @@ try {
       const lead = document.querySelector('[data-role="lead-row"] button[aria-label^="Anthropic provider,"]')?.getAttribute('aria-label') ?? '';
       return selected && lead.includes(${JSON.stringify(model)}) &&
         text.includes('Selected providers ready') &&
-        text.includes('${model} - Selected model available');
+        // The Host path probes the model and reports it verified; the legacy path reported it available.
+        (text.includes('${model} - Selected model available') || text.includes('${model} - Selected model verified'));
     })()`,
     'settled Create Team preflight for selected compatible model',
     // Claude team probes own a 180 s timeout; outlast it so a refusal or cleanup result surfaces.
@@ -527,7 +528,8 @@ try {
     selectedModel: model,
     uiReady: createTeamText.includes('Selected providers ready'),
     uiModelCheck: createTeamText.match(/Selected model checks[^\n]*/i)?.[0] ?? null,
-    selectedModelDetail: createTeamText.includes(`${model} - Selected model available`),
+    selectedModelDetail: createTeamText.includes(`${model} - Selected model available`) ||
+      createTeamText.includes(`${model} - Selected model verified`),
     selection: await cdp.evaluate(readSelection),
   };
   assert(
