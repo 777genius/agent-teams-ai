@@ -694,22 +694,39 @@ async function stopImportedTeam(f: Fixture): Promise<void> {
     await physicalUi().scrollTo(selector, 'ordinary Stop for original project family');
     await physicalUi().click(selector, 'ordinary Stop for original project family', 'Stop');
   }
+  // The last unmet release condition, reported when the wait times out.
+  let pendingRelease = 'unobserved';
   await observeUntil('original Host project copy stopped', async () => {
-    for (const team of [f.host!.a, f.host!.b]) {
+    for (const [role, team] of [['host-a', f.host!.a], ['host-b', f.host!.b]] as const) {
       try {
-        if (await hostProductRead<boolean>('processAlive', team.key)) return null;
+        if (await hostProductRead<boolean>('processAlive', team.key)) {
+          pendingRelease = role + ':alive';
+          return null;
+        }
       } catch (error) {
         // Ordinary Stop can invalidate an overlapping read. Observe again within
         // this same deadline; a refused read never establishes process release.
-        if (pendingRuntimeRead(error)) return null;
+        if (pendingRuntimeRead(error)) {
+          pendingRelease = role + ':read-pending';
+          return null;
+        }
         throw error;
       }
     }
     const current = nativeProcesses.sample();
-    for (const original of nativeObservations.flatMap(row => [...row.processes, ...row.custodians]))
-      if (current.some(row => row.pid === original.pid && row.birth === original.birth)) return null;
+    const live = (rows: ProcessIdentity[]) => rows.filter(original =>
+      current.some(row => row.pid === original.pid && row.birth === original.birth)).length;
+    const processes = live(nativeObservations.flatMap(row => row.processes));
+    const custodians = live(nativeObservations.flatMap(row => row.custodians));
+    if (processes || custodians) {
+      pendingRelease = `native:${processes}:custodians:${custodians}`;
+      return null;
+    }
     return true;
-  }, SCHEDULED_RUN_SETTLE_MS);
+  }, SCHEDULED_RUN_SETTLE_MS).catch((error: unknown) => {
+    console.error('TEST_PROJECT_HISTORY_STOP_RELEASE ' + JSON.stringify({ stage: diagnosticStage.label, pendingRelease }));
+    throw error;
+  });
 }
 async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<void> {
   assert(f.host && nativeSelection && model);
