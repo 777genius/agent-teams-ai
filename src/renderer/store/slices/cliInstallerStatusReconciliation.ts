@@ -133,7 +133,14 @@ export function revokeProviderLaunchAuthority(provider: CliProviderStatus): CliP
   const hasAuthoritativeStatusEvidence = hasAuthoritativeProviderStatusEvidence(provider);
   return {
     ...provider,
-    effectiveDefaultModel: provider.effectiveDefaultModel === undefined ? undefined : null,
+    // The runtime default is authoritative status evidence, not launch authority: an
+    // Anthropic-compatible endpoint verifies its default before any model test enables launch.
+    effectiveDefaultModel:
+      provider.effectiveDefaultModel === undefined
+        ? undefined
+        : hasAuthoritativeStatusEvidence
+          ? provider.effectiveDefaultModel
+          : null,
     teamLaunchAuthorityRestriction: hasProviderCatalogRefreshLaunchSupport(provider)
       ? provider.teamLaunchAuthorityRestriction
       : undefined,
@@ -147,6 +154,15 @@ export function revokeProviderLaunchAuthority(provider: CliProviderStatus): CliP
         : 'error'
       : provider.modelCatalogRefreshState,
   };
+}
+
+/** An omitted provider keeps display evidence but no longer reports its runtime default. */
+export function revokeOmittedProviderStatus(provider: CliProviderStatus): CliProviderStatus {
+  return revokeProviderLaunchAuthority(
+    provider.effectiveDefaultModel === undefined
+      ? provider
+      : { ...provider, effectiveDefaultModel: null }
+  );
 }
 
 export function shouldRetryCliProviderStatusCheck(

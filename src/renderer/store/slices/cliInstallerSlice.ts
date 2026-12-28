@@ -21,6 +21,7 @@ import {
   getProviderDisplayName,
   isMultimodelCliStatus,
   reconcileCliProviderSnapshot,
+  revokeOmittedProviderStatus,
   revokeProviderLaunchAuthority,
   settleCliProviderStatusLoading,
   settleOpenCodePartialStatus,
@@ -467,7 +468,7 @@ function reconcileCliInstallationStatus(
       isActiveMultimodelProviderId(currentProvider.providerId) &&
       isHydratedMultimodelProviderStatus(currentProvider)
     ) {
-      providers.push(revokeProviderLaunchAuthority(currentProvider));
+      providers.push(revokeOmittedProviderStatus(currentProvider));
     }
   }
 
