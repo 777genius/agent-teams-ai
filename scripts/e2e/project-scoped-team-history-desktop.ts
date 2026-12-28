@@ -60,7 +60,6 @@ let cdp: {
 } | undefined;
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const LAUNCH_ADMISSION_EVALUATE_MS = 120_000;
-const WINDOWS_RENDERER_EVALUATE_MS = 90_000;
 
 type DiagnosticStage =
   | 'startup' | 'native-history' | 'attention-navigation' | 'ui-history' | 'alias-redirect'
@@ -125,7 +124,7 @@ function observeEvaluations(client: NonNullable<typeof cdp>): NonNullable<typeof
     const [expression] = args;
     // On hosted Windows a renderer IPC read can queue in Main behind a slow Launch admission;
     // the 30 s CDP default then expires while the renderer itself stays responsive.
-    if (args[1] === undefined && process.platform === 'win32') args[1] = WINDOWS_RENDERER_EVALUATE_MS;
+    if (args[1] === undefined && globalThis.process?.platform === 'win32') args[1] = 90_000;
     const bridge = expression === rendererBridgeExpression;
     const operation: DiagnosticEvaluation = {
       label: bridge ? 'renderer-bridge' :
