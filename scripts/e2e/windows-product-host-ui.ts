@@ -333,7 +333,8 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     await ui.click(create + ' button', 'create original Host Team once', createActionText);
     try { await ui.waitRead(`!document.querySelector(${desktopJsLiteral(create + ' #team-name')})`, 'original Create completed', createTimeoutMs); }
     catch (error) { await retainWindowsCreateFailure(cdp, options, error, 'create-completion-unavailable'); }
-    const key = await ui.waitRead("(() => {const key=window.__agentTeamsDevStore?.getState().selectedTeamName;return typeof key==='string'&&key.startsWith('host-team:')?key:null;})()",
+    // Selection moves to the created Team after the dialog closes; until then it still names an earlier Team.
+    const key = await ui.waitRead(`(() => {const known=new Set(${desktopJsLiteral([...known.keys()])});const key=window.__agentTeamsDevStore?.getState().selectedTeamName;return typeof key==='string'&&key.startsWith('host-team:')&&!known.has(key)?key:null;})()`,
       'normal Host-created Team selected');
     assert.equal(typeof key, 'string');
     parseHostTeamSelectionKey(key as string);
