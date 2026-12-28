@@ -1064,6 +1064,8 @@
       "saved": "Answers saved.",
       "saving": "Saving answers…",
       "saveHint": "You can save answers as you go. The request closes once every required question has an answer.",
+      "closed": "This request is closed.",
+      "closedWithUnsavedDraft": "This request closed before your answers were saved. Copy your draft to a task comment, or disagree with an agent decision.",
       "resolved": "Answers saved. The request is closed.",
       "saveFailed": "Answers could not be saved. If the request has changed, reopen it to see the latest questions and saved answers."
     },

@@ -313,3 +313,38 @@ it('hides a question dialog on tab deactivation and preserves its draft on retur
     expect(document.querySelector('textarea')?.value).toBe('Draft while switching');
   } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });
+
+
+it('keeps an optional choice draft selectable when an agent closes the round first', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const initial: ClarificationQuestionSet = { ...questionSet, questions: [
+    { id: '1', prompt: 'Required?', required: true, requiresHumanDecision: false },
+    { id: '2', prompt: 'Optional?', required: false, mode: 'multiple', options: [
+      { id: 'a', label: 'Option; one' }, { id: 'b', label: 'Option two' },
+    ] },
+  ] };
+  const closed: ClarificationQuestionSet = { ...initial, revision: 1, resolvedAt: '2026-01-01T00:00:00Z',
+    questions: [{ ...initial.questions[0], agentResolution: { actor: 'bob', text: 'Resolved', resolvedAt: '2026-01-01T00:00:00Z' } }, initial.questions[1]] };
+  const onDisagree = vi.fn();
+  try {
+    act(() => root.render(<ClarificationQuestionsDialog task={task} questionSet={initial}
+      onClose={() => {}} onOpenTask={() => {}} onSave={vi.fn().mockRejectedValue(new Error('stale'))}
+      onReload={vi.fn().mockResolvedValue(closed)} onDisagree={onDisagree} />));
+    act(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'attention.questionSets.next')?.click());
+    act(() => document.querySelector<HTMLButtonElement>('[role="checkbox"]')?.click());
+    act(() => enterAnswer(0, 'Unsent custom answer'));
+    await act(async () => { document.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(); await Promise.resolve(); await Promise.resolve(); });
+    const draft = document.querySelector<HTMLTextAreaElement>('textarea');
+    expect(draft?.value).toBe('Unsent custom answer');
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('attention.questionSets.closedWithUnsavedDraft');
+    expect(document.body.textContent).toContain('attention.questionSets.closed');
+    expect(document.body.textContent).not.toContain('attention.questionSets.resolved');
+    expect(draft?.readOnly).toBe(true);
+    expect(draft?.disabled).toBe(false);
+    expect(document.querySelector('[role="checkbox"][data-state="checked"]')).not.toBeNull();
+    expect(document.querySelector('button[type="submit"]')).toBeNull();
+    expect(onDisagree).not.toHaveBeenCalled();
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});

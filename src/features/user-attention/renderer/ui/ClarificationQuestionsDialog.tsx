@@ -181,7 +181,9 @@ export const ClarificationQuestionsDialog = ({
           )}
         </DialogHeader>
         <p role="status" className="text-sm text-text-secondary">
-          {t(completed ? 'attention.questionSets.resolved' : 'attention.questionSets.progress', {
+          {t(completed
+            ? (saveConfirmed ? 'attention.questionSets.resolved' : 'attention.questionSets.closed')
+            : 'attention.questionSets.progress', {
             answered: count,
             total: saved.questions.length,
           })}
@@ -375,7 +377,8 @@ export const ClarificationQuestionsDialog = ({
                       </Label>
                       <Textarea
                         id={`${fieldId}-custom`}
-                        disabled={saving || completed}
+                        disabled={saving}
+                        readOnly={completed}
                         maxLength={MAX_CLARIFICATION_ANSWER_LENGTH}
                         value={(choiceDraft[id] ?? selection)?.customText ?? ''}
                         onChange={(event) => {
@@ -433,7 +436,7 @@ export const ClarificationQuestionsDialog = ({
           )}
           {error && (
             <p role="alert" className="text-sm text-red-500">
-              {t('attention.questionSets.saveFailed')}
+              {t(completed ? 'attention.questionSets.closedWithUnsavedDraft' : 'attention.questionSets.saveFailed')}
             </p>
           )}
           <p role="status" aria-live="polite" className="text-sm text-text-secondary">

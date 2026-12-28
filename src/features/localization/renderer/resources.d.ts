@@ -92,6 +92,8 @@ export default interface Resources {
         "optional": "optional",
         "progress": "{{answered}} of {{total}} answers saved",
         "required": "required",
+        "closed": "This request is closed.",
+        "closedWithUnsavedDraft": "This request closed before your answers were saved. Copy your draft to a task comment, or disagree with an agent decision.",
         "resolved": "Answers saved. The request is closed.",
         "save": "Save answers",
         "saveFailed": "Answers could not be saved. If the request has changed, reopen it to see the latest questions and saved answers.",
