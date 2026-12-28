@@ -545,11 +545,19 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     ),
     'actual lead uses the selected model and effort'
   );
+  let accountingMissing: string[] = [];
   const terminalSessions = await poll(sessions,
-    value => mixedInputAccounting(fixture.root, value, models, initialMixedBusinessTurns).ready,
+    value => {
+      const accounting = mixedInputAccounting(fixture.root, value, models, initialMixedBusinessTurns);
+      accountingMissing = accounting.missing;
+      return accounting.ready;
+    },
     'exact original business and receipt-bound notifications terminal',
     // Notifications include the OpenCode V2 member's turns, which share its cold-open budget.
-    MIXED_OPENCODE_V2_OPEN_MS);
+    MIXED_OPENCODE_V2_OPEN_MS).catch((error: unknown) => {
+    console.log(JSON.stringify({ kind: 'TEST_MIXED_INPUT_ACCOUNTING', missing: accountingMissing }));
+    throw error;
+  });
   proof.nativeInputAccounting = assertMixedInputAccounting(fixture.root, terminalSessions, models, initialMixedBusinessTurns);
   proof.nativeTerminalInputs = terminalSessions;
   proof.mixedGroup = await runDesktopMixedGroupUiSmoke(cdp, {
