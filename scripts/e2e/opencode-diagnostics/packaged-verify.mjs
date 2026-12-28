@@ -845,7 +845,8 @@ export async function verifyPackaged({
       if (coldInstall) {
         assert.equal(version.binaryPath.toLowerCase(), evidence.v2Support.native.binaryPath.toLowerCase());
       } else {
-        assertV2InstalledSelection(data.coldInstallation, version, evidence.v2Support);
+        assertV2InstalledSelection(data.coldInstallation, version, evidence.v2Support,
+          { restartPending: data.run === 'support-repair' });
         if (data.run === 'cold') {
           evidence.coldRestart = verifyV2ColdRestart(data.coldInstallation, evidence);
           evidence.freshDefaultInstall = data.coldInstallation.freshDefaultInstall;
@@ -901,6 +902,15 @@ export async function verifyPackaged({
       else retainV1ColdInstallation(evidence);
       await shot('installed-restart-required');
       return; // passed stays false; the runner must stop/drain before the full cold run.
+    }
+    if (v2Repair && data.run === 'support-repair' && version.state === 'failed') {
+      // The repaired support is verified above, and the selection check accepted only the explicit
+      // restart instruction; support-repair-restart proves it ready through full qualification.
+      evidence.qualification = 'support-repair-restart-pending';
+      evidence.providerQualified = false;
+      await shot('support-repair-restart-required');
+      evidence.passed = true;
+      return;
     }
     assert(
       version.installed && selectedVersion && version.state === 'ready' && !version.error,

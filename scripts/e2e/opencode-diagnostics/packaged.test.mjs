@@ -254,6 +254,23 @@ test('captured V2 status qualifies only the ready original source beside unchang
   assert.throws(() => assertV2InstalledSelection(installation, status, changed));
 });
 
+test('a support-only repair before its restart may report only the explicit restart instruction', () => {
+  const installation = retainV2ColdInstallation(coldInstallationEvidence());
+  const pending = { installed: true, source: 'app-managed', state: 'failed', version: '2.1.4',
+    compatibleV2Version: '2.1.4', v2Support: 'ready',
+    error: 'OpenCode support is installed. Restart the app to make it available for teams.' };
+  assertV2InstalledSelection(installation, pending, installation.v2Support, { restartPending: true });
+  assert.throws(() => assertV2InstalledSelection(installation, pending, installation.v2Support));
+  for (const patch of [
+    { error: 'TEST other failure' }, { v2Support: 'missing' }, { source: 'captured-host' },
+    { version: '2.1.5' }, { compatibleV2Version: '2.1.5' }, { installed: false },
+  ]) assert.throws(() => assertV2InstalledSelection(installation, { ...pending, ...patch },
+    installation.v2Support, { restartPending: true }));
+  const changed = structuredClone(installation.v2Support);
+  changed.native.sha256 = 'e'.repeat(64);
+  assert.throws(() => assertV2InstalledSelection(installation, pending, changed, { restartPending: true }));
+});
+
 test('actual packaged runner drains setup before cold qualification and never passes setup alone', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'packaged-install-restart-test-'));
   const runner = new URL('./run-packaged.mjs', import.meta.url);
