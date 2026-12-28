@@ -334,8 +334,9 @@ export async function startDesktopMixedModels(root: () => string, options: {
       beginColdReadbackProbes: () => {
         assert.equal(claudeProbePhase, 'native', 'one original cold readback phase');
         const nativeProbeCount = claude.probes.length;
-        assert.ok(nativeProbeCount >= 8 && nativeProbeCount <= 9,
-          'seven configuration probes and one or two original Launch probes');
+        // Launch may reuse a fresh verified receipt from the Create checks instead of probing again.
+        assert.ok(nativeProbeCount >= 7 && nativeProbeCount <= 9,
+          'seven configuration probes and at most two original Launch probes');
         assert.deepEqual(claude.failures, []);
         claudeProbePhase = 'cold-readback';
         return nativeProbeCount;
