@@ -188,16 +188,17 @@ export function matchesWindowsSourceAssociation(
   );
 }
 
-export function matchesWindowsSourceOrigin(
+/** The first closed relation that refuses a captured origin, or null when it matches. */
+export function windowsSourceOriginMismatch(
   context: RuntimeSourceProcessContext,
   selected: RetainedRuntimeSourceSelection,
   original: Original,
   captured: RuntimeSourceProcessOrigin,
   prepared?: { base: PreparedRuntimeSourceBase; identity: CapturedHostFingerprintIdentity }
-): boolean {
+): WindowsSourceOriginMismatch | null {
   const association = original.association;
+  if (!association) return 'association';
   if (
-    !association ||
     !isDeepStrictEqual(captured.claudeConnection, selected.record.candidate.claudeConnection) ||
     !isDeepStrictEqual(
       captured.runtimeTransport,
@@ -207,17 +208,16 @@ export function matchesWindowsSourceOrigin(
       association.raw.runtimeTransport !== undefined &&
       !isDeepStrictEqual(association.raw.runtimeTransport, selected.seed.runtimeTransport))
   )
-    return false;
+    return 'transport';
   const origin = captured.origin;
   if (
     origin.kind === 'runtime' &&
     captured.claudeConnection?.projectPath != null &&
     captured.claudeConnection.projectPath !== origin.projectPath
   )
-    return false;
+    return 'project-path';
   if (association.kind === 'management')
-    return (
-      origin.kind === 'management' &&
+    return origin.kind === 'management' &&
       matchesWindowsSourceSelection(context, selected, original, {
         kind: 'management-source',
         sourceId: captured.sourceId,
@@ -226,10 +226,10 @@ export function matchesWindowsSourceOrigin(
         profileId: origin.profileId,
         configRevision: origin.configRevision,
       })
-    );
+      ? null
+      : 'management-selection';
+  if (origin.kind !== 'runtime' || origin.teamId !== origin.scope.teamId) return 'runtime-origin';
   if (
-    origin.kind !== 'runtime' ||
-    origin.teamId !== origin.scope.teamId ||
     !matchesWindowsSourceSelection(context, selected, original, {
       kind: 'runtime-source',
       sourceId: captured.sourceId,
@@ -241,23 +241,38 @@ export function matchesWindowsSourceOrigin(
       projectPath: origin.projectPath,
     })
   )
-    return false;
+    return 'runtime-selection';
   try {
     if (original.provider === 'opencode') {
-      if (!prepared) return false;
+      if (!prepared) return 'base-identity';
       const expected = prepared.base.read(association.raw, prepared.identity);
-      return (
-        origin.recipeIdentity === expected.recipeIdentity &&
-        isDeepStrictEqual(origin.baseIdentity, expected.baseIdentity)
-      );
+      if (origin.recipeIdentity !== expected.recipeIdentity) return 'recipe-identity';
+      return isDeepStrictEqual(origin.baseIdentity, expected.baseIdentity) ? null : 'base-identity';
     }
-    return (
-      !Object.hasOwn(origin, 'baseIdentity') &&
-      origin.recipeIdentity === runtimeSourceRecipeIdentity(association.raw)
-    );
+    if (Object.hasOwn(origin, 'baseIdentity')) return 'base-identity';
+    return origin.recipeIdentity === runtimeSourceRecipeIdentity(association.raw)
+      ? null
+      : 'recipe-identity';
   } catch {
-    return false;
+    return 'thrown';
   }
+}
+
+export type WindowsSourceOriginMismatch =
+  | 'association'
+  | 'transport'
+  | 'project-path'
+  | 'management-selection'
+  | 'runtime-origin'
+  | 'runtime-selection'
+  | 'recipe-identity'
+  | 'base-identity'
+  | 'thrown';
+
+export function matchesWindowsSourceOrigin(
+  ...args: Parameters<typeof windowsSourceOriginMismatch>
+): boolean {
+  return windowsSourceOriginMismatch(...args) === null;
 }
 
 /** SourceCheckSite identifies one allowlisted internal guard category without a raw frame. */
@@ -307,6 +322,7 @@ type SourceRefusal =
       connectionMatches: boolean; // private connection reference equality
       transportMatches: boolean; // selected transport reference equality
       inheritedTransportMatches: boolean; // inherited transport matches its seed
+      mismatch: WindowsSourceOriginMismatch | null; // first refusing closed relation
     };
 /** Failure diagnostics retain only closed relations, never source references or error text. */
 let refusalObservations = 0;
@@ -393,7 +409,8 @@ export function selectWindowsSourceOriginal<T extends Original>(
 export function matchesWindowsSourceOriginObserved(
   ...args: Parameters<typeof matchesWindowsSourceOrigin>
 ): boolean {
-  const result = matchesWindowsSourceOrigin(...args);
+  const mismatch = windowsSourceOriginMismatch(...args);
+  const result = mismatch === null;
   if (!result) {
     try {
       const [, selected, original, captured] = args;
@@ -415,6 +432,7 @@ export function matchesWindowsSourceOriginObserved(
           selected.record.candidate.runtimeTransport !== undefined ||
           association?.raw.runtimeTransport === undefined ||
           isDeepStrictEqual(association.raw.runtimeTransport, selected.seed.runtimeTransport),
+        mismatch,
       });
     } catch {
       // Diagnostic projection cannot turn the original false relation into a thrown admission result.

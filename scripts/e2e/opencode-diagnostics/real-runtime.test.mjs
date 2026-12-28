@@ -1185,6 +1185,7 @@ test('compatible profile projects bounded source refusal relations without priva
       connectionMatches: false,
       transportMatches: true,
       inheritedTransportMatches: true,
+      mismatch: 'transport',
     };
     const record = (value) =>
       JSON.stringify({

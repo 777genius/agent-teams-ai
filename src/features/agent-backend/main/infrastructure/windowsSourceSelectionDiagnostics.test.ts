@@ -123,6 +123,7 @@ it('excludes private material while retaining failed association relations', () 
       connectionMatches: false,
       transportMatches: true,
       inheritedTransportMatches: true,
+      mismatch: 'association',
     },
   ]);
   expect(JSON.stringify(state.rows)).not.toContain('TEST-private');
