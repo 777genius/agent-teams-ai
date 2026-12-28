@@ -508,7 +508,8 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     await ui.waitRead(
       `document.querySelector('.message-composer-flat-layout textarea')?.value===''&&document.body.innerText.includes(${JSON.stringify(reply)})`,
       `original ${provider} admitted input and visible native reply`,
-      90_000
+      // The first OpenCode V2 turn may open its member cold (about 100 s on the macOS runner).
+      provider === 'opencode' ? MIXED_OPENCODE_V2_OPEN_MS : 90_000
     );
     await revealDesktopReply(cdp, reply, {
       assertOwnedRenderer: assertCurrent,
