@@ -740,6 +740,7 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
     const selected = launch.members.find(member => member.memberId === lead.memberId)!;
     assert(selected?.generation && selected.nativeReady && selected.usable);
     let approvedRequestId: string | undefined;
+    let observed: { pendingApprovals: number | null; inputs: string[] } = { pendingApprovals: null, inputs: [] };
     const runtime = await observeUntil('same-generation scheduled native input completed', async () => {
       // Manual project permissions remain enabled. Approve only the nonce-bound identity
       // command through the ordinary Sheet; never persist an Allow all setting.
@@ -747,6 +748,7 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
         const pending = await cdp!.evaluate(`window.__agentTeamsDevStore.getState().pendingApprovals.map(
           ({requestId,teamName,source,toolName,toolInput}) => ({requestId,teamName,source,toolName,command:toolInput?.command}))`) as
           { requestId: string; teamName: string; source: string; toolName: string; command?: string }[];
+        observed = { ...observed, pendingApprovals: pending.length };
         if (pending.length) {
           assert.equal(pending.length, 1, 'Only the scheduled identity command may await approval');
           const approval = pending[0]!;
@@ -764,9 +766,16 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
       assert.equal(value.generation, selected.generation);
       assert.equal(value.custody, 'owned'); assert.equal(value.attached, true);
       assert(value.inputs.length <= 1, 'Task-first cold launch may deliver the task only once');
+      observed = { ...observed, inputs: value.inputs.map(input => String(input.terminal ?? 'open')) };
       return value.inputs.length === 1 && value.inputs[0]!.terminal === 'succeeded' ? value : null;
       // The lead was still working the scheduled task after 45 s on hosted Windows; share the run settle budget.
-    }, SCHEDULED_RUN_SETTLE_MS);
+    }, SCHEDULED_RUN_SETTLE_MS).catch((error: unknown) => {
+      // Which step of the identity round trip was last observed: proof issued, approval, tool result, terminal.
+      console.error('TEST_PROJECT_HISTORY_SCHEDULED_INPUT ' + JSON.stringify({
+        proofIssued: scheduledNativeProof !== undefined, proofCompleted: scheduledNativeProof?.completed ?? false,
+        approved: approvedRequestId !== undefined, ...observed }));
+      throw error;
+    });
     const activity = await hostRead<BackendActivitySnapshot>(team, 'runtime.activity.snapshot', {
       memberId: lead.memberId, expectedGeneration: selected.generation });
     assert(activity.latest.text.some(event => event.inputId === runtime.inputs[0]!.inputId &&
