@@ -591,6 +591,26 @@ try {
     evidence.failureUi = await cdp
       .evaluate('document.querySelector("[data-testid=create-team-page]")?.innerText ?? document.body.innerText')
       .catch(() => 'renderer unavailable');
+    // TEST-only closed facts: which Anthropic status shape the renderer can read, and its lead row.
+    evidence.rendererAnthropicStatus = await cdp
+      .evaluate(`(async()=>{
+        const facts=(status)=>{const p=status?.providers?.find(x=>x.providerId==='anthropic')??status;
+          if(!p||typeof p!=='object')return null;
+          return {hasDefaultKey:Object.hasOwn(p,'effectiveDefaultModel'),effectiveDefaultModel:p.effectiveDefaultModel??null,
+            backend:p.backend?.kind??null,catalog:p.modelCatalog?.status??null,
+            catalogModels:Array.isArray(p.modelCatalog?.models)?p.modelCatalog.models.length:null,
+            outcome:p.statusCheckOutcome??null,refresh:p.modelCatalogRefreshState??null};};
+        const read=async(fn)=>{try{return facts(await fn());}catch(e){return {error:String(e?.message??e).slice(0,120)};}};
+        const lead=document.querySelector('[data-role="lead-row"] button[aria-label*=" provider,"]')?.getAttribute('aria-label')??null;
+        return {
+          globalFull:await read(()=>window.electronAPI.cliInstaller.getStatus()),
+          globalDeferred:await read(()=>window.electronAPI.cliInstaller.getStatus({providerStatusMode:'defer'})),
+          project:await read(()=>window.electronAPI.cliInstaller.getProviderStatus('anthropic',{projectPath:${JSON.stringify(data.project)}})),
+          storedLeadModel:localStorage.getItem('team:lastSelectedModel:anthropic'),
+          leadRow:lead?lead.slice(0,160):null,
+        };
+      })()`)
+      .catch(() => 'renderer unavailable');
   }
 } finally {
   // Preserve transport evidence even if ownership verification/cleanup fails.
