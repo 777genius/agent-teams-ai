@@ -442,7 +442,9 @@ async function startApp(fixture) {
     });
   });
   const ownedPort = (async () => {
-    const deadline = Date.now() + 90_000;
+    // dev:mcp builds main, preload and renderer before Electron starts; on a loaded runner the main
+    // build alone took 58 s and Electron started at 90 s, so this budget covers the build too.
+    const deadline = Date.now() + 180_000;
     while (Date.now() < deadline) {
       for (let index = appLogTail.length - 1; index >= 0; index -= 1) {
         const match = appLogTail[index].match(
