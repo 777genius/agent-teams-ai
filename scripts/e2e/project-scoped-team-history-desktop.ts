@@ -59,6 +59,7 @@ let cdp: {
   close(): Promise<void>;
 } | undefined;
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const LAUNCH_ADMISSION_EVALUATE_MS = 120_000;
 
 type DiagnosticStage =
   | 'startup' | 'native-history' | 'attention-navigation' | 'ui-history' | 'alias-redirect'
@@ -1266,12 +1267,13 @@ async function waitForJson<T = Record<string, unknown>>(
 }
 
 async function ipcOutcome(
-  expression: string
+  expression: string,
+  timeoutMs?: number
 ): Promise<{ ok: boolean; error?: string; value?: Record<string, unknown> }> {
   assert(cdp);
   return await cdp.evaluate('(async () => { try { const value = await (' + expression + ');' +
     ' return { ok: true, value: value && typeof value === "object" ? value : undefined }; }' +
-    ' catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; } })()') as {
+    ' catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; } })()', timeoutMs) as {
     ok: boolean; error?: string; value?: Record<string, unknown>;
   };
 }
@@ -2678,8 +2680,10 @@ async function verifyLaunchSettings(f: Fixture) {
     const request = { ...dialogRequest(cwd, chosen, omit),
       savedSettingsFingerprint: original.savedSettingsFingerprint,
       command: { commandId, idempotencyKey: commandId } };
+    // The awaited Launch admission (Host preparation, custody and probes) outlasted the 30 s CDP
+    // default on hosted Windows and macOS runners while the renderer itself stayed responsive.
     const result = await ipcOutcome('(async()=>{const {api}=await import("/api/index.ts");return api.teams.launchTeam(' +
-      literal(request) + ');})()');
+      literal(request) + ');})()', LAUNCH_ADMISSION_EVALUATE_MS);
     if (result.ok) assert.equal(result.value?.launchStatus, 'started', 'The original API launch must be admitted');
     return result;
   };
