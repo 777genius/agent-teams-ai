@@ -962,6 +962,8 @@ export const CreateTeamDialog = ({
     limitContext: effectiveAnthropicRuntimeLimitContext,
     providerId: selectedProviderId,
     providerStatus: runtimeProviderStatusById.get(selectedProviderId),
+    managedLeadRoute: hasManagedLeadBinding,
+    inheritLeadDefault: setSelectedModel,
   });
   const selectedModelChecksByProvider = useMemo(() => {
     const leadEffort = (selectedEffortForCurrentSelection as EffortLevel | '') || undefined;
