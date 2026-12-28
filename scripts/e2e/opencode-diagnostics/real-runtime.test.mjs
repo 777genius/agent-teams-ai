@@ -1523,3 +1523,29 @@ test('synthetic Windows evidence retains only ordered resume request-builder bud
   })).join('\n'));
   assert.deepEqual((await readCreateCheckDiagnostics(userData)).windowsLaunchRefusals, [value]);
 });
+
+test('Windows custody evidence retains only closed launch hold rows', async () => {
+  const { mkdir, mkdtemp, realpath, rm, writeFile } = await import('node:fs/promises');
+  const os = await import('node:os'), path = await import('node:path');
+  const { readCreateCheckDiagnostics } = await import('./real-runtime-diagnostics.mjs');
+  const base = await mkdtemp(path.join(await realpath(os.tmpdir()), 'TEST-holds-'));
+  const userData = path.join(base, 'TEST-oc-AbC123', 'user-data');
+  await mkdir(path.join(userData, 'logs'), { recursive: true });
+  const row = (message) => JSON.stringify({ v: 1, process: 'main', level: 'diagnostic',
+    namespace: 'Feature:AgentBackendLaunchHold', message, t: new Date().toISOString() });
+  const held = { operation: 'team.roster.read', source: 'main', name: 'Error', code: null, outcome: null,
+    message: 'Host saved configuration unavailable', frames: ['readConfiguration'] };
+  try {
+    await writeFile(path.join(userData, 'logs', 'app-errors.ndjson'), [
+      row('Launch operation held ' + JSON.stringify(held)),
+      row('Launch operation held ' + JSON.stringify({ ...held, message: 'TEST-private-secret' })),
+      row('Launch operation held {"operation":"team.roster.read","secret":1}'),
+    ].join('\n') + '\n');
+    const retained = await readCreateCheckDiagnostics(userData, { includeWindowsCustody: true });
+    assert.deepEqual(retained.launchHolds, [held]);
+    assert.equal(retained.launchHoldsTruncated, false);
+    assert.equal((await readCreateCheckDiagnostics(userData)).launchHolds, undefined);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});

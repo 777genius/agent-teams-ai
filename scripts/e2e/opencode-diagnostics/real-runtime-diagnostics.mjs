@@ -771,6 +771,32 @@ function recognizedProfile(userData) {
 /** readCreateCheckDiagnostics projects existing error logs from recognized disposable TEST profiles.
  * Call it after failure and before cleanup; profile-wide records cannot identify
  * the failing request or establish launch, readiness, or cleanup success. */
+const launchHoldToken = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const launchHoldName = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
+const launchHoldPhrase = /^(?:The original |Original )?Host [A-Za-z ]{1,80}$/;
+const launchHoldFrame = /^[A-Za-z_$][\w$.<>]{0,127}$/;
+/** Closed fields of Main's launch hold observer only; anything else is dropped. */
+function projectLaunchHold(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.operation !== 'string' ||
+      !/^[a-z][a-z.]{0,63}$/.test(value.operation)) return undefined;
+  const nullable = (field, pattern) =>
+    field === null ? null : typeof field === 'string' && pattern.test(field) ? field : undefined;
+  if (value.source === 'host') {
+    if (Object.keys(value).sort().join(',') !== 'operation,outcome,reason,source') return undefined;
+    const reason = nullable(value.reason, launchHoldToken), outcome = nullable(value.outcome, launchHoldToken);
+    return reason === undefined || outcome === undefined ? undefined
+      : { operation: value.operation, source: 'host', reason, outcome };
+  }
+  if (!['routing', 'client', 'main'].includes(value.source) ||
+      Object.keys(value).sort().join(',') !== 'code,frames,message,name,operation,outcome,source') return undefined;
+  const name = nullable(value.name, launchHoldName), code = nullable(value.code, launchHoldToken),
+    outcome = nullable(value.outcome, launchHoldToken), message = nullable(value.message, launchHoldPhrase);
+  if (name === undefined || code === undefined || outcome === undefined || message === undefined ||
+      !Array.isArray(value.frames) || value.frames.length > 6 ||
+      !value.frames.every((frame) => typeof frame === 'string' && launchHoldFrame.test(frame))) return undefined;
+  return { operation: value.operation, source: value.source, name, code, outcome, message, frames: [...value.frames] };
+}
+
 export async function readCreateCheckDiagnostics(userData, { includeWindowsCustody = false } = {}) {
   const receipt = {
     schemaVersion: 1,
@@ -801,6 +827,10 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
     }
     // Opted-in Windows custody evidence also keeps the closed staging timings, so a launch whose
     // budget ran out shows where it waited between allocation and prepare.
+    if (windowsCustody) {
+      receipt.launchHolds = [];
+      receipt.launchHoldsTruncated = false;
+    }
     const stagingTimings = detailed || windowsCustody;
     if (stagingTimings) {
       receipt.windowsMainAllocationTimings = [];
@@ -1100,6 +1130,31 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
             if (receipt.claudeStages.length > 64) {
               receipt.claudeStages.shift();
               receipt.claudeStagesTruncated = true;
+            }
+            continue;
+          }
+          if (
+            windowsCustody &&
+            row?.v === 1 &&
+            row.process === 'main' &&
+            row.level === 'diagnostic' &&
+            row.namespace === 'Feature:AgentBackendLaunchHold' &&
+            typeof row.message === 'string' &&
+            row.message.startsWith('Launch operation held ')
+          ) {
+            // Closed hold class, code and throw-site names only (the packaged gate's strict projection).
+            let value;
+            try {
+              value = projectLaunchHold(JSON.parse(row.message.slice('Launch operation held '.length)));
+            } catch {
+              value = undefined;
+            }
+            if (value) {
+              receipt.launchHolds.push(value);
+              if (receipt.launchHolds.length > 16) {
+                receipt.launchHolds.shift();
+                receipt.launchHoldsTruncated = true;
+              }
             }
             continue;
           }
