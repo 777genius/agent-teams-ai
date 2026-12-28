@@ -22,11 +22,9 @@ const researchDate = computed(() => new Intl.DateTimeFormat(
   getLocaleMeta(locale.value as LocaleCode).iso,
   { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC', calendar: 'gregory' },
 ).format(new Date('2026-12-27T00:00:00Z')))
-
 function note(text: string): string {
   return locale.value === 'ru' ? (ruNotes[text] ?? text) : text
 }
-
 const sourcesPrefix = computed(() => (
   locale.value === 'ru'
     ? `Источники проверены ${researchDate.value}: Gas Town v1.2.1, Paperclip v2026.1221.0, OpenRig v0.8.4, Claude Code v2.1.358, Grok Build, Meta Muse и OpenAI Dots. Прежние версии отмечены как исторические. Возможности основаны на документации, а не на практическом тесте. Источники:`
