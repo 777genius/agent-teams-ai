@@ -260,7 +260,8 @@ export function windowsSourceOriginMismatch(
 
 export interface WindowsSourceOriginDetail {
   coordinateMismatch: WindowsSourceOriginMismatch;
-  projectPathRelation?: 'folded-equal' | 'different';
+  /** Not "projectPath…": the persistent log redacts keys naming a path or project. */
+  folderRelation?: 'folded-equal' | 'different';
 }
 
 /** The first refusing relation of a coordinate-matched recipe, for a guard refusal diagnostic. */
@@ -272,7 +273,7 @@ export function windowsSourceOriginDetail(
     if (mismatch === null) return null;
     return {
       coordinateMismatch: mismatch,
-      ...(mismatch === 'project-path' ? { projectPathRelation: projectPathRelation(args[3]) } : {}),
+      ...(mismatch === 'project-path' ? { folderRelation: projectPathRelation(args[3]) } : {}),
     };
   } catch {
     return null;
@@ -323,7 +324,7 @@ type SourceRefusal =
       filterCounts: number[] | null;
       /** First refusing origin relation of the first coordinate-matched recipe, when none matched. */
       coordinateMismatch?: WindowsSourceOriginMismatch;
-      projectPathRelation?: 'folded-equal' | 'different';
+      folderRelation?: 'folded-equal' | 'different';
     }
   | {
       stage: 'selection'; // no single original profile for a selected launcher source
@@ -348,7 +349,7 @@ type SourceRefusal =
       inheritedTransportMatches: boolean; // inherited transport matches its seed
       mismatch: WindowsSourceOriginMismatch | null; // first refusing closed relation
       /** For project-path: same path after case and separator folding, or a different path. */
-      projectPathRelation?: 'folded-equal' | 'different';
+      folderRelation?: 'folded-equal' | 'different';
     };
 /** Failure diagnostics retain only closed relations, never source references or error text. */
 let refusalObservations = 0;
@@ -477,9 +478,7 @@ export function matchesWindowsSourceOriginObserved(
           association?.raw.runtimeTransport === undefined ||
           isDeepStrictEqual(association.raw.runtimeTransport, selected.seed.runtimeTransport),
         mismatch,
-        ...(mismatch === 'project-path'
-          ? { projectPathRelation: projectPathRelation(captured) }
-          : {}),
+        ...(mismatch === 'project-path' ? { folderRelation: projectPathRelation(captured) } : {}),
       });
     } catch {
       // Diagnostic projection cannot turn the original false relation into a thrown admission result.

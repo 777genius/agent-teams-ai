@@ -1115,7 +1115,7 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
               [
                 'checkSite,code,filterCounts,recipeCount,stage',
                 'checkSite,code,coordinateMismatch,filterCounts,recipeCount,stage',
-                'checkSite,code,coordinateMismatch,filterCounts,projectPathRelation,recipeCount,stage',
+                'checkSite,code,coordinateMismatch,filterCounts,folderRelation,recipeCount,stage',
               ].includes(Object.keys(v).sort().join(',')) &&
               (v.coordinateMismatch === undefined ||
                 [
@@ -1129,8 +1129,8 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
                   'base-identity',
                   'thrown',
                 ].includes(v.coordinateMismatch)) &&
-              (v.projectPathRelation === undefined ||
-                ['folded-equal', 'different'].includes(v.projectPathRelation)) &&
+              (v.folderRelation === undefined ||
+                ['folded-equal', 'different'].includes(v.folderRelation)) &&
               (v.filterCounts === null ||
                 (Array.isArray(v.filterCounts) &&
                   v.filterCounts.length === 5 &&
@@ -1152,10 +1152,10 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
               v.stage === 'association' &&
               [
                 'associationPresent,connectionMatches,inheritedTransportMatches,mismatch,originKind,provider,stage,transportMatches',
-                'associationPresent,connectionMatches,inheritedTransportMatches,mismatch,originKind,projectPathRelation,provider,stage,transportMatches',
+                'associationPresent,connectionMatches,folderRelation,inheritedTransportMatches,mismatch,originKind,provider,stage,transportMatches',
               ].includes(Object.keys(v).sort().join(',')) &&
-              (v.projectPathRelation === undefined ||
-                ['folded-equal', 'different'].includes(v.projectPathRelation)) &&
+              (v.folderRelation === undefined ||
+                ['folded-equal', 'different'].includes(v.folderRelation)) &&
               (v.mismatch === null ||
                 [
                   'association',
