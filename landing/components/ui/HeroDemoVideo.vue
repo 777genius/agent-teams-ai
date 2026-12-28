@@ -1,34 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { mdiFullscreenExit, mdiPlay } from '@mdi/js';
 
 const { t } = useI18n();
 const exitFullscreenLabel = computed(() => t('hero.exitFullscreen'));
 const config = useRuntimeConfig();
-const muxAccentColor = '#00f0ff';
-const muxPrimaryColor = '#e6fbff';
-const muxSecondaryColor = '#020617';
 const muxThumbnailTime = '2.5';
 
 const muxPlaybackId = computed(() => String(config.public.muxPlaybackId || '').trim());
 const videoTitle = computed(() => t('hero.demoVideoTitle'));
 const muxVideoTitle = computed(() => t('hero.demoTitle'));
-const muxPlayerUrl = computed(() => {
-  if (!muxPlaybackId.value) return '';
-
-  const url = new URL(`https://player.mux.com/${encodeURIComponent(muxPlaybackId.value)}`);
-  url.searchParams.set('accent-color', muxAccentColor);
-  url.searchParams.set('primary-color', muxPrimaryColor);
-  url.searchParams.set('secondary-color', muxSecondaryColor);
-  url.searchParams.set('thumbnail-time', muxThumbnailTime);
-  url.searchParams.set('metadata-video-id', 'agent-teams-demo');
-  url.searchParams.set('metadata-video-title', muxVideoTitle.value);
-  url.searchParams.set('metadata-player-name', 'Landing hero');
-  url.searchParams.set('title', muxVideoTitle.value);
-  url.searchParams.set('video-title', muxVideoTitle.value);
-  if (playerActivated.value) url.searchParams.set('autoplay', 'true');
-  return url.toString();
-});
 const muxPosterUrl = computed(() => {
   if (!muxPlaybackId.value) return '';
 
@@ -43,36 +24,26 @@ const muxPosterUrl = computed(() => {
 const isLoaded = ref(false);
 const hasError = ref(false);
 const isMobileViewport = ref(false);
-// Avoid creating a Mux iframe before checking whether this is a phone.
 const viewportReady = ref(false);
 const playerActivated = ref(false);
+const playerMounted = ref(false);
+const playerReady = ref(false);
+const playerRef = ref<HTMLVideoElement | null>(null);
 const playerContainerRef = ref<HTMLElement | null>(null);
 const isFullscreen = ref(false);
 const shouldShowPoster = computed(
-  () => Boolean(muxPlayerUrl.value) && !hasError.value && viewportReady.value && !playerActivated.value,
+  () => Boolean(muxPlaybackId.value) && !hasError.value && viewportReady.value && !playerActivated.value,
 );
-const shouldShowPlayer = computed(
-  () => Boolean(muxPlayerUrl.value) && !hasError.value && viewportReady.value && playerActivated.value,
-);
-
-let loadFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 let mobileQuery: MediaQueryList | null = null;
-
-function clearLoadFallback() {
-  if (!loadFallbackTimer) return;
-  clearTimeout(loadFallbackTimer);
-  loadFallbackTimer = null;
-}
+let disposed = false;
 
 function markLoaded() {
   if (hasError.value) return;
   isLoaded.value = true;
-  clearLoadFallback();
 }
 
 function markError() {
   hasError.value = true;
-  clearLoadFallback();
 }
 
 function syncMobileViewport() {
@@ -80,10 +51,16 @@ function syncMobileViewport() {
 }
 
 function activatePlayer() {
-  // Fullscreen must be requested directly during the user gesture.
+  const player = playerRef.value;
+  if (!playerReady.value || !player) return;
+  // Initiate playback synchronously in the click handler, before fullscreen or
+  // asynchronous loading can consume the browser's user activation.
+  const playback = player.play();
+  playerActivated.value = true;
   const request = playerContainerRef.value?.requestFullscreen?.();
   request?.catch(() => {});
-  playerActivated.value = true;
+  // If playback is refused, expose the native controls so the user can retry.
+  playback?.catch(() => { isLoaded.value = true; });
 }
 
 function syncFullscreen() {
@@ -96,31 +73,29 @@ function exitFullscreen() {
   }
 }
 
-// One lifecycle for every iframe mount, including transitions between breakpoints.
-// Clearing the timer prevents a detached player from marking a new one loaded.
-watch(
-  shouldShowPlayer,
-  (visible) => {
-    clearLoadFallback();
-    isLoaded.value = false;
-    if (!visible) return;
-    loadFallbackTimer = setTimeout(markLoaded, 2500);
-  },
-  { flush: 'sync' },
-);
-
-onMounted(() => {
+onMounted(async () => {
   mobileQuery = window.matchMedia('(max-width: 767px)');
   syncMobileViewport();
   viewportReady.value = true;
   mobileQuery.addEventListener('change', syncMobileViewport);
   document.addEventListener('fullscreenchange', syncFullscreen);
+  try {
+    // Load the existing lightweight Mux video component after hydration. The
+    // media itself stays unloaded until the user clicks play.
+    await import('@mux/mux-video');
+    if (disposed) return;
+    playerMounted.value = true;
+    await nextTick();
+    if (!disposed) playerReady.value = true;
+  } catch {
+    if (!disposed) markError();
+  }
 });
 
 onUnmounted(() => {
+  disposed = true;
   mobileQuery?.removeEventListener('change', syncMobileViewport);
   document.removeEventListener('fullscreenchange', syncFullscreen);
-  clearLoadFallback();
 });
 </script>
 
@@ -135,17 +110,22 @@ onUnmounted(() => {
     <div class="hero-video__corner hero-video__corner--br" aria-hidden="true" />
 
     <ClientOnly>
-      <iframe
-        v-if="shouldShowPlayer"
+      <mux-video
+        v-if="playerMounted && muxPlaybackId"
+        ref="playerRef"
         class="hero-video__player"
         :class="{ 'hero-video__player--loaded': isLoaded }"
-        :src="muxPlayerUrl"
-        :title="videoTitle"
-        allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-        allowfullscreen
-        loading="lazy"
-        referrerpolicy="strict-origin-when-cross-origin"
-        @load="markLoaded"
+        :playback-id="muxPlaybackId"
+        :metadata-video-title="muxVideoTitle"
+        :aria-label="videoTitle"
+        :aria-hidden="!playerActivated"
+        :inert="!playerActivated"
+        metadata-video-id="agent-teams-demo"
+        metadata-player-name="Landing hero"
+        preload="none"
+        controls
+        playsinline
+        @playing="markLoaded"
         @error="markError"
       />
 
@@ -170,15 +150,18 @@ onUnmounted(() => {
           : 'url(/screenshots/previews/2.webp)',
       }"
       :aria-label="videoTitle"
+      :disabled="!playerReady"
+      :aria-busy="!playerReady"
       @click="activatePlayer"
     >
       <span class="hero-video__poster-play">
-        <v-icon :icon="mdiPlay" size="40" />
+        <v-icon v-if="playerReady" :icon="mdiPlay" size="40" />
+        <span v-else class="hero-video__skeleton-spinner" aria-hidden="true" />
       </span>
       <span class="hero-video__poster-label">{{ t('hero.watchDemo') }}</span>
     </button>
 
-    <div v-if="!isLoaded && !hasError && shouldShowPlayer" class="hero-video__skeleton">
+    <div v-if="!isLoaded && !hasError && playerActivated" class="hero-video__skeleton">
       <div class="hero-video__skeleton-pulse" />
       <div class="hero-video__skeleton-content">
         <div class="hero-video__skeleton-spinner" />
@@ -186,7 +169,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-if="hasError || !muxPlayerUrl" class="hero-video__error">
+    <div v-if="hasError || !muxPlaybackId" class="hero-video__error">
       <v-icon :icon="mdiPlay" size="36" class="hero-video__error-icon" />
       <span class="hero-video__error-text">{{ t('hero.videoUnavailable') }}</span>
     </div>
@@ -385,7 +368,8 @@ onUnmounted(() => {
 }
 
 .hero-video__player {
-  position: relative;
+  position: absolute;
+  inset: 0;
   z-index: 2;
   display: block;
   width: 100%;
