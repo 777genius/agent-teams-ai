@@ -85,7 +85,19 @@ liveDescribe('clarification disagreement live handoff', () => {
 
       const board = controllerModule.createController({ teamName, claudeDir }).taskBoard;
       const actor = useCodex ? leadName : 'bob';
-      const task = board.createTask({ subject: 'Sandbox clarification', owner: actor, notifyOwner: false }) as TeamTask;
+      // The Codex fixture has only a live lead. Add a non-running sandbox owner
+      // to the fixture roster so the delivery also proves owner-independent routing.
+      const owner = useCodex ? 'sandbox-worker' : actor;
+      if (useCodex) {
+        const configPath = path.join(claudeDir, 'teams', teamName, 'config.json');
+        const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+        config.members.push({ name: owner, agentId: `${owner}@${teamName}`, agentType: 'general-purpose' });
+        const temporary = `${configPath}.clarification-test`;
+        await fs.writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`);
+        await fs.rename(temporary, configPath);
+      }
+      const task = board.createTask({ subject: 'Sandbox clarification', owner, notifyOwner: false }) as TeamTask;
+      expect(owner).not.toBe(leadName);
       const opened = board.setNeedsClarification(task.id, 'user', {
         from: leadName, questions: [{ prompt: 'Which setup?', blocksProgress: false, requiresHumanDecision: false }],
       }) as TeamTask;
