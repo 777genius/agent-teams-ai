@@ -222,7 +222,8 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
       const original = owner.attach(context);
       const attachment: Attachment = { context, original, proof: { ...context.binding, profileId: context.profileId } };
       attachments.push(attachment);
-      return { ...original, async handle(call) {
+      // Launcher qualification needs its original admission context (as in the provider gate, 07905fe669).
+      return { ...original, async handle(call, admission) {
         try {
           if (call.operation === 'resume') {
             counts.resumeRequests++;
@@ -246,7 +247,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
             : call.operation === 'prepare' ? 'custody-prepare' : call.operation === 'resume' ? 'custody-resume'
             : call.operation === 'write' ? 'custody-write' : call.operation === 'read' ? 'custody-read'
             : call.operation === 'service-capture' ? 'custody-service-capture' : 'custody-other';
-          const result = await trace(label, () => original.handle(call));
+          const result = await trace(label, () => original.handle(call, admission));
           if (result.operation === 'allocate') {
             assert.ok(call.operation === 'allocate'); assert.equal(capability, undefined);
             capability = call.capability; providerGeneration = call.owner.processGeneration;
