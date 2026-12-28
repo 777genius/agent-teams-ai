@@ -655,7 +655,7 @@ export async function runDesktopLaunchUiSmoke(cdp: UiCdpPort, options: {
     rows => rows.length === 1 && Array.isArray(rows[0]!.inputs) &&
       (rows[0]!.inputs as unknown[]).length === 1 &&
       (rows[0]!.inputs as unknown[]).map(record).every(input => input.phase === 'terminal' && input.terminal === 'succeeded'),
-    'one prompt reaches actual native terminal without duplicate input'
+    'one prompt reaches actual native terminal without duplicate input', opencode ? 180_000 : 60_000 // V2 cold open
   );
   proof.nativeSessionBeforeStop = sessions[0];
   let firstSession = sessions[0]!;
