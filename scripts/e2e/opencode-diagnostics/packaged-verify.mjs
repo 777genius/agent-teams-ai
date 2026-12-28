@@ -1332,6 +1332,21 @@ export async function verifyPackaged({
     } catch (capture) {
       evidence.clipboardError = String(capture);
     }
+    try {
+      // TEST-only: the existing closed Host OpenCode diagnostics (namespace + message), last 80 rows.
+      const logs = await readFile(path.join(data.userData, 'logs/app-errors.ndjson'), 'utf8');
+      const rows = logs.split('\n').flatMap((line) => {
+        try {
+          const row = JSON.parse(line);
+          return typeof row?.namespace === 'string' && /^Host:(?:OpenCode|Management|RuntimeSource)/.test(row.namespace)
+            ? [{ namespace: row.namespace, message: String(row.message ?? '').slice(0, 400) }] : [];
+        } catch { return []; }
+      });
+      await save('host-opencode-diagnostics.ndjson', rows.slice(-80).map((row) => JSON.stringify(row)).join('\n'));
+      evidence.hostOpenCodeDiagnosticRows = rows.length;
+    } catch (capture) {
+      evidence.hostOpenCodeDiagnosticsError = String(capture).slice(0, 200);
+    }
     throw error;
   } finally {
     if (observe) {
