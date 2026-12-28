@@ -28,7 +28,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 55
     env:
-      AGENT_TEAMS_INSTALL_PROFILE: node-ci
+      # Real Electron loads better-sqlite3 for internal storage (roster reads); node-ci skips @electron/rebuild.
+      AGENT_TEAMS_INSTALL_PROFILE: desktop
       CMAKE_GENERATOR: Visual Studio 17 2022
     steps:
       - name: Enable Windows long paths

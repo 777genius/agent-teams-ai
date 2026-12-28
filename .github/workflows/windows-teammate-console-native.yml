@@ -117,7 +117,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     env:
-      AGENT_TEAMS_INSTALL_PROFILE: node-ci
+      # Real Electron loads better-sqlite3 for internal storage (roster reads); node-ci skips @electron/rebuild.
+      AGENT_TEAMS_INSTALL_PROFILE: desktop
     steps:
       - name: Enable Windows long paths
         if: runner.os == 'Windows'
