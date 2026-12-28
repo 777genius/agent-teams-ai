@@ -164,7 +164,9 @@ if(argv.length===1&&argv[0]==='--version'){
       : provider === 'codex' ? { protocolRevision: '0.162.0', nativeOptions: { approvalPolicy: 'on-request', sandbox: 'read-only' } }
       : { protocolRevision: '1.19.4', mcpPolicyPlugin: { ...helpers[2]! },
         endpoint: await endpoint(), nativeOptions: { providerId: 'test-provider', agent: 'build', toolApprovalMode: 'manual' } }),
-    limits: { queuedInputs: 2, inputBytes: 65536, outputBytes: 1_000_000, outputEvents: 1500, pendingInteractions: 4, timeoutMs: 90000 },
+    // Hosted Windows runners take about 14 s per standalone native turn; the 90 s ceiling left no margin.
+    limits: { queuedInputs: 2, inputBytes: 65536, outputBytes: 1_000_000, outputEvents: 1500, pendingInteractions: 4,
+      timeoutMs: process.platform === 'win32' ? 180000 : 90000 },
   })));
   const management = providerManagementProfileSchema.parse({ provider, profileId: `TEST-source-${provider}-management`,
     configRevision: 'TEST-source-management-1', accountBinding: 'TEST-no-vendor-account', cwd: workspace,
