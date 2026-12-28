@@ -328,7 +328,7 @@ test('Claude mixed opt-in allows nine native probes and refuses the tenth withou
   assert.equal(principalReads, 0, 'preflight budget never resolves a business principal');
 });
 
-for (const hotCount of [8, 9] as const) {
+for (const hotCount of [6, 8, 9] as const) {
   test(`Claude mixed ${hotCount} native probes permit exactly one cold preflight, then refuse replay`, async (t) => {
     let phase: 'native' | 'cold-readback' = 'native';
     let principalReads = 0;

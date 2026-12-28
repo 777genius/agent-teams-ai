@@ -516,10 +516,11 @@ export async function startNativeTeamModel(
         const phase = options.modelProbePhase?.();
         if (phase === 'cold-readback') {
           // One actual new preparation after original Stop/reload, never another
-          // allowance for a retry in that same cold UI phase.
+          // allowance for a retry in that same cold UI phase. Create and Edit may reuse a
+          // fresh verified receipt, so fewer than eight earlier probes are also valid.
           assert.ok(
             !nativeMember &&
-              probes.length >= 8 &&
+              probes.length >= 1 &&
               probes.length <= nativeModelProbeLimit &&
               !probes.some((probe) => probe.phase === 'cold-readback'),
             'finite native cold-readback model probe budget'
