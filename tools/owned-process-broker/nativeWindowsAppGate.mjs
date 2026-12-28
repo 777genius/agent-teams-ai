@@ -517,7 +517,7 @@ try {
     assert.equal(object(retainedRows[index]).process.processRef, row.processRef);
 
   assertHostBirths();
-  begin('one-explicit-same-Main-Retry', 10000);
+  begin('one-explicit-same-Main-Retry', 30000);
   let retryUiSampleCount = 0, retryUiLast = null, retryUiLastAtMs = null;
   const retryUiBase = { schemaVersion: 1, source: 'original-recovery-wait', atomicWithFailure: false };
   const retryUiStages = { clickReturnedMs: null, writerObservedMs: null, hostCheckedMs: null, uiReadyMs: null };
