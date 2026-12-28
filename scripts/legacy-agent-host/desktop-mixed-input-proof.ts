@@ -46,6 +46,12 @@ export function mixedInputAccounting(
   assert.ok(commands.length <= 128 && outboxes.length <= 128);
   const proof: Row[] = [];
   let ready = sessions.length === 3;
+  // Closed codes naming each unmet part, so a timeout reports what the census still lacks.
+  const missing = new Set<string>(ready ? [] : ['sessions']);
+  const miss = (actor: string, code: string) => {
+    ready = false;
+    missing.add(`${actor}:${code}`);
+  };
   for (const [actor, provider] of [
     ['team-lead', 'claude'],
     ['bob', 'codex'],
@@ -61,7 +67,7 @@ export function mixedInputAccounting(
       assert.equal(binding[key], original[key]);
     const selected = sessions.filter((session) => digest(session.binding) === digest(binding));
     if (selected.length !== 1) {
-      ready = false;
+      miss(actor, 'session');
       continue;
     }
     const session = selected[0]!,
@@ -77,7 +83,7 @@ export function mixedInputAccounting(
         return content === turn || (typeof content === 'string' && content.endsWith('\n\n' + turn));
       });
       if (matching.length !== 1) {
-        ready = false;
+        miss(actor, 'business-input');
         continue;
       }
       business.push(matching[0]!);
@@ -87,7 +93,7 @@ export function mixedInputAccounting(
     const noticeIds: string[] = [];
     for (const notice of notifications) {
       if (!notice.outbox) {
-        ready = false;
+        miss(actor, 'notice-outbox');
         continue;
       }
       const id = String(notice.outbox.inputId);
@@ -99,7 +105,7 @@ export function mixedInputAccounting(
       (command) => command.family === 'group-chat' && row(command.request).operation === 'send'
     )) {
       if (source.phase !== 'completed') {
-        ready = false;
+        miss(actor, 'group-command');
         continue;
       }
       for (const delivery of rows(source.deliveries)) {
@@ -111,7 +117,7 @@ export function mixedInputAccounting(
             outbox.messageId === recipient.physicalMessageId
         );
         if (matched.length !== 1) {
-          ready = false;
+          miss(actor, 'group-outbox');
           continue;
         }
         expected.add(String(matched[0]!.inputId));
@@ -127,17 +133,17 @@ export function mixedInputAccounting(
       admittedIds.length !== expected.size ||
       admittedIds.some((id) => !expected.has(id))
     )
-      ready = false;
+      miss(actor, 'input-census');
     for (const input of inputs) {
       const intent = row(input.intent),
         matched = targetOutboxes.filter((outbox) => outbox.inputId === intent.inputId);
       if (matched.length !== 1) {
-        ready = false;
+        miss(actor, 'input-outbox');
         continue;
       }
       const outbox = matched[0]!;
       if (outbox.phase !== 'admitted' || outbox.runtimeReceipt === undefined) {
-        ready = false;
+        miss(actor, 'outbox-receipt');
         continue;
       }
       const receipt = row(outbox.runtimeReceipt);
@@ -154,7 +160,7 @@ export function mixedInputAccounting(
         input.phase !== 'terminal' ||
         input.terminal !== 'succeeded'
       )
-        ready = false;
+        miss(actor, 'input-terminal');
     }
     const notificationObservations = models[provider].notificationObservations;
     assert.ok(notificationObservations, 'explicit mixed notification oracle is configured');
@@ -166,7 +172,7 @@ export function mixedInputAccounting(
       new Set(observed.map((value) => value.notice.inputId)).size !== observed.length ||
       observed.some((value) => !noticeIds.includes(value.notice.inputId))
     )
-      ready = false;
+      miss(actor, 'notice-observed');
     assert.ok(
       observed.every((value) => value.contextEffective),
       'notice retains captured native context'
@@ -181,7 +187,7 @@ export function mixedInputAccounting(
       notificationObservations: observed,
     });
   }
-  return { ready, proof };
+  return { ready, proof, missing: [...missing].sort() };
 }
 export function assertMixedInputAccounting(
   root: string,
