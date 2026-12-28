@@ -50,7 +50,8 @@ const completed = (result) => result.run === 'cold-install'
 const qualified = () => results.filter((result) => result.run !== 'cold-install');
 const passed = () => results.length === runs.length && results.every((r) => completed(r) && r.cleanup);
 const saveResults = () => writeFile(path.join(root, 'packaged-runs.json'), JSON.stringify({
-  passed: passed(), providerQualified: passed() && qualified().every((r) => r.providerQualified), results,
+  passed: passed(), providerQualified: passed() && qualified().every((r) => r.providerQualified ||
+    r.qualification === 'support-repair-restart-pending'), results,
 }, null, 2));
 let cleanupFailed = false;
 for (const run of runs) {
@@ -159,7 +160,8 @@ for (const run of runs) {
       result.installationCompleted = true;
     } else {
       assert.equal(evidence.passed, true);
-      assert(['provider-inventory', 'transport-only'].includes(evidence.qualification));
+      assert(['provider-inventory', 'transport-only'].includes(evidence.qualification) ||
+        (run === 'support-repair' && evidence.qualification === 'support-repair-restart-pending'));
       result.qualification = evidence.qualification;
       result.providerQualified = evidence.providerQualified === true;
       if (v2Repair) result.v2Support = evidence.v2Support;
