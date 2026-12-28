@@ -24,8 +24,10 @@ const admittedDialog = '[role="dialog"][data-host-launch-plan="resume"][data-hos
 export async function waitForDesktopResumeReadyUi(cdp: UiCdpPort, options: {
   assertOwnedRenderer(): void;
   step(value: Record<string, unknown>): void;
+  /** A cold OpenCode V2 member open alone takes about 100 s on the macOS runner. */
+  timeoutMs?: number;
 }): Promise<void> {
-  const deadline = Date.now() + 60_000;
+  const deadline = Date.now() + (options.timeoutMs ?? 60_000);
   const current = () => {
     options.assertOwnedRenderer();
     assert.ok(Date.now() < deadline, 'Original Resume readiness deadline expired; no submission retry');
@@ -193,7 +195,8 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   proof.phase = 'resume-submit-attempted';
   try {
   await ui.click('[role="dialog"][data-host-launch-plan="resume"] button', 'original Launch submit exactly once', launchLabels);
-  await waitForDesktopResumeReadyUi(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step });
+  await waitForDesktopResumeReadyUi(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step,
+    ...(opencode ? { timeoutMs: 180_000 } : {}) });
   const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true), 'one new technical Runtime generation');
   const old = restored.find(row => record(row.binding).generation === sourceBinding.generation)!;
   const active = restored.find(row => record(row.binding).generation !== sourceBinding.generation)!;
