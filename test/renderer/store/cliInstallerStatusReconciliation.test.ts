@@ -118,6 +118,32 @@ describe('cli provider status reconciliation', () => {
     expect(reconciled.modelCatalogRefreshState).toBe('loading');
     expect(reconciled.capabilities.teamLaunch).toBe(false);
   });
+  // A compatible endpoint has no launch authority until its model is tested; its verified
+  // runtime default is status evidence that Create resolves Default to and checks.
+  it('keeps the verified runtime default of a status without launch authority', () => {
+    const compatible = (overrides: Partial<CliProviderStatus> = {}) =>
+      provider({
+        effectiveDefaultModel: 'gateway/qwen-default',
+        capabilities: {
+          teamLaunch: false,
+          oneShot: false,
+          extensions: {} as CliProviderStatus['capabilities']['extensions'],
+        },
+        backend: { kind: 'anthropic-compatible', label: 'Anthropic-compatible' },
+        ...overrides,
+      });
+    const first = reconcileCliProviderSnapshot(undefined, compatible());
+    expect(first.capabilities.teamLaunch).toBe(false);
+    expect(first.effectiveDefaultModel).toBe('gateway/qwen-default');
+    expect(reconcileCliProviderSnapshot(first, compatible()).effectiveDefaultModel).toBe(
+      'gateway/qwen-default'
+    );
+    const pending = reconcileCliProviderSnapshot(
+      first,
+      compatible({ statusCheckOutcome: 'pending', statusCheckErrorCode: 'partial_response' })
+    );
+    expect(pending.effectiveDefaultModel).toBeNull();
+  });
 });
 
 describe('cli provider status retry', () => {
