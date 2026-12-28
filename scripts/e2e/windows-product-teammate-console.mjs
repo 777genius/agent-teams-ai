@@ -504,7 +504,12 @@ async function run() {
   }, 30_000);
   await wait('original active PowerShell tool retired and product IPC reports stopped', async () => {
     const toolAlive = await ownedStillAlive(heldTool);
-    const state = await hostUi.readTeam(originalTeam);
+    let state;
+    // Only while this original Stop is applying may a read cross its mutation boundary.
+    try { state = await hostUi.readTeam(originalTeam); } catch (error) {
+      if (/^(?:Error: )*Host read crossed a mutation boundary$/u.test(String(error).split('\n', 1)[0])) return false;
+      throw error;
+    }
     return !toolAlive && state.alive === false && !state.aliveTeams.includes(originalTeam.key);
   }, 30_000);
   const focus = await mainInspector.evaluate('globalThis.__winProductFocus');
