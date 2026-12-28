@@ -638,34 +638,29 @@ export class CapturedWindowsRuntimeSources {
   private preparedReferences(
     raw: RuntimeSourceProcessOrigin,
     identity?: CapturedHostFingerprintIdentity,
-    observeMatches?: (count: number) => void
+    observeMatches?: (counts: number[]) => void
   ): ReturnType<typeof projectWindowsSourcePrivateReferences> {
     const origin = runtimeSourceProcessOriginSchema.parse(raw);
-    const selected = [...this.recipes.values()].filter(
-      (cell): cell is SourceRecipe =>
-        cell.kind === 'launcher' &&
-        !cell.pending &&
-        cell.value !== undefined &&
-        (!identity || cell.identity.value === identity.value) &&
-        sameSourceCoordinates(cell.selection, origin) &&
-        matchesWindowsSourceOrigin(
-          this.context,
-          cell.value.selected,
-          cell.original,
-          origin,
-          cell.value.base ? { base: cell.value.base, identity: cell.identity } : undefined
-        )
+    // Each filter stage keeps its own count so a refusal names the stage that emptied the selection.
+    const launchers = [...this.recipes.values()].filter(
+      (cell): cell is SourceRecipe => cell.kind === 'launcher'
     );
-    observeMatches?.(selected.length);
-    // Launches of one Team with different settings retain one launcher recipe each for the same source.
-    // The references depend only on the selected source, so agreeing recipes are not ambiguous.
-    if (
-      !selected.length ||
-      selected.some((cell) => !isDeepStrictEqual(cell.value!.selected, selected[0].value!.selected))
-    )
-      unavailable();
+    const ready = launchers.filter((cell) => !cell.pending && cell.value !== undefined);
+    const current = ready.filter((cell) => !identity || cell.identity.value === identity.value);
+    const coordinates = current.filter((cell) => sameSourceCoordinates(cell.selection, origin));
+    const selected = coordinates.filter((cell) =>
+      matchesWindowsSourceOrigin(
+        this.context,
+        cell.value!.selected,
+        cell.original,
+        origin,
+        cell.value!.base ? { base: cell.value!.base, identity: cell.identity } : undefined
+      )
+    );
+    observeMatches?.([launchers, ready, current, coordinates, selected].map((rows) => rows.length));
+    if (selected.length !== 1) unavailable();
     identity?.assertCurrent();
-    for (const cell of selected) cell.assertCurrent();
+    selected[0].assertCurrent();
     identity?.assertCurrent();
     return projectWindowsSourcePrivateReferences(selected[0].value!.selected, origin);
   }
@@ -674,9 +669,9 @@ export class CapturedWindowsRuntimeSources {
     raw: RuntimeSourceProcessOrigin,
     identity: CapturedHostFingerprintIdentity
   ): void {
-    let matched: number | null = null;
+    let matched: number[] | null = null;
     observeWindowsSourceSelection(
-      () => this.preparedReferences(raw, identity, (count) => (matched = count)),
+      () => this.preparedReferences(raw, identity, (counts) => (matched = counts)),
       this.recipes.size,
       () => matched
     );

@@ -1175,7 +1175,7 @@ test('compatible profile projects bounded source refusal relations without priva
       checkSite: 'prepared-references',
       code: 'unknown',
       recipeCount: 1,
-      matchCount: 2,
+      filterCounts: [6, 6, 6, 1, 0],
     };
     const relation = {
       stage: 'association',
