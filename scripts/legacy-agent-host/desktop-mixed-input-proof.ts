@@ -159,8 +159,18 @@ export function mixedInputAccounting(
         outbox.phase !== 'admitted' ||
         input.phase !== 'terminal' ||
         input.terminal !== 'succeeded'
-      )
-        miss(actor, 'input-terminal');
+      ) {
+        // Which input kind is still open, with its closed phase and terminal values.
+        const id = String(intent.inputId);
+        const kind = business.some((value) => String(row(value.intent).inputId) === id)
+          ? 'business'
+          : noticeIds.includes(id)
+            ? 'notice'
+            : 'group';
+        const closed = (value: unknown) =>
+          typeof value === 'string' && /^[a-z_-]{1,32}$/.test(value) ? value : 'none';
+        miss(actor, `input-terminal:${kind}:${closed(input.phase)}:${closed(input.terminal)}`);
+      }
     }
     const notificationObservations = models[provider].notificationObservations;
     assert.ok(notificationObservations, 'explicit mixed notification oracle is configured');
@@ -172,7 +182,7 @@ export function mixedInputAccounting(
       new Set(observed.map((value) => value.notice.inputId)).size !== observed.length ||
       observed.some((value) => !noticeIds.includes(value.notice.inputId))
     )
-      miss(actor, 'notice-observed');
+      miss(actor, `notice-observed:${observed.length}/${noticeIds.length}`);
     assert.ok(
       observed.every((value) => value.contextEffective),
       'notice retains captured native context'
