@@ -30,7 +30,8 @@ const categories = new Map<string, RuntimeOpenCategory>([
 const readinessPhases = new Set(['initial-authority', 'read-consumer', 'identity', 'continuation',
   'requirements', 'cutoff', 'reference', 'equality', 'final-authority']);
 let lastReadinessRefusal: { phase: string; reason: 'held' | 'threw'; atMs: number } | undefined;
-try {
+// Subscribing turns on the consumer's timing observation, so only the TEST diagnostics opt-in does it.
+if (process.env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS === '1') try {
   channel('agent-teams.legacy-host.first-refusal').subscribe((value) => {
     try {
       if (!value || typeof value !== 'object') return;
