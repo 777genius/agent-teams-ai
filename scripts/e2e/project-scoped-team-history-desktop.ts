@@ -761,7 +761,8 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
       assert.equal(value.custody, 'owned'); assert.equal(value.attached, true);
       assert(value.inputs.length <= 1, 'Task-first cold launch may deliver the task only once');
       return value.inputs.length === 1 && value.inputs[0]!.terminal === 'succeeded' ? value : null;
-    });
+      // The lead was still working the scheduled task after 45 s on hosted Windows; share the run settle budget.
+    }, SCHEDULED_RUN_SETTLE_MS);
     const activity = await hostRead<BackendActivitySnapshot>(team, 'runtime.activity.snapshot', {
       memberId: lead.memberId, expectedGeneration: selected.generation });
     assert(activity.latest.text.some(event => event.inputId === runtime.inputs[0]!.inputId &&
@@ -2899,8 +2900,9 @@ async function verifyBudgetEnforcement(f: Fixture) {
   const hostBlockedCard = 'Boolean((' + hostCard + ')?.querySelector(' +
     JSON.stringify('[aria-label="' + blockedLabel + '"]') + '))';
   await waitFor(hostBlockedCard, 'the same logical budget on the captured Host card');
+  // The refusal follows configuration.read, probe.read and probe.start; each took 9-14 s on hosted Windows.
   await waitFor('/TEAM_BUDGET_BLOCKED.*monthly budget reached/.test((' + dialog + ')?.innerText ?? "")',
-    'the actual exhausted-budget refusal in ordinary Host Launch');
+    'the actual exhausted-budget refusal in ordinary Host Launch', 120_000);
   assert.match(String(await cdp.evaluate('(' + dialog + ')?.innerText')),
     /TEAM_BUDGET_BLOCKED.*monthly budget reached/);
   const submit = 'Array.from((' + dialog + ')?.querySelectorAll("button") ?? [])' +
