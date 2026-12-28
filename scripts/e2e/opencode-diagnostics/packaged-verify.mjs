@@ -746,15 +746,23 @@ export async function verifyPackaged({
     // After a support repair the restarted Host re-verifies the repaired V2 graph before it
     // publishes the runtime source; until then its management catalog is held. Retry only that
     // exact refusal, only for this run and within a bounded window.
-    const heldVersionUntil = data.run === 'support-repair-restart' ? Date.now() + 120000 : 0;
+    // Hosted Windows re-hashes the repaired graph (about 24,600 files) far slower than other runners.
+    const heldVersionStartedAt = Date.now();
+    const heldVersionUntil = data.run === 'support-repair-restart'
+      ? heldVersionStartedAt + (process.platform === 'win32' ? 300000 : 120000) : 0;
     const readOriginalVersion = async () => {
       for (let attempt = 1; ; attempt++) {
         await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
         try {
-          return await probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
+          const value = await probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
+          if (attempt > 1) evidence.heldVersionElapsedMs = Date.now() - heldVersionStartedAt;
+          return value;
         } catch (error) {
           if (Date.now() >= heldVersionUntil ||
-              error?.message !== 'opencodeVersion: Error: Provider management outcome unavailable') throw error;
+              error?.message !== 'opencodeVersion: Error: Provider management outcome unavailable') {
+            if (attempt > 1) evidence.heldVersionElapsedMs = Date.now() - heldVersionStartedAt;
+            throw error;
+          }
           evidence.heldVersionReads = attempt;
           await pause(1000);
         }
