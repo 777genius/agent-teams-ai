@@ -912,7 +912,7 @@ await test('original Host probe retention accepts only Main decoder shapes and o
   assert.deepEqual(retained, { kind: 'probe', ...probeFields });
   assert(!JSON.stringify(retained).includes(privateValue));
   for (const fields of [
-    { phase: privateValue }, { sequence: 0 }, { sequence: 73 }, { sequence: 1.5 },
+    { phase: privateValue }, { sequence: 0 }, { sequence: 76 }, { sequence: 1.5 },
     { elapsedMs: -1 }, { elapsedMs: 3_600_001 }, { profileHash: privateValue }, { hostPid: 1 },
     { path: privateValue }, { phase: 'identity-currentness-summary' }, { currentCalls: 1, currentElapsedMs: 1 },
     { phase: 'identity-currentness-summary', currentCalls: 1_000_001, currentElapsedMs: 1 },
@@ -938,7 +938,8 @@ await test('original Host probe retention accepts only Main decoder shapes and o
 });
 
 await test('original Host probe retained enums remain aligned with the Main decoder', async () => {
-  const decoder = await readFile(new URL('../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics.ts', import.meta.url), 'utf8');
+  const decoder = await readFile(new URL('../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics.ts', import.meta.url), 'utf8') +
+    await readFile(new URL('../../src/features/agent-backend/main/infrastructure/openCodeProbePhases.ts', import.meta.url), 'utf8');
   const collector = await readFile(new URL('../../scripts/e2e/gettok-native/runtimeDiagnostic.mts', import.meta.url), 'utf8');
   const values = (source: string, name: string) => {
     const match = new RegExp(String.raw`const ${name} = new Set\(\[([\s\S]*?)\]\);`).exec(source);

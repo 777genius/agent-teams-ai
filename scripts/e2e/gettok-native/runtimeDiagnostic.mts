@@ -404,6 +404,9 @@ const hostProbePhases = new Set([
   'driver-open-returned',
   'first-submit-current-returned',
   'first-submit-returned',
+  'observe-first-event',
+  'observe-text',
+  'observe-result',
 ]);
 const hostCurrentnessPhases = new Set([
   'identity-currentness-summary',

@@ -8,6 +8,7 @@ import {
 } from './claudeManagementDiagnosticValues';
 import { createHostPreparationTimingDecoder } from './decodeHostPreparationTiming';
 import { createWindowsLaunchRefusalDecoder } from './decodeWindowsLaunchRefusal';
+import { probePhases } from './openCodeProbePhases';
 
 const prefix = 'legacy-agent-host: claude-close ';
 const stages = new Set([
@@ -117,75 +118,6 @@ export interface OpenCodeProbeCloseDiagnostic {
   readonly runErrorCode?: string | null;
   readonly runCauseCode?: string | null;
 }
-const probePhases = new Set([
-  'run',
-  'graph-start',
-  'graph-done',
-  'native-launch',
-  'native-ready',
-  'graph-manifest-verified',
-  'graph-inventory-indexed',
-  'graph-census-returned',
-  'graph-files-quarter',
-  'graph-files-half',
-  'graph-files-three-quarters',
-  'graph-files-returned',
-  'native-launch-returned',
-  'native-endpoint-resolved',
-  'startup-timer-aborted',
-  'startup-parent-aborted',
-  'startup-lifecycle-aborted',
-  'startup-failed',
-  'identity-start',
-  'identity-request-start',
-  'identity-custody-start',
-  'identity-custody-returned',
-  'identity-request-admitted',
-  ...[1, 2, 3].flatMap((n) =>
-    [
-      'request-start',
-      'custody-start',
-      'custody-returned',
-      'request-admitted',
-      'lease-released',
-    ].map((stage) => `catalog-${n}-${stage}`)
-  ),
-  'credential-catalog-start',
-  'credential-catalog-returned',
-  'credential-directory-start',
-  'credential-directory-returned',
-  'credential-connect-start',
-  'credential-connect-returned',
-  'credential-restore-start',
-  'credential-restore-returned',
-  'credential-dispose-start',
-  'credential-dispose-returned',
-  'credential-returned',
-  'driver-readiness-session-start',
-  'driver-readiness-session-settled',
-  'driver-readiness-permissions-start',
-  'driver-readiness-permissions-settled',
-  'driver-readiness-plugins-start',
-  'driver-readiness-plugins-settled',
-  'driver-readiness-mcp-start',
-  'driver-readiness-mcp-settled',
-  'catalog-read-returned',
-  'catalog-current-returned',
-  'catalog-repeat',
-  'attestation-observe-returned',
-  'session-current-returned',
-  'session-create-returned',
-  'credential',
-  'attestation',
-  'attestation-returned',
-  'session-create',
-  'driver-open',
-  'first-submit',
-  'driver-open-returned',
-  'first-submit-current-returned',
-  'first-submit-returned',
-  ...['observe-first-event', 'observe-text', 'observe-result'],
-]);
 const submitFailureCodes = new Set([
   'invalid-config',
   'unavailable',
