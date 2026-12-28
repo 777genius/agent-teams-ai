@@ -743,9 +743,22 @@ export async function verifyPackaged({
       'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
     );
     assert(discovery.installed && !discovery.launchError, 'Selected Host resolution failed');
+    // After a support repair the restarted Host re-verifies the repaired V2 graph before it
+    // publishes the runtime source; until then its management catalog is held. Retry only that
+    // exact refusal, only for this run and within a bounded window.
+    const heldVersionUntil = data.run === 'support-repair-restart' ? Date.now() + 120000 : 0;
     const readOriginalVersion = async () => {
-      await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
-      return probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
+      for (let attempt = 1; ; attempt++) {
+        await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
+        try {
+          return await probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
+        } catch (error) {
+          if (Date.now() >= heldVersionUntil ||
+              error?.message !== 'opencodeVersion: Error: Provider management outcome unavailable') throw error;
+          evidence.heldVersionReads = attempt;
+          await pause(1000);
+        }
+      }
     };
     let version, v1Selection;
     evidence.host = await packagedHostProvenance(data, async () => {
