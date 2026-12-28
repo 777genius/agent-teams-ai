@@ -11,6 +11,7 @@ import type { ProviderManagementProfile } from '../management/profile.js';
 import type { RuntimeSourceCandidate, RuntimeSourcePublication } from './runtimeSourceContracts.js';
 import type { PublishRuntimeSource, RuntimeSourceGrant, RuntimeSourceSummary } from './runtimeSourceContracts.js';
 import type { RuntimeSourceCustody } from '../adapters/providers/RuntimeSourceNativeVersion.js';
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 
 function fail(code: 'invalid' | 'conflict' | 'held'): never { throw new ManagementCommandError(code); }
 
@@ -34,8 +35,16 @@ function captureLegacyCurrent(state: RuntimeSourcePublicationPorts, grant: Runti
 export async function readRuntimeSourceCurrentConfiguration(state: RuntimeSourcePublicationPorts,
   raw: unknown): Promise<RuntimeSourceSummary> {
   const { grant: requested } = runtimeSourceInputReadSchema.parse(raw), grant = state.bindGrant(requested);
-  if (!('sourceAuthority' in grant)) await state.preparation.prepare(grant);
-  return state.preparation.observeConfiguration(current => observeCurrentConfiguration(state, grant, current));
+  // A held current read otherwise names no step; report which one refused it.
+  let step = 'runtimeSource.current.prepare';
+  try {
+    if (!('sourceAuthority' in grant)) await state.preparation.prepare(grant);
+    step = 'runtimeSource.current.observe';
+    return await state.preparation.observeConfiguration(current => observeCurrentConfiguration(state, grant, current));
+  } catch (error) {
+    reportUnexpectedHostHold(step, error);
+    throw error;
+  }
 }
 
 async function observeCurrentConfiguration(state: RuntimeSourcePublicationPorts,
