@@ -258,6 +258,27 @@ export function windowsSourceOriginMismatch(
   }
 }
 
+export interface WindowsSourceOriginDetail {
+  coordinateMismatch: WindowsSourceOriginMismatch;
+  projectPathRelation?: 'folded-equal' | 'different';
+}
+
+/** The first refusing relation of a coordinate-matched recipe, for a guard refusal diagnostic. */
+export function windowsSourceOriginDetail(
+  ...args: Parameters<typeof windowsSourceOriginMismatch>
+): WindowsSourceOriginDetail | null {
+  try {
+    const mismatch = windowsSourceOriginMismatch(...args);
+    if (mismatch === null) return null;
+    return {
+      coordinateMismatch: mismatch,
+      ...(mismatch === 'project-path' ? { projectPathRelation: projectPathRelation(args[3]) } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export type WindowsSourceOriginMismatch =
   | 'association'
   | 'transport'
@@ -300,6 +321,9 @@ type SourceRefusal =
       recipeCount: number | null;
       /** Launcher recipes left after each filter (all, ready, identity, coordinates, origin), or null. */
       filterCounts: number[] | null;
+      /** First refusing origin relation of the first coordinate-matched recipe, when none matched. */
+      coordinateMismatch?: WindowsSourceOriginMismatch;
+      projectPathRelation?: 'folded-equal' | 'different';
     }
   | {
       stage: 'selection'; // no single original profile for a selected launcher source
@@ -413,7 +437,7 @@ const foldPath = (value: string) =>
     .replace(/[\\/]+/g, '\\')
     .replace(/\\$/, '')
     .toLowerCase();
-function projectPathRelation(
+export function projectPathRelation(
   captured: Parameters<typeof windowsSourceOriginMismatch>[3]
 ): 'folded-equal' | 'different' {
   const connection = captured.claudeConnection?.projectPath;
@@ -471,7 +495,8 @@ export function matchesWindowsSourceOriginObserved(
 export function observeWindowsSourceSelection(
   run: () => unknown,
   recipeCount: number,
-  readFilterCounts: () => number[] | null = () => null
+  readFilterCounts: () => number[] | null = () => null,
+  readDetail: () => WindowsSourceOriginDetail | null = () => null
 ): void {
   try {
     run();
@@ -504,6 +529,7 @@ export function observeWindowsSourceSelection(
             ? recipeCount
             : null,
         filterCounts: boundedCounts(readFilterCounts()),
+        ...(readDetail() ?? {}),
       });
     } catch {
       // An unavailable stack formatter cannot change the original refusal or cause a native retry.

@@ -1112,7 +1112,25 @@ export async function readCreateCheckDiagnostics(userData, { includeWindowsCusto
             const guard =
               object &&
               v.stage === 'guard' &&
-              Object.keys(v).sort().join(',') === 'checkSite,code,filterCounts,recipeCount,stage' &&
+              [
+                'checkSite,code,filterCounts,recipeCount,stage',
+                'checkSite,code,coordinateMismatch,filterCounts,recipeCount,stage',
+                'checkSite,code,coordinateMismatch,filterCounts,projectPathRelation,recipeCount,stage',
+              ].includes(Object.keys(v).sort().join(',')) &&
+              (v.coordinateMismatch === undefined ||
+                [
+                  'association',
+                  'transport',
+                  'project-path',
+                  'management-selection',
+                  'runtime-origin',
+                  'runtime-selection',
+                  'recipe-identity',
+                  'base-identity',
+                  'thrown',
+                ].includes(v.coordinateMismatch)) &&
+              (v.projectPathRelation === undefined ||
+                ['folded-equal', 'different'].includes(v.projectPathRelation)) &&
               (v.filterCounts === null ||
                 (Array.isArray(v.filterCounts) &&
                   v.filterCounts.length === 5 &&

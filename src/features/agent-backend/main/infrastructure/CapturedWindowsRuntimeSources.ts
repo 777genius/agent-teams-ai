@@ -36,13 +36,17 @@ import {
   projectWindowsSourcePrivateReferences,
   sameWindowsSourceCoordinates as sameSourceCoordinates,
   selectWindowsSourceOriginal,
+  windowsSourceOriginDetail,
 } from './capturedWindowsSourceAssociation';
 import {
   applyWindowsEnvironmentSource,
   matchesWindowsLaunchEnvironment,
 } from './matchesWindowsLaunchEnvironment';
 
-import type { WindowsOriginalSourceAssociation } from './capturedWindowsSourceAssociation';
+import type {
+  WindowsOriginalSourceAssociation,
+  WindowsSourceOriginDetail,
+} from './capturedWindowsSourceAssociation';
 import type {
   WindowsEnvironmentRecipe,
   WindowsPolicyPlugin,
@@ -67,6 +71,8 @@ import type {
   RuntimeSourceGrant,
   RuntimeSourcePublishIntent,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
+
+type OriginArgs = Parameters<typeof windowsSourceOriginDetail>;
 
 export type SelectedWindowsProcessProfile = NativeProcessProfile & {
   provider: 'claude' | 'codex' | 'opencode';
@@ -638,7 +644,7 @@ export class CapturedWindowsRuntimeSources {
   private preparedReferences(
     raw: RuntimeSourceProcessOrigin,
     identity?: CapturedHostFingerprintIdentity,
-    observeMatches?: (counts: number[]) => void
+    observeMatches?: (counts: number[], detail: WindowsSourceOriginDetail | null) => void
   ): ReturnType<typeof projectWindowsSourcePrivateReferences> {
     const origin = runtimeSourceProcessOriginSchema.parse(raw);
     // Each filter stage keeps its own count so a refusal names the stage that emptied the selection.
@@ -648,16 +654,19 @@ export class CapturedWindowsRuntimeSources {
     const ready = launchers.filter((cell) => !cell.pending && cell.value !== undefined);
     const current = ready.filter((cell) => !identity || cell.identity.value === identity.value);
     const coordinates = current.filter((cell) => sameSourceCoordinates(cell.selection, origin));
-    const selected = coordinates.filter((cell) =>
-      matchesWindowsSourceOrigin(
+    const relate = <T>(cell: SourceRecipe, relation: (...args: OriginArgs) => T): T =>
+      relation(
         this.context,
         cell.value!.selected,
         cell.original,
         origin,
         cell.value!.base ? { base: cell.value!.base, identity: cell.identity } : undefined
-      )
+      );
+    const selected = coordinates.filter((cell) => relate(cell, matchesWindowsSourceOrigin));
+    observeMatches?.(
+      [launchers, ready, current, coordinates, selected].map((rows) => rows.length),
+      !selected.length && coordinates[0] ? relate(coordinates[0], windowsSourceOriginDetail) : null
     );
-    observeMatches?.([launchers, ready, current, coordinates, selected].map((rows) => rows.length));
     if (selected.length !== 1) unavailable();
     identity?.assertCurrent();
     selected[0].assertCurrent();
@@ -669,11 +678,12 @@ export class CapturedWindowsRuntimeSources {
     raw: RuntimeSourceProcessOrigin,
     identity: CapturedHostFingerprintIdentity
   ): void {
-    let matched: number[] | null = null;
+    let observed: [number[], WindowsSourceOriginDetail | null] | null = null;
     observeWindowsSourceSelection(
-      () => this.preparedReferences(raw, identity, (counts) => (matched = counts)),
+      () => this.preparedReferences(raw, identity, (...row) => (observed = row)),
       this.recipes.size,
-      () => matched
+      () => observed?.[0] ?? null,
+      () => observed?.[1] ?? null
     );
   }
 
