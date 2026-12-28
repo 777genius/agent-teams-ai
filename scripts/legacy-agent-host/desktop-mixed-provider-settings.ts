@@ -339,6 +339,10 @@ export async function createMixedProviderSettingsProof(options: {
     await ui.click('button', 'original Providers page', 'Providers');
     const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-opencode"]';
     await ui.scrollTo(manage, 'original OpenCode Manage');
+    // Provider rows above Manage still resize while their statuses load; a press on the old point misses it.
+    await ui.waitRead(`(async()=>{const box=()=>{const r=document.querySelector(${desktopJsLiteral(manage)})?.getBoundingClientRect();
+      return r?[r.x,r.y,r.width,r.height].join():'';};const first=box();await new Promise(done=>setTimeout(done,750));
+      return first!==''&&first===box();})()`, 'original OpenCode Manage layout settled', 30_000);
     await ui.click(manage, 'original OpenCode Manage');
     await waitOpenCodeSettingsReady(ui, OPENCODE_SETTINGS_MODELS_TAB, 'original OpenCode settings ready');
     await modelsTab(ui);

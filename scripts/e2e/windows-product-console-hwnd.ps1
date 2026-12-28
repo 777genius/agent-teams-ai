@@ -60,7 +60,9 @@ $focusChanges = 0
 $foregroundInitiallyMain = ([OwnedWinConsoleObserver]::ForegroundPid() -eq $MainPid)
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
 [System.IO.File]::WriteAllText($ReadyPath, 'ready')
-while (-not [System.IO.File]::Exists($StopPath) -and $clock.ElapsedMilliseconds -lt 600000) {
+# The owned Stop file ends observation; this cap only bounds an abandoned observer. Attach, three live
+# tool results (up to 150 s each) and the token-usage importers now exceed 10 minutes on hosted runners.
+while (-not [System.IO.File]::Exists($StopPath) -and $clock.ElapsedMilliseconds -lt 1200000) {
   $samples += 1
   if ([OwnedWinConsoleObserver]::ForegroundPid() -ne $MainPid) { $focusChanges += 1 }
   foreach ($window in [OwnedWinConsoleObserver]::VisibleConsoleWindows()) {
