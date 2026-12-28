@@ -267,7 +267,8 @@ export function createCapturedRuntimeProviderStatusClient(
           if (!current()) throw new Error('Native status context changed');
           return { ...status, catalogScope: scopeFor(target) };
         } catch {
-          return failure(providerId);
+          // An unavailable read keeps the runtime-default contract with an unknown value.
+          return { ...failure(providerId), effectiveDefaultModel: null };
         }
       }
       if (providerId === 'codex' && deps.captureCodex) {
@@ -355,6 +356,9 @@ export function createCapturedRuntimeProviderStatusClient(
         options.providerStatusMode === 'defer'
           ? providers.map((id) => ({
               ...createDefaultProviderStatus(id),
+              // The captured Claude adapter reports a runtime default per launch cwd. Announce that
+              // contract (value unknown) so Create reads the project-scoped default before choosing.
+              ...(id === 'anthropic' && deps.captureClaude ? { effectiveDefaultModel: null } : {}),
               statusMessage: CLI_PROVIDER_STATUS_DEFERRED_MESSAGE,
             }))
           : await Promise.all(providers.map((id) => port.getProviderStatus(id)));
