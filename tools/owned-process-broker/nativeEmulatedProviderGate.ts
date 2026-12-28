@@ -389,7 +389,7 @@ async function main() {
   const hostRecords: unknown[] = [], started = performance.now();
   const mark = (scenario: string) => hostRecords.push({ atMs: Math.round(performance.now() - started), scenario });
   const stopHostRecords = addLogSink(({ level, namespace, args }) => {
-    if (level !== 'diagnostic' || !/^(TEST:HostStartup|Host:(Preparation|RuntimeOpen|WindowsLaunch))$/.test(namespace)) return;
+    if (level !== 'diagnostic' || !/^(TEST:HostStartup|Host:(Preparation|RuntimeOpen|WindowsLaunch|UnexpectedHold))$/.test(namespace)) return;
     hostRecords.push({ atMs: Math.round(performance.now() - started), namespace, fields: args[1] });
     if (hostRecords.length > 160) hostRecords.shift();
   });
