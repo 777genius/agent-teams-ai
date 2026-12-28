@@ -5,8 +5,11 @@ import { isDefaultProviderModelSelection } from '@shared/utils/providerModelSele
 
 import { buildProviderPrepareAttemptRuntimeSignature } from './providerPrepareAttemptIdentity';
 import { computeEffectiveTeamModel } from './teamModelSummary';
+import { useCompatibleLeadModelNormalization } from './useCompatibleLeadModelNormalization';
 
 import type { CliProviderStatus, TeamProviderId } from '@shared/types';
+
+const noop = (): void => undefined;
 
 /** Keep an explicit product choice stable while passive discovery temporarily hides its catalog. */
 export function useCreateTeamLaunchModel(input: {
@@ -15,7 +18,19 @@ export function useCreateTeamLaunchModel(input: {
   limitContext: boolean;
   providerId: TeamProviderId;
   providerStatus: CliProviderStatus | null | undefined;
+  /** A GetTok-managed lead route is never replaced by the runtime default. */
+  managedLeadRoute?: boolean;
+  /** Receives the inherited Default when a collapsed lead keeps an unlaunchable compatible model. */
+  inheritLeadDefault?(model: string): void;
 }): string | undefined {
+  useCompatibleLeadModelNormalization({
+    open: input.open && Boolean(input.inheritLeadDefault),
+    providerId: input.providerId,
+    selectedModel: input.selectedModel,
+    providerStatus: input.providerStatus,
+    managedRoute: input.managedLeadRoute === true,
+    setSelectedModel: input.inheritLeadDefault ?? noop,
+  });
   const sourceContext = useStore((state) =>
     JSON.stringify([
       state.activeContextId,
