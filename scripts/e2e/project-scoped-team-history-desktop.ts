@@ -3042,8 +3042,10 @@ async function run() {
     const failure = {
       error: String(error), diagnostics, logs: logs.slice(-80),
       // Read this failed profile's bounded logs before teardown removes evidence; collection never issues a Host request.
-      createChecks: diagnostics.stage === 'budget-enforcement'
-        ? await readCreateCheckDiagnostics(f.env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR)
+      // A held launch-settings Launch also retains the closed Main/Host hold rows (launchHolds).
+      createChecks: diagnostics.stage === 'budget-enforcement' || String(diagnostics.stage).startsWith('launch-settings:')
+        ? await readCreateCheckDiagnostics(f.env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR,
+          { includeWindowsCustody: diagnostics.stage !== 'budget-enforcement' })
         : undefined,
       visibleBody: await cdp?.evaluate('document.body?.innerText').catch(() => null),
     };
