@@ -148,7 +148,9 @@ export const EditTeamDialog = ({
   const wasOpenRef = useRef(false);
   const initializedTeamNameRef = useRef<string | null>(null);
   const baselineSourceSnapshotRef = useRef<string | null>(null);
-  const baselineSavedDisplayNameRef = useRef<string | null | undefined>(undefined);
+  const liveBaselineRef = useRef<Parameters<typeof applyLiveHostTeamEdit>[0]['baseline'] | null>(
+    null
+  );
   const pendingCommittedSourceSnapshotRef = useRef<string | null>(null);
   const hostSubmissionRef = useRef<ReturnType<typeof createEditTeamHostSubmission> | null>(null);
   const dialogActiveRef = useRef(false);
@@ -211,7 +213,14 @@ export const EditTeamDialog = ({
               })
             : null;
         hostSubmissionRef.current = submission;
-        baselineSavedDisplayNameRef.current = savedDisplayName;
+        liveBaselineRef.current = structuredClone({
+          name: currentName,
+          savedDisplayName,
+          description: currentDescription,
+          color: currentColor,
+          prompt: currentLeadPrompt,
+          members: currentMembers,
+        });
         setName(currentName);
         setDescription(currentDescription);
         setColor(currentColor);
@@ -248,7 +257,7 @@ export const EditTeamDialog = ({
       setPendingSave(null);
       initializedTeamNameRef.current = null;
       baselineSourceSnapshotRef.current = null;
-      baselineSavedDisplayNameRef.current = undefined;
+      liveBaselineRef.current = null;
       pendingCommittedSourceSnapshotRef.current = null;
     }
     wasOpenRef.current = open;
@@ -419,18 +428,19 @@ export const EditTeamDialog = ({
             if (committed) return;
             const prompt = currentLeadPrompt !== undefined ? leadPrompt.trim() : undefined;
             if (submission && liveHostCompound) {
+              const baseline = liveBaselineRef.current;
+              if (!baseline) throw new Error(t('editTeam.errors.savedSettingsUnavailable'));
               await applyLiveHostTeamEdit({
                 teams: api.teams,
                 teamName,
-                baseline: {
-                  name: currentName,
-                  savedDisplayName: baselineSavedDisplayNameRef.current,
-                  description: currentDescription,
-                  color: currentColor,
-                  prompt: currentLeadPrompt,
-                  members: currentMembers,
+                baseline,
+                next: {
+                  name,
+                  description,
+                  color,
+                  prompt: baseline.prompt !== undefined ? leadPrompt.trim() : undefined,
+                  members: builtMembers,
                 },
-                next: { name, description, color, prompt, members: builtMembers },
                 removed: liveRemovedExistingMembers,
                 changed: liveRuntimeRefreshMemberNames,
                 isCurrent: ownsDialog,

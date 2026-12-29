@@ -348,6 +348,38 @@ describe('EditTeamDialog canonical settings', () => {
     }
   });
 
+  it('rejects a changed saved prompt after live dialog props refresh', async () => {
+    const saved = {
+      ...hostSource(),
+      displayName: 'Sandbox',
+      prompt: 'Original prompt',
+      members: hostSource().members.slice(0, 1),
+    };
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const { root, host, click, render, members, onClose } = await setup(
+      saved.teamName,
+      false,
+      saved.prompt,
+      saved.displayName,
+      true
+    );
+    try {
+      await click('change-member-role');
+      vi.mocked(api.teams.getSavedRequest).mockResolvedValue({
+        ...saved,
+        prompt: 'Changed prompt',
+      });
+      await render(members, true, 'Changed prompt');
+      await click('Save');
+      expect(host.textContent).toContain('Team settings changed while this dialog was open');
+      expect(api.teams.updateConfig).not.toHaveBeenCalled();
+      expect(api.teams.removeMember).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      await act(() => Promise.resolve(root.unmount()));
+    }
+  });
+
   it('saves a shared-history imported Host team with a human-readable name', async () => {
     const saved = { ...hostSource(), displayName: 'host-team:TEST-edit-owner' };
     vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
