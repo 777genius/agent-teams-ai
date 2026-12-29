@@ -34,6 +34,8 @@ minimumReleaseAgeExclude:
   - tmp@0.2.6
   # Exact stable security fix; retain release-age protection for other tar versions.
   - tar@8.1.0
+  # Exact fix for GHSA-q5xr-2c22-5qfr; retain release-age protection for other versions.
+  - node-forge@1.4.6
 strictPeerDependencies: true
 peerDependencyRules:
   allowedVersions:
@@ -111,7 +113,7 @@ overrides:
   '@electron/rebuild>node-abi': '4.35.0'
   'nanoid@3': '3.3.18'
   'nitropack': '2.13.4'
-  'node-forge': '1.4.2'
+  'node-forge': '1.4.6'
   'path-to-regexp': '8.4.0'
   'picomatch@2': '2.3.2'
   'picomatch@4': '4.0.4'
