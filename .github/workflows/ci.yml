@@ -1154,6 +1154,7 @@ jobs:
       LEGACY_DESKTOP_NATIVE_MEMBER_CREATE: ${{ matrix.native_member_create || '' }}
       LEGACY_DESKTOP_RESUME_PROVIDER: ${{ matrix.resume_provider || '' }}
       LEGACY_DESKTOP_OPENCODE_GENERATION: ${{ matrix.opencode_generation || '' }}
+      LEGACY_DESKTOP_HOST_CPU_PROFILE: ${{ matrix.mode == 'native-mixed-create-launch-ui' && '1' || '' }}
       LEGACY_DESKTOP_CHAT_ATTACHMENTS: ${{ matrix.chat_attachments || '' }}
       OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       OPENCODE_V2_TEST_PLATFORM: darwin-arm64
@@ -2362,6 +2363,7 @@ jobs:
             /private/tmp/TEST-desktop-backend-*/*.ndjson
             /private/tmp/TEST-desktop-backend-*/userData/logs/app-errors*.ndjson
             /private/tmp/TEST-desktop-backend-*/hoststore/**
+            /private/tmp/TEST-desktop-backend-*/host-cpu/**
             /private/tmp/TEST-desktop-backend-*/owner-routing/**
             /private/tmp/TEST-desktop-backend-*/userData/agent-backend/bindings/**
             /private/tmp/TEST-desktop-backend-*/claude/teams/test-stopped-legacy/**
