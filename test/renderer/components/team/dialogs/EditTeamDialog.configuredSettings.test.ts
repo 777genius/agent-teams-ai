@@ -179,7 +179,12 @@ describe('EditTeamDialog canonical settings', () => {
     vi.unstubAllGlobals();
   });
 
-  async function setup(teamName = 'sandbox-team', strict = false, currentLeadPrompt?: string) {
+  async function setup(
+    teamName = 'sandbox-team',
+    strict = false,
+    currentLeadPrompt?: string,
+    savedDisplayName?: string | null
+  ) {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.appendChild(host);
@@ -197,6 +202,7 @@ describe('EditTeamDialog canonical settings', () => {
           open,
           teamName,
           currentName: 'Sandbox',
+          savedDisplayName,
           currentDescription: '',
           currentColor: 'blue',
           currentLeadPrompt: nextLeadPrompt,
@@ -303,6 +309,28 @@ describe('EditTeamDialog canonical settings', () => {
       ],
     };
   }
+
+  it('saves a shared-history imported Host team with a human-readable name', async () => {
+    const saved = { ...hostSource(), displayName: 'host-team:TEST-edit-owner' };
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const { root, click, onClose } = await setup(
+      saved.teamName,
+      false,
+      undefined,
+      saved.displayName
+    );
+    try {
+      await click('Save');
+      expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
+      expect(vi.mocked(api.teams.replaceMembers).mock.calls[0][1].configuration).toMatchObject({
+        expectedRevision: saved.savedSettingsFingerprint,
+        savedSettings: { displayName: 'Sandbox' },
+      });
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      await act(() => Promise.resolve(root.unmount()));
+    }
+  });
 
   it('compares the saved imported name independently of its displayed fallback', async () => {
     const saved = { ...hostSource(), displayName: 'host-team:TEST-edit-owner' };

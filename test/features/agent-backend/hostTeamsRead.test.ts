@@ -569,6 +569,19 @@ describe('ordinary Host team read selection', () => {
       );
     }
   );
+  it('retains the original Host saved name for shared-history editing', async () => {
+    const f = fixture();
+    const configuration = savedDescription(f);
+    configuration.savedSettings!.displayName = f.key;
+    const teams = createHostTeamsApi(f.legacy, f.backend);
+    const data = await teams.getData(f.key);
+    expect(data.hostSavedDisplayName).toBe(f.key);
+    expect(data.config.name).toBe(f.key);
+
+    delete configuration.savedSettings!.displayName;
+    expect((await teams.getData(f.key)).hostSavedDisplayName).toBeNull();
+  });
+
   it('reopens edited Host presentation from saved owner settings in both list and Detail', async () => {
     const f = fixture();
     const configuration = savedDescription(f);

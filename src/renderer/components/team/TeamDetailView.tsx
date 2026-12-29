@@ -3371,6 +3371,7 @@ export const TeamDetailView = memo(function TeamDetailView({
                     teamSummaryDisplayName,
                     data.config.name
                   )}
+                  savedDisplayName={data.hostSavedDisplayName}
                   currentDescription={data.config.description ?? ''}
                   currentColor={data.config.color ?? ''}
                   currentMembers={membersWithLiveBranches.filter((m) => !isLeadMember(m))}
