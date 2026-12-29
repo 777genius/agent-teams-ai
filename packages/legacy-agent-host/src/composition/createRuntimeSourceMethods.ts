@@ -158,6 +158,7 @@ export interface RuntimeSourcePublicationPorts {
 
 import { z } from 'zod';
 import { ManagementCommandError } from '../management/commandRecords.js';
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 import { RuntimeSourceAdmissionError } from './runtimeSourceQualification.js';
 import { OpenCodeConfigurationError } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import type { HostMethod, HostHandlerContext } from '../index.js';
@@ -207,18 +208,22 @@ export function createRuntimeSourceMethods(
             assertCurrent();
             return { ok: true, value: JSON.parse(JSON.stringify(await action(raw, context))) as JsonValue };
           } catch (error) {
+            const code =
+              error instanceof ManagementCommandError
+                ? error.code
+                : error instanceof z.ZodError
+                  ? 'invalid'
+                  : 'held';
+            // A held source answer names its method and error class; it carries no detail otherwise.
+            if (code === 'held' && !(error instanceof RuntimeSourceAdmissionError))
+              reportUnexpectedHostHold(`runtimeSource.${name.replace(/[^A-Za-z]/g, '')}`, error);
             return {
               ok: false,
               ...(error instanceof RuntimeSourceAdmissionError ||
               error instanceof OpenCodeConfigurationError
                 ? { reason: error.reason }
                 : {}),
-              code:
-                error instanceof ManagementCommandError
-                  ? error.code
-                  : error instanceof z.ZodError
-                    ? 'invalid'
-                    : 'held',
+              code,
             };
           }
         },
