@@ -39,6 +39,7 @@ import {
   captureOriginalRuntimeSourceMaterial,
 } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { runtimeSourceSeedMaterial } from '../dist/composition/runtimeSourceProcessOrigin.js';
 import { captureManagementRuntimeSourceLauncherSelection } from '../dist/composition/captureRuntimeProcessOrigin.js';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
 import { createRuntimeSourceMethods } from '../dist/composition/createRuntimeSourceMethods.js';
@@ -2505,13 +2506,25 @@ async function independentMaterial(value: unknown, salt: string): Promise<string
   return bytes.toString('hex');
 }
 
+test('a repaired V2 support directory keeps the seed selection; its manifest and engine still count', async (t) => {
+  const f = await candidateMaterialFixture(t);
+  assert(f.seed.provider === 'opencode' && f.seed.embedded);
+  const moved = { ...f.seed, embedded: { ...f.seed.embedded, directory: f.seed.embedded.directory + '-repaired' } };
+  assert.deepEqual(runtimeSourceSeedMaterial(moved), runtimeSourceSeedMaterial(f.seed));
+  const changed = { ...f.seed, embedded: { ...f.seed.embedded, manifestSha256: 'f'.repeat(64) } };
+  assert.notDeepEqual(runtimeSourceSeedMaterial(changed), runtimeSourceSeedMaterial(f.seed));
+});
+
 test('protected candidate uses complete raw C and the unchanged D under one actual Header', async (t) => {
   const f = await candidateMaterialFixture(t),
     descriptor = f.identity.value.fingerprintKdf;
   const proof = await f.prepared.prepareCandidate(f.grant, f.candidate, f.current, () => {});
   const identity = f.prepared.candidateIdentity(proof, f.grant, f.candidate);
+  // A repaired V2 support instance changes only its directory; the selection excludes it.
+  assert(f.seed.provider === 'opencode' && f.seed.embedded);
+  const { directory: _directory, ...embedded } = f.seed.embedded;
   const expectedSeed = await independentMaterial(
-    { domain: 'agent-teams/runtime-source-seed/v2', seed: f.seed },
+    { domain: 'agent-teams/runtime-source-seed/v2', seed: { ...f.seed, embedded } },
     descriptor.salt
   );
   assert.equal(
