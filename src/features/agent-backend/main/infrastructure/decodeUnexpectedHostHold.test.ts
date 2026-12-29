@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { decodeUnexpectedHostHold } from './decodeUnexpectedHostHold';
+import {
+  createUnexpectedHostHoldDecoder,
+  decodeUnexpectedHostHold,
+} from './decodeUnexpectedHostHold';
 
 describe('decodeUnexpectedHostHold', () => {
   it('keeps the operation, error class and phrase of a Host hold line', () => {
@@ -24,5 +27,20 @@ describe('decodeUnexpectedHostHold', () => {
       'legacy-agent-host: something-else op Error',
     ])
       expect(decodeUnexpectedHostHold(line)).toBeUndefined();
+  });
+});
+
+describe('createUnexpectedHostHoldDecoder', () => {
+  it('claims every hold line and hands only a valid record to retain', async () => {
+    const retained: unknown[] = [];
+    const decode = createUnexpectedHostHoldDecoder((value) => {
+      retained.push(value);
+    });
+    expect(decode('legacy-agent-host: unexpected-hold catalog.lane HostError\n')).toBe(true);
+    expect(decode('legacy-agent-host: unexpected-hold op Error id 42')).toBe(true);
+    expect(decode('legacy-agent-host: preparation-timing {}')).toBe(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(retained).toEqual([{ operation: 'catalog.lane', error: 'HostError', message: null }]);
   });
 });

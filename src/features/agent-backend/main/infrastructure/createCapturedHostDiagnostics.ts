@@ -156,6 +156,9 @@ function decodeCapturedHostDiagnostics(hostPid: () => number | undefined) {
         'elapsedMs' in observation ? 'Windows preallocation timing' : 'Windows launch refusal',
         observation
       );
+    },
+    (observation) => {
+      createLogger('Host:UnexpectedHold').diagnostic('Unexpected Host hold', observation);
     }
   );
 }
