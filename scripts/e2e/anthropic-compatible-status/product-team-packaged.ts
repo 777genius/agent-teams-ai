@@ -137,7 +137,7 @@ export async function selectPackagedHostTeam(cdp: PackagedDefaultCdp, team: Pack
 export async function launchSavedPackagedHostTeam(cdp: PackagedDefaultCdp, team: PackagedHostTeam) {
   await selectPackagedHostTeam(cdp, team); await cdp.clickText('Launch');
   await cdp.wait('Boolean(document.querySelector(\'[role="dialog"]\'))', 'original Launch dialog');
-  await cdp.clickText('Launch', 'document.querySelector(\'[role="dialog"]\')');
+  await cdp.clickText('Launch team', 'document.querySelector(\'[role="dialog"]\')');
   await cdp.wait('!document.querySelector(\'[role="dialog"]\')', 'original Launch completed', 180_000);
   return until('original Host launch readiness', async () => {
     const launch = await readPackagedHostValue<BackendLaunchSnapshot>(cdp, team, 'team.launch.read');
