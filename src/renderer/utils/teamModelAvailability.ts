@@ -898,6 +898,12 @@ export function normalizeTeamModelForUi(
     return normalized;
   }
 
+  // A retained or loading catalog cannot disprove an explicit selection.
+  // Wait for fresh Anthropic catalog truth before resetting it to Default.
+  if (providerId === 'anthropic' && !isTeamProviderModelCatalogFresh(providerId, providerStatus)) {
+    return normalized;
+  }
+
   if (getTeamModelUiDisabledReason(providerId, trimmed, providerStatus)) {
     return '';
   }
