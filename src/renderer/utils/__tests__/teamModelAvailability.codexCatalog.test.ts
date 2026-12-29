@@ -461,6 +461,24 @@ describe('team model availability Codex catalog integration', () => {
     ]);
   });
 
+  it('preserves an explicit Anthropic model until a fresh catalog confirms it is unavailable', () => {
+    const providerStatus = createAnthropicProviderStatus([]);
+    const model = 'claude-future-model';
+    providerStatus.modelCatalog!.staleAt = '2999-01-01T00:00:00.000Z';
+
+    for (const refreshState of ['loading', 'error'] as const) {
+      providerStatus.modelCatalogRefreshState = refreshState;
+      expect(normalizeTeamModelForUi('anthropic', model, providerStatus)).toBe(model);
+    }
+    providerStatus.modelCatalogRefreshState = 'ready';
+    providerStatus.modelCatalog!.staleAt = '2000-01-01T00:00:00.000Z';
+    expect(normalizeTeamModelForUi('anthropic', model, providerStatus)).toBe(model);
+    expect(normalizeTeamModelForUi('anthropic', model, null)).toBe(model);
+
+    providerStatus.modelCatalog!.staleAt = '2999-01-01T00:00:00.000Z';
+    expect(normalizeTeamModelForUi('anthropic', model, providerStatus)).toBe('');
+  });
+
   it('keeps persisted hidden Anthropic compatibility values valid when runtime catalog supplies them', () => {
     const providerStatus = createAnthropicProviderStatus([
       {
