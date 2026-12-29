@@ -12,6 +12,7 @@ import type { RuntimeSourceCandidate, RuntimeSourcePublication } from './runtime
 import type { PublishRuntimeSource, RuntimeSourceGrant, RuntimeSourceSummary } from './runtimeSourceContracts.js';
 import type { RuntimeSourceCustody } from '../adapters/providers/RuntimeSourceNativeVersion.js';
 import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
+import { takeRuntimeSourceRefusalSite } from './runtimeSourceRefusalSite.js';
 
 function fail(code: 'invalid' | 'conflict' | 'held'): never { throw new ManagementCommandError(code); }
 
@@ -34,15 +35,20 @@ function captureLegacyCurrent(state: RuntimeSourcePublicationPorts, grant: Runti
 /** Public current() is already async; only a marked configuration needs selected read-only crypto. */
 export async function readRuntimeSourceCurrentConfiguration(state: RuntimeSourcePublicationPorts,
   raw: unknown): Promise<RuntimeSourceSummary> {
-  const { grant: requested } = runtimeSourceInputReadSchema.parse(raw), grant = state.bindGrant(requested);
+  const { grant: requested } = runtimeSourceInputReadSchema.parse(raw);
   // A held current read otherwise names no step; report which one refused it.
-  let step = 'runtimeSource.current.prepare';
+  let step = 'runtimeSource.current.bind';
+  takeRuntimeSourceRefusalSite();
   try {
+    const grant = state.bindGrant(requested);
+    step = 'runtimeSource.current.prepare';
     if (!('sourceAuthority' in grant)) await state.preparation.prepare(grant);
     step = 'runtimeSource.current.observe';
     return await state.preparation.observeConfiguration(current => observeCurrentConfiguration(state, grant, current));
   } catch (error) {
     reportUnexpectedHostHold(step, error);
+    const site = takeRuntimeSourceRefusalSite();
+    if (site) reportUnexpectedHostHold(`runtimeSource.refused.${site}`, error);
     throw error;
   }
 }
