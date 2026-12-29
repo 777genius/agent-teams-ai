@@ -2,6 +2,7 @@ import { assertRuntimeAccountTemplateViewOriginal, type RuntimeAccountTemplateVi
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { withCheckBracket } from '../adapters/fs/verificationPass.js';
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 import { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 import { RuntimeSourceIndex } from './RuntimeSourceIndex.js';
 import { ManagementFingerprintIdentity } from './ManagementFingerprintIdentity.js';
@@ -81,8 +82,20 @@ async function settledPreparation<T>(flight: {
   settlement: Promise<Readonly<{ confirmed: boolean }>>;
 }): Promise<T> {
   const [result, settlement] = await Promise.allSettled([flight.result, flight.settlement]);
-  if (settlement.status !== 'fulfilled' || !settlement.value.confirmed)
+  if (settlement.status !== 'fulfilled' || !settlement.value.confirmed) {
+    // Name which half refused: an unconfirmed settlement and a rejected one read the same.
+    reportUnexpectedHostHold(
+      settlement.status === 'fulfilled'
+        ? `preparation.settlement.unconfirmed.${result.status === 'fulfilled' ? 'result' : 'failed'}`
+        : 'preparation.settlement.rejected',
+      settlement.status === 'fulfilled'
+        ? result.status === 'fulfilled'
+          ? new Error('unconfirmed')
+          : result.reason
+        : settlement.reason
+    );
     throw new ManagementCommandError('held');
+  }
   if (result.status !== 'fulfilled') throw result.reason;
   return result.value;
 }
