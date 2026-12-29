@@ -1154,7 +1154,7 @@ jobs:
       LEGACY_DESKTOP_NATIVE_MEMBER_CREATE: ${{ matrix.native_member_create || '' }}
       LEGACY_DESKTOP_RESUME_PROVIDER: ${{ matrix.resume_provider || '' }}
       LEGACY_DESKTOP_OPENCODE_GENERATION: ${{ matrix.opencode_generation || '' }}
-      LEGACY_DESKTOP_HOST_CPU_PROFILE: ${{ matrix.mode == 'native-mixed-create-launch-ui' && '1' || '' }}
+      STAGE1_HOST_CPU_PROFILE: ${{ matrix.mode == 'native-mixed-create-launch-ui' && '1' || '' }}
       LEGACY_DESKTOP_CHAT_ATTACHMENTS: ${{ matrix.chat_attachments || '' }}
       OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       OPENCODE_V2_TEST_PLATFORM: darwin-arm64
@@ -1530,7 +1530,8 @@ jobs:
           if [ -n "$STAGE1_QUIT_SCENARIO" ]; then
             export LEGACY_DESKTOP_QUIT_SCENARIO="$STAGE1_QUIT_SCENARIO"
           fi
-          "$selected_node" scripts/legacy-agent-host/desktop-backend-smoke.ts 2>&1 | tee "$RUNNER_TEMP/stage1-desktop-$STAGE1_VARIANT.log"
+          # Only the desktop runs profile the Host; fixture unit tests keep its exact environment.
+          LEGACY_DESKTOP_HOST_CPU_PROFILE="$STAGE1_HOST_CPU_PROFILE" "$selected_node" scripts/legacy-agent-host/desktop-backend-smoke.ts 2>&1 | tee "$RUNNER_TEMP/stage1-desktop-$STAGE1_VARIANT.log"
       - name: Capture original successful lifecycle receipt for cold readback
         if: ${{ matrix.readback }}
         run: |
@@ -1748,7 +1749,7 @@ jobs:
           NODE
           if [ "$STAGE1_MODE" = native-mixed-create-launch-ui ]; then
             selected_node=resources/legacy-agent-host/node/v24.21.0/darwin-arm64/node
-            LEGACY_DESKTOP_MIXED_MEMBERSHIP_UI=1 "$selected_node" scripts/legacy-agent-host/desktop-backend-smoke.ts 2>&1 | tee "$RUNNER_TEMP/stage1-live-membership-$STAGE1_VARIANT.log"
+            LEGACY_DESKTOP_HOST_CPU_PROFILE="$STAGE1_HOST_CPU_PROFILE" LEGACY_DESKTOP_MIXED_MEMBERSHIP_UI=1 "$selected_node" scripts/legacy-agent-host/desktop-backend-smoke.ts 2>&1 | tee "$RUNNER_TEMP/stage1-live-membership-$STAGE1_VARIANT.log"
             "$selected_node" --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { readFileSync, realpathSync } from 'node:fs';
