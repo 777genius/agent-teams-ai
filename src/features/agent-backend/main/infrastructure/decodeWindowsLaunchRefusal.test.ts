@@ -55,7 +55,9 @@ describe('Windows launch refusal observations', () => {
     };
     expect(decodeWindowsLaunchRefusal(prefix + JSON.stringify(timed))).toEqual(timed);
     const maximumBudget = { ...timed, resumeBudgetMs: [30_000, 20_001, 0] };
-    expect(decodeWindowsLaunchRefusal(prefix + JSON.stringify(maximumBudget))).toEqual(maximumBudget);
+    expect(decodeWindowsLaunchRefusal(prefix + JSON.stringify(maximumBudget))).toEqual(
+      maximumBudget
+    );
     for (const invalid of [
       { ...timed, phase: 'prepare' },
       { ...timed, checkSite: 'after-owner' },
