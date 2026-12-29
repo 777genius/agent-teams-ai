@@ -25,6 +25,7 @@ import { managementValuesEqual } from '../../management/identity.js';
 import { runtimeDigest } from '../../runtime/identity.js';
 import { capturedMcpSourceCurrent } from '../../mcp-catalog/capturedSource.js';
 import { hasUntrustedOpenCodeBinaryOverride } from '../../composition/openCodeV2Environment.js';
+import { displayCurrent } from '../../composition/displayReadCache.js';
 import {
   openCodeV2ImageMimes,
   openCodeV2MediaMimes,
@@ -140,10 +141,14 @@ export function createOpenCodeV2EmbeddedMemberProvider(
   // Each native request checks this several times; one bracketed observation keeps the
   // nested account/credential reads from each re-entering the Team authority fence.
   const observePrepared = context.observePreparedOpenCode;
+  // A display read asks isReady, initial evidence and attachment capabilities of one member; they
+  // share one successful bracketed observation inside that synchronous read (displayReadCache).
+  const displayOwner = {};
   const current = () => {
     if (!observePrepared) return readCurrent();
-    try { return observePrepared(readCurrent) === true; }
-    catch { return false; }
+    return displayCurrent(displayOwner, 'opencode-v2-prepared', () => {
+      if (observePrepared(readCurrent) !== true) throw new Error('opencode-v2-prepared');
+    });
   };
   let nativeCredential: OpenCodeV2OwnedSessionSelection['credential'];
   const matchesSelection = (observed: Awaited<ReturnType<OwnedClient['readSession']>>) =>
