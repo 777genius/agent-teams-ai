@@ -84,7 +84,7 @@ export function decodeWindowsLaunchRefusal(
         value.checkSite !== 'request-builder' ||
         !Array.isArray(budget) ||
         budget.length !== 3 ||
-        !budget.every((ms) => Number.isSafeInteger(ms) && ms >= -86_400_000 && ms <= 20_000) ||
+        !budget.every((ms) => Number.isSafeInteger(ms) && ms >= -86_400_000 && ms <= 30_000) ||
         budget[0] < budget[1] ||
         budget[1] < budget[2] ||
         budget[2] > 0
