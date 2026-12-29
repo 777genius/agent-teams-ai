@@ -230,7 +230,11 @@ No prerequisites - the app can detect installed Claude Code, Codex, and OpenCode
 ## ❤️ Sponsors and Partners
 
 <p>
-  <a href="https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_041&ref=865fd99429754d27b1721c91236ded6d"><img src="https://i.imgur.com/AJN5mpd.png" alt="Sponsor: OpenDesign - low cost models" /></a>
+  <a href="https://console.modelgo.ai/signup?aff=8H65L9W3"><img src="landing/public/sponsors/modelgo-sponsor.webp" alt="Sponsored by ModelGo — one API for leading AI models" width="84%" /></a>
+</p>
+
+<p>
+  <a href="https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_041&ref=865fd99429754d27b1721c91236ded6d"><img src="https://i.imgur.com/AJN5mpd.png" alt="Sponsor: OpenDesign - low cost models" width="30%" /></a>
   
   <a href="#partnerships"><img src="docs/assets/sponsor-become.png" alt="Become a sponsor - partner with or sponsor Agent Teams" width="26%" /></a>
 </p>
