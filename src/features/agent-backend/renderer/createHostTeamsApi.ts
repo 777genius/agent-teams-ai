@@ -447,6 +447,7 @@ export function createHostTeamsApi(
             'Captured runtime settings are unavailable for some team members.',
           ];
         if (saved) {
+          result.hostSavedDisplayName = saved.displayName ?? null;
           result.config = {
             ...result.config,
             projectPath: saved.cwd,

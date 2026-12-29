@@ -810,6 +810,8 @@ export interface TeamGetDataOptions {
 }
 
 export interface TeamViewSnapshot {
+  /** Original Host saved name, or null when absent; undefined when unavailable. */
+  hostSavedDisplayName?: string | null;
   autonomousGoal?: AgentBackendContracts.AutonomousGoalStatus;
   autonomousGoalAvailable?: boolean;
   teamName: string;
