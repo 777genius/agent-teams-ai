@@ -555,6 +555,8 @@ export function createOpenCodeV2MemberProvider(
                 // native event or an explicit seal() call. The private feed
                 // offers no cancellation subscription, so monitor only while
                 // an observer is active; an idle next() must not stay live.
+                // Each check is a full physical Team/profile observation, so a 250 ms
+                // period kept a busy Host saturated; revocation is still seen within 1 s.
                 const leaseWatch = setInterval(() => {
                   try {
                     if (!current()) wakeRevocation();
@@ -563,7 +565,7 @@ export function createOpenCodeV2MemberProvider(
                     qualificationRevoked = true;
                     void finishOwned('observer-authority');
                   }
-                }, 250);
+                }, 1_000);
                 leaseWatch.unref();
                 let exhausted = false;
                 let authorityLost = false;
