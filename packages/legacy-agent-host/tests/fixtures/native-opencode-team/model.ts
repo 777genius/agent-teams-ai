@@ -549,7 +549,8 @@ export async function startOpenCodeModel(
           assert.deepEqual(JSON.parse(String(operation.arguments)), liveActions[0]!.input);
           const receipt = nativeToolReceipt(result.content);
           assert.equal(receipt.phase, 'completed'); assert.equal(receipt.principalId, principal);
-          assert.equal(receipt.operation, 'message.send'); assert.equal(receipt.commandId, liveActions[0]!.input.commandId);
+          // The actual Host CommandReceipt names its operation under command.
+          assert.equal(record(receipt.command).operation, 'message.send'); assert.equal(receipt.commandId, liveActions[0]!.input.commandId);
           assert.ok(typeof record(receipt.effects).messageId === 'string' && record(receipt.effects).messageId);
         }
       }

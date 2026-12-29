@@ -171,7 +171,7 @@ test('OpenCode inference oracle requires native context/catalog and scripts two 
       if (mode !== 'missing-result') messages.push({ role: 'tool',
         tool_call_id: mode === 'foreign-id' ? 'TEST-other-tool' : call.id,
         content: JSON.stringify({ phase: 'completed', principalId: principal,
-          operation: mode === 'wrong-operation' ? 'task.create' : 'message.send',
+          command: { operation: mode === 'wrong-operation' ? 'task.create' : 'message.send' },
           commandId: mode === 'wrong-command' ? 'TEST-other-command' : args.commandId,
           effects: { messageId: 'TEST-actual-add-reply' } }) });
       if (mode === 'wrong-principal') principal = 'TEST-foreign-principal';
@@ -190,7 +190,7 @@ test('OpenCode inference oracle requires native context/catalog and scripts two 
       const restoredCall = next.delta!.tool_calls![0]!, restoredArgs = JSON.parse(restoredCall.function.arguments) as { commandId: string };
       assert.equal(restoredArgs.commandId, 'TEST-live-reply-restore'); assert.notEqual(restoredCall.id, call.id);
       restored.push({ role: 'assistant', tool_calls: [restoredCall] }, { role: 'tool', tool_call_id: restoredCall.id,
-        content: JSON.stringify({ phase: 'completed', principalId: principal, operation: 'message.send',
+        content: JSON.stringify({ phase: 'completed', principalId: principal, command: { operation: 'message.send' },
           commandId: restoredArgs.commandId, effects: { messageId: 'TEST-actual-restore-reply' } }) });
       assert.equal((await post(restored)).delta?.content, 'DONE_' + restoredTurn);
       phase = 'stopped';
