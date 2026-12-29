@@ -701,6 +701,14 @@ jobs:
           assert.ok(!/[\r\n]/.test(pin.manifestPath));
           appendFileSync(process.env.GITHUB_ENV, `LEGACY_LINUX_CHILD_EXEC_MANIFEST=${pin.manifestPath}\nLEGACY_LINUX_CHILD_EXEC_SHA256=${pin.manifestSha256}\n`);
           NODE
+      - name: Verify large OpenCode CLI and wrapper Host selection
+        run: |
+          set -euo pipefail
+          issue1420_root="$(mktemp -d "$RUNNER_TEMP/TEST-opencode-1420-XXXXXX")"
+          printf '{"name":"test-opencode-1420","private":true}\n' > "$issue1420_root/package.json"
+          pnpm --dir "$issue1420_root" add --ignore-scripts --save-exact @opencode/cli-linux-x64@2.6.7
+          TEST_OPENCODE_267_EXECUTABLE="$issue1420_root/node_modules/@opencode/cli-linux-x64/bin/opencode" \
+            pnpm exec vitest run test/main/composition/captureDefaultHostOpenCode.test.ts
       - name: Exercise original OpenCode Install Refresh and Update controls once
         env:
           OPENCODE_V1_UI_SOURCE_SELECTION_GO: '1'

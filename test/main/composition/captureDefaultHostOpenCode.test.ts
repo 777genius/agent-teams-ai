@@ -1,5 +1,6 @@
+import { chmod, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { getOpenCodeV2EngineVersion } from '@features/opencode-compatibility';
 import {
@@ -19,6 +20,61 @@ const delivery = {
 describe('captureDefaultHostOpenCode', () => {
   const captureExecutor = vi.fn(async () => '/support/bun');
   const supportsAmbientV2 = Boolean(getOpenCodeV2EngineVersion('2.1.4'));
+  it.skipIf(!supportsAmbientV2)('selects the same qualified Linux V2 engine for a current CLI and wrapper path', async () => {
+    const engine = getOpenCodeV2EngineVersion('2.6.7');
+    expect(engine).toBeTruthy();
+    const linuxDelivery = { ...delivery, version: engine!, platform: 'linux' as const, arch: 'x64' as const };
+    for (const path of ['/usr/lib/opencode/opencode', '/usr/bin/opencode']) {
+      const captureInstalled = vi.fn(async () => linuxDelivery);
+      const executor = vi.fn(async () => '/support/bun');
+      const result = await captureDefaultHostOpenCode({ path, version: '2.6.7' }, 'linux', 'x64', {
+        captureInstalled,
+        captureExecutor: executor,
+      });
+      expect(result.opencodePath).toBe('/support/bun');
+      expect(result.opencodeProtocolRevision).toBe(engine);
+      expect(captureInstalled).toHaveBeenCalledExactlyOnceWith('2.6.7', engine);
+      expect(executor).toHaveBeenCalledExactlyOnceWith('2.6.7');
+    }
+  });
+
+  it.skipIf(process.platform !== 'linux' || !process.env.TEST_OPENCODE_267_EXECUTABLE)(
+    'probes a real large 2.6.7 CLI directly and through a transparent wrapper before Host selection',
+    async () => {
+      const { probeOpenCodeBinaryVersion } = await import(
+        '@features/runtime-provider-management/main/infrastructure/openCodeVersionDiagnostics'
+      );
+      const native = await realpath(process.env.TEST_OPENCODE_267_EXECUTABLE!);
+      expect((await stat(native)).size).toBeGreaterThan(256 * 1024 * 1024);
+      const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-host-opencode-wrapper-')));
+      try {
+        const wrapper = join(root, 'opencode');
+        // Restrict the test fixture to the literal transparent exec form.
+        expect(native).toMatch(/^\/[a-zA-Z0-9_./+@-]+$/);
+        await writeFile(wrapper, `#!/bin/sh\nexec "${native}" "$@"\n`);
+        await chmod(wrapper, 0o700);
+        const engine = getOpenCodeV2EngineVersion('2.6.7');
+        expect(engine).toBeTruthy();
+        const linuxDelivery = { ...delivery, version: engine!, platform: 'linux' as const, arch: 'x64' as const };
+        for (const path of [native, wrapper]) {
+          const probe = await probeOpenCodeBinaryVersion(path);
+          expect(probe.ok).toBe(true);
+          if (!probe.ok || !probe.version) throw new Error('OpenCode version probe failed');
+          const captureInstalled = vi.fn(async () => linuxDelivery);
+          const captureExecutor = vi.fn(async () => '/support/bun');
+          const result = await captureDefaultHostOpenCode({ path, version: probe.version }, 'linux', 'x64', {
+            captureInstalled, captureExecutor,
+          });
+          expect(result.opencodePath).toBe('/support/bun');
+          expect(result.opencodeProtocolRevision).toBe(engine);
+          expect(captureInstalled).toHaveBeenCalledExactlyOnceWith('2.6.7', engine);
+        }
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    90_000
+  );
   it.skipIf(!supportsAmbientV2)(
     'captures the qualified engine through the full installed-delivery verification API',
     async () => {
