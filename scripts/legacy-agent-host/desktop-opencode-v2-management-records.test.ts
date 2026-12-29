@@ -19,6 +19,7 @@ import { captureOpenCodeManagementCoordinates } from '../../packages/legacy-agen
 import { deriveProtectedMaterialFingerprint } from '../../packages/legacy-agent-host/dist/management/deriveProtectedMaterialFingerprint.js';
 import { teamHostProfileSchema } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
 import { selectRuntimeSourceSeed } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceGrantAuthority.js';
+import { runtimeSourceSeedMaterial } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceProcessOrigin.js';
 import { PreparedRuntimeSourceSeeds } from '../../packages/legacy-agent-host/dist/composition/PreparedRuntimeSourceSeed.js';
 import {
   emptyRuntimeSourceRevision,
@@ -361,7 +362,7 @@ test('protected V2 Settings publication and native probe namespace require the e
     const proof = await deriveProtectedMaterialFingerprint(
       {
         domain: 'agent-teams/runtime-source-seed/v2',
-        seed,
+        seed: runtimeSourceSeedMaterial(seed),
       },
       { ...identity.value.fingerprintKdf },
       identity.assertCurrent
