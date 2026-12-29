@@ -419,17 +419,16 @@ try {
     const name = e.getAttribute('aria-label');
     return name === label || name?.startsWith(label + '. ');
   })`;
+  // A collapsed selector stays mounted under a hidden ancestor, so presence alone is not expansion.
+  const limitContextVisible =
+    '(() => { const e=document.querySelector("#lead-limit-context"); return Boolean(e && !e.closest("[hidden]")); })()';
   const selections = [];
   for (const limitContext of [false, true]) {
     const before = await scopedPreflightCount();
     // Context controls live inside the expanded model selector. Each prior
     // iteration collapses it; an initial provider notice may start it open.
-    if (!(await cdp.evaluate<boolean>('Boolean(document.querySelector("#lead-limit-context"))')))
-      await cdp.clickElement(leadTrigger);
-    await cdp.wait(
-      'Boolean(document.querySelector("#lead-limit-context"))',
-      'expanded lead model controls'
-    );
+    if (!(await cdp.evaluate<boolean>(limitContextVisible))) await cdp.clickElement(leadTrigger);
+    await cdp.wait(limitContextVisible, 'expanded lead model controls');
     const contextChanged =
       (await cdp.evaluate<boolean>(
         'document.querySelector("#lead-limit-context")?.getAttribute("aria-checked") === "true"'
@@ -447,10 +446,7 @@ try {
     assert.equal(option.pressed, 'true', 'Inherited Default must remain the selected value');
     assert(option.aria === label || option.aria.startsWith(`${label}. `));
     await cdp.clickElement(leadTrigger);
-    await cdp.wait(
-      '!document.querySelector("#lead-limit-context")',
-      'collapsed lead model controls'
-    );
+    await cdp.wait(`!${limitContextVisible}`, 'collapsed lead model controls');
     await cdp.wait(
       `${leadTrigger}?.getAttribute('aria-label')?.includes(${labelLiteral})`,
       'collapsed inherited accessible name'
