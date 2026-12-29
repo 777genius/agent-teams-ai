@@ -230,7 +230,7 @@ No prerequisites - the app can detect installed Claude Code, Codex, and OpenCode
 ## ❤️ Sponsors and Partners
 
 <p>
-  <a href="https://console.modelgo.ai/signup?aff=8H65L9W3"><img src="landing/public/sponsors/modelgo-sponsor.webp" alt="Sponsored by ModelGo — one API for leading AI models" width="84%" /></a>
+  <a href="https://console.modelgo.ai/signup?aff=8H65L9W3"><img src="landing/public/sponsors/modelgo-sponsor.webp" alt="Sponsored by ModelGo — one API for leading AI models" width="100%" /></a>
 </p>
 
 <p>
