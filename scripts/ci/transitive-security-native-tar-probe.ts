@@ -65,7 +65,7 @@ async function loadRuntime(
 // Exercise every changed tar consumer without loading a native binary or contacting AWS.
 export async function verifyNodePreGypBehavior(root: string): Promise<void> {
   const installedRequire = createRequire(join(root, 'package.json'));
-  assert.equal(installedRequire('tar/package.json').version, '8.1.0');
+  assert.equal(installedRequire('tar/package.json').version, '8.1.12');
   const tar = installedRequire('tar') as Tar;
   const directory = await mkdtemp(join(tmpdir(), 'TEST-npm-native-tar-'));
   try {
