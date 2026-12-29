@@ -244,6 +244,14 @@ describe('Host project definition boundary', () => {
     expect(vi.mocked(f.backend.invoke).mock.calls.find(([row]) => row.operation === 'team.project-context.prepare')![0].handle).toEqual(rootHandle);
   });
 
+  it('waits for the child this prepare made to reach the connection list', async () => {
+    const f = fixture();
+    vi.mocked(f.backend.getConnections).mockImplementationOnce(async () => ({ state: 'ready', bindings: [f.bindings[0]] }));
+    const result = await prepareHostProjectLaunch({ backend: f.backend, resolve: async () => f.bindings[0] }, launch(), f.current);
+    expect(result).toMatchObject({ teamName: childKey });
+    expect(f.backend.getConnections).toHaveBeenCalledTimes(2);
+  });
+
   it('a child from another owner or original project cannot be adopted after prepare', async () => {
     const f = fixture(); f.bindings[1].ownerResourceRef = 'TEST-foreign';
     await expect(prepareHostProjectLaunch({ backend: f.backend, resolve: async () => f.bindings[0] }, launch(), f.current)).rejects.toThrow('project-context-changed');
