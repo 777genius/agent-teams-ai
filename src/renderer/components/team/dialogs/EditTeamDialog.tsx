@@ -148,6 +148,7 @@ export const EditTeamDialog = ({
   const wasOpenRef = useRef(false);
   const initializedTeamNameRef = useRef<string | null>(null);
   const baselineSourceSnapshotRef = useRef<string | null>(null);
+  const baselineSavedDisplayNameRef = useRef<string | null | undefined>(undefined);
   const pendingCommittedSourceSnapshotRef = useRef<string | null>(null);
   const hostSubmissionRef = useRef<ReturnType<typeof createEditTeamHostSubmission> | null>(null);
   const dialogActiveRef = useRef(false);
@@ -210,6 +211,7 @@ export const EditTeamDialog = ({
               })
             : null;
         hostSubmissionRef.current = submission;
+        baselineSavedDisplayNameRef.current = savedDisplayName;
         setName(currentName);
         setDescription(currentDescription);
         setColor(currentColor);
@@ -246,6 +248,7 @@ export const EditTeamDialog = ({
       setPendingSave(null);
       initializedTeamNameRef.current = null;
       baselineSourceSnapshotRef.current = null;
+      baselineSavedDisplayNameRef.current = undefined;
       pendingCommittedSourceSnapshotRef.current = null;
     }
     wasOpenRef.current = open;
@@ -421,7 +424,7 @@ export const EditTeamDialog = ({
                 teamName,
                 baseline: {
                   name: currentName,
-                  savedDisplayName,
+                  savedDisplayName: baselineSavedDisplayNameRef.current,
                   description: currentDescription,
                   color: currentColor,
                   prompt: currentLeadPrompt,
