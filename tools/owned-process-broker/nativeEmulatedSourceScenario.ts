@@ -127,6 +127,7 @@ export async function nativeEmulatedSourceScenario(
   const open = createEmulatedSourceEpoch({
     fixture,
     descriptor,
+    ...(provider === 'opencode' ? { issuer: retained } : {}),
     selected,
     grant,
     provider,
