@@ -160,6 +160,10 @@ export function useProviderReadinessRevalidation(
             nextExpiry = Math.min(nextExpiry, Date.parse(provider.modelCatalog!.staleAt));
             continue;
           }
+          // A refresh in flight is not an expired catalog: ending the episode here re-requested the
+          // status as soon as it settled, in a loop.
+          if (providerLoading[providerId] || provider?.modelCatalogRefreshState === 'loading')
+            continue;
           if (freshAfterAttempt.current.delete(providerId)) attempted.current.delete(providerId);
         }
         if (
