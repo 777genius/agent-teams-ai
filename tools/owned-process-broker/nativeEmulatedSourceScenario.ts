@@ -24,6 +24,7 @@ import { createNativeGateEvents } from './nativeGateEvents';
 import { fileHash } from './nativeEmulatedProfile';
 import { finiteSourceProbe, prepareEmulatedSourceProfile } from './nativeEmulatedSourceProfile';
 import { nativeEmulatedSourceCold } from './nativeEmulatedSourceCold';
+import { sourcePublicationFailure } from './nativeSourcePublicationDiagnostic';
 import {
   readEmulatedSourceActionProbe,
   observeEmulatedSourcePeerReadiness,
@@ -200,6 +201,8 @@ export async function nativeEmulatedSourceScenario(
         beforeEntries = entries().length,
         pending = { ...first.pending };
       const result = await first.sources.publish(input);
+      const failure = sourcePublicationFailure(image, result);
+      if (failure) evidence.publicationFailure = failure;
       assert.equal(result.phase, 'published');
       assert.ok(result.selection);
       const jobs = first.jobs.slice(before),

@@ -420,7 +420,7 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
       profileId: management.profileId, configRevision: management.configRevision }] };
   const descriptorPath = join(root, 'TEST-source-descriptor.json');
   writeFileSync(descriptorPath, JSON.stringify(descriptor), { mode: 0o600, flag: 'wx' });
-  const ownSources = ['nativeEmulatedSourceProfile.ts', 'nativeEmulatedSourceScenario.ts', 'nativeEmulatedProviderGate.ts',
+  const ownSources = ['nativeEmulatedSourceProfile.ts', 'nativeEmulatedSourceScenario.ts', 'nativeSourcePublicationDiagnostic.ts', 'nativeEmulatedProviderGate.ts',
     'nativeEmulatedProfile.ts', 'nativeGateContext.ts', 'nativeGateEvents.ts', 'nativeEmulatedSourceReadiness.ts', 'nativeEmulatedSourceCold.ts'].map(name => fileURLToPath(new URL(name, import.meta.url)));
   const pins = [...new Set([node, broker, cli, hostEntry, profilePath, descriptorPath, ...ownSources,
     ...helpers.map(value => value.path), ...diagnosticPins.map(value => value.path), ...Object.values(images).flatMap(value => [value.path, value.entry.path])])]
