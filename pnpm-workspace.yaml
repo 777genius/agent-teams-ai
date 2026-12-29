@@ -16,6 +16,8 @@ minimumReleaseAgeExclude:
   - find-my-way@9.7.0
   # Exact critical security fix; retain release-age protection for other versions.
   - handlebars@4.7.10
+  # Security fixes for GHSA-q5xr-2c22-5qfr and GHSA-9qhm-wq3j-j774; keep the age gate for other releases.
+  - node-forge@1.6.0
   - tmp@0.2.6
   # Exact stable security fix; retain release-age protection for other tar versions.
   - tar@8.1.0
@@ -95,7 +97,7 @@ overrides:
   '@electron/rebuild>node-abi': '4.35.0'
   'nanoid@3': '3.3.18'
   'nitropack': '2.13.4'
-  'node-forge': '1.4.2'
+  'node-forge': '1.6.0'
   'path-to-regexp': '8.4.0'
   'picomatch@2': '2.3.2'
   'picomatch@4': '4.0.4'

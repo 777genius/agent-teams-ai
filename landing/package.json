@@ -61,6 +61,7 @@
     "vitepress-plugin-llms": "^1.12.2"
   },
   "overrides": {
+    "node-forge": "1.6.0",
     "@intlify/core": "11.4.25",
     "@intlify/message-compiler": "11.4.25",
     "@intlify/shared": "11.4.25",
