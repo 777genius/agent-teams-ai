@@ -13,9 +13,9 @@ export interface UnexpectedHostHoldDiagnostic {
 /** Validate one Host stderr line naming an otherwise silent hold; anything else is discarded. */
 export function decodeUnexpectedHostHold(text: string): UnexpectedHostHoldDiagnostic | undefined {
   if (!text.startsWith(PREFIX) || text.length > 256) return;
-  const match = LINE.exec(text.replace(/\r?\n$/, ''));
-  if (!match) return;
-  return { operation: match[1], error: match[2], message: match[3] ?? null };
+  const [, operation, error, message] = LINE.exec(text.replace(/\r?\n$/, '')) ?? [];
+  if (!operation || !error) return;
+  return { operation, error, message: message ?? null };
 }
 
 /** True when the line was an unexpected-hold record; a valid record is handed to `retain`. */
