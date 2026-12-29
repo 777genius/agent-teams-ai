@@ -3,6 +3,7 @@ import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
+import { takeRuntimeSourceRefusalSite } from './runtimeSourceRefusalSite.js';
 import { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 import { RuntimeSourceIndex } from './RuntimeSourceIndex.js';
 import { ManagementFingerprintIdentity } from './ManagementFingerprintIdentity.js';
@@ -81,7 +82,10 @@ async function settledPreparation<T>(flight: {
   result: Promise<T>;
   settlement: Promise<Readonly<{ confirmed: boolean }>>;
 }): Promise<T> {
+  // The flight already ran its synchronous checks, so a site set by them is still unread here.
   const [result, settlement] = await Promise.allSettled([flight.result, flight.settlement]);
+  const site = takeRuntimeSourceRefusalSite();
+  if (site && result.status !== 'fulfilled') reportUnexpectedHostHold(`preparation.refused.${site}`, result.reason);
   if (settlement.status !== 'fulfilled' || !settlement.value.confirmed) {
     // Name which half refused: an unconfirmed settlement and a rejected one read the same.
     reportUnexpectedHostHold(

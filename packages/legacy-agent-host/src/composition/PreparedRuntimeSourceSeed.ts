@@ -6,6 +6,7 @@ import {
   storedRuntimeSourceCommandSchema,
 } from '../management/commandRecords.js';
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
+import { refuseRuntimeSourceAt } from './runtimeSourceRefusalSite.js';
 import { isDeepStrictEqual, types } from 'node:util';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
 import { verificationInterval, withVerificationPass } from '../adapters/fs/verificationPass.js';
@@ -681,7 +682,7 @@ export function captureOriginalRuntimeSourceMaterial(options: {
       const actual = readActualSeedMaterialIdentity.call(seedProof ?? held(), candidateProof ?? held(),
         protectedRuntimeSourceGrantSchema.parse(grant), candidate, stable);
       if (actual.selectionDigest !== receipt.selectionDigest ||
-          !isDeepStrictEqual(actual.sourceIdentity, receipt.sourceIdentity)) held();
+          !isDeepStrictEqual(actual.sourceIdentity, receipt.sourceIdentity)) refuseRuntimeSourceAt('materialIdentity');
       return;
     }
     stable(read);
@@ -689,7 +690,7 @@ export function captureOriginalRuntimeSourceMaterial(options: {
     const selected = read === undefined
       ? (seedProof ?? held()).selectionDigest(grant)
       : readActualSeedSelection.call(seedProof ?? held(), grant, read);
-    if (selected !== receipt.selectionDigest) held();
+    if (selected !== receipt.selectionDigest) refuseRuntimeSourceAt('materialSelection');
     stable(read);
   };
   // A loss first seen by a check bracket's closing check does not call these losers or loseSeed:
