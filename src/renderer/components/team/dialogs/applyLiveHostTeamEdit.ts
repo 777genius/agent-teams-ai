@@ -95,7 +95,10 @@ export async function applyLiveHostTeamEdit(input: {
     | 'processSend'
   >;
   teamName: string;
-  baseline: TeamFields & { members: readonly ResolvedTeamMember[] };
+  baseline: TeamFields & {
+    savedDisplayName?: string | null;
+    members: readonly ResolvedTeamMember[];
+  };
   next: TeamFields & { members: readonly TeamProvisioningMemberInput[] };
   removed: readonly string[];
   changed: readonly string[];
@@ -126,6 +129,8 @@ export async function applyLiveHostTeamEdit(input: {
     prompt: baseline.prompt,
   };
 
+  let savedDisplayName = baseline.savedDisplayName;
+
   const current = (): void => {
     if (!input.isCurrent()) throw new Error('Team context changed. Save outcome is unavailable.');
   };
@@ -135,7 +140,9 @@ export async function applyLiveHostTeamEdit(input: {
     if (
       !saved ||
       saved.teamName !== teamName ||
-      !same(saved.displayName ?? fields.name, fields.name) ||
+      (savedDisplayName !== undefined
+        ? (saved.displayName ?? null) !== savedDisplayName
+        : !same(saved.displayName ?? fields.name, fields.name)) ||
       !same(saved.description, fields.description) ||
       !same(saved.color, fields.color) ||
       (fields.prompt !== undefined && !same(saved.prompt, fields.prompt)) ||
@@ -157,6 +164,7 @@ export async function applyLiveHostTeamEdit(input: {
           ? { prompt: next.prompt.trim() }
           : {}),
       });
+      savedDisplayName = next.name.trim();
       fields = {
         name: next.name,
         description: next.description,

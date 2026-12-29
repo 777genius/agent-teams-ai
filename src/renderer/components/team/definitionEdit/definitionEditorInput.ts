@@ -5,6 +5,7 @@ import type { ResolvedTeamMember, TeamCreateRequest } from '@shared/types';
 /** What the Edit Team dialog shows, taken from the saved team definition. */
 export interface DefinitionEditorInput {
   currentName: string;
+  savedDisplayName: string | null;
   currentDescription: string;
   currentColor: string;
   /** The saved lead instructions of the definition (the next launch uses them). */
@@ -60,6 +61,7 @@ export function buildDefinitionEditorInput(
 ): DefinitionEditorInput {
   return {
     currentName: resolveTeamDisplayName(logicalTeamName, saved.displayName, ...listedNames),
+    savedDisplayName: saved.displayName ?? null,
     currentDescription: saved.description ?? '',
     currentColor: saved.color ?? '',
     currentLeadPrompt: saved.prompt ?? '',

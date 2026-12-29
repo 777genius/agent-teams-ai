@@ -83,6 +83,7 @@ export const TeamDefinitionEditDialog = ({
       open
       teamName={logicalTeamName}
       currentName={input.currentName}
+      savedDisplayName={input.savedDisplayName}
       currentDescription={input.currentDescription}
       currentColor={input.currentColor}
       currentLeadPrompt={input.currentLeadPrompt}
