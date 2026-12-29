@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { performance } from 'node:perf_hooks';
 import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { protectedRuntimeSourceRecordSchema, protectedRuntimeSourceRevision } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
@@ -416,12 +417,33 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     assert.equal(projectSelection.logical.binding.handleId, handleId);
     const executionOwner = projectSelection.owner, executionHandleId = projectSelection.execution.binding.handleId;
     assert.equal(ownerDirectory, logicalDirectory); ownerDirectory = join(projectSelection.executionRoot, '.host-owner');
+    // A live edit of a running project copy is one logical definition edit fanned out to that copy:
+    // the logical roster is the original one, less members the copy removed, plus members it added.
+    // Copies may carry their own member ids, so the copy's members are matched by name.
+    const definitionMember = (row: Record<string, unknown>) => ({ name: row.name, role: row.role,
+      ...(row.settings === undefined ? {} : { settings: row.settings }) });
+    const logicalRoster = async () => {
+      const logical = rows((await logicalOwner()).members), execution = await owner(), original = rows(saved.members);
+      const current = new Set(rows(execution.members).map(row => row.name));
+      const removed = new Set(rows(execution.removedMembers ?? []).map(row => row.name).filter(name => !current.has(name)));
+      const originalNames = new Set(original.map(row => row.name));
+      const expected = [...original.filter(row => !removed.has(row.name)),
+        ...rows(execution.members).filter(row => !originalNames.has(row.name))].map(definitionMember);
+      const originalIds = original.filter(row => !removed.has(row.name)).map(row => [row.name, row.memberId]);
+      return { logical: logical.map(definitionMember), expected,
+        keptIds: originalIds.every(([name, id]) => logical.find(row => row.name === name)?.memberId === id) };
+    };
     const assertLogicalDefinition = async () => {
       const logical = await logicalOwner(); assert.deepEqual(logical.binding, saved.binding);
       assert.equal(record(logical.savedSettings).projectContextMode, 'per_project');
       assert.equal(record(logical.savedSettings).cwd, workspace); assert.deepEqual(logical.runtimeCaptures ?? [], []);
-      assert.deepEqual(logical.members, saved.members); assert.deepEqual(logical.grants, saved.grants);
-      assert.deepEqual(logical.savedSettings, saved.savedSettings);
+      let roster = await logicalRoster();
+      try {
+        roster = await poll(logicalRoster, value => value.keptIds && isDeepStrictEqual(value.logical, value.expected),
+          'logical definition follows the project copy roster', Date.now() + 30_000);
+      } catch { roster = await logicalRoster(); /* The assertions below name the difference. */ }
+      assert.deepEqual(roster.logical, roster.expected); assert.equal(roster.keptIds, true, 'original logical member ids are kept');
+      assert.deepEqual(logical.grants, saved.grants); assert.deepEqual(logical.savedSettings, saved.savedSettings);
     };
     await assertLogicalDefinition();
     const capture = rows(launched.runtimeCaptures)[0]!, launchId = text(capture.launchId);
