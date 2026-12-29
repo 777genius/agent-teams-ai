@@ -687,10 +687,27 @@ async function stopImportedTeam(f: Fixture): Promise<void> {
   }, SCHEDULED_RUN_SETTLE_MS);
   if (live.length) {
     const selected = live[0]!;
-    await selectProject(f, selected === f.host.a ? 'project-a' : 'project-b');
-    await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamTab(' +
-      desktopJsLiteral(f.host.logical.key) + ',' + desktopJsLiteral(selected.projectPath) + ')');
+    const projectId = selected === f.host.a ? 'project-a' : 'project-b';
     const selector = '[data-team-name="' + selected.key + '"] button[aria-label="Stop"]';
+    // A scheduled run can leave the renderer on the other project after it was selected; select
+    // again until the live project copy is the one shown, and report what was selected instead.
+    let attempts = 0;
+    await observeUntil('live original project copy is shown before Stop', async () => {
+      attempts++;
+      await selectProject(f, projectId);
+      await cdp!.evaluate('window.__agentTeamsDevStore.getState().openTeamTab(' +
+        desktopJsLiteral(f.host!.logical.key) + ',' + desktopJsLiteral(selected.projectPath) + ')');
+      await pause(500);
+      if (await cdp!.evaluate('Boolean(document.querySelector(' + JSON.stringify(selector) + '))')) return true;
+      if (attempts <= 3) console.error('TEST_PROJECT_HISTORY_STOP_SELECTION ' + JSON.stringify({
+        stage: diagnosticStage.label, attempt: attempts, expected: projectId,
+        selection: await cdp!.evaluate('(() => { const s = window.__agentTeamsDevStore.getState();' +
+          'return { selectedProjectId: s.selectedProjectId, activeProjectId: s.activeProjectId,' +
+          'selectedRepositoryId: s.selectedRepositoryId, shown: [...document.querySelectorAll("[data-team-name]")]' +
+          '.map(e => e.getAttribute("data-team-name")).slice(0, 8) }; })()').catch(() => null),
+      }));
+      return null;
+    }, 60_000);
     await physicalUi().scrollTo(selector, 'ordinary Stop for original project family');
     await physicalUi().click(selector, 'ordinary Stop for original project family', 'Stop');
   }
