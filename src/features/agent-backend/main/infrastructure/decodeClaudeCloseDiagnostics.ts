@@ -7,7 +7,7 @@ import {
   isOpenCodeCatalogPhase,
 } from './claudeManagementDiagnosticValues';
 import { createHostPreparationTimingDecoder } from './decodeHostPreparationTiming';
-import { retainUnexpectedHostHold } from './decodeUnexpectedHostHold';
+import { createUnexpectedHostHoldDecoder } from './decodeUnexpectedHostHold';
 import { createWindowsLaunchRefusalDecoder } from './decodeWindowsLaunchRefusal';
 import { probePhases } from './openCodeProbePhases';
 
@@ -293,16 +293,18 @@ export function decodeClaudeCloseDiagnostics(
   retainProbeClose?: (value: OpenCodeProbeCloseDiagnostic) => void | Promise<void>,
   retainCatalog?: (value: OpenCodeCatalogDiagnostic) => void | Promise<void>,
   retainPreparation?: Parameters<typeof createHostPreparationTimingDecoder>[0],
-  retainWindowsLaunch?: Parameters<typeof createWindowsLaunchRefusalDecoder>[0]
+  retainWindowsLaunch?: Parameters<typeof createWindowsLaunchRefusalDecoder>[0],
+  retainUnexpectedHold?: Parameters<typeof createUnexpectedHostHoldDecoder>[0]
 ): (chunk: Buffer) => void {
   const preparation = createHostPreparationTimingDecoder(retainPreparation);
   const windowsLaunch = createWindowsLaunchRefusalDecoder(retainWindowsLaunch);
+  const unexpectedHold = createUnexpectedHostHoldDecoder(retainUnexpectedHold);
   let pending = Buffer.alloc(0);
   let discard = false;
   const emit = (line: Buffer): void => {
     try {
       const text = new TextDecoder('utf-8', { fatal: true }).decode(line);
-      if (preparation(text) || windowsLaunch(text) || retainUnexpectedHostHold(text)) return;
+      if (preparation(text) || windowsLaunch(text) || unexpectedHold(text)) return;
       if (text.startsWith(catalogPrefix)) {
         if (!retainCatalog || line.length + 1 > 256) return;
         const value: unknown = JSON.parse(text.slice(catalogPrefix.length));
