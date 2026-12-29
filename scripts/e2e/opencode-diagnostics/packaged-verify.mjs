@@ -1356,9 +1356,11 @@ export async function verifyPackaged({
       const ordinary = /"phase":"(?:main-admitted|queued|joined|started|returned)"/;
       const stages = rows.filter((row) => stage(row) && ordinary.test(row.message));
       const failures = rows.filter((row) => stage(row) && !ordinary.test(row.message));
-      const others = rows.filter((row) => !stage(row));
+      // The Host names at most 32 unexpected holds per process; keep them all, they name the cause.
+      const holds = rows.filter((row) => row.namespace === 'Host:UnexpectedHold');
+      const others = rows.filter((row) => !stage(row) && row.namespace !== 'Host:UnexpectedHold');
       await save('host-opencode-diagnostics.ndjson',
-        [...others.slice(-50), ...failures.slice(0, 30), ...stages.slice(-10)]
+        [...holds.slice(0, 64), ...others.slice(-50), ...failures.slice(0, 30), ...stages.slice(-10)]
           .map((row) => JSON.stringify(row)).join('\n'));
       evidence.hostOpenCodeDiagnosticRows = rows.length;
     } catch (capture) {
