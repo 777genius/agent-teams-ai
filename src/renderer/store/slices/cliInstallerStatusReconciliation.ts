@@ -45,6 +45,19 @@ export function settleCliProviderStatusLoading(
       };
 }
 
+/**
+ * An Anthropic-compatible endpoint verifies its catalog and runtime default before any model test
+ * grants launch. That fresh catalog is display evidence for the inherited Default; launch stays
+ * withheld. Other providers keep revoking the catalog together with launch authority.
+ */
+function hasFreshAnthropicStatusCatalog(provider: CliProviderStatus): boolean {
+  return (
+    provider.providerId === 'anthropic' &&
+    hasAuthoritativeProviderStatusEvidence(provider) &&
+    isProviderModelCatalogExactReady(provider)
+  );
+}
+
 function mergeProviderCatalogCache(
   incomingProvider: CliProviderStatus,
   currentProvider: CliProviderStatus
@@ -52,11 +65,10 @@ function mergeProviderCatalogCache(
   const retainedCatalog = incomingProvider.modelCatalog ?? currentProvider.modelCatalog ?? null;
   const catalogRetained =
     incomingProvider.modelCatalog == null && currentProvider.modelCatalog != null;
-  // A fresh catalog of an authoritative status is display evidence even before launch is
-  // granted (an Anthropic-compatible endpoint verifies its catalog before any model test).
   const authoritativeCatalogReplacement =
-    hasAuthoritativeProviderStatusEvidence(incomingProvider) &&
-    isProviderModelCatalogExactReady(incomingProvider);
+    (hasAuthoritativeProviderLaunchEvidence(incomingProvider) &&
+      isProviderModelCatalogExactReady(incomingProvider)) ||
+    hasFreshAnthropicStatusCatalog(incomingProvider);
   const displayPair = selectProviderModelDisplayPair(
     incomingProvider,
     currentProvider,
@@ -166,7 +178,7 @@ function revokeStatusLaunchAuthority(provider: CliProviderStatus): CliProviderSt
     ...revoked,
     effectiveDefaultModel: provider.effectiveDefaultModel,
     // Its fresh catalog stays ready too; only launch authority is withheld.
-    ...(isProviderModelCatalogExactReady(provider)
+    ...(hasFreshAnthropicStatusCatalog(provider)
       ? {
           modelCatalog: provider.modelCatalog,
           modelCatalogRefreshState: provider.modelCatalogRefreshState,
