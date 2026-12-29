@@ -168,6 +168,49 @@ describe('cli provider status reconciliation', () => {
   });
 });
 
+describe('cli provider status reconciliation of a fresh catalog without launch authority', () => {
+  // An Anthropic-compatible endpoint verifies its catalog and default before any model test
+  // grants launch. That fresh catalog is display evidence: marking it stale with a refresh error
+  // left the Create dialog's inherited Default without its model.
+  const fresh = (catalogScope = 'a'.repeat(64)) => {
+    const now = Date.now();
+    return provider({
+      effectiveDefaultModel: 'gateway/qwen-default',
+      catalogScope,
+      capabilities: {
+        teamLaunch: false,
+        oneShot: false,
+        extensions: {} as CliProviderStatus['capabilities']['extensions'],
+      },
+      backend: { kind: 'anthropic-compatible', label: 'Anthropic-compatible' },
+      modelCatalog: {
+        ...catalog!,
+        fetchedAt: new Date(now - 60_000).toISOString(),
+        staleAt: new Date(now + 3_600_000).toISOString(),
+      },
+    });
+  };
+
+  it('keeps the catalog ready on the first read and on a revalidation of the same scope', () => {
+    const first = reconcileCliProviderSnapshot(undefined, fresh());
+    expect(first.modelCatalog?.status).toBe('ready');
+    expect(first.modelCatalogRefreshState).toBe('ready');
+    expect(first.capabilities.teamLaunch).toBe(false);
+    const next = reconcileCliProviderSnapshot(first, fresh());
+    expect(next.modelCatalog?.status).toBe('ready');
+    expect(next.modelCatalogRefreshState).toBe('ready');
+    expect(next.effectiveDefaultModel).toBe('gateway/qwen-default');
+    expect(next.capabilities.teamLaunch).toBe(false);
+  });
+
+  it('still marks a retained catalog stale when the incoming status has none', () => {
+    const first = reconcileCliProviderSnapshot(undefined, fresh());
+    const next = reconcileCliProviderSnapshot(first, { ...fresh(), modelCatalog: null });
+    expect(next.modelCatalog?.status).toBe('stale');
+    expect(next.modelCatalogRefreshState).toBe('error');
+  });
+});
+
 describe('cli provider status retry', () => {
   const timedOut = {
     statusCheckOutcome: 'transient_error',

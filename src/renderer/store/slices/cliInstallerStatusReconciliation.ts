@@ -52,8 +52,10 @@ function mergeProviderCatalogCache(
   const retainedCatalog = incomingProvider.modelCatalog ?? currentProvider.modelCatalog ?? null;
   const catalogRetained =
     incomingProvider.modelCatalog == null && currentProvider.modelCatalog != null;
+  // A fresh catalog of an authoritative status is display evidence even before launch is
+  // granted (an Anthropic-compatible endpoint verifies its catalog before any model test).
   const authoritativeCatalogReplacement =
-    hasAuthoritativeProviderLaunchEvidence(incomingProvider) &&
+    hasAuthoritativeProviderStatusEvidence(incomingProvider) &&
     isProviderModelCatalogExactReady(incomingProvider);
   const displayPair = selectProviderModelDisplayPair(
     incomingProvider,
@@ -66,8 +68,12 @@ function mergeProviderCatalogCache(
     !hasAuthoritativeProviderLaunchEvidence(incomingProvider) ||
     catalogRetained ||
     displayPairRetained;
+  // Launch stays unproved, but a fresh incoming catalog is not stale for it.
+  const catalogUnproved =
+    launchUnproved &&
+    !(authoritativeCatalogReplacement && !catalogRetained && !displayPairRetained);
   const modelCatalog =
-    retainedCatalog && launchUnproved
+    retainedCatalog && catalogUnproved
       ? { ...retainedCatalog, status: 'stale' as const }
       : retainedCatalog;
   // A partial response means the refresh is still in flight from the user's
@@ -117,7 +123,7 @@ function mergeProviderCatalogCache(
     connection: incomingProvider.connection ?? currentProvider.connection,
     modelCatalog,
     modelCatalogRefreshState:
-      modelCatalog && launchUnproved
+      modelCatalog && catalogUnproved
         ? catalogRefreshPending
           ? 'loading'
           : 'error'
@@ -155,9 +161,18 @@ export function revokeProviderLaunchAuthority(provider: CliProviderStatus): CliP
  */
 function revokeStatusLaunchAuthority(provider: CliProviderStatus): CliProviderStatus {
   const revoked = revokeProviderLaunchAuthority(provider);
-  return hasAuthoritativeProviderStatusEvidence(provider)
-    ? { ...revoked, effectiveDefaultModel: provider.effectiveDefaultModel }
-    : revoked;
+  if (!hasAuthoritativeProviderStatusEvidence(provider)) return revoked;
+  return {
+    ...revoked,
+    effectiveDefaultModel: provider.effectiveDefaultModel,
+    // Its fresh catalog stays ready too; only launch authority is withheld.
+    ...(isProviderModelCatalogExactReady(provider)
+      ? {
+          modelCatalog: provider.modelCatalog,
+          modelCatalogRefreshState: provider.modelCatalogRefreshState,
+        }
+      : {}),
+  };
 }
 
 export function shouldRetryCliProviderStatusCheck(
