@@ -37,8 +37,9 @@ export async function pollEmulatedSource(
   }
 }
 
-// Match the existing desktop V1 TEST workflow profile, not a product latency SLO.
-export const emulatedSourceOpenCodeRequestTimeoutMs = 60_000;
+// The product budget of one Launch check (LAUNCH_CAPTURE_BUDGET_MS). Model readiness expires at the end of this
+// request budget; on hosted Windows runners a cold OpenCode Team start took longer than 60 s and lost it.
+export const emulatedSourceOpenCodeRequestTimeoutMs = 170_000;
 export function captureEmulatedSourceReadinessObservation(provider: string, requestTimeoutMs: number, original?: {
   definition: unknown; selected: unknown; started: unknown; commandId: string;
 }) {

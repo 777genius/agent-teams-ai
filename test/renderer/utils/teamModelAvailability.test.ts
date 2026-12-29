@@ -1069,13 +1069,14 @@ describe('teamModelAvailability', () => {
       supported: true,
       modelVerificationState: 'idle',
       modelAvailability: [],
+      modelCatalogRefreshState: 'ready',
       modelCatalog: {
         schemaVersion: 1,
         providerId: 'anthropic',
         source: 'anthropic-models-api',
         status: 'ready',
         fetchedAt: '2026-07-04T00:00:00.000Z',
-        staleAt: '2026-07-04T00:10:00.000Z',
+        staleAt: '2999-01-01T00:00:00.000Z',
         defaultModelId: 'claude-fable-5',
         defaultLaunchModel: 'claude-fable-5',
         diagnostics: {
@@ -1216,13 +1217,14 @@ describe('teamModelAvailability', () => {
 
   it('uses Anthropic-compatible runtime catalog models instead of curated Claude aliases', () => {
     const providerStatus = createAnthropicCompatibleProviderStatus({
+      modelCatalogRefreshState: 'ready',
       modelCatalog: {
         schemaVersion: 1,
         providerId: 'anthropic',
         source: 'anthropic-compatible-api',
         status: 'ready',
         fetchedAt: '2026-05-21T00:00:00.000Z',
-        staleAt: '2026-05-21T00:10:00.000Z',
+        staleAt: '2999-01-01T00:00:00.000Z',
         defaultModelId: 'openai/gpt-oss-20b',
         defaultLaunchModel: 'openai/gpt-oss-20b',
         models: [
@@ -1389,13 +1391,14 @@ describe('teamModelAvailability', () => {
 
   it('rejects custom Anthropic-compatible ids when a ready compatible catalog has visible models', () => {
     const providerStatus = createAnthropicCompatibleProviderStatus({
+      modelCatalogRefreshState: 'ready',
       modelCatalog: {
         schemaVersion: 1,
         providerId: 'anthropic',
         source: 'anthropic-compatible-api',
         status: 'ready',
         fetchedAt: '2026-05-21T00:00:00.000Z',
-        staleAt: '2026-05-21T00:10:00.000Z',
+        staleAt: '2999-01-01T00:00:00.000Z',
         defaultModelId: 'local-default',
         defaultLaunchModel: 'local-default',
         models: [
@@ -1451,7 +1454,7 @@ describe('captured Claude SDK team model catalog', () => {
     source: 'claude-sdk',
     status: 'ready',
     fetchedAt: '2026-11-17T00:00:00.000Z',
-    staleAt: '2026-11-17T00:10:00.000Z',
+    staleAt: '2999-01-01T00:00:00.000Z',
     defaultModelId: offeredModel.id,
     defaultLaunchModel: offeredModel.launchModel,
     models: [offeredModel],
@@ -1468,6 +1471,7 @@ describe('captured Claude SDK team model catalog', () => {
     modelAvailability: [],
     verificationState: 'unknown',
     modelCatalog: catalog,
+    modelCatalogRefreshState: 'ready',
   };
 
   it('uses only the resolved SDK offer without promoting its alias or authentication facts', () => {
@@ -1600,8 +1604,9 @@ describe('captured Claude SDK team model catalog', () => {
       expect(
         isTeamModelAvailableForUi('anthropic', offeredModel.launchModel, providerStatus)
       ).toBe(false);
+      // Only a fresh ready catalog may reset an explicit selection; an unavailable one keeps it.
       expect(normalizeTeamModelForUi('anthropic', offeredModel.launchModel, providerStatus)).toBe(
-        ''
+        modelCatalog.status === 'ready' ? '' : offeredModel.launchModel
       );
       expect(
         getTeamModelSelectionError('anthropic', offeredModel.launchModel, providerStatus)
