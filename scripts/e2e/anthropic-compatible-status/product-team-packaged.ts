@@ -256,8 +256,17 @@ export async function proveWindowsProductTeam(input: ProductInput) {
     await cdp.wait('document.querySelector(\'[data-role="member-row"] input[aria-label="Member 1 name"]\')?.value==="worker"', 'original worker definition');
     if (!await cdp.evaluate('document.querySelector("#launch-team")?.getAttribute("aria-checked")==="true"'))
       await cdp.click('#launch-team');
-    await cdp.clickText('Create', create);
-    await cdp.wait('!' + create, 'actual original Create and Launch', 180_000);
+    // A late form update cancels a queued Create with an explicit "Click again" notice;
+    // a user clicks once more, so does this test (bounded).
+    const draftChanged = `(${create})?.textContent?.includes('You changed the form, so we stopped waiting')`;
+    for (let attempt = 1; ; attempt++) {
+      await cdp.clickText('Create', create);
+      const outcome = await cdp.wait<string>(`!${create} ? 'created' : ${draftChanged} ? 'changed' : ''`,
+        'actual original Create and Launch', 180_000);
+      if (outcome === 'created') break;
+      assert(attempt < 3, 'Create was cancelled by repeated form changes');
+      await pause(1_000);
+    }
     const captured = await capturePackagedHostTeam(cdp, name, project); team = captured.team;
     const launch = await until('original two-member native readiness', async () => {
       const value = await readPackagedHostNullable<BackendLaunchSnapshot>(cdp, team!, 'team.launch.read');
