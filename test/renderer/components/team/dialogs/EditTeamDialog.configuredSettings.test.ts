@@ -304,6 +304,48 @@ describe('EditTeamDialog canonical settings', () => {
     };
   }
 
+  it('compares the saved imported name independently of its displayed fallback', async () => {
+    const saved = { ...hostSource(), displayName: 'host-team:TEST-edit-owner' };
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const baseline = {
+      name: 'Imported team',
+      savedDisplayName: saved.displayName,
+      description: '',
+      color: 'blue',
+      members: sourceMembers(),
+    };
+    const submission = createEditTeamHostSubmission({
+      teams: api.teams,
+      teamName: saved.teamName,
+      baseline,
+      isCurrent: () => true,
+    });
+    await submission.submit({
+      name: baseline.name,
+      description: '',
+      color: 'blue',
+      members: saved.members,
+    });
+    expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
+    expect(vi.mocked(api.teams.replaceMembers).mock.calls[0][1].configuration).toMatchObject({
+      expectedRevision: saved.savedSettingsFingerprint,
+      savedSettings: { displayName: 'Imported team' },
+    });
+
+    vi.mocked(api.teams.replaceMembers).mockClear();
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue({ ...saved, displayName: 'Changed' });
+    const stale = createEditTeamHostSubmission({
+      teams: api.teams,
+      teamName: saved.teamName,
+      baseline,
+      isCurrent: () => true,
+    });
+    await expect(
+      stale.submit({ name: baseline.name, description: '', color: 'blue', members: saved.members })
+    ).rejects.toMatchObject({ code: 'saved-config-changed' });
+    expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+  });
+
   it('retries failed Host hydration on explicit Save without losing the edited draft', async () => {
     const saved = hostSource();
     vi.mocked(api.teams.getSavedRequest)

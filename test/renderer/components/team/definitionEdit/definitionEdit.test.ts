@@ -117,9 +117,14 @@ describe('buildDefinitionEditorInput', () => {
     );
     expect(buildDefinitionEditorInput(unsaved, key, undefined, 'mixed').currentName).toBe('mixed');
     // A key saved as the name by an earlier edit is replaced by the listed name.
-    expect(
-      buildDefinitionEditorInput({ ...unsaved, displayName: key }, key, key, 'mixed').currentName
-    ).toBe('mixed');
+    const imported = buildDefinitionEditorInput(
+      { ...unsaved, displayName: key },
+      key,
+      key,
+      'mixed'
+    );
+    expect(imported.currentName).toBe('mixed');
+    expect(imported.savedDisplayName).toBe(key);
   });
 
   it('shows the lead with the team-level runtime, and falls back to the team name', () => {

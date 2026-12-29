@@ -73,6 +73,7 @@ interface EditTeamDialogProps {
   open: boolean;
   teamName: string;
   currentName: string;
+  savedDisplayName?: string | null;
   currentDescription: string;
   currentColor: string;
   /**
@@ -107,6 +108,7 @@ export const EditTeamDialog = ({
   open,
   teamName,
   currentName,
+  savedDisplayName,
   currentDescription,
   currentColor,
   currentLeadPrompt,
@@ -197,6 +199,7 @@ export const EditTeamDialog = ({
                 teamName,
                 baseline: {
                   name: currentName,
+                  savedDisplayName,
                   description: currentDescription,
                   color: currentColor,
                   prompt: currentLeadPrompt,
@@ -250,6 +253,7 @@ export const EditTeamDialog = ({
     open,
     teamName,
     currentName,
+    savedDisplayName,
     currentDescription,
     currentColor,
     currentLeadPrompt,
@@ -417,6 +421,7 @@ export const EditTeamDialog = ({
                 teamName,
                 baseline: {
                   name: currentName,
+                  savedDisplayName,
                   description: currentDescription,
                   color: currentColor,
                   prompt: currentLeadPrompt,

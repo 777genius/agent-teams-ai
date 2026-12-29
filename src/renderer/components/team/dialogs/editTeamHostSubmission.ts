@@ -43,7 +43,10 @@ export function hostRosterSnapshot(
 export function createEditTeamHostSubmission(options: {
   teams: Pick<TeamsAPI, 'getSavedRequest' | 'replaceMembers'>;
   teamName: string;
-  baseline: Omit<EditTeamValues, 'members'> & { members: readonly ResolvedTeamMember[] };
+  baseline: Omit<EditTeamValues, 'members'> & {
+    savedDisplayName?: string | null;
+    members: readonly ResolvedTeamMember[];
+  };
   isCurrent(): boolean;
 }) {
   const baseline = structuredClone(options.baseline);
@@ -58,7 +61,9 @@ export function createEditTeamHostSubmission(options: {
           !saved ||
           saved.teamName !== options.teamName ||
           !/^[a-f0-9]{64}$/.test(saved.savedSettingsFingerprint ?? '') ||
-          (saved.displayName ?? baseline.name).trim() !== baseline.name.trim() ||
+          (baseline.savedDisplayName !== undefined
+            ? (saved.displayName ?? null) !== baseline.savedDisplayName
+            : (saved.displayName ?? baseline.name).trim() !== baseline.name.trim()) ||
           (saved.description ?? '').trim() !== baseline.description.trim() ||
           (saved.color ?? '').trim() !== baseline.color.trim() ||
           (baseline.prompt !== undefined &&
