@@ -489,6 +489,10 @@ export async function cleanupCapturedDesktopApp(options: {
         }
       }
     }
+    // The desktop supervisor group may still be exiting after the launcher group; observe it, never signal it.
+    const desktopGroup = custody?.captureFailure === undefined ? (() => { try { return custody?.desktopGroup; } catch { return undefined; } })() : undefined;
+    const settle = Date.now() + 30_000;
+    while (desktopGroup !== undefined && Date.now() < settle && processTable().some((row) => row.pgid === desktopGroup)) await tick();
     custody?.assertAbsent();
     capturedHostAbsent =
       hostPid === undefined ? null : !processTable().some((row) => row.pid === hostPid);
