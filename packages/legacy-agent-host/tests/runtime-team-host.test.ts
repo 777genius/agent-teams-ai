@@ -22,12 +22,16 @@ import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBi
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { createTeamHost, teamHostProfileSchema } from '../dist/composition/TeamHost.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { hasRuntimeOpening } from '../dist/composition/createRuntimeLifecyclePorts.js';
 import { RuntimeTeamCaptures } from '../dist/composition/RuntimeTeamCaptures.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { PreparedRuntimeRecipeTemplates, PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
-import { RuntimeSessionPreparation } from '../dist/runtime/RuntimeOpenPreparation.js';
+import { RuntimeOpenPreparation, RuntimeSessionPreparation } from '../dist/runtime/RuntimeOpenPreparation.js';
+import { noteOriginalWrite } from '../dist/adapters/fs/verificationPass.js';
+import { withPhysicalChecks } from '../dist/adapters/fs/ownerBoundaryCheck.js';
+import { teamAuthorityCounters } from '../dist/diagnostics/teamAuthorityCounters.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { TeamOwner } from '../dist/team/TeamOwner.js';
 import { TeamLiveRosterMembership } from '../dist/team/liveRosterMembership.js';
@@ -61,6 +65,7 @@ import { managementDigest } from '../dist/management/identity.js';
 import { RetainedWindowsCustody, createWindowsOwnedLaunchPort, sameOwner, HostCustodyClient,
   HostWindowsLaunch, hostCustodyRequestSchema } from '../dist/owned-process/index.js';
 import { DEFAULT_HOST_LIMITS } from '../dist/contracts.js';
+import { leadOwners, recordLeadRuntime } from './fixtures/lead-owners.ts';
 import type { HostCustodyCall, HostCustodyOwner, HostCustodyResult, HostCustodyRequestContext,
   PendingOwnedProcess, TreeReceipt } from '../dist/owned-process/index.js';
 
@@ -175,7 +180,9 @@ test('human member native replies survive original and restored cold conversatio
       nativeOptions: _options, ...common } = member;
     selected.runtime!.members[0] = { ...common, provider: 'codex', protocolRevision: '0.162.0',
       environment: { ...common.environment, CODEX_HOME: common.cwd },
-      nativeOptions: { approvalPolicy: 'on-request', sandbox: 'read-only' } };
+      nativeOptions: { approvalPolicy: 'on-request', sandbox: 'read-only' },
+      // The restored member's launch clock starts at Restore; the 1s fixture default expires on a loaded runner.
+      limits: { ...common.limits, timeoutMs: 300_000 } };
   } });
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
   const proofResults: (boolean | null)[] = [], observedOwners: TeamOwner[] = [];
@@ -633,7 +640,7 @@ test('first saved capture still refuses an actually attached original initial Ru
   assert.equal(opens, 1);
   assert.deepEqual(await f.rpc('team.launch.capture', { rosterCommandId }, {
     commandId: 'TEST-attached-initial-release-capture',
-  }), { ok: false, code: 'hold', outcome: 'unknown' });
+  }), { ok: false, code: 'hold', outcome: 'unknown', reason: 'runtime-owner' });
   assert.deepEqual(readFileSync(statePath), stateBytes);
   assert.deepEqual(fs.readdirSync(join(store.directory, 'launches')).sort(), launchNames);
   z.object({ ok: z.literal(true), value: z.object({ phase: z.literal('allocated'), attached: z.literal(true) }).passthrough() })
@@ -1281,6 +1288,73 @@ test('a synchronous OpenCode observation keeps physical profile proof reads at i
     assert.equal(context.isCurrent(), false, 'restored bytes cannot revive an observed lost Header');
   });
 
+test('one OpenCode preparation check takes the Team authority lock three times, never before its member lock',
+  { timeout: 30000 }, async t => {
+    // Each Team fence of one synchronous check stays a physical boundary of its own (namespace
+    // identities, verification frame); only the lock acquisition and its full census are shared.
+    // The Team part of the check holds the lock outside any member lock, the readiness read is one
+    // Team fence of its own and the Runtime part holds the lock inside its member fence. A member
+    // lock is never requested under a Team lock taken outside it.
+    let fences = 0,
+      measured: Record<'step' | 'member' | 'nestedStep' | 'nestedMember', ReturnType<typeof count>> | undefined;
+    let memberDepth = 0, memberFences = 0;
+    const teamLocks: number[] = [], inversions: string[] = [];
+    const memberFenced = FileRuntimeStore.prototype.fenced;
+    t.mock.method(FileRuntimeStore.prototype, 'fenced', function <T>(
+      this: FileRuntimeStore, ...args: Parameters<typeof memberFenced>
+    ): T {
+      if (teamLocks.some(depth => depth === memberDepth)) inversions.push('member lock under a Team lock');
+      memberDepth++;
+      memberFences++;
+      try { return memberFenced.apply(this, args) as T; } finally { memberDepth--; }
+    });
+    const hold = TeamOwnerStore.prototype.holdAuthority;
+    t.mock.method(TeamOwnerStore.prototype, 'holdAuthority', function <T>(this: TeamOwnerStore, run: () => T): T {
+      teamLocks.push(memberDepth);
+      try { return hold.call(this, run) as T; } finally { teamLocks.pop(); }
+    });
+    const count = (check: () => void) => {
+      const before = { fences, ...teamAuthorityCounters() };
+      check();
+      const after = teamAuthorityCounters();
+      return { fences: fences - before.fences, locks: after.locks - before.locks, scans: after.scans - before.scans };
+    };
+    const fenced = TeamOwnerStore.prototype.fenced;
+    t.mock.method(TeamOwnerStore.prototype, 'fenced', function <T>(this: TeamOwnerStore, action: () => T): T {
+      fences++;
+      teamLocks.push(memberDepth);
+      try { return fenced.call(this, action) as T; } finally { teamLocks.pop(); }
+    });
+    const prepare = PreparedOpenCodeV2MemberBinding.prepare;
+    t.mock.method(PreparedOpenCodeV2MemberBinding, 'prepare', function (
+      this: typeof PreparedOpenCodeV2MemberBinding, ...args: Parameters<typeof prepare>
+    ) {
+      const { assertPreparationCurrent, assertCurrent } = args[0];
+      assert.ok(assertPreparationCurrent && assertCurrent);
+      // A physical step (entry, own write, closing check) keeps its full shape; a nested port's
+      // call between those boundaries compares only in-process state (ownerBoundaryCheck.ts).
+      measured ??= { step: count(() => withPhysicalChecks(assertPreparationCurrent)),
+        member: count(() => withPhysicalChecks(assertCurrent)),
+        nestedStep: count(assertPreparationCurrent), nestedMember: count(assertCurrent) };
+      return prepare.apply(this, args);
+    });
+    const f = await openCodeInitialFixture(t, { key: 'TEST-original-key' });
+    const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
+    assert.equal(opened.ok, true, JSON.stringify(opened));
+    assert.ok(measured, 'the preparation step was measured');
+    t.diagnostic('authority check: ' + JSON.stringify(measured));
+    assert.ok(memberFences > 0, 'the Runtime member fence was observed');
+    assert.deepEqual(inversions, [], 'member -> Team lock order');
+    assert.ok(measured.step.fences >= 10, 'a preparation step still opens each of its Team fences');
+    assert.equal(measured.step.locks, 3, 'Team part, readiness read and member-fenced Runtime part');
+    assert.equal(measured.step.scans, 6, 'one census and one locked owner rescan per acquisition');
+    assert.ok(measured.member.fences >= 2, 'a member check opens its profile and authority fences');
+    assert.equal(measured.member.locks, 1, 'the member check shares one lock');
+    assert.equal(measured.member.scans, 2);
+    assert.deepEqual(measured.nestedStep, { fences: 0, locks: 0, scans: 0 }, 'a nested step call stays in memory');
+    assert.deepEqual(measured.nestedMember, { fences: 0, locks: 0, scans: 0 }, 'a nested member call stays in memory');
+  });
+
 for (const fault of ['base proof', 'effective proof', 'base profile', 'pair reader', 'original reader',
   'Header loss', 'journal loss', 'seal'] as const) {
   test('a synchronous OpenCode observation refuses its captured original after ' + fault,
@@ -1507,10 +1581,38 @@ for (const fileVersion of [1, 2] as const)
       return prepared;
     });
     markPhase('restore-start');
+    // The restore preparation keeps the member -> Team lock order of runtime.open: a Runtime member
+    // lock is never requested under a Team lock taken outside it.
+    let tracking = true, memberDepth = 0;
+    const teamLocks: number[] = [], inversions: string[] = [];
+    const memberFenced = FileRuntimeStore.prototype.fenced;
+    t.mock.method(FileRuntimeStore.prototype, 'fenced', function <T>(
+      this: FileRuntimeStore, ...args: Parameters<typeof memberFenced>
+    ): T {
+      if (tracking && teamLocks.some(depth => depth === memberDepth)) inversions.push('member lock under a Team lock');
+      memberDepth++;
+      try { return memberFenced.apply(this, args) as T; } finally { memberDepth--; }
+    });
+    for (const name of ['holdAuthority', 'fenced'] as const) {
+      const original = TeamOwnerStore.prototype[name];
+      t.mock.method(TeamOwnerStore.prototype, name, function <T>(this: TeamOwnerStore, run: () => T): T {
+        teamLocks.push(memberDepth);
+        try { return original.call(this, run) as T; } finally { teamLocks.pop(); }
+      });
+    }
+    const locksBefore = teamAuthorityCounters().locks;
     const resumed = await f.rpc('runtime.restore', { ...f.target,
       expectedGeneration: originalContext.endpoint.binding.generation, reference: checkpoint.value.reference,
     }, { commandId: 'TEST-file-original-restore' }) as { ok: boolean };
     markPhase('restore-returned');
+    tracking = false;
+    assert.deepEqual(inversions, [], 'member -> Team lock order during restore');
+    // Each nested owner check of the V2 account, credential and configuration reads used to take
+    // its own Team authority lock: 2,189 for this V2 restore on Linux and 2,309 on macOS (about
+    // 34 ms each on Windows CI). One observation per synchronous account read brings it to 1,686
+    // and 1,806 (V1 about 1,556). The budget leaves platform headroom and stays below the old count.
+    const restoreLocks = teamAuthorityCounters().locks - locksBefore;
+    assert.ok(restoreLocks <= 2000, `${restoreLocks} Team authority locks for one restore`);
     assert.equal(completedAccounts, 1, 'the protected file leaf remains valid in either historical transport');
     if (fileVersion === 1) {
       const launch = new TeamOwnerStore(f.root, f.selected.teams[0]!.binding.teamName, { createNamespace: false })
@@ -1545,6 +1647,292 @@ for (const fileVersion of [1, 2] as const)
   });
 
 
+
+/**
+ * A retained launch loads its record before, inside and after the body of each Team fence it opens,
+ * and every load checks its retained captures before and after reading the record
+ * (TeamLaunchOwner.load). Inside one OpenCode preparation step (assertPreparationCurrent) the loads
+ * of one fence body share one physical check (originalCheckRegion.ts); nothing else shares.
+ */
+const CHECKS_PER_STEP_FENCE = 1;
+/** A step joined to its launch attempt reads readiness, then the attempt's activity and launch. */
+const CHECKS_PER_PREPARATION_STEP = 3;
+/** Each closing check before claim (a physical scope) checks every load. */
+const CHECKS_PER_UNSHARED_LOAD = 2;
+
+/** Open, checkpoint and Stop the actual inline-key OpenCode member, then restart the Host: its launch
+ * is retained, so the cold restore prepares against the retained launch record. */
+async function retainedOpenCodeRestore(t: TestContext) {
+  const f = await openCodeInitialFixture(t, {
+    key: 'TEST-retained-step-inline-key',
+    onOpen(context) {
+      assert.ok(context.preparedOpenCodeAccount?.configuration);
+      context.preparedOpenCodeAccount.configuration.bindRunningSession();
+    },
+  });
+  const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
+  assert.equal(opened.ok, true, JSON.stringify(opened));
+  const context = f.contexts[0]!, account = context.preparedOpenCodeAccount, binding = context.preparedOpenCodeBinding;
+  const scopeDigest = account?.nativeCredentialScopeDigest, credential = account?.credential;
+  assert.ok(binding); assert.ok(scopeDigest); assert.ok(credential);
+  const native = controlledOpenCodeCheckpoint();
+  f.session().checkpoint = () => captureOpenCodeV2EmbeddedCheckpoint({ result: { ok: true, value: native },
+    binding, credential, nativeSessionId: native.nativeSessionId, scopeDigest });
+  const checkpoint = await f.rpc('runtime.checkpoint', { ...f.target, checkpointId: 'TEST-retained-step' }) as {
+    ok: boolean; value: { status: string; reference: string } };
+  assert.equal(checkpoint.ok, true); assert.equal(checkpoint.value.status, 'published');
+  assert.equal((await f.rpc('runtime.stop', f.target) as { ok: boolean }).ok, true);
+  const launch = await f.rpc('team.launch.read', {}) as { ok: boolean; value: { launchId: string } };
+  assert.equal(launch.ok, true);
+  await f.restart();
+  const sourceRecords = () => new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings());
+  return { f, retained: launch.value.launchId, sourceRecords,
+    restore: () => f.rpc('runtime.restore', { ...f.target, expectedGeneration: f.runtimeBinding.generation,
+      reference: checkpoint.value.reference }, { commandId: 'TEST-retained-step-restore' }) as Promise<{ ok: boolean }> };
+}
+
+type RetainedFence = { loads: number; checks: number; step: boolean; commit: boolean; readiness: boolean;
+  /** Record writes, and those a later guarded load of the same fence followed. */ writes: number; writeEpochs: number;
+  pendingWrite: boolean; /** Opened inside a physical scope (withPhysicalOriginalChecks). */ physical: boolean };
+/**
+ * Count the guarded record loads and physical capture checks of one retained launch per outermost
+ * Team fence (its launch authority), noting whether a preparation step or the Runtime claim commit
+ * opened that fence. Steps are counted by their single pending Runtime check, `attempt` when joined
+ * to the launch; a step run inside the claim commit is a closing check, not a preparation step.
+ */
+function observeRetainedChecks(t: TestContext, retained: string,
+  afterCheck?: (fence: RetainedFence | undefined, index: number) => void, lost?: () => boolean) {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = Infinity;
+  t.after(() => { Error.stackTraceLimit = limit; });
+  // Only the step of prepareRuntimeOpenCodeMember, however a source names it: V8 writes a call
+  // through an options object as `Object.assertPreparationCurrent [as assertOperationOriginal]`.
+  const inStep = (stack: string) =>
+    /\bat (?:\S+\.)?(?:assertPreparationCurrent|assertPreparationStep)(?: \[as [^\]\n]+\])? \([^)\n]*\/composition\/prepareRuntimeOpenCodeMember\.js:/u
+      .test(stack);
+  const inCommit = (stack: string) => /\bat RuntimeOpenPreparation\.commit \(/u.test(stack);
+  const fences: RetainedFence[] = [], steps: { attempt: boolean }[] = [];
+  const refusals: { fence: RetainedFence | undefined; index: number; step: boolean }[] = [];
+  let fence: RetainedFence | undefined, checking = 0;
+  const withLaunchAuthority = TeamOwner.prototype.withLaunchAuthority;
+  t.mock.method(TeamOwner.prototype, 'withLaunchAuthority', function (
+    this: TeamOwner, ...args: Parameters<TeamOwner['withLaunchAuthority']>
+  ) {
+    if (fence) return withLaunchAuthority.apply(this, args);
+    const stack = new Error().stack ?? '';
+    const opened: RetainedFence = fence = { loads: 0, checks: 0, step: inStep(stack), commit: inCommit(stack),
+      readiness: /\bat TeamLaunchOwner\.readModelReadiness \(/u.test(stack), writes: 0, writeEpochs: 0,
+      pendingWrite: false, physical: /\bat withPhysicalOriginalChecks \(/u.test(stack) };
+    try {
+      return withLaunchAuthority.apply(this, args);
+    } finally {
+      fence = undefined;
+      // A fence that loads the record without any physical check stays observed.
+      if (opened.loads || opened.checks) fences.push(opened);
+    }
+  });
+  const path = 'launches/' + runtimeDigest(retained) + '.json';
+  const launchPrototype = TeamLaunchOwner.prototype as unknown as { load(...args: unknown[]): unknown };
+  const load = launchPrototype.load;
+  t.mock.method(launchPrototype, 'load', function (
+    this: { originalGuard?: unknown; path?: unknown }, ...args: unknown[]
+  ) {
+    // Every guarded load calls the capture guard before and after reading the record.
+    if (fence && this.originalGuard !== undefined && this.path === path) {
+      fence.loads++;
+      if (fence.pendingWrite) {
+        fence.writeEpochs++;
+        fence.pendingWrite = false;
+      }
+    }
+    return load.apply(this, args);
+  });
+  const write = (launchPrototype as unknown as { write(...args: unknown[]): unknown }).write;
+  t.mock.method(launchPrototype as unknown as { write(...args: unknown[]): unknown }, 'write', function (
+    this: { path?: unknown }, ...args: unknown[]
+  ) {
+    if (fence && this.path === path) {
+      fence.writes++;
+      fence.pendingWrite = true;
+    }
+    return write.apply(this, args);
+  });
+  const assertOriginals = RuntimeTeamCaptures.prototype.assertOriginals;
+  t.mock.method(RuntimeTeamCaptures.prototype, 'assertOriginals', function (
+    this: RuntimeTeamCaptures, ...args: Parameters<RuntimeTeamCaptures['assertOriginals']>
+  ) {
+    if (args[1] !== retained) return assertOriginals.apply(this, args);
+    if (fence) fence.checks++;
+    try {
+      // A lost capture is found by the physical check; a shared verdict never reaches it.
+      if (lost?.()) throw new TeamLaunchError('hold', 'original-lost');
+      checking++;
+      try {
+        assertOriginals.apply(this, args);
+      } finally {
+        checking--;
+      }
+    } catch (error) {
+      refusals.push({ fence: fence && { ...fence }, index: fences.length, step: inStep(new Error().stack ?? '') });
+      throw error;
+    }
+    afterCheck?.(fence, fences.length);
+  });
+  const prototype = RuntimeOpenPreparation.prototype as unknown as { assertPending(...args: unknown[]): unknown };
+  const assertPending = prototype.assertPending;
+  t.mock.method(prototype, 'assertPending', function (this: unknown, ...args: unknown[]) {
+    const stack = new Error().stack ?? '';
+    if (inStep(stack) && !inCommit(stack)) steps.push({ attempt: args[1] !== undefined });
+    return assertPending.apply(this, args);
+  });
+  return { fences, steps, refusals, current: () => fence, checking: () => checking > 0 };
+}
+
+test('a retained OpenCode restore checks captures once per step fence and fully before claim',
+  // One Open, Checkpoint, Stop, cold restart and one restore under its own 30s operation budget.
+  { timeout: 120000 }, async t => {
+    const r = await retainedOpenCodeRestore(t);
+    const observed = observeRetainedChecks(t, r.retained);
+    // A prepared source that retained the step rechecks it in the closing check of the claim commit,
+    // where a provider may recheck its preclaim context: that check must still check every load.
+    // This pins only the union of the two physical scopes around it, the claim's
+    // (createRuntimeLifecyclePorts.ts) and the prepared closing check's
+    // (prepareRuntimeOpenCodeMember.ts); the allow-list test pins each of them.
+    // Once claimed, the step itself holds (checked last: a refusal loses the preparation).
+    let retainedStep: (() => void) | undefined, rechecked = 0;
+    const prepareBinding = PreparedOpenCodeV2MemberBinding.prepare;
+    t.mock.method(PreparedOpenCodeV2MemberBinding, 'prepare', function (
+      this: typeof PreparedOpenCodeV2MemberBinding, ...args: Parameters<typeof prepareBinding>
+    ) {
+      retainedStep = args[0].assertPreparationCurrent;
+      return prepareBinding.apply(this, args);
+    });
+    const accountCurrent = PreparedOpenCodeAccount.prototype.assertCurrent;
+    t.mock.method(PreparedOpenCodeAccount.prototype, 'assertCurrent', function (this: PreparedOpenCodeAccount) {
+      const stack = new Error().stack ?? '';
+      if (retainedStep && rechecked === 0 && /\bat RuntimeOpenPreparation\.commit \(/u.test(stack) &&
+          !/\bat RuntimeOwner\.allocate \(/u.test(stack)) {
+        rechecked++;
+        retainedStep();
+      }
+      return accountCurrent.call(this);
+    });
+    const resumed = await r.restore();
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    assert.equal(r.f.opens(), 2);
+    assert.equal(rechecked, 1, 'the claim commit rechecked the retained step');
+    const { fences, steps } = observed;
+    const stepFences = fences.filter(row => row.step && !row.commit), closing = fences.filter(row => row.commit);
+    const joined = steps.filter(row => row.attempt).length;
+    const unshared = fences.filter(row => !row.step && !row.commit);
+    t.diagnostic('retained restore: ' + JSON.stringify({ steps: steps.length, joined, stepFences: stepFences.length,
+      closing: closing.map(row => `${row.checks}/${row.loads}`), other: fences.length - stepFences.length - closing.length,
+      others: unshared.map(row => `${row.checks}/${row.loads}/${row.writeEpochs}${row.physical ? 'p' : ''}`) }));
+    // Loads are seen through a private member; a renamed one must not empty the checks below.
+    assert.ok(stepFences.every(row => row.loads > 0) && closing.every(row => row.loads > 0),
+      'the guarded loads of the retained launch are observed');
+    assert.ok(fences.every(row => row.loads === 0 || row.checks > 0),
+      'every Team fence that loads the retained record checks its captures physically at least once');
+    // Only the entry step checks physically before the claim; the nested step calls of the
+    // preparation compare in-process state, the closing checks below check everything again.
+    assert.equal(steps.length, 1, 'only the entry step of the preparation checks physically');
+    assert.equal(joined, 0, 'the entry step runs before the readiness original is captured');
+    assert.deepEqual([...new Set(stepFences.map(row => row.checks))], [CHECKS_PER_STEP_FENCE],
+      'every Team fence body of a step checks the retained captures physically exactly once');
+    // A step before the readiness original is captured has no readiness read: one fence fewer.
+    assert.equal(stepFences.reduce((sum, row) => sum + row.checks, 0),
+      CHECKS_PER_PREPARATION_STEP * joined + (CHECKS_PER_PREPARATION_STEP - 1) * (steps.length - joined),
+      'one preparation step checks the retained captures once per Team fence it opens');
+    assert.ok(closing.some(row => row.step), 'the retained step ran inside the claim commit');
+    assert.ok(closing.every(row => row.checks === CHECKS_PER_UNSHARED_LOAD * row.loads),
+      'each closing check before claim checks the captures at every load, unshared');
+    // Every other fence of the retained launch is one original check region
+    // (TeamLaunchComposition.ts): its loads share one physical check, and any launch
+    // record write moves the verification epoch, so the next load checks physically again.
+    assert.ok(unshared.every(row => row.checks === (row.physical ? CHECKS_PER_UNSHARED_LOAD * row.loads
+      : 1 + row.writeEpochs)),
+    'every other Team fence checks once per body and once again after each record write; a physical scope at every load');
+    assert.ok(unshared.some(row => row.writeEpochs > 0), 'a retained launch fence writes its record');
+    assert.throws(() => retainedStep!(), (error: unknown) => (error as { code?: unknown }).code === 'hold',
+      'a retained step run after the claim holds');
+  });
+
+test('a retained capture lost inside a preparation step is refused by that step before claim',
+  { timeout: 120000 }, async t => {
+    const r = await retainedOpenCodeRestore(t);
+    const before = r.sourceRecords();
+    // Lose the retained captures right after the physical check that opens the first Team fence of
+    // the physical entry step: the rest of that fence body shares it, the next fence checks again.
+    let lost = false, lostAt: number | undefined;
+    const observed = observeRetainedChecks(t, r.retained, (fence, index) => {
+      if (!lost && fence?.step && !fence.commit && fence.checks === 1) {
+        lost = true;
+        lostAt = index;
+      }
+    }, () => lost);
+    const resumed = await r.restore() as { ok: boolean; value?: { phase: string; nativeReady: boolean } };
+    assert.equal(lost, true);
+    // The acknowledged restore projects the refused preparation as an unopened member.
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    assert.equal(resumed.value?.phase, 'unopened'); assert.equal(resumed.value?.nativeReady, false);
+    const [refusal] = observed.refusals;
+    assert.ok(refusal, 'a physical check refuses the lost captures');
+    assert.equal(refusal.index, lostAt! + 1, 'the next Team fence of the launch checks physically');
+    assert.equal(refusal.step, true, 'the same preparation step refuses');
+    assert.equal(refusal.fence?.readiness, false, 'before any later step reads readiness again');
+    assert.equal(r.f.opens(), 1, 'no native factory is reached');
+    assert.deepEqual(r.sourceRecords(), before, 'no Runtime intent or generation is published');
+  });
+
+test('a retained capture lost after the entry step is refused by the closing check before claim',
+  { timeout: 120000 }, async t => {
+    const r = await retainedOpenCodeRestore(t);
+    const before = r.sourceRecords();
+    // Lose the captures once the physical entry step is over: the nested steps of the preparation
+    // do not observe it (they compare in-process state), the physical closing check must.
+    let entered = false, lost = false;
+    const observed = observeRetainedChecks(t, r.retained, (fence) => {
+      if (fence?.step && !fence.commit) entered = true;
+      else if (entered && !lost) lost = true;
+    }, () => lost);
+    const resumed = await r.restore() as { ok: boolean; value?: { phase: string; nativeReady: boolean } };
+    assert.equal(lost, true);
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    assert.equal(resumed.value?.phase, 'unopened'); assert.equal(resumed.value?.nativeReady, false);
+    assert.ok(observed.refusals.length > 0, 'a physical check refuses the lost captures');
+    assert.equal(observed.refusals.some(row => row.step && !row.fence?.commit), false,
+      'no nested step observes the loss');
+    assert.equal(r.f.opens(), 1, 'no native factory is reached');
+    assert.deepEqual(r.sourceRecords(), before, 'no Runtime intent or generation is published');
+  });
+
+test('an effect between two capture checks of one step fence forces the next check physically',
+  { timeout: 120000 }, async t => {
+    const r = await retainedOpenCodeRestore(t);
+    const observed = observeRetainedChecks(t, r.retained);
+    // One in-process authority write between the two checks of the first record load of each step
+    // fence; the physical check reads that record too, so a write there would only test publication.
+    const path = 'launches/' + runtimeDigest(r.retained) + '.json', written = new WeakSet<RetainedFence>();
+    const read = TeamOwnerStore.prototype.read;
+    t.mock.method(TeamOwnerStore.prototype, 'read', function (
+      this: TeamOwnerStore, ...args: Parameters<TeamOwnerStore['read']>
+    ) {
+      const fence = observed.current();
+      if (args[0] === path && fence?.step && fence.checks === 1 && !observed.checking() && !written.has(fence)) {
+        written.add(fence);
+        noteOriginalWrite();
+      }
+      return read.apply(this, args);
+    } as TeamOwnerStore['read']);
+    const resumed = await r.restore();
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    const stepFences = observed.fences.filter(row => row.step);
+    // Each write is an in-process authority write: the next nested step checks physically again.
+    assert.ok(stepFences.length >= 4, 'a write makes the following step physical');
+    assert.ok(stepFences.every(row => written.has(row)));
+    assert.deepEqual([...new Set(stepFences.map(row => row.checks))], [CHECKS_PER_STEP_FENCE + 1],
+      'the check after the write checks physically; only the loads after it share again');
+  });
 
 test('a cold protected absent-key consumer reaches the actual Runtime factory without new readiness admission',
   { timeout: 30000 }, async t => {
@@ -2022,7 +2410,8 @@ test('cold unavailable Team history retains original resources while an independ
     ['team.roster.replace', { expectedRevision: rosterA.value.revision,
       members: [{ name: 'bob', workflow: 'TEST refused unavailable history mutation' }] }],
   ] as const) {
-    assert.deepEqual(await f.rpc(method, payload), { ok: false, code: 'hold', outcome: 'unknown' },
+    assert.deepEqual(await f.rpc(method, payload), { ok: false, code: 'hold', outcome: 'unknown',
+      ...(method.startsWith('team.launch.') ? { reason: 'runtime-owner' } : {}) },
       'unavailable history cannot become a fresh executable target: ' + method);
   }
   const bindingB = { ...f.binding, scope: f.selected.teams[1]!.scope };
@@ -2104,7 +2493,7 @@ test('a superseded unstarted capture cannot inject its prompt into a newer launc
       { launchId: first.value.launch.launchId, rosterRevision: first.value.launch.rosterRevision },
       { commandId: 'TEST-stale-start' }
     ),
-    { ok: false, code: 'hold', outcome: 'unknown' }
+    { ok: false, code: 'hold', outcome: 'unknown', reason: 'team-owner' }
   );
   const snapshot = (await f.rpc('team.snapshot', {})) as { value: { messages: unknown[] } };
   assert.equal(snapshot.value.messages.length, 0);
@@ -2268,7 +2657,7 @@ test('saved configuration captures fresh native identities, preserves historical
   assert.deepEqual(await readStats(), originalStats, 'unused configured recipe is not activity');
   // A second capture while this exact native session is live must hold without switching selection.
   const denied = await f.rpc('team.launch.capture', input, { commandId: 'TEST-second-capture' });
-  assert.deepEqual(denied, { ok: false, code: 'hold', outcome: 'unknown' });
+  assert.deepEqual(denied, { ok: false, code: 'hold', outcome: 'unknown', reason: 'runtime-owner' });
   assert.equal(
     ((await f.rpc('team.launch.read', {})) as { value: { launchId: string } }).value.launchId,
     start.launchId
@@ -2333,6 +2722,68 @@ test('saved configuration captures fresh native identities, preserves historical
       ok: false, code: 'forbidden', outcome: 'rejected',
     }, 'retained saved-capture history still requires the current human read grant');
   assert.equal(f.opens(), 1, 'cold historical reads and refusal cannot allocate a provider');
+});
+
+for (const cleanup of ['confirmed', 'unknown'] as const)
+test(`Stop during an unfinished turn relaunches only after confirmed cleanup: ${cleanup}`, async (t) => {
+  const settleLaunch = observeLaunchPreparations(t);
+  const f = await fixture(t, {
+    changeProfile(profile) {
+      profile.teams[0]!.members = profile.teams[0]!.members.slice(0, 1);
+      profile.teams[0]!.members[0]!.role = 'lead';
+    },
+  });
+  await prepareInitialLaunch(f);
+  // Saving settings is part of Relaunch; it must also accept the stopped member.
+  const save = async (rosterCommandId: string, model: string) => {
+    const roster = (await f.rpc('team.roster.read', {})) as { value: TeamRosterConfiguration };
+    const saved = await f.rpc('team.roster.replace', {
+      expectedRevision: roster.value.revision,
+      members: [],
+      savedSettings: { cwd: f.root, providerId: 'anthropic', model,
+        effort: 'medium', limitContext: true, prompt: 'TEST launch prompt' },
+    }, { commandId: rosterCommandId }) as { ok: boolean };
+    assert.equal(saved.ok, true, JSON.stringify(saved));
+  };
+  const capture = (commandId: string, rosterCommandId: string) =>
+    f.rpc('team.launch.capture', { rosterCommandId }, { commandId }) as Promise<{
+      ok: boolean; value: { launch: { launchId: string; rosterRevision: string } } }>;
+  const launch = async (commandId: string, rosterCommandId: string) => {
+    const captured = await capture(commandId, rosterCommandId);
+    assert.equal(captured.ok, true, JSON.stringify(captured));
+    const started = (await f.rpc('team.launch.start', {
+      launchId: captured.value.launch.launchId, rosterRevision: captured.value.launch.rosterRevision,
+    }, { commandId: commandId + '-start' })) as { ok: boolean };
+    assert.equal(started.ok, true, JSON.stringify(started));
+    await settleLaunch();
+  };
+  await save('TEST-source-roster', 'TEST-captured-model');
+  await launch('TEST-capture-original', 'TEST-source-roster');
+  await eventually(() => f.opens() === 1 && f.session().submits.length === 1,
+    'the launch prompt dispatches to the original session');
+  const original = f.contexts[0]!.endpoint.binding;
+  f.session().cleanup = cleanup;
+  // The turn is still running when the user stops the team: its result never arrives.
+  await f.rpc('runtime.stop', { memberId: 'alice-id', expectedGeneration: original.generation });
+  const stopped = new FileRuntimeStore(f.root).fenced(original, (tx) => tx.get())!;
+  assert.equal(stopped.inputs[0]?.phase, 'unknown', 'the interrupted turn keeps its honest outcome');
+  if (cleanup === 'unknown') {
+    assert.equal(stopped.custody, 'unknown');
+    assert.deepEqual(await capture('TEST-capture-relaunch', 'TEST-source-roster'),
+      { ok: false, code: 'hold', outcome: 'unknown', reason: 'runtime-owner' },
+      'a process that may still write keeps its member held');
+    assert.equal(f.opens(), 1);
+    return;
+  }
+  assert.equal(stopped.phase, 'closed');
+  assert.equal(stopped.custody, 'released');
+  await save('TEST-relaunch-roster', 'TEST-relaunch-model');
+  await launch('TEST-capture-relaunch', 'TEST-relaunch-roster');
+  await eventually(() => f.opens() === 2 && f.contexts.at(-1)!.isCurrent(),
+    'the relaunched member opens a new session');
+  assert.notEqual(f.contexts.at(-1)!.endpoint.binding.runId, original.runId);
+  assert.equal(new FileRuntimeStore(f.root).fenced(original, (tx) => tx.get())?.inputs[0]?.phase,
+    'unknown', 'relaunch never rewrites or replays the original uncertain turn');
 });
 
 test('capture rejects stale product sources, missing recipes and protected args before native allocation', async (t) => {
@@ -2764,6 +3215,591 @@ test('NDJSON roster replacement refuses live allocation, then saves only after c
   assert.equal(live.opens(), initialOpens + 2, 'cold retained outcomes cannot repeat native attachment');
 });
 
+/** A live Anthropic lead (alice) with one edited member (bob); `failing` models never become ready. */
+async function liveMemberEditFixture(t: TestContext, failing: Record<string, CloseReceipt['cleanup']> = {},
+  history = false, onCleanup?: () => void | Promise<void>,
+  beforeOpen?: (context: MemberProviderContext) => void | Promise<void>) {
+  const live: Awaited<ReturnType<typeof fixture>> = await fixture(t, {
+    independentProviders: true,
+    ...(history ? { checkpointHistory: true } : {}),
+    ...(onCleanup ? { onCleanup } : {}),
+    async onOpen(context) {
+      await beforeOpen?.(context);
+      const cleanup = failing[context.profile.model];
+      if (!cleanup) return;
+      const session = live.sessions[live.contexts.indexOf(context)]!;
+      session.cleanup = cleanup;
+      session.checkReadiness = async () => ({ ok: false, code: 'unavailable' });
+    },
+    changeProfile(selected) {
+      const team = selected.teams[0]!, original = selected.runtime!.members[0]!;
+      original.limits = { ...original.limits, timeoutMs: 30000 };
+      original.capturedMcpServers = {};
+      team.members[0]!.role = 'lead';
+      team.savedSettings = { cwd: original.cwd, providerId: 'anthropic' };
+      team.members[1]!.delivery = { ...team.members[0]!.delivery!, memberId: 'bob-id' };
+      team.grants.push({ principalId: 'TEST-bob-session', memberName: 'bob',
+        permissions: ['read', 'task.write', 'message.write'] });
+      selected.runtime!.members.push({ ...structuredClone(original), memberId: 'bob-id',
+        principalId: 'TEST-bob-session', sessionId: 'TEST-bob-session' });
+      selected.runtime!.providerTemplates = [structuredClone(original)];
+    },
+  });
+  for (const memberId of ['alice-id', 'bob-id'])
+    assert.equal((await live.rpc('runtime.open', { memberId }) as { ok: boolean }).ok, true);
+  const roster = async () => (await live.rpc('team.roster.read', {}) as { value: TeamRosterConfiguration }).value;
+  const bob = async () => (await roster()).members.find(row => row.memberId === 'bob-id')!;
+  const edit = (value: TeamRosterConfiguration, settings: { model?: string; role?: string;
+    providerId?: 'codex'; isolation?: 'worktree' }, relaunch = true) => ({
+    expectedRevision: value.revision,
+    members: value.members.filter(row => row.role !== 'lead')
+      .map(row => ({ name: row.name, ...row.settings, ...(row.name === 'bob' ? settings : {}) })),
+    ...(relaunch ? { memberSettingsRelaunch: {
+      memberName: 'bob', targetKind: 'member' as const,
+      expectedFingerprint: value.members.find(row => row.name === 'bob')!.settingsFingerprint!,
+      expectedTeamSettingsFingerprint: value.revision,
+      baseline: value.members.map(row => ({ memberName: row.name, expectedFingerprint: row.settingsFingerprint! })),
+      model: settings.model ?? value.members.find(row => row.name === 'bob')!.settings.model ?? null, effort: null,
+    } } : {}),
+  });
+  const command = async (commandId: string, payload: unknown, liveRoster: LiveRosterPrivateInput) =>
+    await live.rpc(['read', 'settle'].includes(liveRoster.phase) ? 'team.roster.lookup' : 'team.roster.replace',
+      ['read', 'settle'].includes(liveRoster.phase) ? { expected: payload } : payload,
+      { commandId, liveRoster }) as LiveRosterResponse;
+  const capture = async (commandId: string, payload: unknown) => {
+    const captured = await command(commandId, payload, { phase: 'capture', remainingMs: 100_000 });
+    assert.ok(captured.ok && 'liveRosterCapture' in captured, JSON.stringify(captured));
+    return captured.liveRosterCapture;
+  };
+  const resume = (commandId: string, payload: unknown, captureDigest: string) =>
+    command(commandId, payload, { phase: 'continue', captureDigest, remainingMs: 100_000 });
+  const launch = async () => (await live.rpc('team.launch.read', {}) as { value: { launchId: string;
+    rosterRevision: string; members: { memberId: string; binding: RuntimeBinding | null;
+      attempt: { attemptId: string; status: string; noAllocation: boolean } }[] } }).value;
+  const restartBob = async (commandId: string) => {
+    const current = await launch(), target = current.members.find(row => row.memberId === 'bob-id')!;
+    const action = { launchId: current.launchId, rosterRevision: current.rosterRevision, memberId: 'bob-id',
+      expectedGeneration: target.binding!.generation, action: 'restart' };
+    for (const operation of ['prepare', 'execute']) {
+      const result = await live.rpc('team.member.action.' + operation, action, { commandId }) as { ok: boolean };
+      assert.equal(result.ok, true, operation + ': ' + JSON.stringify(result));
+    }
+  };
+  return { live, roster, bob, edit, command, capture, resume, launch, restartBob };
+}
+
+test('live settings edit restarts only the edited member and refuses stale intent before any effect', async t => {
+  const f = await liveMemberEditFixture(t), { live } = f;
+  const stale = await f.roster(), opens = live.opens();
+  // Authored text without a relaunch intent saves in place, exactly as an ordinary role edit.
+  const authored = await f.command('TEST-role-only', f.edit(stale, { role: 'Reviewer' }, false),
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(authored.ok && 'value' in authored, JSON.stringify(authored));
+  assert.equal(live.opens(), opens); assert.equal(live.sessions[1]!.closeCalls, 0);
+  const first = await f.roster();
+  const refused = [
+    f.edit(stale, { model: 'TEST-stale' }),
+    // A current revision cannot carry fingerprints read before the other edit.
+    { ...f.edit(first, { model: 'TEST-stale' }),
+      memberSettingsRelaunch: f.edit(stale, { model: 'TEST-stale' }).memberSettingsRelaunch },
+  ];
+  for (const [index, payload] of refused.entries())
+    assert.deepEqual(await f.command('TEST-stale-' + index, payload, { phase: 'capture', remainingMs: 100_000 }),
+      { ok: false, code: 'conflict', outcome: 'rejected' });
+  assert.deepEqual(await f.roster(), first); assert.equal(live.sessions[1]!.closeCalls, 0);
+
+  const payload = f.edit(first, { model: 'TEST-new-model' }), id = 'TEST-live-update';
+  const captured = await f.capture(id, payload);
+  assert.equal(live.sessions[1]!.closeCalls, 0, 'capture leaves the current generation running');
+  const accepted = await f.resume(id, payload, captured.captureDigest);
+  assert.ok(accepted.ok && 'value' in accepted, JSON.stringify(accepted));
+  assert.deepEqual(await f.resume(id, payload, captured.captureDigest), accepted, 'replay repeats no restart');
+  assert.equal(live.opens(), opens + 1);
+  assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-new-model');
+  assert.equal(live.sessions[1]!.closeCalls, 1); assert.equal(live.sessions[0]!.closeCalls, 0);
+  const saved = await f.bob();
+  assert.equal(saved.settings.model, 'TEST-new-model'); assert.equal(saved.settings.role, 'Reviewer');
+  assert.equal((await f.launch()).members.find(row => row.memberId === 'bob-id')!.attempt.status, 'ready');
+  const receipt = await live.rpc('team.roster.lookup', { expected: payload }, { commandId: id }) as {
+    ok: boolean; value: { settingsFingerprint?: string } };
+  assert.equal(receipt.value.settingsFingerprint, saved.settingsFingerprint,
+    'the editor can confirm its save from the original receipt');
+
+  // A second edit starts from the updated generation, and a captured one survives a Host replacement.
+  const next = f.edit(await f.roster(), { model: 'TEST-second-model' });
+  const second = await f.capture('TEST-second-update', next);
+  await live.restart();
+  const settled = await f.command('TEST-second-update', next, { phase: 'settle', captureDigest: second.captureDigest });
+  assert.equal(!settled.ok && settled.outcome, 'rejected', JSON.stringify(settled));
+  assert.equal((await f.bob()).settings.model, 'TEST-new-model', 'an uncontinued edit keeps the old settings');
+  assert.equal(live.opens(), opens + 1);
+});
+
+test('members stay editable and restartable after the lead changed model, and new ones inherit it', async t => {
+  const owners = leadOwners(t, 'alice-id'), f = await liveMemberEditFixture(t), { live } = f;
+  await live.rpc('runtime.read', { memberId: 'alice-id' });
+  const record = (id: string, model: string) => recordLeadRuntime(owners.lead().team, owners.lead().binding, id, { model });
+  const apply = async (id: string, payload: unknown) => {
+    const captured = await f.capture(id, payload), result = await f.resume(id, payload, captured.captureDigest);
+    assert.ok(result.ok && 'value' in result, JSON.stringify(result));
+  };
+  const bobReady = async () => assert.equal(
+    (await f.launch()).members.find(row => row.memberId === 'bob-id')!.attempt.status, 'ready');
+  record('TEST-lead-record', 'TEST-lead-next');
+  const named = await f.roster();
+  const text = await f.command('TEST-prompt', { ...f.edit(named, {}, false),
+    savedSettings: { ...named.savedSettings!, prompt: 'TEST later prompt' } }, { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(text.ok && 'value' in text, JSON.stringify(text));
+  await apply('TEST-bob-edit', f.edit(await f.roster(), { model: 'TEST-bob-next' }));
+  await bobReady();
+  assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-bob-next');
+  // The edited member keeps its own publication's settings across a later lead change.
+  record('TEST-lead-record-2', 'TEST-lead-last');
+  await f.restartBob('TEST-bob-restart');
+  await bobReady();
+  const roster = await f.roster();
+  await apply('TEST-add', { expectedRevision: roster.revision, members: [...roster.members.filter(row => row.role !== 'lead')
+    .map(row => ({ name: row.name, ...row.settings })), { name: 'carol', role: 'Reviewer' }] });
+  assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-lead-last');
+  assert.equal(live.sessions[0]!.closeCalls, 0);
+  await live.restart();
+  await f.restartBob('TEST-bob-cold-restart');
+  await bobReady();
+  assert.equal(live.contexts.at(-1)!.profile.model, 'TEST-bob-next');
+});
+
+interface InboxNotice { from: string; text: string }
+for (const mode of ['settings edit', 'Restart'] as const)
+  test(`messages still queued behind a busy turn follow the member through a live ${mode} exactly once`, async t => {
+    const f = await liveMemberEditFixture(t), { live } = f, old = live.sessions[1]!;
+    const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+    const outbox = (id: string) => store.fenced(() =>
+      store.list<DeliveryIntent>('outbox').find(row => row.commandId === id))!;
+    const send = async (id: string, request: object = { operation: 'message.send', payload: { to: 'bob', text: id } }) =>
+      assert.equal((await live.rpc('team.execute', request, { commandId: id }) as { ok: boolean }).ok, true, id);
+    await send('TEST-busy');
+    await eventually(() => old.submits.length === 1, 'the first message occupies the old session');
+    for (const id of ['TEST-queued-1', 'TEST-discarded', 'TEST-queued-2']) {
+      await send(id);
+      await eventually(() => outbox(id).phase === 'admitted', id + ' is queued in Runtime');
+    }
+    const discarded = await live.rpc('team.queue.discard',
+      { member: 'bob', messageIds: [outbox('TEST-discarded').messageId] }) as { ok: boolean };
+    assert.equal(discarded.ok, true, JSON.stringify(discarded));
+    // A task assignment notifies through the same queue.
+    await send('TEST-queued-3', { operation: 'task.create', payload: { subject: 'TEST-queued-3', owner: 'bob' } });
+    await eventually(() => outbox('TEST-queued-3').phase === 'admitted', 'the assignment is queued in Runtime');
+    if (mode === 'Restart') await f.restartBob('TEST-transfer-restart');
+    else {
+      const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+      const captured = await f.capture('TEST-transfer-edit', payload);
+      // Any other member's work passes over bob's paused queue between the two phases.
+      await send('TEST-between', { operation: 'message.send', payload: { to: 'alice', text: 'TEST-between' } });
+      await eventually(() => live.sessions[0]!.submits.length === 1, 'alice keeps working');
+      const saved = await f.resume('TEST-transfer-edit', payload, captured.captureDigest);
+      assert.ok(saved.ok && 'value' in saved, JSON.stringify(saved));
+    }
+    await eventually(() => live.sessions[2]?.submits.length === 1, 'the new session receives the first queued message');
+    const next = live.sessions[2]!;
+    next.finish(0);
+    await eventually(() => next.submits.length === 2, 'the second queued message follows');
+    next.finish(1);
+    await eventually(() => next.submits.length === 3, 'the assignment follows');
+    next.finish(2);
+    await send('TEST-after');
+    await eventually(() => next.submits.length === 4, 'later work continues');
+    assert.deepEqual(next.submits.map(row => /TEST-(queued-\d|discarded|busy|after)/.exec(row.content)?.[0]),
+      ['TEST-queued-1', 'TEST-queued-2', 'TEST-queued-3', 'TEST-after']);
+    assert.equal(old.submits.length, 1);
+    const moved = outbox('TEST-queued-1'), generation = (await f.launch()).members
+      .find(row => row.memberId === 'bob-id')!.binding!.generation;
+    assert.equal(moved.binding.generation, generation);
+    const receipt = await live.rpc('team.lookup', {}, { commandId: 'TEST-queued-1' }) as {
+      value: { transferredBinding?: RuntimeBinding } };
+    assert.equal(receipt.value.transferredBinding?.generation, generation, 'delivery status follows the message');
+    assert.equal(outbox('TEST-busy').transferredFrom, undefined, 'uncertain work is not repeated');
+    const page = await live.rpc('team.messages.page', {}) as { value: { messages: InboxNotice[] } };
+    const notices = page.value.messages.filter(row => row.from === 'system');
+    assert.equal(notices.length, 1, 'the user is told once');
+    assert.match(notices[0]!.text, /^bob restarted before confirming[^]*TEST-busy$/);
+    assert.equal(outbox('TEST-discarded').phase, 'not_admitted');
+  });
+
+for (const change of ['no change', 'a live model edit', 'a live add'] as const)
+  test(`a member with ${change} restores from its checkpoint after Stop and a Host restart`, async t => {
+    const f = await liveMemberEditFixture(t, {}, true), { live } = f;
+    await live.rpc('runtime.read', { memberId: 'alice-id' });
+    const apply = async (id: string, payload: unknown) => {
+      const captured = await f.capture(id, payload), result = await f.resume(id, payload, captured.captureDigest);
+      assert.ok(result.ok && 'value' in result, JSON.stringify(result));
+    };
+    let targetId = 'bob-id';
+    if (change === 'a live model edit') await apply('TEST-bob-edit', f.edit(await f.roster(), { model: 'TEST-bob-next' }));
+    if (change === 'a live add') {
+      const roster = await f.roster(), known = new Set((await f.launch()).members.map(row => row.memberId));
+      await apply('TEST-add', { expectedRevision: roster.revision, members: [...roster.members.filter(row => row.role !== 'lead')
+        .map(row => ({ name: row.name, ...row.settings })), { name: 'carol', role: 'Reviewer' }] });
+      targetId = (await f.launch()).members.find(row => !known.has(row.memberId))!.memberId;
+    }
+    const target = (await f.launch()).members.find(row => row.memberId === targetId)!;
+    assert.equal(target.attempt.status, 'ready');
+    const generation = target.binding!.generation;
+    const checkpoint = await live.rpc('runtime.checkpoint', { memberId: targetId, expectedGeneration: generation,
+      checkpointId: 'TEST-changed-checkpoint' }) as { ok: boolean; value: { reference: string } };
+    assert.equal(checkpoint.ok, true, JSON.stringify(checkpoint));
+    assert.equal((await live.rpc('runtime.stop', { memberId: targetId, expectedGeneration: generation }) as { ok: boolean }).ok, true);
+    await live.restart();
+    const restored = await live.rpc('runtime.restore', { memberId: targetId, expectedGeneration: generation,
+      reference: checkpoint.value.reference }, { commandId: 'TEST-changed-restore' }) as { ok: boolean };
+    assert.equal(restored.ok, true, JSON.stringify(restored));
+  });
+
+for (const mode of ['same-host', 'restore-twice', 'restore-host-restart-twice', 'restart-action'] as const)
+for (const edit of [false, true])
+  test(`a stopped member restores again (${mode}, live edit: ${edit})`, async t => {
+  const f = await liveMemberEditFixture(t, {}, true), { live } = f;
+  await live.rpc('runtime.read', { memberId: 'alice-id' });
+  if (edit) { const payload = f.edit(await f.roster(), { model: 'TEST-bob-next' });
+    const c = await f.capture('TEST-bob-edit', payload), r = await f.resume('TEST-bob-edit', payload, c.captureDigest);
+    assert.ok(r.ok && 'value' in r, JSON.stringify(r)); }
+  if (mode === 'restart-action') await f.restartBob('TEST-again-restart');
+  const cycle = async (n: number, hostRestart: boolean) => {
+    const generation = (await f.launch()).members.find(row => row.memberId === 'bob-id')!.binding!.generation;
+    const cp = await live.rpc('runtime.checkpoint', { memberId: 'bob-id', expectedGeneration: generation,
+      checkpointId: 'TEST-again-cp-' + n }) as { ok: boolean; value: { reference: string } };
+    assert.equal(cp.ok, true, 'cp' + n + JSON.stringify(cp));
+    const st = await live.rpc('runtime.stop', { memberId: 'bob-id', expectedGeneration: generation }) as { ok: boolean };
+    assert.equal(st.ok, true, 'stop' + n + JSON.stringify(st));
+    if (hostRestart) await live.restart();
+    const r = await live.rpc('runtime.restore', { memberId: 'bob-id', expectedGeneration: generation,
+      reference: cp.value.reference }, { commandId: 'TEST-again-restore-' + n }) as { ok: boolean };
+    assert.equal(r.ok, true, 'restore' + n + JSON.stringify(r));
+  };
+  await cycle(1, mode === 'restore-host-restart-twice');
+  if (mode.includes('twice')) await cycle(2, mode === 'restore-host-restart-twice');
+});
+
+test('a refused live edit leaves the paused queue with the running session', async t => {
+  const f = await liveMemberEditFixture(t), { live } = f, bob = live.sessions[1]!;
+  const send = async (id: string, to: string) => assert.equal((await live.rpc('team.execute',
+    { operation: 'message.send', payload: { to, text: id } }, { commandId: id }) as { ok: boolean }).ok, true, id);
+  await send('TEST-busy', 'bob');
+  await eventually(() => bob.submits.length === 1, 'the first message occupies the session');
+  await send('TEST-queued', 'bob');
+  const inputs = () => new FileRuntimeStore(live.root).fenced({ ...live.runtimeBinding, memberId: 'bob-id' }, tx => tx.get())!.inputs;
+  await eventually(() => inputs().length === 2, 'the second one is queued in Runtime');
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+  const captured = await f.capture('TEST-refused-edit', payload);
+  await send('TEST-other', 'alice');
+  await eventually(() => live.sessions[0]!.submits.length === 1, 'alice keeps working');
+  bob.finish(0);
+  await eventually(() => inputs()[0]!.phase === 'terminal', 'the running turn ends while bob is paused');
+  assert.equal(inputs()[1]!.phase, 'admitted', 'a pause is not a refusal');
+  assert.equal(bob.submits.length, 1, 'nothing starts while bob is paused');
+  await f.command('TEST-refused-edit', payload, { phase: 'settle', captureDigest: captured.captureDigest });
+  await send('TEST-after', 'alice');
+  await eventually(() => bob.submits.length === 2, 'the queue continues in the same session');
+  assert.match(bob.submits[1]!.content, /TEST-queued/);
+});
+
+test('a message to a member whose process is gone reaches its restarted session', async t => {
+  const f = await liveMemberEditFixture(t), { live } = f;
+  live.sessions[1]!.die();
+  await eventually(() => {
+    const record = new FileRuntimeStore(live.root).fenced({ ...live.runtimeBinding, memberId: 'bob-id' }, tx => tx.get());
+    return record?.diagnostic === 'observe-ended';
+  }, 'Runtime sees the process end');
+  assert.equal((await live.rpc('team.execute', { operation: 'message.send', payload: { to: 'bob', text: 'TEST-late' } },
+    { commandId: 'TEST-late' }) as { ok: boolean }).ok, true);
+  const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+  await eventually(() => store.fenced(() => store.list<DeliveryIntent>('outbox'))[0]?.phase === 'admitted',
+    'the message is settled as not sent');
+  await f.restartBob('TEST-restart-dead');
+  await eventually(() => live.sessions[2]?.submits.length === 1, 'the new session receives it');
+  assert.match(live.sessions[2]!.submits[0]!.content, /TEST-late/);
+  assert.equal(live.sessions[1]!.submits.length, 0);
+});
+
+test('a live settings edit refused before publication keeps old settings and leaves Restart available', async t => {
+  const f = await liveMemberEditFixture(t), before = await f.bob();
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' }), id = 'TEST-refused-update';
+  const captured = await f.capture(id, payload);
+  const publish = t.mock.method(TeamLiveRosterMembership.prototype, 'publishTarget', () => {
+    throw new Error('TEST publication refused');
+  });
+  const refused = await f.resume(id, payload, captured.captureDigest);
+  publish.mock.restore();
+  assert.equal(!refused.ok && refused.outcome, 'rejected', JSON.stringify(refused));
+  assert.deepEqual(await f.bob(), before);
+  assert.equal(f.live.sessions[1]!.closeCalls, 1); assert.equal(f.live.sessions[0]!.closeCalls, 0);
+  await f.restartBob('TEST-restart-after-refusal');
+  await eventually(() => f.live.opens() === 3, 'Restart opens the original settings again');
+  assert.equal(f.live.contexts.at(-1)!.profile.model, f.live.contexts[1]!.profile.model);
+});
+
+test('a failed start after a live settings edit keeps the new settings, a failed attempt and Restart', async t => {
+  const failing: Record<string, CloseReceipt['cleanup']> = { 'TEST-broken-model': 'confirmed' };
+  const f = await liveMemberEditFixture(t, failing);
+  const payload = f.edit(await f.roster(), { model: 'TEST-broken-model' }), id = 'TEST-failed-update';
+  const captured = await f.capture(id, payload);
+  const saved = await f.resume(id, payload, captured.captureDigest);
+  assert.ok(saved.ok && 'value' in saved, JSON.stringify(saved));
+  assert.equal((await f.bob()).settings.model, 'TEST-broken-model');
+  assert.equal((await f.launch()).members.find(row => row.memberId === 'bob-id')!.attempt.status, 'failed');
+  assert.equal(f.live.sessions[0]!.closeCalls, 0);
+  // A later edit moves the Team revision; Restart still follows this member's own lineage.
+  const later = await f.command('TEST-later-role', f.edit(await f.roster(), { role: 'Reviewer' }, false),
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(later.ok && 'value' in later, JSON.stringify(later));
+  const opens = f.live.opens();
+  delete failing['TEST-broken-model'];
+  await f.restartBob('TEST-restart-after-failure');
+  await eventually(() => f.live.opens() === opens + 1, 'Restart replaces the failed attempt');
+  const again = f.edit(await f.roster(), { model: 'TEST-working-model' });
+  const next = await f.capture('TEST-fixed-update', again);
+  const fixed = await f.resume('TEST-fixed-update', again, next.captureDigest);
+  assert.ok(fixed.ok && 'value' in fixed, JSON.stringify(fixed));
+  assert.equal(f.live.contexts.at(-1)!.profile.model, 'TEST-working-model');
+});
+
+test('a live settings edit that never reached its native claim is retried from the saved settings', async t => {
+  const f = await liveMemberEditFixture(t), opens = f.live.opens();
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' }), id = 'TEST-unclaimed-update';
+  const captured = await f.capture(id, payload);
+  const start = t.mock.method(TeamLaunchOwner.prototype, 'startMember', () => {
+    throw new Error('TEST start refused before its claim');
+  });
+  const saved = await f.resume(id, payload, captured.captureDigest);
+  start.mock.restore();
+  assert.ok(saved.ok && 'value' in saved, JSON.stringify(saved));
+  assert.equal(f.live.opens(), opens);
+  const current = await f.launch(), attempt = current.members.find(row => row.memberId === 'bob-id')!.attempt;
+  assert.equal(attempt.status, 'failed'); assert.equal(attempt.noAllocation, true);
+  const retried = await f.live.rpc('team.launch.retry', { launchId: current.launchId,
+    rosterRevision: current.rosterRevision, attemptId: 'TEST-retry-attempt', memberIds: ['bob-id'],
+    expectedAttemptId: attempt.attemptId }, { commandId: 'TEST-retry' }) as { ok: boolean };
+  assert.equal(retried.ok, true, JSON.stringify(retried));
+  await eventually(() => f.live.opens() === opens + 1, 'Retry opens the saved settings');
+  assert.equal(f.live.contexts.at(-1)!.profile.model, 'TEST-new-model');
+});
+
+test('a live settings edit whose failed target never confirms closure stays held', async t => {
+  const f = await liveMemberEditFixture(t, { 'TEST-broken-model': 'unknown' });
+  const payload = f.edit(await f.roster(), { model: 'TEST-broken-model' }), id = 'TEST-unconfirmed-update';
+  const captured = await f.capture(id, payload);
+  const result = await f.resume(id, payload, captured.captureDigest);
+  assert.ok(result.ok && 'liveRosterPending' in result, JSON.stringify(result));
+  assert.equal(result.liveRosterPending.phase, 'held');
+  assert.equal(f.live.sessions[0]!.closeCalls, 0);
+});
+
+test('a live settings edit refused while preparing keeps the member running and the team editable', async t => {
+  const f = await liveMemberEditFixture(t), before = await f.bob(), opens = f.live.opens();
+  // Neither a worktree outside a repository nor a provider without a recipe starts any effect.
+  for (const [name, settings] of Object.entries({ worktree: { isolation: 'worktree' as const },
+    provider: { providerId: 'codex' as const, model: 'TEST-codex' } })) {
+    const refused = await f.command('TEST-early-' + name, f.edit(await f.roster(), settings),
+      { phase: 'capture', remainingMs: 100_000 });
+    assert.equal(!refused.ok && refused.outcome, 'rejected', name + ': ' + JSON.stringify(refused));
+    assert.deepEqual(await f.bob(), before);
+  }
+  assert.equal(f.live.sessions[1]!.closeCalls, 0); assert.equal(f.live.opens(), opens);
+  const role = await f.command('TEST-role-after-refusal', f.edit(await f.roster(), { role: 'Reviewer' }, false),
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(role.ok && 'value' in role, JSON.stringify(role));
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+  const captured = await f.capture('TEST-after-refusal', payload);
+  const saved = await f.resume('TEST-after-refusal', payload, captured.captureDigest);
+  assert.ok(saved.ok && 'value' in saved, JSON.stringify(saved));
+  assert.equal(f.live.contexts.at(-1)!.profile.model, 'TEST-new-model');
+});
+
+test('a full launch history refuses a live settings edit before the Team journal', async t => {
+  const f = await liveMemberEditFixture(t);
+  const store = new TeamOwnerStore(f.live.root, f.live.selected.teams[0]!.binding.teamName);
+  const receipts = () => store.fenced(() => store.read<OwnerState>('state.json')!.rosterCommands?.length ?? 0);
+  // Refused preparations stay in the launch history, so they fill its finite budget.
+  for (let index = 0; index < 64; index++) {
+    const refused = await f.command('TEST-fill-' + index, f.edit(await f.roster(), { providerId: 'codex' }),
+      { phase: 'capture', remainingMs: 100_000 });
+    assert.equal(!refused.ok && refused.outcome, 'rejected', JSON.stringify(refused));
+  }
+  assert.equal(receipts(), 64);
+  const full = await f.command('TEST-full', f.edit(await f.roster(), { model: 'TEST-new-model' }),
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.deepEqual(full, { ok: false, code: 'stop-required', outcome: 'rejected' });
+  assert.equal(receipts(), 64, 'the refused edit leaves no Team receipt');
+  assert.equal(f.live.sessions[1]!.closeCalls, 0);
+  const role = await f.command('TEST-role-after-full', f.edit(await f.roster(), { role: 'Reviewer' }, false),
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(role.ok && 'value' in role, JSON.stringify(role));
+});
+
+test('a live Add to a running OpenCode-led team is refused as not applied before any Team write', async t => {
+  const f = await liveMemberEditFixture(t), { live } = f, before = await f.roster();
+  const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+  const receipts = () => store.fenced(() => store.read<OwnerState>('state.json')!.rosterCommands?.length ?? 0);
+  live.contexts[0]!.profile.provider = 'opencode' as never; // the lead of the running team
+  const opens = live.opens(), written = receipts();
+  const add = await f.command('TEST-add-opencode-led', { expectedRevision: before.revision,
+    members: [...before.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })),
+      { name: 'carol', role: 'Reviewer' }] }, { phase: 'capture', remainingMs: 100_000 });
+  assert.deepEqual(add, { ok: false, code: 'stop-required', outcome: 'rejected' });
+  assert.equal(receipts(), written, 'the refusal leaves no Team receipt');
+  assert.equal(live.opens(), opens);
+  assert.deepEqual(await f.roster(), before, 'the Team stays editable and unchanged');
+});
+
+test('a running team admits exactly the live add and remove, and says whether a stop or time is needed otherwise', async t => {
+  const spy = t.mock.method(RuntimeTeamCoordinator.prototype, 'executeLiveRoster');
+  const f = await liveMemberEditFixture(t), { live } = f, before = await f.roster();
+  const warm = await f.command('TEST-admission-warm', f.edit(before, { role: 'Reviewer' }, false), { phase: 'capture', remainingMs: 100_000 });
+  assert.ok(warm.ok, JSON.stringify(warm));
+  const coordinator = spy.mock.calls.at(-1)!.this as RuntimeTeamCoordinator;
+  const teamId = live.selected.teams[0]!.binding.teamId, current = await f.roster();
+  const peers = current.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings }));
+  const admission = (members: unknown[], commandId = 'TEST-admission') => coordinator.operations.liveRosterAdmission(teamId, commandId,
+    { expectedRevision: current.revision, members }, 100_000);
+  assert.equal(admission([...peers, { name: 'carol', role: 'Reviewer' }]), 'admit', 'one add');
+  assert.equal(admission(peers.filter(row => row.name !== 'bob')), 'admit', 'one remove');
+  assert.equal(admission([{ name: 'carol', role: 'Reviewer' }]), 'stop-required', 'a replacement');
+  assert.equal(admission([...peers, { name: 'carol' }, { name: 'dave' }]), 'stop-required', 'two adds');
+  assert.equal(admission([{ ...peers[0]!, role: 'Other' }, { name: 'carol' }]), 'stop-required', 'an add with a role change');
+  live.contexts[0]!.profile.provider = 'opencode' as never; // the lead of the running team
+  assert.equal(admission([...peers, { name: 'carol' }]), 'stop-required', 'an OpenCode lead');
+  live.contexts[0]!.profile.provider = 'anthropic' as never;
+  assert.equal(admission([...peers, { name: 'carol' }]), 'admit');
+  const lead = t.mock.method((coordinator as unknown as { runtime: { readCapturedSession(...args: never[]): unknown } }).runtime,
+    'readCapturedSession', () => ({ attached: false }));
+  assert.equal(admission([...peers, { name: 'carol' }]), 'stop-required', 'no live lead');
+  lead.mock.restore();
+  const store = new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName);
+  store.write('outbox/TEST-pending-delivery.json', { phase: 'pending' });
+  assert.equal(admission([...peers, { name: 'carol' }]), 'hold', 'a pending delivery passes with time');
+  rmSync(join(new TeamOwnerStore(live.root, live.selected.teams[0]!.binding.teamName).directory, 'outbox/TEST-pending-delivery.json'));
+  assert.equal(admission([...peers, { name: 'carol' }]), 'admit');
+  // Whatever state the first change ends in (captured or held), its journal row blocks a second one until it settles.
+  await f.command('TEST-admission-pending', { expectedRevision: current.revision, members: [...peers, { name: 'dave' }] },
+    { phase: 'capture', remainingMs: 100_000 });
+  assert.equal(admission([...peers, { name: 'carol' }], 'TEST-admission-other'), 'hold', 'another change in flight passes with time');
+  coordinator.seal();
+  assert.equal(admission([...peers, { name: 'carol' }], 'TEST-admission-sealed'), 'hold', 'a closing Host is a wait');
+});
+
+for (const phase of ['published', 'held', 'preparing'] as const)
+  test(`a live settings edit interrupted while ${phase} is settled by the next Host`, async t => {
+    const f = await liveMemberEditFixture(t), id = 'TEST-interrupted', before = (await f.bob()).settings.model;
+    const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+    const captured = await f.capture(id, payload);
+    const refuse = (method: 'complete' | 'hold' | 'publishTarget' | 'rejectReleased') =>
+      t.mock.method(TeamLiveRosterMembership.prototype, method, () => { throw new Error('TEST Host interrupted'); });
+    const refused = phase === 'preparing' ? [refuse('publishTarget'), refuse('rejectReleased'), refuse('hold')]
+      : [refuse('complete'), ...(phase === 'published' ? [refuse('hold')] : [])];
+    await f.resume(id, payload, captured.captureDigest);
+    refused.forEach(row => { row.mock.restore(); });
+    const store = new TeamOwnerStore(f.live.root, f.live.selected.teams[0]!.binding.teamName);
+    const durable = () => store.fenced(() => store.read<OwnerState>('state.json')!)
+      .rosterCommands!.find(row => row.commandId === id)!.liveMembership!.phase;
+    assert.equal(durable(), phase);
+    await f.live.restart();
+    const opens = f.live.opens();
+    const role = await f.command('TEST-role-after-interruption', f.edit(await f.roster(), { role: 'Reviewer' }, false),
+      { phase: 'capture', remainingMs: 100_000 });
+    assert.ok(role.ok && 'value' in role, JSON.stringify(role));
+    assert.equal(durable(), phase === 'preparing' ? 'rejected' : 'completed');
+    assert.equal((await f.bob()).settings.model, phase === 'preparing' ? before : 'TEST-new-model');
+    const read = await f.command(id, payload, { phase: 'read' });
+    assert.equal(read.ok, phase !== 'preparing', JSON.stringify(read));
+    assert.equal(f.live.opens(), opens, 'settlement opens nothing');
+    await f.restartBob('TEST-restart-after-interruption');
+    await eventually(() => f.live.opens() === opens + 1, 'Restart remains available');
+    assert.equal(f.live.contexts.at(-1)!.profile.model,
+      phase === 'preparing' ? f.live.contexts[1]!.profile.model : 'TEST-new-model');
+  });
+
+test('a live settings edit interrupted inside a durable artifact write stays held', async t => {
+  const f = await liveMemberEditFixture(t), id = 'TEST-artifact-interrupted';
+  const payload = f.edit(await f.roster(), { model: 'TEST-new-model' });
+  const original = TeamOwnerStore.prototype.write;
+  let failed = 0;
+  const write = t.mock.method(TeamOwnerStore.prototype, 'write', function(this: TeamOwnerStore,
+    ...args: Parameters<typeof original>) {
+    if (args[0].startsWith('launches/mcp-recipes/')) { failed++; throw new Error('TEST artifact write interrupted'); }
+    return original.apply(this, args);
+  });
+  const result = await f.command(id, payload, { phase: 'capture', remainingMs: 100_000 });
+  write.mock.restore();
+  assert.equal(failed, 1);
+  assert.ok(result.ok && 'liveRosterPending' in result, JSON.stringify(result));
+  assert.equal(result.liveRosterPending.phase, 'held');
+  assert.equal(f.live.sessions[1]!.closeCalls, 0);
+});
+
+/** A change that ended without its target ever opening must not block the next Launch of the team. */
+for (const [kind, stop] of [['refused', 'stop'], ['settled', 'restart'], ['add', 'stop'], ['next Host', 'restart'],
+  ['refused Restart', 'stop'], ['refused Restart', 'restart'],
+  ['unclaimed', 'stop'], ['unclaimed', 'restart'], ['unclaimed then retried', 'restart'], ['unreleased', 'restart']] as const)
+  test(`Launch after a live change that ended as ${kind} (${stop})`, async t => {
+    const f = await liveMemberEditFixture(t), { live } = f, id = 'TEST-ended', before = await f.roster();
+    const payload = kind !== 'add' ? f.edit(before, { model: 'TEST-new-model' }) : { expectedRevision: before.revision,
+      members: [...before.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })),
+        { name: 'carol', role: 'Reviewer' }] };
+    const captured = kind === 'refused Restart' ? undefined : await f.capture(id, payload);
+    if (!captured) {
+      const current = await f.launch(), target = current.members.find(row => row.memberId === 'bob-id')!;
+      const action = { launchId: current.launchId, rosterRevision: current.rosterRevision, memberId: 'bob-id',
+        expectedGeneration: target.binding!.generation, action: 'restart' };
+      const prepared = await live.rpc('team.member.action.prepare', action, { commandId: id }) as { ok: boolean };
+      assert.equal(prepared.ok, true, JSON.stringify(prepared));
+      // Restart refuses a session it cannot account for before it closes or selects anything.
+      const read = RuntimeOwner.prototype.readSession;
+      const unknown = t.mock.method(RuntimeOwner.prototype, 'readSession', function(this: RuntimeOwner,
+        binding: RuntimeBinding) {
+        const observed = read.call(this, binding);
+        return binding.memberId === 'bob-id' && observed.record
+          ? { ...observed, record: { ...observed.record, custody: 'unknown' as const } } : observed;
+      });
+      const refused = await live.rpc('team.member.action.execute', action, { commandId: id }) as { ok: boolean };
+      unknown.mock.restore();
+      assert.equal(refused.ok, false, JSON.stringify(refused));
+      assert.equal(live.sessions[1]!.closeCalls, 0); assert.equal(live.opens(), 2);
+    } else if (kind === 'refused' || kind === 'next Host') {
+      const methods = kind === 'refused' ? ['publishTarget'] as const : ['publishTarget', 'rejectReleased', 'hold'] as const;
+      const mocks = methods.map(method => t.mock.method(TeamLiveRosterMembership.prototype, method,
+        () => { throw new Error('TEST refused'); }));
+      await f.resume(id, payload, captured.captureDigest);
+      mocks.forEach(row => { row.mock.restore(); });
+    } else if (kind.startsWith('unclaimed')) {
+      const start = t.mock.method(TeamLaunchOwner.prototype, 'startMember', () => { throw new Error('TEST refused'); });
+      await f.resume(id, payload, captured.captureDigest);
+      start.mock.restore();
+      if (kind !== 'unclaimed') {
+        const current = await f.launch(), attempt = current.members.find(row => row.memberId === 'bob-id')!.attempt;
+        await live.rpc('team.launch.retry', { launchId: current.launchId, rosterRevision: current.rosterRevision,
+          attemptId: 'TEST-retry-attempt', memberIds: ['bob-id'], expectedAttemptId: attempt.attemptId },
+        { commandId: 'TEST-retry' });
+        await eventually(() => live.opens() === 3, 'Retry opens the saved settings');
+      }
+    } else await f.command(id, payload, { phase: 'settle', captureDigest: captured.captureDigest });
+    if (stop === 'restart') await live.restart();
+    else for (const memberId of ['alice-id', 'bob-id']) await live.rpc('runtime.stop', { memberId });
+    if (kind === 'unreleased') {
+      // Absence is accepted for the rejected target; a record that does exist still needs its release.
+      const binding = captured!.runtimeBinding!, store = new FileRuntimeStore(live.root);
+      const old = store.fenced(live.runtimeBinding, tx => tx.get())!;
+      delete old.conversation; delete old.explicitStop; delete old.checkpoints;
+      store.fenced(binding, tx => tx.put({ ...old, binding, phase: 'held', custody: 'unknown',
+        sealed: true, nativeReady: false }));
+    }
+    const now = await f.roster(), rosterCommandId = 'TEST-relaunch-roster';
+    const saved = await f.command(rosterCommandId, { expectedRevision: now.revision, savedSettings: now.savedSettings,
+      members: now.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })) },
+    { phase: 'capture', remainingMs: 100_000 });
+    assert.equal(saved.ok, true, JSON.stringify(saved));
+    const relaunch = await live.rpc('team.launch.capture', { rosterCommandId }, { commandId: 'TEST-relaunch' }) as { ok: boolean };
+    assert.equal(relaunch.ok, kind !== 'unreleased', JSON.stringify(relaunch));
+  });
+
 function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<typeof fixture>>,
   coordinator: RuntimeTeamCoordinator, isCurrent: () => boolean): void {
   // Observe the actual first flight retained by the NDJSON composition, not a fabricated receipt.
@@ -2852,10 +3888,11 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
     }),
   ];
   syncBuiltinESMExports();
-  const measure = () => {
+  // A closing check of the live Add operation is physical; a nested call inside it reuses its verdict.
+  const measure = (closing = true) => {
     segment = empty(); segments = []; observing = true;
     const nativeCalls = nativeReadiness.map(mock => mock.mock.calls.length);
-    try { return { current: isCurrent(), segments, tail: segment }; }
+    try { return { current: closing ? withPhysicalChecks(isCurrent) : isCurrent(), segments, tail: segment }; }
     finally {
       observing = false;
       assert.equal(fs.existsSync(lock), false, 'no Team lock survives the original synchronous check');
@@ -2892,6 +3929,9 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
       assert.deepEqual(tail.checks, ['read:' + principal]);
     };
     assertOriginalReads(first.tail);
+    const nested = measure(false); assert.equal(nested.current, true);
+    assert.equal(nested.segments.length, 0, 'a nested probe check inside the operation reads nothing physically');
+    assert.deepEqual(nested.tail, empty());
     const later = measure(); assert.equal(later.current, true);
     assert.equal(later.segments.length, 1);
     assertOriginalReads(later.tail);
@@ -3140,6 +4180,77 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
   }
   assert.deepEqual(await live.rpc('team.roster.replace', payload, envelope), rejected);
   assert.equal(preparations, 1); assert.equal(runs, 1); assert.equal(closes, 1);
+});
+
+test('configured OpenCode Launch adopts its selected profile before its local model preparation', async t => {
+  let preparations = 0, runs = 0;
+  const originalPrepare = ProviderManagementCoordinator.prototype.prepareTeamProbeAdmission;
+  const prepare: ProviderManagementCoordinator['prepareTeamProbeAdmission'] = async function (
+    this: ProviderManagementCoordinator, selected, input, assertOriginal, processOrigin, purpose, origin,
+    launcherSource, parentDeadlineMs
+  ) {
+    assert.equal(selected.provider, 'opencode');
+    const admitted = await originalPrepare.call(
+      this, selected, input, assertOriginal, processOrigin, purpose, origin, launcherSource, parentDeadlineMs
+    );
+    const prepareProbe: typeof admitted.prepare = (input, isCurrent, purpose, origin) => {
+      const native = admitted.prepare(input, isCurrent, purpose, origin);
+      preparations++;
+      assert.equal(isCurrent(), true);
+      assert.equal(input.providerId, 'test-local');
+      assert.equal(input.modelId, 'TEST-model');
+      assert.equal(purpose, 'native-local-readiness-v1');
+      assert.equal(origin?.workspaces[0]?.path, selected.cwd);
+      return { timeoutMs: 30000,
+        run: async () => { runs++; assert.equal(isCurrent(), true); return false; },
+        close: async originalDeadline => native.close(originalDeadline) };
+    };
+    return { ...admitted, prepare: bindPreparedReadinessOrigin(prepareProbe, preparedReadinessOrigin(admitted.prepare)) };
+  };
+  t.mock.method(ProviderManagementCoordinator.prototype, 'prepareTeamProbeAdmission', prepare);
+  const f = await openCodeInitialFixture(t, { initial: false, providerId: 'test-local' });
+  await prepareInitialLaunch(f);
+  const launch = await f.rpc('team.launch.read', {}) as { value: { launchId: string; rosterRevision: string } };
+  const commandId = 'TEST-configured-local-launch';
+  const payload = { launchId: launch.value.launchId, rosterRevision: launch.value.rosterRevision,
+    configuration: { members: [{ memberId: 'alice-id', model: 'test-local/TEST-model', permissions: 'bypass' }] } };
+  const reference = (path: string): ReadinessSourceReference => {
+    const directories: unknown[] = [];
+    let directory = parsePath(path).root;
+    const missing = (value: string) => ({ root: f.root, path, present: false,
+      digest: managementDigest({ path, root: f.root, directories, missing: value }) });
+    for (const part of ['', ...dirname(path).slice(directory.length).split(sep).filter(Boolean)]) {
+      if (part) directory = join(directory, part);
+      let stat;
+      try { stat = lstatSync(directory); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missing(directory); throw error; }
+      assert.ok(stat.isDirectory() && !stat.isSymbolicLink());
+      directories.push([directory, stat.dev, stat.ino, stat.mode, stat.uid]);
+    }
+    let stat;
+    try { stat = lstatSync(path); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missing(path); throw error; }
+    assert.ok(stat.isFile() && !stat.isSymbolicLink());
+    return { root: f.root, path, present: true, digest: managementDigest({ path, root: f.root, directories,
+      file: [stat.dev, stat.ino, stat.mode, stat.uid, stat.size, stat.mtimeMs, stat.ctimeMs, stat.nlink],
+      bytes: createHash('sha256').update(readFileSync(path)).digest('hex') }) };
+  };
+  const legacyOrigin: LocalModelReadinessOrigin = { schemaVersion: 1, kind: 'team',
+    ownerDigest: managementDigest(f.binding.owner), contextId: 'TEST-context', commandId,
+    selectionDigest: managementDigest({ handleId: f.binding.handleId, scope: f.binding.scope, payload }),
+    workspaces: [{ path: f.root, project: { selectedPath: join(f.root, 'opencode.json'), invalid: false,
+      providers: [{ providerId: 'test-local', baseUrl: 'http://127.0.0.1:9/v1', preset: 'custom', hasConfiguredApiKey: false }],
+      sources: ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'].map(name => reference(join(f.root, name))) },
+      global: { notConsulted: 'project-precedence' } }], approval: { notConsulted: 'no-private-target' } };
+  const origin = await protectRetainedReadinessOrigin(legacyOrigin, () => {});
+  const started = await f.rpc('team.launch.start', payload,
+    { commandId, localModelReadinessOrigin: { origin, remainingMs: 60_000 } }) as Record<string, unknown>;
+  // The adopted configured profile must reach the one original model preparation, not a reasonless hold.
+  assert.equal(preparations, 1, JSON.stringify(started));
+  assert.equal(runs, 1);
+  assert.deepEqual(started, { ok: false, code: 'hold', outcome: 'unknown', reason: 'unexpected' },
+    'the controlled failed probe keeps the original unknown refusal');
+  assert.equal(f.opens(), 0, 'a failed model preparation cannot allocate the configured Runtime');
 });
 
 for (const outcome of ['confirmed', 'readiness-held', 'native-unknown'] as const)
@@ -3536,12 +4647,18 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
+/**
+ * Waits on real file and child-process work, so the bound is wall time rather than event-loop
+ * turns: on a loaded runner a fixed turn count expires before the same I/O has completed.
+ * `hrtime` is not faked by the Date-only mock timers some tests enable.
+ */
+const EVENTUALLY_TIMEOUT_NS = 60_000_000_000n;
 async function eventually(check: () => boolean, message: string): Promise<void> {
-  for (let count = 0; count < 200; count++) {
-    if (check()) return;
+  const started = process.hrtime.bigint();
+  while (!check()) {
+    if (process.hrtime.bigint() - started > EVENTUALLY_TIMEOUT_NS) assert.fail(message);
     await tick();
   }
-  assert.fail(message);
 }
 
 /** Controlled native boundary only: Team, Runtime, HTTP MCP and NDJSON are real. */
@@ -3598,6 +4715,11 @@ class ControlledSession implements Session {
     this.waiter?.();
     return { logicallyClosed: true, cleanup: this.cleanup };
   };
+  /** The native process goes away on its own. */
+  die(): void {
+    this.ended = true;
+    this.waiter?.();
+  }
   emit(event: Event): void {
     this.events.push(event);
     this.waiter?.();
@@ -3643,8 +4765,11 @@ async function openCodeInitialFixture(t: TestContext, options: {
   key?: string; fileContent?: string; initial?: boolean; onOpen?(context: MemberProviderContext): void | Promise<void>;
   liveRemove?: boolean;
   liveRestore?: boolean;
+  /** Local readiness origins accept only lowercase native provider IDs. */
+  providerId?: string;
 } = {}) {
   const commandId = 'TEST-runtime-preparation-original';
+  const providerId = options.providerId ?? 'TEST-provider';
   const f = await fixture(t, { independentProviders: true,
     ...(options.freshRoot ? { freshRoot: options.freshRoot } : {}),
     ...(options.onOpen ? { onOpen: options.onOpen } : {}), async changeProfile(selected) {
@@ -3656,7 +4781,7 @@ async function openCodeInitialFixture(t: TestContext, options: {
         XDG_DATA_HOME: join(root, 'data'), XDG_CACHE_HOME: join(root, 'cache'),
         ...(process.platform === 'win32' ? { USERPROFILE: join(root, 'home') } : {}) };
       for (const directory of new Set(Object.values(environment))) mkdirSync(directory);
-      writeFileSync(join(root, 'opencode.json'), JSON.stringify({ provider: { 'TEST-provider': {
+      writeFileSync(join(root, 'opencode.json'), JSON.stringify({ provider: { [providerId]: {
         npm: '@ai-sdk/openai-compatible', options: { baseURL: 'http://127.0.0.1:9/v1',
           ...(options.key === undefined ? {} : { apiKey: options.key }) },
         models: { 'TEST-model': { name: 'TEST original model' } },
@@ -3668,7 +4793,7 @@ async function openCodeInitialFixture(t: TestContext, options: {
         teamId: original.teamId, memberId: original.memberId, principalId: original.principalId,
         sessionId: original.sessionId, generation: original.generation, configRevision: original.configRevision,
         cwd: root, model: 'TEST-model', accountBinding: 'TEST-account', executable: original.executable,
-        environment, endpoint: 'http://127.0.0.1:19181', nativeOptions: { providerId: 'TEST-provider', agent: 'build' },
+        environment, endpoint: 'http://127.0.0.1:19181', nativeOptions: { providerId, agent: 'build' },
         limits: { ...original.limits, timeoutMs: 30000 },
         embedded: { directory: join(root, 'engine'), manifestSha256: 'e'.repeat(64), version: '2.1.4',
           platform, arch, externalDirectory: 'deny' },
@@ -4474,7 +5599,7 @@ function profile(root: string): TeamHostProfile {
           model: 'PRIVATE-model',
           accountBinding: 'PRIVATE-account',
           environment: { HOME: root, PATH: '/TEST/no-native-execution', CLAUDE_CONFIG_DIR: root, TEST_TOKEN: 'PRIVATE-environment-token' },
-          executable: { path: '/TEST/nonexistent-no-execution', sha256: 'c'.repeat(64) },
+          executable: { path: join(root, 'TEST-nonexistent-no-execution'), sha256: 'c'.repeat(64) },
           nativeTools: [],
           autoAllowedTools: [],
           limits: {
@@ -4516,7 +5641,7 @@ async function fixture(
     onCheckpointSource?(context: MemberProviderContext): void;
     onProvider?(context: MemberProviderContext): void;
     onOpen?(context: MemberProviderContext): void | Promise<void>;
-    onCleanup?(): void;
+    onCleanup?(): void | Promise<void>;
     disposeTimeoutMs?: number;
   } = {}
 ) {
@@ -4642,7 +5767,7 @@ async function fixture(
         },
         cleanup: async () => {
           cleanupCalls++;
-          options.onCleanup?.();
+          await options.onCleanup?.();
           return !options.unknownCleanup;
         },
       };
@@ -4889,6 +6014,147 @@ test('stopped fresh capture admits its exact probe profile and cold replay retai
   assert.throws(() => admission.admitProbeProfile({ ...expected, accountBinding: 'TEST-other-account' }), { code: 'conflict' });
   admission.seal();
   assert.throws(() => admission.admitProbeProfile(expected), { code: 'held' });
+});
+
+/** One captured lead whose Team model probe runs until `finish`, then closes through `close`. */
+async function waitingProbeFixture(t: TestContext, close: () => Promise<boolean> = async () => true) {
+  const settleLaunch = observeLaunchPreparations(t);
+  let release: ((ok: boolean) => void) | undefined;
+  t.mock.method(ClaudeManagementCoordinator.prototype, 'prepareProbe', () => ({
+    timeoutMs: 10000,
+    run: () => new Promise<boolean>((resolve) => { release = resolve; }),
+    close,
+  }));
+  const f = await fixture(t, {
+    changeProfile(profile) {
+      profile.teams[0]!.members = profile.teams[0]!.members.slice(0, 1);
+      profile.teams[0]!.members[0]!.role = 'lead';
+    },
+  });
+  const roster = (await f.rpc('team.roster.read', {})) as { value: TeamRosterConfiguration };
+  assert.equal((await f.rpc('team.roster.replace', {
+    expectedRevision: roster.value.revision,
+    members: [],
+    savedSettings: { cwd: f.root, providerId: 'anthropic', model: 'TEST-fresh-model', effort: 'medium', limitContext: true },
+  }, { commandId: 'TEST-status-source' }) as { ok: boolean }).ok, true);
+  const captured = (await f.rpc('team.launch.capture', { rosterCommandId: 'TEST-status-source' }, {
+    commandId: 'TEST-status-capture',
+  })) as { ok: boolean; value: { launch: { launchId: string; rosterRevision: string } } };
+  assert.equal(captured.ok, true);
+  assert.equal((await f.rpc('team.launch.start', {
+    launchId: captured.value.launch.launchId, rosterRevision: captured.value.launch.rosterRevision,
+  }, { commandId: 'TEST-status-launch' }) as { ok: boolean }).ok, true);
+  await settleLaunch();
+  await eventually(() => f.opens() === 1 && f.contexts[0]!.isCurrent(), 'fresh captured runtime opens');
+  assert.equal((await f.rpc('runtime.stop', { memberId: 'alice-id' }) as { value: { custody: string } }).value.custody, 'released');
+  const selection = {
+    launchId: captured.value.launch.launchId,
+    rosterRevision: captured.value.launch.rosterRevision,
+    memberId: 'alice-id', model: 'TEST-fresh-model', effort: 'medium', context: 'model-default',
+  };
+  const original = { commandId: 'TEST-status-original' };
+  const status = (overrides: Record<string, unknown> = {}, command = original) =>
+    f.rpc('team.launch.probe.status', { ...selection, ...overrides }, command);
+  const running = { ok: true, value: { commandId: original.commandId, running: true } };
+  const waiting = { ok: true, value: { commandId: original.commandId, running: false } };
+  const finish = (ok: boolean) => {
+    assert.ok(release, 'the original probe runs');
+    release(ok);
+  };
+  return { f, selection, original, status, running, waiting, finish };
+}
+
+test('a waiting probe status reports only the running original and never an outcome', async (t) => {
+  const { f, selection, original, status, running, waiting, finish } = await waitingProbeFixture(t);
+  assert.deepEqual(await status(), waiting, 'an absent original is never running');
+  const probeNow = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: probeNow });
+  assert.equal((await f.rpc('team.launch.probe.start', selection, original) as { ok: boolean }).ok, true);
+  // The waiting read captures only the cleanup locator; it never prepares a profile or provider target,
+  // and its own opening never competes with runtime control of the same Team.
+  const captures: string[] = [];
+  const competing: boolean[] = [];
+  const capture = RuntimeTeamCoordinator.prototype.captureLaunchModelProbe;
+  t.mock.method(RuntimeTeamCoordinator.prototype, 'captureLaunchModelProbe', function (
+    this: RuntimeTeamCoordinator, ...args: Parameters<typeof capture>
+  ) {
+    captures.push(args[2]);
+    const pending = capture.apply(this, args);
+    const opening = (this as unknown as { opening: ReadonlySet<Promise<unknown>> }).opening;
+    assert.ok(opening.has(pending));
+    competing.push(hasRuntimeOpening(opening, args[0]));
+    return pending;
+  });
+  const prepareTarget = t.mock.method(ProviderManagementCoordinator.prototype, 'prepareProfileTarget');
+  assert.deepEqual(await status(), running);
+  assert.deepEqual(captures, ['status']);
+  assert.deepEqual(competing, [false]);
+  assert.equal(prepareTarget.mock.callCount(), 0);
+  assert.deepEqual(await status({ model: 'TEST-other-model' }), { ok: false, code: 'conflict', outcome: 'rejected' },
+    'another selection cannot observe this original');
+  assert.deepEqual(await status({}, { commandId: 'TEST-status-other' }),
+    { ok: true, value: { commandId: 'TEST-status-other', running: false } });
+  // Past its own lease the original needs the full read, without changing the running check.
+  t.mock.timers.setTime(probeNow + 10000);
+  assert.deepEqual(await status(), waiting);
+  t.mock.timers.setTime(probeNow + 1);
+  assert.deepEqual(await status(), running);
+  finish(true);
+  // The owner finishing its original ends the wait; only the full read then projects the outcome.
+  let settled: unknown;
+  for (let count = 0; count < 200 && (settled = await status(), isDeepStrictEqual(settled, running)); count++)
+    await tick();
+  assert.deepEqual(settled, waiting);
+  const completed = await f.rpc('team.launch.probe.read', selection, original) as {
+    ok: boolean; value: { phase: string; ok: boolean };
+  };
+  assert.equal(completed.value.phase, 'completed', JSON.stringify(completed));
+  assert.equal(completed.value.ok, true);
+  assert.deepEqual(await status(), waiting, 'a finished original stays a full-read outcome');
+  // The waiting read keeps the full read's operator read authority.
+  const store = new TeamOwnerStore(f.root, f.selected.teams[0]!.binding.teamName);
+  store.fenced(() => {
+    const state = store.read<OwnerState>('state.json')!;
+    const row = state.grants.find((value) => value.principalId === f.selected.principalId)!;
+    row.revoked = true;
+    row.revision = (row.revision ?? 1) + 1;
+    store.write('state.json', state);
+  });
+  assert.deepEqual(await status(), { ok: false, code: 'forbidden', outcome: 'rejected' });
+});
+
+test('a waiting probe status never undoes uncertainty its owner observed', async (t) => {
+  const closing = Promise.withResolvers<void>(), closed = Promise.withResolvers<boolean>();
+  const { f, selection, original, status, running, waiting, finish } = await waitingProbeFixture(t, () => {
+    closing.resolve();
+    return closed.promise;
+  });
+  assert.equal((await f.rpc('team.launch.probe.start', selection, original) as { ok: boolean }).ok, true);
+  assert.deepEqual(await status(), running);
+  const commands = new FileManagementCommandStore(f.root);
+  const row = commands.read(original.commandId);
+  assert.ok(row?.kind === 'model.probe' && row.phase === 'running');
+  commands.write({ ...row, expiresAt: row.expiresAt + 1 });
+  // A replaced durable original is not the row this owner runs; only the full read may judge it.
+  assert.deepEqual(await status(), waiting);
+  const refused = await f.rpc('team.launch.probe.read', selection, original) as { ok: boolean };
+  assert.equal(refused.ok, false, JSON.stringify(refused));
+  // The owner ends its run on the replaced row, keeps the loss and waits for its physical cleanup.
+  finish(true);
+  await closing.promise;
+  // A later identical row cannot undo that uncertainty while the original is still closing.
+  commands.write(row);
+  assert.deepEqual(await status(), waiting);
+  closed.resolve(true);
+  let settled: { ok: boolean; value?: { phase: string; ok: boolean } } | undefined;
+  for (let count = 0; count < 200; count++) {
+    settled = await f.rpc('team.launch.probe.read', selection, original) as typeof settled;
+    if (settled!.ok && settled!.value?.phase !== 'running') break;
+    await tick();
+  }
+  assert.equal(settled!.value?.phase, 'held', JSON.stringify(settled));
+  assert.equal(settled!.value?.ok, false);
+  assert.deepEqual(await status(), waiting);
 });
 
 test('Team model preflight requires current control authority and exact launch selection before any provider allocation', async (t) => {
@@ -5300,6 +6566,61 @@ for (const outcome of ['late-driver', 'unknown-driver', 'factory-rejection'] as 
     }
   });
 }
+
+test('a Host closed during a pending open leaves it for the next Host start to release', { timeout: 180000 }, async (t) => {
+  const entered = deferred<void>();
+  const opening = deferred<Awaited<ReturnType<DriverFactory['open']>>>();
+  const f = await fixture(t, {
+    open: opening.promise.then(() => {
+      throw new Error('TEST native transport closed during open');
+    }),
+    disposeTimeoutMs: 180000,
+    onProvider: () => entered.resolve(),
+    onCleanup: () => opening.resolve({ driver: f.session(), capabilities: ['session.conversation'] }),
+  });
+  f.send('runtime.open', { commandId: 'quit-open', binding: f.binding, payload: { memberId: 'alice-id' } });
+  await entered.promise;
+  await tick();
+  const store = new FileRuntimeStore(f.root);
+  await f.restart('failed', () => {
+    const held = store.fenced(f.runtimeBinding, (tx) => tx.get());
+    assert.equal(held?.phase, 'held', 'the closing Host cannot release its own open');
+    assert.ok(held?.cleanupConfirmed);
+  });
+  assert.equal((await f.rpc('team.snapshot', {}) as { ok: boolean }).ok, true);
+  const released = store.fenced(f.runtimeBinding, (tx) => tx.get());
+  assert.equal(released?.phase, 'closed');
+  assert.equal(released?.custody, 'released');
+  assert.ok(released?.cleanupConfirmed);
+});
+
+test('after Host quit during a launch open the next Host reports a stopped member, not unknown custody', { timeout: 180000 }, async (t) => {
+  const settleLaunch = observeLaunchPreparations(t);
+  const entered = deferred<void>();
+  const opening = deferred<Awaited<ReturnType<DriverFactory['open']>>>();
+  const f = await fixture(t, {
+    open: opening.promise.then(() => {
+      throw new Error('TEST native transport closed during open');
+    }),
+    disposeTimeoutMs: 180000,
+    onProvider: () => entered.resolve(),
+    onCleanup: () => opening.resolve({ driver: f.session(), capabilities: ['session.conversation'] }),
+  });
+  const launch = await prepareInitialLaunch(f);
+  const started = await f.rpc('team.launch.start', {
+    launchId: launch.launch.launchId, rosterRevision: launch.launch.rosterRevision,
+  }, { commandId: 'TEST-quit-launch' }) as { ok: boolean };
+  assert.equal(started.ok, true);
+  await entered.promise;
+  await f.restart('failed');
+  await settleLaunch();
+  const read = await f.rpc('team.launch.read', { launchId: launch.launch.launchId }) as {
+    ok: boolean; value: { members: { memberId: string; attempt: { status: string; reason?: string } }[] };
+  };
+  assert.equal(read.ok, true);
+  const alice = read.value.members.find((member) => member.memberId === 'alice-id')!.attempt;
+  assert.deepEqual([alice.status, alice.reason], ['failed', 'stopped'], 'no unknown custody remains');
+});
 
 for (const transition of ['stop', 'reconcile'] as const) {
   test(`pending provider cleanup survives ${transition} before dispose`, { timeout: 180000 }, async (t) => {
@@ -9063,3 +10384,165 @@ test('private original-source RPC reads cold member metadata before native initi
     assert.equal((await f.rpc('runtime.read', { memberId: 'bob-id' }, { runtimeSourceOriginals: query }) as { ok: boolean }).ok, false);
     assert.equal(f.opens(), 0);
   });
+
+for (const history of [false, true] as const)
+  test(`composed turnless proof follows the restore lineage across two cycles (history: ${history})`, { timeout: 180000 }, async (t) => {
+    const settleLaunch = observeLaunchPreparations(t);
+    const proofs: (readonly string[] | undefined)[] = [];
+    const f = await fixture(t, {
+      checkpointHistory: true,
+      requireCheckpointSource: true,
+      onOpen(context) {
+        // Each generation reports its own native session, as a fresh Claude open does.
+        const session = f.session(), native = `TEST-native-${context.request.generation}`;
+        session.checkpoint = () => ({ ok: true,
+          value: { nativeSession: native, history: session.submits.map((item) => item.content) } });
+      },
+      onCheckpointSource(context) {
+        proofs.push(context.proveTurnlessCheckpoint?.(context.request.checkpointRef!, context.request));
+      },
+    });
+    await prepareInitialLaunch(f);
+    const scope = await f.rpc('team.launch.read', {}) as { value: { launchId: string; rosterRevision: string } };
+    assert.equal((await f.rpc('team.launch.start', { launchId: scope.value.launchId,
+      rosterRevision: scope.value.rosterRevision }, { commandId: 'TEST-turnless-launch' }) as { ok: boolean }).ok, true);
+    await settleLaunch();
+    const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as { ok: boolean; value: { generation: string } };
+    assert.equal(opened.ok, true, JSON.stringify(opened));
+    if (history) {
+      await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'alice', text: 'TEST_TURN' } },
+        { commandId: 'TEST-turnless-history' });
+      await eventually(() => f.session().submits.length === 1, 'the source accepted one turn');
+      f.session().finish(0);
+      await eventually(() => new FileRuntimeStore(f.root).fenced(f.runtimeBinding,
+        (tx) => tx.get()?.inputs[0]?.phase === 'terminal'), 'the source turn is terminal');
+    }
+    let generation = opened.value.generation;
+    for (const cycle of [1, 2]) {
+      // The real Stop publishes the checkpoint the Resume UI selects.
+      const stopped = await f.rpc('runtime.stop', { memberId: 'alice-id', expectedGeneration: generation }) as { ok: boolean };
+      assert.equal(stopped.ok, true, `cycle ${cycle} stop: ${JSON.stringify(stopped)}`);
+      const available = await f.rpc('runtime.checkpoints.read', { memberId: 'alice-id', expectedGeneration: generation }) as {
+        ok: boolean; value?: { checkpoints: { reference: string; status: string }[] } };
+      const eligible = available.value?.checkpoints.filter((row) => row.status === 'owner-eligible') ?? [];
+      assert.equal(eligible.length > 0, true, `cycle ${cycle}: ${JSON.stringify(available)}`);
+      const captured = { value: { reference: eligible.at(-1)!.reference } };
+      const resumed = await f.rpc('runtime.restore', { memberId: 'alice-id', reference: captured.value.reference,
+        expectedGeneration: generation }, { commandId: `TEST-turnless-restore-${cycle}` }) as {
+          ok: boolean; value: { generation: string } };
+      assert.equal(resumed.ok, true, JSON.stringify(resumed));
+      assert.notEqual(resumed.value.generation, generation);
+      generation = resumed.value.generation;
+      await settleLaunch();
+    }
+    // Cycle 2 restores a generation that was itself restored; its baseline adds no history and
+    // every link's native session is returned for the transcript-absence proof.
+    const native = (generation: number) => `TEST-native-${generation}`;
+    assert.deepEqual(proofs, history ? [undefined, undefined] : [[native(1)], [native(2), native(1)]]);
+  });
+
+test('a restore generation lost to a Host quit during its open offers the original checkpoint again', { timeout: 180000 }, async (t) => {
+  const gate = deferred<void>(), entered = deferred<void>();
+  let hold = false;
+  const f = await liveMemberEditFixture(t, {}, true, () => gate.resolve(), async (context) => {
+    if (!hold || !context.request.checkpointRef) return;
+    entered.resolve();
+    await gate.promise;
+    throw new Error('TEST native transport closed during restore open');
+  });
+  const { live } = f, members = ['alice-id', 'bob-id'];
+  const scope = await f.launch();
+  const generations: Record<string, string> = {}, references: Record<string, string> = {};
+  for (const memberId of members) {
+    generations[memberId] = scope.members.find((row) => row.memberId === memberId)!.binding!.generation;
+    const cp = await live.rpc('runtime.checkpoint', { memberId, expectedGeneration: generations[memberId],
+      checkpointId: `TEST-quit-cp-${memberId}` }) as { ok: boolean; value: { reference: string } };
+    assert.equal(cp.ok, true, JSON.stringify(cp));
+    references[memberId] = cp.value.reference;
+    assert.equal((await live.rpc('runtime.stop', { memberId, expectedGeneration: generations[memberId] }) as { ok: boolean }).ok, true);
+  }
+  const prepared = await live.rpc('team.launch.resume.prepare', { launchId: scope.launchId,
+    rosterRevision: scope.rosterRevision, resumeId: 'TEST-quit-resume',
+    members: members.map((memberId) => ({ memberId, sourceGeneration: generations[memberId], reference: references[memberId],
+      commandId: `TEST-quit-restore-${memberId}` })) }, { commandId: 'TEST-quit-prepare' }) as { ok: boolean };
+  assert.equal(prepared.ok, true, JSON.stringify(prepared));
+  hold = true;
+  const restoring = live.send('runtime.restore', { commandId: 'TEST-quit-restore-alice-id', binding: live.binding,
+    payload: { memberId: 'alice-id', reference: references['alice-id'],
+      expectedGeneration: generations['alice-id'], resumeId: 'TEST-quit-resume' } });
+  await Promise.race([entered.promise, live.answer(restoring).then((r) => assert.fail(JSON.stringify(r)))]);
+  await live.restart('failed');
+  hold = false;
+  const offered = async (generation: string) => ((await live.rpc('runtime.checkpoints.read', { memberId: 'alice-id',
+    expectedGeneration: generation }) as { value?: { checkpoints: { reference: string; status: string }[] } }).value
+    ?.checkpoints.filter((row) => row.status === 'owner-eligible') ?? []);
+  const after = await f.launch();
+  const lost = after.members.find((row) => row.memberId === 'alice-id')!.binding!.generation;
+  assert.notEqual(lost, generations['alice-id'], 'the lost restore generation is the current one');
+  assert.deepEqual((await offered(lost)).map((row) => row.reference), [references['alice-id']]);
+  const again = await live.rpc('runtime.restore', { memberId: 'alice-id', reference: references['alice-id'],
+    expectedGeneration: lost }, { commandId: 'TEST-quit-restore-again' }) as { ok: boolean };
+  assert.equal(again.ok, true, JSON.stringify(again));
+});
+
+test('a Stop between a requested restore and its selection leaves the member stopped and the next Launch prepares anew', async (t) => {
+  let gate: (() => void) | undefined, hold: Promise<void> | undefined, entered: (() => void) | undefined;
+  const reached = new Promise<void>((resolve) => { entered = resolve; });
+  const f = await liveMemberEditFixture(t, {}, true, () => { // Only the restore's own cleanup waits.
+    if (!hold) return undefined;
+    const waiting = hold; hold = undefined; entered?.();
+    return waiting;
+  });
+  const { live } = f, members = ['alice-id', 'bob-id'];
+  const scope = await f.launch();
+  const generations: Record<string, string> = {}, references: Record<string, string> = {};
+  for (const memberId of members) {
+    generations[memberId] = scope.members.find((row) => row.memberId === memberId)!.binding!.generation;
+    const cp = await live.rpc('runtime.checkpoint', { memberId, expectedGeneration: generations[memberId],
+      checkpointId: `TEST-race-cp-${memberId}` }) as { ok: boolean; value: { reference: string } };
+    assert.equal(cp.ok, true, JSON.stringify(cp));
+    references[memberId] = cp.value.reference;
+    const stopped = await live.rpc('runtime.stop', { memberId, expectedGeneration: generations[memberId] }) as { ok: boolean };
+    assert.equal(stopped.ok, true, JSON.stringify(stopped));
+  }
+  const prepare = async (resumeId: string) => live.rpc('team.launch.resume.prepare', { launchId: scope.launchId,
+    rosterRevision: scope.rosterRevision, resumeId,
+    members: members.map((memberId) => ({ memberId, sourceGeneration: generations[memberId], reference: references[memberId],
+      commandId: `TEST-restore-${resumeId}-${memberId}` })) },
+    { commandId: `TEST-prepare-${resumeId}` }) as Promise<{ ok: boolean }>;
+  const restore = (resumeId: string, memberId: string) => live.rpc('runtime.restore', { memberId, reference: references[memberId],
+    expectedGeneration: generations[memberId], resumeId }, { commandId: `TEST-restore-${resumeId}-${memberId}` }) as
+    Promise<{ ok: boolean; value: { generation: string } }>;
+  const refusals = async () => ((await live.rpc('team.launch.restorations.read', { launchId: scope.launchId }) as { value: {
+    preparations: { members: { refused?: string }[] }[]; restorations: unknown[] } }).value);
+  const first = await prepare('TEST-resume-0');
+  assert.equal(first.ok, true, JSON.stringify(first));
+  hold = new Promise<void>((resolve) => { gate = resolve; });
+  const opensBefore = live.opens();
+  const racing = restore('TEST-resume-0', 'alice-id');
+  await reached; // Requested is durable; selection has not happened.
+  const stop = await live.rpc('runtime.stop', { memberId: 'alice-id', expectedGeneration: generations['alice-id'] },
+    { commandId: 'TEST-race-stop' }) as { ok: boolean };
+  assert.equal(stop.ok, true, JSON.stringify(stop));
+  gate!();
+  const refused = await racing;
+  assert.equal(refused.ok, false, JSON.stringify(refused));
+  const bobLate = await restore('TEST-resume-0', 'bob-id');
+  assert.equal(bobLate.ok, false, 'the unrequested sibling of a stopped map is closed too');
+  assert.equal(live.opens(), opensBefore, 'a stopped restore never starts a member');
+  const ledger = await refusals();
+  assert.deepEqual(ledger.preparations.map((row) => row.members.map((member) => member.refused)), [['stopped', 'stopped']]);
+  assert.equal(ledger.restorations.length, 0);
+  // The next click prepares a fresh map and restores from the same checkpoints.
+  const second = await prepare('TEST-resume-1');
+  assert.equal(second.ok, true, JSON.stringify(second));
+  for (const memberId of members) {
+    const again = await restore('TEST-resume-1', memberId);
+    assert.equal(again.ok, true, JSON.stringify(again));
+    assert.notEqual(again.value.generation, generations[memberId]);
+  }
+  // A late replay of the old Stop closes nothing of the new attempt.
+  await live.rpc('runtime.stop', { memberId: 'alice-id', expectedGeneration: generations['alice-id'] }, { commandId: 'TEST-race-stop' });
+  assert.deepEqual((await refusals()).preparations.map((row) => row.members.map((member) => member.refused)),
+    [['stopped', 'stopped'], [undefined, undefined]]);
+});

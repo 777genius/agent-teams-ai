@@ -89,7 +89,8 @@ export function readWindowsClaudeConnectionReference(index, original, projectPat
     original.management.some(scope => scope.profileId === record.grant.profileId &&
       scope.configRevision === record.grant.configRevision && scope.contextId === record.grant.contextId &&
       scope.projectPath === record.grant.projectPath) &&
-    record.candidate?.claudeConnection?.projectPath === projectPath);
+    // An inherited Auto connection is scoped to no project; any project stamp must be this one.
+    [null, projectPath].includes(record.candidate?.claudeConnection?.projectPath));
   assert.equal(selected.length, 1, 'Exactly one current original Claude project source is required');
   const record = selected[0], candidate = record.candidate, reference = candidate.claudeConnection;
   assert.deepEqual(Object.keys(candidate).sort(), ['sourceKind', 'executable', 'claudeConnection'].sort());

@@ -3,7 +3,7 @@ import { listProductCommandReceipts, readProductCommand } from './commandEntries
 import { TeamOwnerError } from './contracts.js';
 import { TaskPolicyRejected } from './ports.js';
 import { isUserTaskStartIntent } from './taskStartIntent.js';
-import { classifyProof, deliveryIdentity, memberBinding } from './DeliveryRecovery.js';
+import { capturedBinding, classifyProof, deliveryIdentity, memberBinding } from './DeliveryRecovery.js';
 import { deliveryFingerprint } from '../runtime/identity.js';
 import { digest, effectId } from './identity.js';
 import { safeSegment } from './identity.js';
@@ -236,9 +236,10 @@ export class TaskRecovery {
 
   owns(intent: DeliveryIntent, receipt: CommandReceipt): boolean {
     const obligations = this.obligations(receipt);
+    const original = { ...intent, binding: capturedBinding(intent) };
     return !!obligations?.deliveries.some(
       (expected) =>
-        digest(deliveryIdentity(expected)) === digest(deliveryIdentity(intent)) &&
+        digest(deliveryIdentity(expected)) === digest(deliveryIdentity(original)) &&
         expected.principalId === intent.principalId &&
         expected.authorityRevision === intent.authorityRevision
     );
@@ -247,12 +248,13 @@ export class TaskRecovery {
   /** One original notification proof shared by TaskStart authority and evidence-only goal attribution. */
   private originalTaskNotification(intent: DeliveryIntent, receipt: CommandReceipt) {
     const plan = this.mutations.load(receipt);
+    const original = { ...intent, binding: capturedBinding(intent) };
     const deliveries = this.obligations(receipt)?.deliveries.filter(entry =>
-      digest(deliveryIdentity(entry)) === digest(deliveryIdentity(intent)) &&
+      digest(deliveryIdentity(entry)) === digest(deliveryIdentity(original)) &&
       entry.commandId === receipt.commandId && entry.principalId === receipt.principalId &&
       entry.authorityRevision === receipt.authorityRevision);
     const member = receipt.taskRecipients?.find(row => row.delivery &&
-      digest(memberBinding(row.delivery)) === digest(memberBinding(intent.binding)));
+      digest(memberBinding(row.delivery)) === digest(memberBinding(original.binding)));
     const notifications = Array.isArray(plan?.notifications) ? plan.notifications.filter(row =>
       row.member === member?.name && row.messageId === intent.messageId && row.content === intent.content) : [];
     if (receipt.phase !== 'completed' || !plan || deliveries?.length !== 1 || notifications.length !== 1 ||

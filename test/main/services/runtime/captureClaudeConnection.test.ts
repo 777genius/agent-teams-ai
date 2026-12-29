@@ -100,6 +100,15 @@ it('inherits the Auto compatible route and configured default without borrowing 
   expect(() => captured?.assertCurrent()).not.toThrow();
 });
 
+it('scopes an inherited Auto route to no project, so projects share one connection', async () => {
+  const f = await fixture('', false);
+  f.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:18440/v1';
+  const captured = await f.capture();
+  expect(captured?.material.projectPath).toBeNull();
+  const configured = await fixture();
+  expect((await configured.capture())?.material.projectPath).toBe(configured.root);
+});
+
 it('keeps a configured endpoint and its stored token ahead of inherited route changes', async () => {
   const f = await fixture();
   Object.assign(f.env, { ANTHROPIC_BASE_URL: 'http://127.0.0.1:18440/v1', ANTHROPIC_MODEL: 'gateway/default' });

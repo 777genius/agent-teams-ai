@@ -519,14 +519,22 @@ export function readDesktopV2ManagementPublication(
   };
 }
 
+/**
+ * Runtime source each original Settings effect runs under. Credential steps precede any project
+ * selection. A global default is verified under the selected project's account scope (the Settings
+ * connection token is bound to it); its preference is still published only to the global file.
+ */
 export function desktopV2ManagementStepSelection(root: string, step: DesktopV2ManagementStep) {
-  return step === 'project-default' || step === 'project-test'
-    ? {
-        projectPath: join(root, 'workspace'),
-        defaultModelId:
-          step === 'project-test' ? 'test-local/TEST-project-model' : 'test-local/TEST-model',
-      }
-    : { projectPath: null, defaultModelId: null };
+  if (step === 'reject-key' || step === 'connect-key') return { projectPath: null, defaultModelId: null };
+  return {
+    projectPath: join(root, 'workspace'),
+    defaultModelId:
+      step === 'global-default'
+        ? null
+        : step === 'project-test'
+          ? 'test-local/TEST-project-model'
+          : 'test-local/TEST-model',
+  };
 }
 
 /** Join the original intent to its retained revision; a later current pointer cannot retarget it. */

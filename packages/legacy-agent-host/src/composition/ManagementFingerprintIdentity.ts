@@ -1,5 +1,5 @@
 import { FileHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
-import { isAcquiredProfileWriterCheck } from '../adapters/profile/ProfileWriterLease.js';
+import { isAcquiredProfileWriterCheck, observeAcquiredWriterRoot } from '../adapters/profile/ProfileWriterLease.js';
 import { isGenuineManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
 import { isRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
 import {
@@ -7,7 +7,12 @@ import {
   managementValuesEqual,
   managementValuesEqualToProven,
 } from '../management/identity.js';
-import { verificationBarrier, verificationFence } from '../adapters/fs/verificationPass.js';
+import {
+  bracketedCheck,
+  passGuard,
+  verificationBarrier,
+  verificationFence,
+} from '../adapters/fs/verificationPass.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
@@ -15,6 +20,9 @@ import type { ManagementCommandStore, StoredManagementCommand } from '../managem
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 
 /** A salt descriptor for existing identities, never a new account or allocation authority. */
+/** The full, never bracket-skipped check of each header observed here (captureOriginal). */
+const fullHeaderChecks = new WeakMap<CapturedHostFingerprintIdentity, () => void>();
+
 export class ManagementFingerprintIdentity {
   private file: FileHostFingerprintIdentity | undefined;
   private lost = false;
@@ -87,7 +95,10 @@ export class ManagementFingerprintIdentity {
     if (!managementValuesEqual(existing.value.fingerprintKdf, expected))
       throw new ManagementCommandError('held');
     let lost = false;
-    const assertCurrent = () => {
+    // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket).
+    const owner = {};
+    const assertCurrent = () => bracketedCheck(owner, check);
+    const check = () => {
       if (lost) throw new ManagementCommandError('held');
       try {
         verificationFence(() => {
@@ -99,7 +110,9 @@ export class ManagementFingerprintIdentity {
       } catch (error) { lost = true; throw error; }
     };
     assertCurrent();
-    return Object.freeze({ value: existing.value, assertCurrent });
+    const observed = Object.freeze({ value: existing.value, assertCurrent });
+    fullHeaderChecks.set(observed, check);
+    return observed;
   }
 
   /** Retain the actual original receipt; never census, derive or initialize while reading it. */
@@ -107,13 +120,21 @@ export class ManagementFingerprintIdentity {
     const original = structuredClone(saved);
     if (original.selectionFingerprintKdf === undefined) throw new ManagementCommandError('held');
     const header = this.observeExistingHeader(original.selectionFingerprintKdf);
+    const fullHeader = fullHeaderChecks.get(header)!;
     let lost = false;
     // The private original never changes; its canonical form is prepared once.
     const originalForm = canonicalManagementValue(original);
-    const assertOriginal = () => {
+    const guard = {};
+    // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket).
+    const assertOriginal = () => bracketedCheck(guard, checkOriginal);
+    const checkOriginal = () => {
       if (lost) throw new ManagementCommandError('held');
       try {
-        verificationFence(() => {
+        // Nested guards of one synchronous pass ask for this same original many times. The first
+        // check of a pass stays a full fenced observation; an identical repeat is shared only while
+        // no write, boundary or failure happened since. An opaque check inside the fence is an
+        // effect, so its verdict is never shared.
+        passGuard(guard, () => verificationFence(() => {
           // Decided before any writer, store or caller value runs or is read. Only the Host's own
           // genuine store and an acquired lease's own writer check, over plain retained data, run
           // no caller code here; anything else (an injected writer that could have effects or turn
@@ -131,12 +152,15 @@ export class ManagementFingerprintIdentity {
             throw new ManagementCommandError('held');
           // Opaque store/caller work cannot be reused by an enclosing composite guard.
           if (!hostOwned) verificationBarrier('opaque-check');
-          header.assertCurrent();
-        });
+          // Always in full, even inside a check bracket: this check closes the store read above
+          // for every caller (PreparedManagementTargets assertOriginal and the legacy management
+          // read), whatever ran between the bracket's opening and this read.
+          fullHeader();
+        }));
       } catch (error) {
         lost = true;
         // A receipt failure may be local, but observed physical namespace loss is not.
-        header.assertCurrent();
+        fullHeader();
         throw error;
       }
     };
@@ -158,12 +182,19 @@ export class ManagementFingerprintIdentity {
     catch (error) { this.identityLost = true; throw error; }
   }
 
+  /** assertIdentityCurrent whose acquired lease hands its fresh root observation to the Header. */
+  private observeWriterRoot(): ReturnType<typeof observeAcquiredWriterRoot> {
+    if (this.identityLost) throw new ManagementCommandError('held');
+    try { return observeAcquiredWriterRoot(this.assertWriter, this.storageRoot); }
+    catch (error) { this.identityLost = true; throw error; }
+  }
+
   private fileOwner(): FileHostFingerprintIdentity {
     this.assertIdentityCurrent();
     if (!this.file) {
       try {
         this.file = new FileHostFingerprintIdentity(this.storageRoot, this.owner,
-          () => this.assertIdentityCurrent());
+          () => this.assertIdentityCurrent(), () => this.observeWriterRoot());
       } catch (error) { this.identityLost = true; throw error; }
     }
     return this.file;

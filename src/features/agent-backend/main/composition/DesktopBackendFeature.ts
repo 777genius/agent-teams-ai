@@ -653,6 +653,15 @@ export class DesktopBackendFeature {
     );
   }
 
+  /** Account token for tokenless read-only OpenCode status/catalog reads; never for binding. */
+  async captureOpenCodeReadAccount(
+    contextId: string,
+    projectPath: string | null,
+    guard: BackendRequestGuard
+  ): Promise<string | undefined> {
+    return this.managementTargets.accounts.readToken(contextId, projectPath, guard);
+  }
+
   createProviderManagementClient(
     options: Parameters<DesktopBackendManagementTargets['createClient']>[0]
   ) {

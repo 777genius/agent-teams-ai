@@ -60,6 +60,28 @@ describe('requestCloseReadiness', () => {
     coordinator.dispose();
   });
 
+  it('quits without a prompt when a dev renderer is unresponsive and the warning is skipped', async () => {
+    vi.useFakeTimers();
+    try {
+      const { coordinator, window } = harness();
+      const showMessageBox = vi.fn();
+      const close = requestCloseReadiness(
+        coordinator,
+        [window],
+        'app-quit',
+        'Quit Anyway',
+        { showMessageBox } as unknown as Dialog,
+        { skipUnresponsiveWarning: true }
+      );
+      await vi.advanceTimersByTimeAsync(6_000);
+      await expect(close).resolves.toBe(true);
+      expect(showMessageBox).not.toHaveBeenCalled();
+      coordinator.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('dismisses the timeout warning when the late save succeeds', async () => {
     vi.useFakeTimers();
     try {

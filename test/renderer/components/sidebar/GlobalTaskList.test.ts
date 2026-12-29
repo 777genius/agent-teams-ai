@@ -327,8 +327,9 @@ describe('GlobalTaskList project grouping', () => {
         expect(notice?.dataset.teamCount).toBe('1');
         expect(notice?.dataset.ownerCount).toBe('1');
         expect(notice?.dataset.loadedCount).toBe('1');
-        expect(notice?.textContent).toContain('1 loaded');
-        expect(notice?.textContent).toContain('team count unknown');
+        expect(notice?.textContent).toContain('Not everything loaded');
+        expect(notice?.textContent).not.toContain('owner');
+        expect(notice?.textContent).not.toContain('1 loaded');
         expect(host.textContent).not.toContain('TEST-private-owner-reference');
         expect(visibleSubjects(host)).toEqual([]);
         expect(host.textContent).toContain('No loaded tasks match this view.');
@@ -399,7 +400,7 @@ describe('GlobalTaskList project grouping', () => {
       const notice = host.querySelector<HTMLElement>('[data-team-aggregate-notice="tasks"]');
       expect(notice?.dataset.state).toBe('stale');
       expect(notice?.textContent).toContain('TEST original aggregate refresh failed');
-      expect(notice?.textContent).toContain('counts may be out of date');
+      expect(notice?.textContent).toContain('may be out of date');
       expect(Array.from(host.querySelectorAll('button')).some((button) => button.textContent?.includes('1 loaded'))).toBe(true);
       expect(storeState.fetchAllTasks).not.toHaveBeenCalled();
     } finally { await act(async () => root.unmount()); }
@@ -422,7 +423,7 @@ describe('GlobalTaskList project grouping', () => {
         ));
         await flushMicrotasks();
       });
-      expect(host.querySelector('[data-task-counts="unknown"]')?.textContent).toContain('Task counts unavailable');
+      expect(host.querySelector('[data-task-counts="unknown"]')?.textContent).toContain('Tasks not loaded');
       expect(host.querySelector('[role="progressbar"]')).toBeNull();
       expect(host.textContent?.match(/Unknown/g)).toHaveLength(2);
       expect(host.textContent).not.toContain('(0)');

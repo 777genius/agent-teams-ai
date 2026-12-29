@@ -6,10 +6,10 @@ import {
   performProviderCredential,
   withProviderV1Host,
   readProviderCatalog,
-  readProviderV2Catalog,
   prepareProviderProfileTarget,
   prepareProviderSelection,
 } from './createProviderManagementMethods.js';
+import { readProviderV2Catalog } from './readProviderV2Catalog.js';
 import type { ProviderManagementOperationPorts } from './createProviderManagementMethods.js';
 import type { ProviderOperationArguments } from './createHostProviderManagementComposition.js';
 import { startPreparedManagementProbe } from './startPreparedManagementProbe.js';
@@ -28,6 +28,7 @@ import { readLegacyManagementTarget } from '../management/readLegacyManagementTa
 import type { OriginalManagementIdentity } from '../management/readLegacyManagementTarget.js';
 import { ManagementFingerprintIdentity } from './ManagementFingerprintIdentity.js';
 import { OpenCodeV2CredentialHistory } from './OpenCodeV2CredentialHistory.js';
+import { OpenCodeCatalogReadLanes } from './OpenCodeCatalogReadLanes.js';
 
 import { prepareOpenCodeProbeAccount } from './openCodeProbeAccount.js';
 import type { PreparedManagementTarget } from '../management/PreparedManagementTarget.js';
@@ -108,7 +109,10 @@ export class ProviderManagementCoordinator {
     { tail: Promise<unknown>; pending: number }
   >();
   private readonly v2Hosts = new Map<string, OpenCodeV2ManagementHost>();
-  private readonly v2CatalogReads = new Map<string, Promise<ProviderManagementCatalog>>();
+  private readonly v2CatalogReads = new OpenCodeCatalogReadLanes<
+    OpenCodeManagementProfile,
+    ProviderManagementCatalog
+  >();
   private readonly v2Keys = new Map<
     string,
     ReturnType<typeof createOpenCodeV2CredentialOperation>
@@ -447,7 +451,8 @@ export class ProviderManagementCoordinator {
       getHost: (profile, selection) => this.getHost(profile, selection),
       retireHost: (id, host) => this.retireHost(id, host),
       withV1Host: (profile, operation, action) => this.withV1Host(profile, operation, action),
-      readV2Catalog: (profile, input, deadline) => this.readV2Catalog(profile, input, deadline),
+      readV2Catalog: (profile, input, deadline, observe) =>
+        this.readV2Catalog(profile, input, deadline, observe),
     };
   }
 
@@ -761,7 +766,7 @@ export class ProviderManagementCoordinator {
       ...[...this.v1EndpointOperations.values()].map((row) =>
         row.tail.catch(() => {}).then(() => true)
       ),
-      ...[...this.v2CatalogReads.values()].map((row) => row.catch(() => {}).then(() => true)),
+      ...this.v2CatalogReads.settled().map((row) => row.then(() => true)),
       this.codex.close().then(() => true),
       this.claude.close().then(() => true),
       this.claudeAuth.close().then(() => true),

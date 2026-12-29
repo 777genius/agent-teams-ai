@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AGENT_TEAMS_ELECTRON_CLAUDE_ROOT_ENV,
+  AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV,
   AGENT_TEAMS_ELECTRON_USER_DATA_DIR_ENV,
   applyElectronDevClaudeRootOverrideForWorker,
   applyElectronDevPathOverrides,
@@ -103,6 +104,41 @@ describe('applyElectronDevPathOverrides', () => {
     ).toThrow(/overlaps regular userData/);
     expect(setPath).not.toHaveBeenCalled();
     expect(fs.existsSync(normal)).toBe(false);
+  });
+
+  it('enables the mock keychain only with explicit opt-in, unpackaged, on macOS', () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-teams-mock-keychain-'));
+    tempDirs.push(tempRoot);
+    const isolated = path.join(tempRoot, 'isolated-user-data');
+    const base = { [AGENT_TEAMS_ELECTRON_USER_DATA_DIR_ENV]: isolated };
+    const optIn = { ...base, [AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV]: '1' };
+    const run = (
+      env: NodeJS.ProcessEnv,
+      isPackaged: boolean | undefined,
+      platform: NodeJS.Platform
+    ) => {
+      const appendSwitch = vi.fn();
+      applyElectronDevPathOverrides(
+        {
+          setPath: vi.fn(),
+          getName: () => 'Agent Teams AI',
+          isPackaged,
+          commandLine: { hasSwitch: () => false, appendSwitch },
+          getPath: () => path.join(tempRoot, 'regular'),
+        },
+        env,
+        platform
+      );
+      return appendSwitch;
+    };
+    expect(run(base, false, 'darwin')).not.toHaveBeenCalled();
+    expect(run(optIn, true, 'darwin')).not.toHaveBeenCalled();
+    expect(run(optIn, undefined, 'darwin')).not.toHaveBeenCalled();
+    expect(
+      run({ [AGENT_TEAMS_ELECTRON_MOCK_KEYCHAIN_ENV]: '1' }, false, 'darwin')
+    ).not.toHaveBeenCalled();
+    expect(run(optIn, false, 'linux')).not.toHaveBeenCalled();
+    expect(run(optIn, false, 'darwin')).toHaveBeenCalledWith('use-mock-keychain');
   });
 
   it.skipIf(process.platform !== 'win32')(

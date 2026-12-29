@@ -1,6 +1,6 @@
+import { isGuideLocale } from '~/data/guidePages';
 import { computed } from 'vue';
 import { supportedLocales, defaultLocale, getLocaleMeta } from '~/data/i18n';
-import { getContent } from '~/data/content';
 import type { LocaleCode } from '~/data/i18n';
 
 type PageSeoImage = {
@@ -15,22 +15,30 @@ type PageSeoOptions = {
   type?: 'website' | 'article';
   robots?: string;
   image?: PageSeoImage;
+  /** Guide copy is already translated and only available for a subset of locales. */
+  guide?: 'localized' | 'comparison';
+  locales?: readonly LocaleCode[];
+  /** Questions shown on the page, published as FAQPage. The home page uses its own content. */
+  faq?: { question: string; answer: string }[];
 };
 
 export const usePageSeo = (
-  titleKey: string,
-  descriptionKey: string,
+  titleKey: string | (() => string),
+  descriptionKey: string | (() => string),
   options: PageSeoOptions = {},
 ) => {
   const { t, locale } = useI18n();
+  const { content } = useLandingContent();
   const route = useRoute();
   const config = useRuntimeConfig();
-  const siteUrl = ((config.public.siteUrl as string) || 'https://agentteams.live').replace(/\/+$/, '');
+  const siteUrl = ((config.public.canonicalSiteUrl as string) || 'https://agentteams.live').replace(/\/+$/, '');
   const siteName = 'Agent Teams';
   const switchLocale = useSwitchLocalePath();
 
-  const title = computed(() => t(titleKey));
-  const description = computed(() => t(descriptionKey));
+  const copy = (key: string | (() => string)) =>
+    typeof key === 'function' ? key() : options.guide ? key : t(key);
+  const title = computed(() => copy(titleKey));
+  const description = computed(() => copy(descriptionKey));
 
   // Static routes and the sitemap use slashless page URLs. Keep the same
   // canonical after client hydration when a visitor opens a trailing-slash URL.
@@ -87,24 +95,31 @@ export const usePageSeo = (
   });
 
   useHead(() => {
-    const currentLocale = getLocaleMeta(locale.value as LocaleCode);
-    const links: { rel: string; hreflang?: string; href: string }[] = supportedLocales.map(
+    const currentLocale = getLocaleMeta(
+      options.guide === 'comparison' ? defaultLocale : (locale.value as LocaleCode),
+    );
+    const pageLocales = supportedLocales.filter(({ code }) => {
+      if (options.locales) return options.locales.includes(code);
+      if (options.guide === 'comparison') return false;
+      return !options.guide || isGuideLocale(code);
+    });
+    const links: { rel: string; hreflang?: string; href: string }[] = pageLocales.map(
       (locale) => {
         const path = switchLocale(locale.code) || canonicalPath.value;
         return {
           rel: 'alternate',
-          hreflang: locale.iso,
+          hreflang: options.guide ? locale.code : locale.iso,
           href: toSiteUrl(path),
         };
       },
     );
 
     const defaultPath = switchLocale(defaultLocale) || canonicalPath.value;
-    links.push({ rel: 'alternate', hreflang: 'x-default', href: toSiteUrl(defaultPath) });
+    if (pageLocales.length) links.push({ rel: 'alternate', hreflang: 'x-default', href: toSiteUrl(defaultPath) });
     links.push({ rel: 'canonical', href: canonicalUrl.value });
 
     const ogLocale = currentLocale.iso.replace('-', '_');
-    const ogAlternateLocales = supportedLocales
+    const ogAlternateLocales = pageLocales
       .filter((locale) => locale.iso !== currentLocale.iso)
       .map((locale) => locale.iso.replace('-', '_'));
 
@@ -186,26 +201,24 @@ export const usePageSeo = (
     }
 
     // FAQ rich snippets - Google показывает их прямо в выдаче
-    if (isHome) {
-      const content = getContent(locale.value as LocaleCode);
-      if (content.faq?.length) {
-        jsonLd.push({
-          '@context': 'https://schema.org',
-          '@type': 'FAQPage',
-          '@id': `${canonicalUrl.value}#faq`,
-          inLanguage: currentLocale.iso,
-          isPartOf: { '@id': webpageId },
-          mainEntity: content.faq.map((item) => ({
-            '@type': 'Question',
-            name: item.question,
-            acceptedAnswer: {
-              '@type': 'Answer',
-              // HTML-теги из ответа убираем для JSON-LD
-              text: item.answer.replace(/<[^>]*>/g, ''),
-            },
-          })),
-        });
-      }
+    const faq = isHome ? content.value.faq : options.faq;
+    if (faq?.length) {
+      jsonLd.push({
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        '@id': `${canonicalUrl.value}#faq`,
+        inLanguage: currentLocale.iso,
+        isPartOf: { '@id': webpageId },
+        mainEntity: faq.map((item) => ({
+          '@type': 'Question',
+          name: item.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            // HTML-теги из ответа убираем для JSON-LD
+            text: item.answer.replace(/<[^>]*>/g, ''),
+          },
+        })),
+      });
     }
 
     return {
@@ -228,7 +241,7 @@ export const usePageSeo = (
         },
         { property: 'og:locale', content: ogLocale },
         ...ogAlternateLocales.map((content) => ({ property: 'og:locale:alternate', content })),
-        { name: 'keywords', content: t('meta.keywords') },
+        ...(options.guide ? [] : [{ name: 'keywords', content: t('meta.keywords') }]),
       ],
       script: jsonLd.map((item) => ({
         type: 'application/ld+json',

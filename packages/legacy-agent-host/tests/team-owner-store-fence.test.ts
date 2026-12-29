@@ -213,6 +213,50 @@ test('a stable namespace census is revalidated without repeating recursive enume
   }
 });
 
+test('one locked fence observes each outside directory once more under the lock, never twice', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-cost-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const team = join(root, 'teams', 'test-fence'), tasks = join(root, 'tasks', 'test-fence');
+  mkdirSync(join(team, 'nested'), { recursive: true });
+  mkdirSync(join(tasks, 'nested'), { recursive: true });
+  const ancestors = [join(root, 'teams'), join(root, 'tasks')];
+  for (let ancestor = root; dirname(ancestor) !== ancestor; ancestor = dirname(ancestor)) ancestors.push(ancestor);
+  const lstats = new Map<string, number>(), readdirs = new Map<string, number>();
+  const lstat = fs.lstatSync, readdir = fs.readdirSync;
+  const note = (map: Map<string, number>, path: unknown) => {
+    if (typeof path === 'string') map.set(path, (map.get(path) ?? 0) + 1);
+  };
+  const mocks = [
+    t.mock.method(fs, 'lstatSync', (...args: Parameters<typeof fs.lstatSync>) => {
+      note(lstats, args[0]);
+      return lstat(...args);
+    }),
+    t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+      note(readdirs, args[0]);
+      return readdir(...args);
+    }),
+  ];
+  syncBuiltinESMExports();
+  try {
+    store.fenced(() => true);
+    lstats.clear(); readdirs.clear();
+    store.fenced(() => true);
+    for (const ancestor of ancestors)
+      assert.equal(lstats.get(ancestor), 2, 'shared ancestors: once at preflight, once under the lock');
+    for (const owned of [join(team, 'nested'), join(tasks, 'nested')])
+      assert.equal(lstats.get(owned), 3, 'owned outside tree: the preflight scan bracket and one locked check');
+    for (const owned of [team, tasks])
+      assert.equal(lstats.get(owned), 4, 'the walk to the owner, its scan bracket and one locked check');
+    assert.equal(readdirs.get(team), 1, 'the Team tree is enumerated once');
+    assert.equal(readdirs.get(tasks), 1, 'the Tasks tree is enumerated once');
+    assert.equal(readdirs.get(store.directory), 2, 'the owner tree again only after the lock is published');
+  } finally {
+    for (const mock of mocks) mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 for (const stage of ['after-preflight', 'during-owner-rescan'] as const) {
   test(`foreign sibling changes preserve fresh ancestor observations without rescanning owned trees: ${stage}`, (t) => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-sibling-')));

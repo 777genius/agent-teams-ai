@@ -24,16 +24,29 @@ export async function rows(path: string): Promise<Record<string, unknown>[]> {
   return Promise.all(entries.filter(entry => !staging.test(entry.name)).map(entry => json(join(path, entry.name))));
 }
 
-/** Fresh ordinary V2 Desktop evidence must retain the complete protected credential wrapper. */
-export function readDesktopOpenCodeCheckpointSession(opaque: Record<string, unknown>): string {
-  assert.deepEqual(Object.keys(opaque).sort(), ['checkpoint', 'credential', 'kind', 'version']);
-  assert.equal(opaque.kind, 'opencode-v2-credential-checkpoint'); assert.equal(opaque.version, 1);
-  const credential = record(opaque.credential), kdf = record(credential.fingerprintKdf);
-  assert.deepEqual(Object.keys(credential).sort(), ['digest', 'fingerprintKdf']);
+function assertFingerprintKdf(raw: unknown): void {
+  const kdf = record(raw);
   assert.deepEqual(Object.keys(kdf).sort(), ['salt', 'version']);
   assert.equal(kdf.version, 1);
   assert.equal(typeof kdf.salt, 'string'); assert.match(kdf.salt as string, /^[a-f0-9]{32}$/);
+}
+
+/**
+ * Fresh ordinary V2 Desktop evidence must retain the complete protected credential wrapper and
+ * the member selection binding that every fresh prepared binding persists beside it.
+ */
+export function readDesktopOpenCodeCheckpointSession(opaque: Record<string, unknown>): string {
+  assert.deepEqual(Object.keys(opaque).sort(), ['checkpoint', 'credential', 'kind', 'selectionBinding', 'version']);
+  assert.equal(opaque.kind, 'opencode-v2-credential-checkpoint'); assert.equal(opaque.version, 1);
+  const credential = record(opaque.credential);
+  assert.deepEqual(Object.keys(credential).sort(), ['digest', 'fingerprintKdf']);
+  assertFingerprintKdf(credential.fingerprintKdf);
   assert.equal(typeof credential.digest, 'string'); assert.match(credential.digest as string, /^[a-f0-9]{64}$/);
+  const selection = record(opaque.selectionBinding);
+  assert.deepEqual(Object.keys(selection).sort(), ['fingerprint', 'fingerprintKdf', 'version']);
+  assert.equal(selection.version, 1);
+  assert.equal(typeof selection.fingerprint, 'string'); assert.match(selection.fingerprint as string, /^[a-f0-9]{64}$/);
+  assertFingerprintKdf(selection.fingerprintKdf);
   const native = record(opaque.checkpoint);
   assert.deepEqual(Object.keys(native).sort(), ['compatibility', 'engine', 'nativeSessionId', 'version']);
   assert.equal(native.engine, 'opencode-v2'); assert.equal(native.version, 1);

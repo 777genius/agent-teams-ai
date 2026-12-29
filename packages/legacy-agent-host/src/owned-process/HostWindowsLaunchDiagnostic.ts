@@ -25,7 +25,8 @@ export function createWindowsLaunchRefusalDiagnostic(
   return (
     reason: LaunchRefusal,
     deadlineExpired: true | null = null,
-    checkSite: LaunchCheckSite = null
+    checkSite: LaunchCheckSite = null,
+    resumeBudgetMs?: readonly number[]
   ): void => {
     if (observed) return;
     observed = true;
@@ -44,7 +45,8 @@ export function createWindowsLaunchRefusalDiagnostic(
         process.stderr.on('error', () => {});
       }
       process.stderr.write(
-        'legacy-agent-host: windows-launch-refusal ' + JSON.stringify(record) + '\n',
+        'legacy-agent-host: windows-launch-refusal ' +
+          JSON.stringify(resumeBudgetMs ? { ...record, resumeBudgetMs } : record) + '\n',
         () => {}
       );
     } catch {
@@ -59,12 +61,37 @@ export function createWindowsLaunchRefusalDiagnostic(
   };
 }
 
+/**
+ * Original Main staging phases of one retained allocation, timed from that allocation. Each is
+ * the moment the phase begins, so `remote-launch-chunk` is the allocate reply and `remote-post-commit`
+ * the commit reply.
+ */
+export const windowsRemoteLaunchTimingPhases = [
+  'remote-capture',
+  'remote-staging',
+  'remote-allocate',
+  'remote-launch-chunk',
+  'remote-launch-commit',
+  'remote-post-commit',
+  'remote-prepare',
+  'remote-post-prepare',
+] as const;
+export type WindowsPreallocationPhase =
+  | 'admitted'
+  | 'broker-verified'
+  | 'target-verified'
+  | 'spec-created'
+  | 'allocated'
+  | 'prepare-entered'
+  | 'prepare-verified'
+  | 'process-prepared'
+  | 'owner-installed'
+  | (typeof windowsRemoteLaunchTimingPhases)[number];
+
 /** Measure original synchronous launch phases without changing native admission. */
 export function createWindowsPreallocationDiagnostic() {
   const start = performance.now();
-  return (
-    phase: 'admitted' | 'broker-verified' | 'target-verified' | 'spec-created' | 'allocated'
-  ): void => {
+  return (phase: WindowsPreallocationPhase): void => {
     try {
       if (!stderrObserved) {
         stderrObserved = true;
@@ -79,5 +106,20 @@ export function createWindowsPreallocationDiagnostic() {
     } catch {
       /* Timing cannot alter the original launch or cleanup result. */
     }
+  };
+}
+
+/**
+ * Numeric staging phases of one retained allocation, timed from its creation; no identity or
+ * launch content. One row per phase entry (repeated chunks share theirs); resume is timed by its
+ * owner. Returns the entered phase.
+ */
+export function createWindowsRemoteLaunchTiming() {
+  const observe = createWindowsPreallocationDiagnostic();
+  let entered = false;
+  return (previous: LaunchPhase, value: LaunchPhase): LaunchPhase => {
+    if ((!entered || value !== previous) && value !== 'resume') observe(`remote-${value}`);
+    entered = true;
+    return value;
   };
 }

@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { parse } from 'jsonc-parser';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   assertWindowsTestFileAcl,
@@ -18,16 +18,35 @@ import {
   resolveConfiguredProviderPreset,
   writeProviderApiKeyReference,
 } from './OpenCodeLocalProviderSupport';
+import { writePrivateWindowsCredentialStaging } from './writePrivateWindowsCredentialStaging';
 
 interface ProviderConfig {
   provider: Record<string, { options: { apiKey: string } }>;
 }
 
 const CREDENTIAL_REFERENCE_PREFIX = '{file:~/.config/opencode/agent-teams-credentials/';
+const WINDOWS_CREDENTIAL_WRITER_WARMUP_TIMEOUT_MS = 60_000;
 
 describe('OpenCodeLocalProviderSupport', () => {
   let tempDir: string;
   let configPath: string;
+
+  // Every Windows credential write starts Windows PowerShell 5.1. Its first start on a
+  // fresh runner pays a one-time .NET load and scan cost (2s on one CI run, over 15s on
+  // another), which otherwise lands in the budget of whichever credential test runs first.
+  beforeAll(async () => {
+    if (process.platform !== 'win32') return;
+    const warmupDir = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-provider-warmup-'));
+    try {
+      // A failed warm-up is not a result; the credential tests below report real failures.
+      await writePrivateWindowsCredentialStaging(
+        path.join(warmupDir, 'TEST-warmup-credential'),
+        'TEST-warmup'
+      ).catch(() => undefined);
+    } finally {
+      await fs.rm(warmupDir, { recursive: true, force: true });
+    }
+  }, WINDOWS_CREDENTIAL_WRITER_WARMUP_TIMEOUT_MS);
 
   beforeEach(async () => {
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-provider-support-'));

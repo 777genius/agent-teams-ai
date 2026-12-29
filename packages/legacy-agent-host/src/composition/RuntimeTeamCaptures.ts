@@ -1,3 +1,4 @@
+import { bracketedCheck } from '../adapters/fs/verificationPass.js';
 import {
   captureRuntimeAccountTemplateView,
   runtimeAccountTemplateProfileIdForRecipe,
@@ -9,14 +10,8 @@ import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
-import {
-  createRuntimeMetadataInventory,
-  createCapturedRuntimePreparation,
-} from './RuntimeTeamInitialization.js';
-import type {
-  RuntimeOriginalInventory,
-  RuntimeTeamCaptureOptions,
-} from './RuntimeTeamInitialization.js';
+import { createRuntimeMetadataInventory, createCapturedRuntimePreparation } from './RuntimeTeamInitialization.js';
+import type { RuntimeOriginalInventory, RuntimeTeamCaptureOptions } from './RuntimeTeamInitialization.js';
 import { prepareRuntimeCaptureProfiles } from './createRuntimeTeamLaunch.js';
 import {
   resolveRuntimeSelectedPreparation,
@@ -414,13 +409,14 @@ export class RuntimeTeamCaptures {
     readRecord.beginSources(original ? runtimeCaptureSourceSchema.parse(seed) : undefined);
     const capturedScope = structuredClone(team.definition.scope),
       owner = team.owner;
-    const stable = () => {
+    // Inside a check bracket an identical repeat is closed by the bracket (withCheckBracket).
+    const stable = () => bracketedCheck(stable, () => {
       this.options.assertOriginal();
       accountView?.assertCurrent();
       if (team.owner !== owner || !managementValuesEqual(team.definition.scope, capturedScope))
         throw new TeamLaunchError('hold', 'capture-owner-changed');
       readRecord.assertSources(store, team);
-    };
+    });
     const readAuthority = () =>
       team.owner.withLaunchAuthority(operator, 'control', (revision, original) => ({
         revision,

@@ -1,7 +1,25 @@
+// Host V2 metadata read stages, named only for include-models catalog requests.
+const openCodeV2ReadStages = [
+  'admission',
+  'native-client',
+  'identity',
+  'plugins',
+  'permissions',
+  'mcp',
+  'credential',
+  'directory',
+  'activation-wait',
+  'current',
+  'projection',
+  'dispose',
+  'result-current',
+];
 const openCodeCatalogPhases = new Set([
   'queued',
+  'joined',
   'started',
   'returned',
+  ...openCodeV2ReadStages.map((stage) => `v2-${stage}`),
   'capture-failed',
   'initialize-failed',
   'prepare-failed',
@@ -69,6 +87,7 @@ const managementStages = new Set([
   'probe-metadata-wait',
   'probe-host',
   'probe-native',
+  'host-probe-launch',
 ]);
 
 const managementCodes = new Set([
@@ -113,6 +132,30 @@ const managementCodes = new Set([
   'claude.metadata.cleanup-unconfirmed',
   'cleanup-unconfirmed',
   'unavailable',
+  // Closed probe launch observations (legacy-agent-host createClaudeCloseDiagnostic.ts).
+  'claude.launch.command-mismatch',
+  'claude.launch.cwd-mismatch',
+  'claude.launch.refused',
+  'claude.launch.error-ENOENT',
+  'claude.launch.error-EACCES',
+  'claude.launch.error-EPERM',
+  'claude.launch.error-EINVAL',
+  'claude.launch.error-EBUSY',
+  'claude.launch.error-ENAMETOOLONG',
+  'claude.launch.error-EMFILE',
+  'claude.launch.error-UNKNOWN',
+  'claude.launch.error-other',
+  'claude.launch.exit-0',
+  'claude.launch.exit-1',
+  'claude.launch.exit-2',
+  'claude.launch.exit-signal',
+  'claude.launch.exit-other',
+  'claude.launch.exit-ntstatus-c0000135',
+  'claude.launch.exit-ntstatus-c0000005',
+  'claude.launch.exit-ntstatus-c0000409',
+  'claude.launch.exit-ntstatus-c000013a',
+  'claude.launch.exit-ntstatus-c0000142',
+  'claude.launch.exit-ntstatus-other',
 ]);
 
 export const isMetadataReadReason = (value: string): boolean => metadataReadReasons.has(value);

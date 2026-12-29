@@ -27,15 +27,17 @@ export const OpenCodeV2InstallAction = ({
   const { t } = useAppTranslation('dashboard');
   if (busy || !status || ['checking', 'downloading', 'installing'].includes(status.state))
     return null;
+  const cliMaintenance = status.cliMaintenance;
   const maintenance =
+    cliMaintenance?.generation === 'v2' &&
     status.installed &&
     status.state === 'ready' &&
     status.version?.startsWith('2.') &&
     status.v2Support === 'ready' &&
     status.sourceRevision &&
     status.engineVersion &&
-    status.v2Maintenance?.engineVersion === status.engineVersion
-      ? status.v2Maintenance
+    cliMaintenance.engineVersion === status.engineVersion
+      ? cliMaintenance
       : undefined;
   const support = maintenance
     ? maintenance.kind === 'installed'
@@ -98,10 +100,14 @@ export const OpenCodeV2InstallAction = ({
     !status.sourceRevision &&
     !status.engineVersion &&
     Boolean(status.compatibleV2Version);
+  // A captured V1 engine carries no CLI version; it is still a selected V1, not an unknown platform.
   if (
     maintenance?.kind !== 'missing' &&
     ((!status.installed && !freshV2 && status.source !== 'override') ||
-      (status.installed && (status.version?.startsWith('1.') || status.version?.startsWith('2.'))))
+      (status.installed &&
+        (status.nativeGeneration === 'v1' ||
+          status.version?.startsWith('1.') ||
+          status.version?.startsWith('2.'))))
   )
     return null;
   if (status.source === 'override' && maintenance?.kind !== 'missing') {

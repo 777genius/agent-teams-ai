@@ -53,6 +53,22 @@ describe('OpenCode V2 installation offer', () => {
     }
   );
 
+  it.each([undefined, { generation: 'v1', kind: 'missing' } as const])(
+    'does not call V2 unavailable for a captured V1 engine without a CLI version (%o)',
+    (cliMaintenance) => {
+      expect(
+        render({
+          installed: true,
+          source: 'captured-host',
+          nativeGeneration: 'v1',
+          sourceRevision: 'TEST original source',
+          state: 'ready',
+          ...(cliMaintenance ? { cliMaintenance } : {}),
+        })
+      ).toBe('');
+    }
+  );
+
   it.each([false, true])('requires confirmation before support-only repair (maintenance=%s)', async (maintenance) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
@@ -89,7 +105,7 @@ describe('OpenCode V2 installation offer', () => {
               source: 'captured-host',
               state: 'ready',
               v2Support: 'ready',
-              v2Maintenance: { kind: 'installed', cliVersion: '2.0.21',
+              cliMaintenance: { generation: 'v2', kind: 'installed', cliVersion: '2.0.21',
                 engineVersion: '2.1.4', support: 'ready' },
             } : {
               installed: true,
@@ -145,9 +161,9 @@ describe('OpenCode V2 installation offer', () => {
       for (const [index, support] of [false, true].entries()) {
         const selected: OpenCodeRuntimeStatus = {
           ...status,
-          v2Maintenance: support
-            ? { kind: 'installed', cliVersion: '2.0.21', engineVersion: '2.1.4', support: 'required' }
-            : { kind: 'missing', engineVersion: '2.1.4' },
+          cliMaintenance: support
+            ? { generation: 'v2', kind: 'installed', cliVersion: '2.0.21', engineVersion: '2.1.4', support: 'required' }
+            : { generation: 'v2', kind: 'missing', engineVersion: '2.1.4' },
         };
         await act(async () => root.render(
           createElement(OpenCodeV2InstallAction, {

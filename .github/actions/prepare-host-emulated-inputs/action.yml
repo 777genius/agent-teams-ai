@@ -66,7 +66,7 @@ runs:
         for (const [key, value] of Object.entries(values)) appendFileSync(process.env.GITHUB_ENV, `${key}=${value}\n`);
         writeFileSync(join(process.env.RUNNER_TEMP, 'host-emulated-inputs.json'), JSON.stringify({
           sourceHead: process.env.HOST_EMULATED_SOURCE_HEAD, platform: process.platform,
-          architecture: process.arch, nativeProviders: ['opencode-v2-management', 'opencode-v2-review', 'opencode-v2-quit-active', 'opencode-v2-quit-pending-open', 'opencode-v2-resume', 'opencode-v2-chat-attachments'].includes(process.env.HOST_EMULATED_LANE) ? 'OpenCode V2 with finite localhost model only' : 'forbidden',
+          architecture: process.arch, nativeProviders: ['opencode-v2-management', 'opencode-v2-review-quit', 'opencode-v2-resume-chat'].includes(process.env.HOST_EMULATED_LANE) ? 'OpenCode V2 with finite localhost model only' : 'forbidden',
           values, linuxChildExec, processLauncher,
         }, null, 2), { mode: 0o600 });
         NODE

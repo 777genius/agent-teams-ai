@@ -10,6 +10,7 @@ const ready = ref(false);
 let teardown: (() => void) | undefined;
 let refresh: (() => void) | undefined;
 const FRAME_MS = 1000 / 24;
+const SCROLL_QUIET_MS = 96;
 const MAX_PIXELS = 360_000;
 const COLORS = new Float32Array([0.36, 0.85, 1, 0.65, 0.45, 1, 0.85, 0.65, 1, 1, 1, 1]);
 
@@ -31,6 +32,7 @@ onMounted(() => {
   let timer = 0;
   let raf = 0;
   let last = 0;
+  let lastScroll = Number.NEGATIVE_INFINITY;
   let time = 0;
   let visible = false;
   let lost = false;
@@ -118,10 +120,17 @@ onMounted(() => {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     ready.value = true;
   };
+  // Leave the last frame on screen while native scrolling owns the frame budget.
+  const scroll = () => { lastScroll = performance.now(); };
   const frame = (now: number) => {
     raf = 0;
     if (!visible || lost || document.hidden) return;
     const elapsed = last ? now - last : FRAME_MS;
+    if (now - lastScroll < SCROLL_QUIET_MS) {
+      last = 0;
+      wake();
+      return;
+    }
     if (elapsed >= FRAME_MS - 0.5) {
       time += Math.min(elapsed / 1000, 0.1);
       last = now;
@@ -131,10 +140,11 @@ onMounted(() => {
   };
   const wake = () => {
     if (timer || raf || !program || lost || !visible || document.hidden) return;
+    const now = performance.now();
     timer = window.setTimeout(() => {
       timer = 0;
       raf = requestAnimationFrame(frame);
-    }, Math.max(0, FRAME_MS - (performance.now() - last)));
+    }, Math.max(0, FRAME_MS + last - now, SCROLL_QUIET_MS + lastScroll - now));
   };
   const resize = () => {
     const width = Math.max(1, container.clientWidth);
@@ -171,6 +181,7 @@ onMounted(() => {
   const resizeObserver = new ResizeObserver(resize);
   intersection.observe(container);
   resizeObserver.observe(container);
+  window.addEventListener("scroll", scroll, { passive: true });
   document.addEventListener("visibilitychange", visibility);
   canvas.addEventListener("webglcontextlost", contextLost);
   canvas.addEventListener("webglcontextrestored", contextRestored);
@@ -181,6 +192,7 @@ onMounted(() => {
     refresh = undefined;
     intersection.disconnect();
     resizeObserver.disconnect();
+    window.removeEventListener("scroll", scroll);
     document.removeEventListener("visibilitychange", visibility);
     canvas.removeEventListener("webglcontextlost", contextLost);
     canvas.removeEventListener("webglcontextrestored", contextRestored);

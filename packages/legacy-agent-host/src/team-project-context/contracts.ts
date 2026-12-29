@@ -16,8 +16,8 @@ export type ProjectReadinessLocator = z.infer<typeof projectReadinessLocatorSche
 export const projectContextViewSchema = z.union([
   z.object({ mode: z.literal('shared'), state: z.literal('ready'), executionHandleId: id }).strict(),
   z.object({ mode: z.literal('per_project'), state: z.literal('ready'), executionHandleId: id, workContextId: id, projectPath: path }).strict(),
-  z.object({ mode: z.literal('per_project'), state: z.literal('empty') }).strict(),
-  z.object({ mode: z.literal('per_project'), state: z.literal('needs_project'), recoveryProjectPath: path.optional() }).strict(),
+  z.object({ mode: z.literal('per_project'), state: z.literal('empty'), otherProjectPath: path.optional() }).strict(),
+  z.object({ mode: z.literal('per_project'), state: z.literal('needs_project'), recoveryProjectPath: path.optional(), lastProjectPath: path.optional() }).strict(),
   z.object({ mode: z.literal('per_project'), state: z.literal('pending'), reason: z.literal('incomplete'), projectPath: path, runId: z.null() }).strict(),
   z.object({ mode: z.literal('per_project'), state: z.literal('redirect'), logicalHandleId: id, projectPath: path }).strict(),
 ]);

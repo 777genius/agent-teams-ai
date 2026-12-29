@@ -13,6 +13,7 @@ import { FileManagementCommandStore } from '../dist/adapters/providers/FileManag
 import { captureOpenCodeReadinessOrigin } from '../dist/adapters/providers/OpenCodeReadinessOrigin.js';
 import { PreparedOpenCodeReadinessOrigin, bindPreparedReadinessOrigin, protectRetainedReadinessOrigin } from '../dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
+import { checkBracketResets, withCheckBracket } from '../dist/adapters/fs/verificationPass.js';
 import { captureLegacyCreateTeamProbeIdentity } from '../dist/composition/savedTeamModelProbe.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { CreateTeamLaunchCoordinator } from '../dist/composition/CreateTeamLaunchCoordinator.js';
@@ -919,4 +920,95 @@ test('Create cannot transfer real templates between distinct actual Header obser
   assert.equal(f.counts().writes, before.writes);
   assert.equal(f.counts().nativeRuns, before.nativeRuns);
   assert.equal(f.counts().registryEffects, before.registryEffects);
+});
+
+test('one Create draft check observes its material on both bracket sides, not once per nested recipe check', options, async t => {
+  const f = await fixture(t, 'claude', true);
+  await f.sources!.publish('TEST-check-cost');
+  let calls = 0, failAt = 0;
+  const guard = () => { calls++; if (calls === failAt) throw new TeamLaunchError('hold', 'model-identity-original'); };
+  const captured = await captureCreateTeamDraft(f.profile, f.input, f.header, guard, true,
+    f.sources!.index, undefined, f.captureTemplates());
+  // Guard calls count every nested stable check. The quadratic form needed 3058 per prepare and 167
+  // per check here, because each nested recipe proof re-read the whole material again; adjacent
+  // duplicate checks in the probe proof brought one prepare from 772 down to 492, and one check
+  // bracket per guard call (each nested draft check skipped until its closing check) to 222.
+  assert.ok(calls <= 260, `prepare ran ${calls} guard checks`);
+  calls = 0;
+  captured.assertCurrent();
+  const check = calls;
+  assert.ok(check <= 4, `one check ran ${check} guard checks`);
+  calls = 0;
+  captured.assertCurrent();
+  assert.equal(calls, check, 'a later check observes again; nothing is shared across calls');
+  // The closing side of the bracket runs after all nested work, so a loss there still refuses.
+  calls = 0;
+  failAt = check;
+  assert.throws(() => captured.assertCurrent(), { code: 'hold', reason: 'model-identity-original' });
+  failAt = 0;
+  assert.throws(() => captured.assertCurrent(), 'a refused draft stays retired');
+});
+
+test('a draft change made inside one bracketed check and left in place refuses that same check', options, async t => {
+  const f = await fixture(t, 'claude', true);
+  await f.sources!.publish('TEST-bracket-change');
+  let calls = 0, changeAt = 0, raw = structuredClone(f.input);
+  const guard = () => {
+    calls++;
+    if (calls === changeAt) raw.draft.teamName = 'TEST-changed-inside-check';
+  };
+  const capture = async () => {
+    raw = structuredClone(f.input);
+    return captureCreateTeamDraft(f.profile, raw, f.header, guard, true,
+      f.sources!.index, undefined, f.captureTemplates());
+  };
+  const probe = await capture();
+  calls = 0;
+  probe.assertCurrent();
+  const check = calls;
+  // Early, middle and last nested positions: the material was read before the change.
+  for (const position of [2, Math.floor(check / 2), check - 1]) {
+    const captured = await capture();
+    calls = 0;
+    changeAt = position;
+    assert.throws(() => captured.assertCurrent(), (error: unknown) => error instanceof TeamLaunchError,
+      `a change at guard check ${position} of ${check}`);
+    changeAt = 0;
+  }
+});
+
+test('repeated draft guards inside one Host check bracket run once per side and still refuse a loss', options, async t => {
+  const f = await fixture(t, 'claude', true);
+  await f.sources!.publish('TEST-host-bracket');
+  let calls = 0, current = true;
+  const guard = () => { calls++; if (!current) throw new TeamLaunchError('hold', 'model-identity-original'); };
+  const captured = await captureCreateTeamDraft(f.profile, f.input, f.header, guard, true,
+    f.sources!.index, undefined, f.captureTemplates());
+  const launcher = captured.selections[0]!.launcherSource;
+  // The shape of one Host process guard: the draft check and its launcher source, repeated.
+  const composite = () => {
+    for (let index = 0; index < 4; index++) {
+      captured.assertCurrent();
+      launcher.assertCurrent();
+    }
+  };
+  calls = 0;
+  composite();
+  const unbracketed = calls;
+  calls = 0;
+  const resets = checkBracketResets();
+  withCheckBracket(composite);
+  const bracketed = calls;
+  assert.ok(bracketed * 3 <= unbracketed, `${bracketed} guard checks in a bracket, ${unbracketed} without`);
+  // The runtime source metadata and recipe read intervals surround Host-owned reads only
+  // (verificationInterval('host-read')): they keep the bracket, so its repeats stay skipped.
+  // Resetting at the recipe or metadata interval gives 4-6 resets here (the seed read interval is
+  // pinned in runtime-source-fingerprints); on Windows it cost 8 metadata / 19 original checks.
+  assert.ok(checkBracketResets() - resets <= 2, `${checkBracketResets() - resets} bracket resets`);
+  assert.throws(() => withCheckBracket(() => {
+    captured.assertCurrent();
+    current = false;
+    launcher.assertCurrent();
+    captured.assertCurrent();
+  }), { code: 'hold', reason: 'model-identity-original' });
 });

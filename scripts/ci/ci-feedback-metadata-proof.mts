@@ -163,7 +163,7 @@ function proveCompleted(jobs: JsonObject[], run: JsonObject, pr: JsonObject, sha
     requireProof(run.conclusion === 'failure' && plan.name === 'plan' &&
       feedback.conclusion === 'success' && ['Test feedback policy', 'Install dependencies',
         'Guard runtime artifacts', 'Guard production source file size', 'Guard Team Provisioning architecture',
-        'Typecheck workspace', 'Fast lint'].every((name) => successfulStep(feedback, name)) &&
+        'Foundation fast feedback'].every((name) => successfulStep(feedback, name)) &&
       array(feedback.steps).every((step) => step.status === 'completed' && step.conclusion === 'success') &&
       gate.conclusion === 'failure' && array(gate.steps).filter((step) =>
         step.name === 'Require complete current-code qualification' && step.status === 'completed' &&

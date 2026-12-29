@@ -31,9 +31,36 @@ export async function prepareDesktopNativeExtensionSkillsUi(
     assertOwnedRenderer: options.assertOwnedRenderer, step: row => steps.push(row),
   });
   await ui.observeInput();
-  // Existing saved Team selection resolves its cwd through customProjectPaths/repositoryGroups.
+  // The saved Team row opens its Team tab; the project catalog gets the workspace through customProjectPaths.
   await ui.clickSidebar(options.seed.subject);
+  // The Team tab does not select a project; a user picks one in the original project search.
+  // Extensions later takes the project that is selected at the moment it opens.
+  const centeredHit = (candidates: string) => '(() => {const rows=' + candidates + ';' +
+    'if(rows.length!==1)return null;const e=rows[0],r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);' +
+    'return r.width>0&&r.height>0&&hit&&(e===hit||e.contains(hit))?{x,y}:null;})()';
+  // The team tab may already carry the workspace project (the palette then scopes to it and lists no
+  // projects); only an unselected project needs the original project search.
+  // The selection can arrive asynchronously after the Team tab opens (run34: the palette opened already
+  // scoped to the project), so give it a bounded moment before falling back to the project search.
+  const projectSelected = () => cdp.evaluate('Boolean(window.__agentTeamsDevStore?.getState().selectedProjectId)');
+  for (let waited = 0; waited < 10_000 && !await projectSelected(); waited += 250)
+    await new Promise<void>(done => setTimeout(done, 250));
+  if (!await projectSelected()) {
+    await ui.click('button[aria-label="More actions"]', 'open existing More menu for project search');
+    await ui.clickExpression(centeredHit(
+      '[...document.querySelectorAll(\'button\')].filter(e=>e.querySelector(\':scope > span.flex-1\')?.textContent.trim()==="Search")'),
+      'open original project search');
+    await ui.clickExpression(centeredHit(
+      '[...document.querySelectorAll(\'[role="presentation"] button\')].filter(e=>e.querySelector(\'.truncate.text-sm\')?.textContent.trim()==="workspace")'),
+      'select the original workspace project');
+  }
+  await ui.waitRead('Boolean(window.__agentTeamsDevStore?.getState().selectedProjectId)', 'workspace project is selected');
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+  await ui.waitRead('!document.querySelector(\'[role="presentation"] input\')', 'project search is closed');
   await runDesktopNativeExtensionsUiSmoke(cdp, { ...options, pluginPhase: 'install' });
+  // The install phase leaves the Extensions page scrolled to the plugin card.
+  await ui.scrollTo('[role="tab"]', 'reveal original Skills tab for the selected project', 'Skills');
   await ui.click('[role="tab"]', 'open original Skills tab for the selected project', 'Skills');
   const fill = async (selector: string, text: string) => {
     await ui.scrollTo(selector, 'reveal original skill field ' + selector);
@@ -103,9 +130,15 @@ export async function prepareDesktopNativeExtensionSkillsUi(
     await ui.click('button', 'Create Skill through original control', 'Create Skill');
     await ui.waitRead('Boolean(document.querySelector("#skill-scope"))', 'original scope selector');
     await ui.click('#skill-scope', 'choose original skill scope');
-    await ui.waitRead('[...document.querySelectorAll(\'[role="option"]\')].some(e=>' +
-      'e.textContent.trim().startsWith("Project: ")&&!e.hasAttribute("data-disabled")&&e.getAttribute("aria-disabled")!=="true")',
-      'actual selected project is available for project skills');
+    try {
+      await ui.waitRead('[...document.querySelectorAll(\'[role="option"]\')].some(e=>' +
+        'e.textContent.trim().startsWith("Project: ")&&!e.hasAttribute("data-disabled")&&e.getAttribute("aria-disabled")!=="true")',
+        'actual selected project is available for project skills');
+    } catch (error) {
+      // TEST-only evidence: why the Extensions tab has no project (tab projectId vs loaded project lists).
+      proof.projectUnavailableFacts = await readExtensionsProjectFacts(cdp);
+      throw error;
+    }
     if (selected.scope === 'user') await ui.click('[role="option"]', 'select original user scope', 'User');
     else await ui.clickExpression('(() => {const rows=[...document.querySelectorAll(\'[role="option"]\')]' +
       '.filter(e=>e.textContent.trim().startsWith("Project: ")&&!e.hasAttribute("data-disabled"));' +
@@ -151,4 +184,32 @@ export async function prepareDesktopNativeExtensionSkillsUi(
   proof.status = 'PASS';
   await ui.clickSidebar(options.seed.subject);
   return sources;
+}
+
+/** Read-only renderer snapshot used only when the project scope is unavailable. */
+async function readExtensionsProjectFacts(cdp: UiCdpPort): Promise<unknown> {
+  const expression = `(() => {
+    try {
+      const store = window.__agentTeamsDevStore;
+      if (!store) return { store: false };
+      const s = store.getState();
+      const panes = Array.isArray(s.paneLayout?.panes) ? s.paneLayout.panes : [];
+      const tabs = panes.flatMap(p => (p.tabs || []).map(t => ({ paneId: p.id, id: t.id, type: t.type,
+        projectId: t.projectId ?? null, teamName: t.teamName ?? null })));
+      const projects = Array.isArray(s.projects) ? s.projects : [];
+      const groups = Array.isArray(s.repositoryGroups) ? s.repositoryGroups : [];
+      return { store: true, activeContextId: s.activeContextId ?? null,
+        selectedProjectId: s.selectedProjectId ?? null, selectedTeamName: s.selectedTeamName ?? null,
+        focusedPaneId: s.paneLayout?.focusedPaneId ?? null, tabs: tabs.slice(0, 16),
+        projectsCount: projects.length, projects: projects.slice(0, 8).map(p => ({ id: p.id, name: p.name, path: p.path })),
+        groupsCount: groups.length,
+        worktrees: groups.flatMap(g => g.worktrees || []).slice(0, 8).map(w => ({ id: w.id, name: w.name, path: w.path })),
+        projectsLoading: s.projectsLoading ?? null, projectsError: s.projectsError ?? null,
+        scopeOptions: [...document.querySelectorAll('[role="option"]')].map(e => e.textContent.trim().slice(0, 120)),
+        projectBadge: document.body.innerText.match(/Project unavailable|\\d+ project/g) };
+    } catch (error) { return { error: String(error).slice(0, 200) }; }
+  })()`;
+  const result = await cdp.send('Runtime.evaluate', { expression, returnByValue: true }).catch((error: unknown) =>
+    ({ failure: String(error).slice(0, 200) }));
+  return (result as { result?: { value?: unknown } }).result?.value ?? result;
 }

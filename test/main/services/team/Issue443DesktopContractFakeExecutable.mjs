@@ -109,6 +109,7 @@ trace({ ...baseTrace, proofValidation, outputRaw, sideEffectCommitted: envelope.
 
 function runProviderStatusCommand() {
   const expected = ['runtime', 'status', '--json', '--provider', 'opencode'];
+  if (process.platform === 'darwin') expected.push('--project-path', path.join(path.dirname(TRACE_FILE), 'project'));
   if (JSON.stringify(argv) !== JSON.stringify(expected)) {
     rejectCommand('only project-scoped provider status is allowed');
   }

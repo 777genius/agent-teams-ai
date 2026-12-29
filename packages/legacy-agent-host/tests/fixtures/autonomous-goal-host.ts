@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import type { TeamSavedSettings } from '../../dist/team/rosterContracts.js';
 import type { TestContext } from 'node:test';
 
 import { FileRuntimeStore } from '../../dist/adapters/runtime/FileRuntimeStore.js';
@@ -152,6 +153,12 @@ export async function goalHost(t: TestContext, options: {
   solo?: boolean;
   review?: boolean;
   provider?: 'claude' | 'codex';
+  /** Saved Team settings, as every Team created by the product has. */
+  savedSettings?: boolean | Partial<TeamSavedSettings>;
+  /** Opening budget of each member; the default is one second. */
+  timeoutMs?: number;
+  /** Runs after the checkpoint is read and before the native session is returned. */
+  beforeOpened?(context: MemberProviderContext, session: GoalSession): void;
   /** A test that loses a retained original leaves its release unproven, so disposal fails. */
   cleanup?: 'completed' | 'failed';
 } = {}) {
@@ -169,6 +176,10 @@ export async function goalHost(t: TestContext, options: {
     });
   }
   const selected = profile(root, workspace, workerWorkspace, options.review === true, options.provider);
+  if (options.savedSettings) selected.teams[0]!.savedSettings = { cwd: workspace,
+    providerId: options.provider === 'codex' ? 'codex' : 'anthropic',
+    ...(options.savedSettings === true ? {} : options.savedSettings) };
+  if (options.timeoutMs) for (const member of selected.runtime!.members) member.limits.timeoutMs = options.timeoutMs;
   if (options.solo) {
     selected.teams[0]!.members = selected.teams[0]!.members.filter(member => member.role === 'lead');
     selected.teams[0]!.grants = selected.teams[0]!.grants.filter(grant => grant.memberName !== 'worker');
@@ -205,6 +216,7 @@ export async function goalHost(t: TestContext, options: {
           opens++;
           if (context.request.checkpointRef)
             restored.push(await context.readCheckpoint(context.request.checkpointRef, context.request));
+          options.beforeOpened?.(context, session);
           return { driver: session, capabilities: [...context.request.requiredCapabilities] };
         } },
         isReady: current,

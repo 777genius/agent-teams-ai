@@ -103,11 +103,14 @@ export class HostTeamProjectContexts {
         projectPath: row.record.projectContext!.projectPath });
     }
     const result = { kind: 'team-project-context' as const, histories };
+    // Newest published history: where a team that runs elsewhere can be opened.
+    const lastProjectPath = histories.at(-1)?.projectPath;
     if (!isolated) return { ...result, view: { mode: 'shared', state: 'ready', executionHandleId: target.handleId } };
     if (!request.projectPath?.trim()) {
       const recovery = children.find(row => row.phase !== 'published')?.record.projectContext;
       return { ...result, view: { mode: 'per_project', state: 'needs_project',
-        ...(recovery ? { recoveryProjectPath: recovery.projectPath } : {}) } };
+        ...(recovery ? { recoveryProjectPath: recovery.projectPath } : {}),
+        ...(lastProjectPath ? { lastProjectPath } : {}) } };
     }
     const project = (this.options.identifyPath ?? hostProjectPathIdentity)(request.projectPath, request.scheduleAdmission === true);
     const row = children.find(row => row.record.projectContext!.projectKey === project.key);
@@ -126,7 +129,8 @@ export class HostTeamProjectContexts {
         this.current(child, true); this.options.assertStopped(child);
       }
     }
-    if (!row) return { ...result, view: { mode: 'per_project', state: 'empty' } };
+    if (!row) return { ...result, view: { mode: 'per_project', state: 'empty',
+      ...(lastProjectPath ? { otherProjectPath: lastProjectPath } : {}) } };
     const relation = row.record.projectContext!;
     if (row.phase !== 'published') return { ...result, view: { mode: 'per_project', state: 'pending',
       reason: 'incomplete', projectPath: relation.projectPath, runId: null } };

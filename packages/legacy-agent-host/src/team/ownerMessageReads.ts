@@ -1,3 +1,4 @@
+import { dropReplyEchoes } from './dedupeConversationReplies.js';
 import { pageOwnerMessages } from './pageOwnerMessages.js';
 import { digest } from './identity.js';
 import { TeamOwnerError } from './contracts.js';
@@ -99,9 +100,10 @@ export function createOwnerMessageReads(options: MessageReadOptions) {
         const projection = prepared?.projection;
         if (projection && (!Array.isArray(projection.messages) || projection.messages.length > 150))
           throw new TeamOwnerError('hold');
+        const product = options.productMessages(grant, [...members, ...removedMembers]);
         return pageOwnerMessages({
           principalId: options.principalId, grant, teamName: options.binding.teamName, key: options.key,
-          messages: [...options.productMessages(grant, [...members, ...removedMembers]), ...(projection?.messages ?? [])],
+          messages: [...product, ...dropReplyEchoes(product, projection?.messages ?? [])],
           ...(projection ? { conversation: conversationMetadata(projection) } : {}),
           ...query,
         });

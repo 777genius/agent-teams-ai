@@ -6,6 +6,7 @@ import {
   storedRuntimeSourceCommandSchema,
 } from '../management/commandRecords.js';
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
+import { refuseRuntimeSourceAt } from './runtimeSourceRefusalSite.js';
 import { isDeepStrictEqual, types } from 'node:util';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
 import { verificationInterval, withVerificationPass } from '../adapters/fs/verificationPass.js';
@@ -23,7 +24,7 @@ import {
   runtimeSourceIdentitySchema,
   protectedRuntimeSourceInputSchema,
 } from './runtimeSourceContracts.js';
-import { runtimeSourceRecipeMaterial } from './runtimeSourceProcessOrigin.js';
+import { runtimeSourceRecipeMaterial, runtimeSourceSeedMaterial } from './runtimeSourceProcessOrigin.js';
 import type { SourceRecipeIdentity } from './runtimeSourceProcessOrigin.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
@@ -205,7 +206,7 @@ export class PreparedRuntimeSourceSeed {
     const proof = await deriveProtectedMaterialFingerprint(
       {
         domain: 'agent-teams/runtime-source-seed/v2',
-        seed: originalSeed,
+        seed: runtimeSourceSeedMaterial(originalSeed),
       },
       originalDescriptor,
       preparationCurrent
@@ -595,8 +596,9 @@ export class PreparedRuntimeSourceCandidate {
       result = { selectionDigest: readActualSeedSelection.call(seed, grant, read), sourceIdentity };
     } finally {
       read.close();
-      // The closing side of this read bracket observes every parent itself, never a shared run.
-      verificationInterval();
+      // The closing side observes every parent itself, never a shared pass run; inside a check
+      // bracket a fresh parent's repeat moves to the bracket's closing check instead.
+      verificationInterval('host-read');
       verify(true);
     }
     // A post guard may reenter a public read and observe a loss before restoring its aliases.
@@ -680,7 +682,7 @@ export function captureOriginalRuntimeSourceMaterial(options: {
       const actual = readActualSeedMaterialIdentity.call(seedProof ?? held(), candidateProof ?? held(),
         protectedRuntimeSourceGrantSchema.parse(grant), candidate, stable);
       if (actual.selectionDigest !== receipt.selectionDigest ||
-          !isDeepStrictEqual(actual.sourceIdentity, receipt.sourceIdentity)) held();
+          !isDeepStrictEqual(actual.sourceIdentity, receipt.sourceIdentity)) refuseRuntimeSourceAt('materialIdentity');
       return;
     }
     stable(read);
@@ -688,9 +690,11 @@ export function captureOriginalRuntimeSourceMaterial(options: {
     const selected = read === undefined
       ? (seedProof ?? held()).selectionDigest(grant)
       : readActualSeedSelection.call(seedProof ?? held(), grant, read);
-    if (selected !== receipt.selectionDigest) held();
+    if (selected !== receipt.selectionDigest) refuseRuntimeSourceAt('materialSelection');
     stable(read);
   };
+  // A loss first seen by a check bracket's closing check does not call these losers or loseSeed:
+  // the history and Header originals latch their own loss, so later checks still refuse.
   let recipeLost = false;
   const assertRecipeCurrent = () => withVerificationPass(checkRecipeCurrent);
   const checkRecipeCurrent = () => {
@@ -706,8 +710,8 @@ export function captureOriginalRuntimeSourceMaterial(options: {
       checkVoid(parent);
       const read = new OriginalProofRead(new Set([parent, stable]));
       try { assertCurrent(read); }
-      // As above: the closing parent check is physical even when the opening one is shared.
-      finally { read.close(); verificationInterval(); checkVoid(parent); }
+      // As above: physical outside a check bracket, else closed by that bracket's closing check.
+      finally { read.close(); verificationInterval('host-read'); checkVoid(parent); }
       // The closing owner may reenter a public read. It receives no scoped token;
       // retain its observed loss and recheck every raw alias after it returns.
       const finalRead = new OriginalProofRead(new Set([parent, stable]));

@@ -44,6 +44,15 @@ export interface BackendLaunchModelProbe extends BackendLaunchModelSelection {
   expiresAt: number;
 }
 
+/**
+ * Waiting observation of a running model check, never its outcome or evidence. `running: true`
+ * means only "read again later"; any other answer requires the full `team.launch.probe.read`.
+ */
+export interface BackendLaunchModelProbeStatus {
+  commandId: string;
+  running: boolean;
+}
+
 /** Saved launch choices in the authorized Team context; not authentication/native observations. */
 export interface BackendLaunchConfigurationView {
   launch: BackendLaunchSnapshot;
@@ -72,6 +81,31 @@ export interface BackendLaunchModelConfigurationView {
   source: { sourceId: string; rosterRevision: string; projectPath?: string };
   members: BackendLaunchConfigurationView['members'];
 }
+
+/** Closed reason codes the Host reports per launch member; the renderer owns their wording. */
+export const HOST_LAUNCH_MEMBER_REASONS = [
+  'preparing',
+  'preparation-unsettled',
+  'preparation-unavailable',
+  'opening',
+  'runtime-unconfigured',
+  'observation-unavailable',
+  'no-allocation',
+  'stopped',
+  'explicit-stop',
+  'binding-mismatch',
+  'retained-interaction-unavailable',
+  'custody-unresolved',
+  'interaction-expired',
+  'human-decision',
+  'context-applied',
+  'bootstrap-timeout',
+  'runtime-lost',
+  'dependency-unavailable',
+  'context-unconfirmed',
+  'launch-policy',
+  'not-started',
+] as const;
 
 /** Application launch identities and progress; native/configuration identities stay private. */
 export interface BackendLaunchSnapshot {
@@ -104,4 +138,10 @@ export interface BackendLaunchSnapshot {
     noAllocation: boolean;
     reason: string;
   }[];
+}
+
+/** The member's original session is attached and still controllable in this launch. */
+export function isLaunchMemberLive(launch: BackendLaunchSnapshot, memberId: string): boolean {
+  const member = launch.members.find((row) => row.memberId === memberId);
+  return !!member && (member.controlAvailable || member.status === 'pending-human');
 }

@@ -349,10 +349,19 @@ test('standalone Host applies selected model/effort to actual native requests an
     assert.ok((handshake.capabilities as string[]).includes('runtime.member-session'));
     const before = await current.rpc('team.launch.read', envelope('TEST-launch-read', {}));
     assert.equal(before.ok, true);
-    assert.equal(before.value, null, 'initial metadata does not create a Launch');
-    const capture = await current.rpc('team.launch.capture', envelope('TEST-initial-capture', { initial: true }));
-    assert.equal(capture.ok, true, JSON.stringify(capture));
-    const original = record(record(capture.value).launch);
+    let original: Record<string, unknown>;
+    if (donor) {
+      // The frozen donor Host predates explicit initial capture: its profile metadata installs
+      // the never-started initial Launch, and the genuine old corpus starts exactly that Launch.
+      original = record(before.value);
+      assert.equal(original.status, 'pending', 'donor metadata Launch is the never-started initial Launch');
+      assert.equal(original.startedAtMs, null, 'donor metadata Launch has never started');
+    } else {
+      assert.equal(before.value, null, 'initial metadata does not create a Launch');
+      const capture = await current.rpc('team.launch.capture', envelope('TEST-initial-capture', { initial: true }));
+      assert.equal(capture.ok, true, JSON.stringify(capture));
+      original = record(record(capture.value).launch);
+    }
     assert.equal(original.launchId, scope.runId);
     assert.equal(typeof original.rosterRevision, 'string');
     const launchPayload = {

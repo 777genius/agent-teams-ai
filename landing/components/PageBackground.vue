@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isLowEffectBudget } from "~/utils/effectBudget";
 // Keep the Galaxy shader chunk out of phones and reduced-motion sessions.
 const Galaxy = defineAsyncComponent(() => import("./backgrounds/PageGalaxy.vue"));
 const { isDark } = useBrowserTheme();
@@ -13,7 +14,7 @@ onMounted(() => {
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let visible = false;
   const sync = () => {
-    liveAllowed.value = desktop.matches && !motion.matches && visible && !document.hidden;
+    liveAllowed.value = desktop.matches && !motion.matches && !isLowEffectBudget(navigator) && visible && !document.hidden;
   };
   const observer = new IntersectionObserver(([entry]) => {
     visible = Boolean(entry?.isIntersecting);

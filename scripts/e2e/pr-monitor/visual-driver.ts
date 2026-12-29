@@ -16,8 +16,9 @@ const JAVASCRIPT_STRING_LITERAL_ESCAPES: Readonly<Record<string, string>> = {
 export function javascriptStringLiteral(value: string): string {
   const encoded = JSON.stringify(value);
   if (encoded === undefined) throw new TypeError('Unable to encode JavaScript string literal.');
-  return encoded.replace(/[<>&\/\u2028\u2029]/g, (character) =>
-    JAVASCRIPT_STRING_LITERAL_ESCAPES[character] ?? character
+  return encoded.replace(
+    /[<>&\/\u2028\u2029]/g,
+    (character) => JAVASCRIPT_STRING_LITERAL_ESCAPES[character] ?? character
   );
 }
 export interface Box {

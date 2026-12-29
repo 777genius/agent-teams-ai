@@ -169,16 +169,16 @@ export const MemberDetailHeader = ({
         <DialogTitle className="truncate" style={{ color: colors.text }}>
           {displayMemberName(member.name)}
         </DialogTitle>
-        <DialogDescription asChild className="mt-1 flex items-center gap-2">
+        <DialogDescription asChild className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
           <div>
-            <>
-              <span>{role || 'No role'}</span>
+            <div className="flex min-w-0 max-w-full items-start gap-2">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{role || 'No role'}</span>
               {canEditMember ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
                       type="button"
-                      className="inline-flex items-center text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-text-secondary)]"
+                      className="inline-flex shrink-0 items-center py-0.5 text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-text-secondary)]"
                       disabled={isTeamProvisioning}
                       onClick={onEditMember}
                       aria-label={t('members.actions.editRole')}
@@ -193,18 +193,17 @@ export const MemberDetailHeader = ({
                   </TooltipContent>
                 </Tooltip>
               ) : null}
-              {runtimeAdvisoryTitle ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>{statusBadge}</TooltipTrigger>
-                  <TooltipContent side="bottom">{runtimeAdvisoryTitle}</TooltipContent>
-                </Tooltip>
-              ) : (
-                statusBadge
-              )}
-              {/* NOTE: lead context token display disabled — usage formula is inaccurate */}
-            </>
+            </div>
+            {runtimeAdvisoryTitle ? (
+              <Tooltip>
+                <TooltipTrigger asChild>{statusBadge}</TooltipTrigger>
+                <TooltipContent side="bottom">{runtimeAdvisoryTitle}</TooltipContent>
+              </Tooltip>
+            ) : (
+              statusBadge
+            )}
             {runtimeSummary ? (
-              <div className="mt-1 text-xs text-[var(--color-text-muted)]">{runtimeSummary}</div>
+              <span className="min-w-0 text-xs [overflow-wrap:anywhere]">{runtimeSummary}</span>
             ) : null}
           </div>
         </DialogDescription>

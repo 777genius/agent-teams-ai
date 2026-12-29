@@ -27,6 +27,7 @@ export const HOST_EMULATED_SUPERSESSION_GROUP = SUPERSESSION_GROUP.replace(
 export const RUN_SUPERSESSION_POLICY = {
   // Automatic checks: the canonical expression, verbatim.
   canonical: [
+    'agent-debug-desktop-e2e',
     'announcements-content',
     'anthropic-compatible-status-e2e',
     'anthropic-env-portability',
@@ -43,7 +44,6 @@ export const RUN_SUPERSESSION_POLICY = {
     'notification-channels-desktop-e2e',
     'opencode-desktop-e2e',
     'opencode-local-provider-app-launch',
-    'opencode-v2-cold-dashboard-e2e',
     'pr-monitor-desktop-e2e',
     'opencode-v2-stage1-preflight',
     'provider-real-runtime-e2e',
@@ -88,6 +88,7 @@ export const RUN_SUPERSESSION_POLICY = {
   unmanaged: [
     'opencode-packaged-e2e',
     'opencode-native-windows-e2e',
+    'intel-mac-lane-policy',
     'reviewrouter-interaction',
     'reviewrouter-review',
     'updater-mac-manual-migration',

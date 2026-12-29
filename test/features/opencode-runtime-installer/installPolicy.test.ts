@@ -106,7 +106,21 @@ describe('OpenCode installation policy', () => {
     );
   });
 
-  it('resolves a fresh V1 latest tag once, then fetches exact native bytes', async () => {
+  it.each(['legacy-runtime', 'captured-host'] as const)(
+    'pins a first %s V1 install like main and lets updates follow latest',
+    (target) => {
+      expect(DEFAULT_OPENCODE_V1_INSTALL_VERSION).toBe('1.19.5');
+      expect(requestedOpenCodeInstallVersion('v1', '2.1.4', target, { installed: false })).toBe(
+        DEFAULT_OPENCODE_V1_INSTALL_VERSION
+      );
+      expect(requestedOpenCodeInstallVersion('v1', '2.1.4', target, { installed: true })).toBe(
+        'latest'
+      );
+      expect(requestedOpenCodeInstallVersion('v1', '2.1.4', target)).toBe('latest');
+    }
+  );
+
+  it('resolves a V1 latest tag once for an update, then fetches exact native bytes', async () => {
     const fetchMetadata = vi
       .fn()
       .mockResolvedValueOnce({
@@ -115,13 +129,12 @@ describe('OpenCode installation policy', () => {
         optionalDependencies: { 'opencode-linux-x64': '^1.20.1' },
       })
       .mockResolvedValueOnce({ name: 'opencode-linux-x64', version: '1.20.1', dist });
-    expect(DEFAULT_OPENCODE_V1_INSTALL_VERSION).toBe('latest');
     const selected = await selectOpenCodeInstallPackage(
       'v1',
       '2.1.4',
       [{ packageName: 'opencode-linux-x64' }],
       fetchMetadata,
-      DEFAULT_OPENCODE_V1_INSTALL_VERSION
+      requestedOpenCodeInstallVersion('v1', '2.1.4', 'captured-host')
     );
     expect(selected.generation).toBe('v1');
     expect(selected.metadata.version).toBe('1.20.1');

@@ -4,7 +4,11 @@ import process from 'node:process';
 import test from 'node:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 
-import { observeScheduleTeamSelection, scheduleOptionObservationSource } from './teams-create-page-schedule-observation.mjs';
+import {
+  observeScheduleTeamSelection,
+  resolveScheduleTeamOptionValue,
+  scheduleOptionObservationSource,
+} from './teams-create-page-schedule-observation.mjs';
 
 const teamName = 'teams-create-page-e2e-test';
 function fixture({ setupFailure = false, clickFailure = null, waitFailure = null, readFailure = false,
@@ -697,4 +701,42 @@ test('organization Create does not accept a missing or mismatched projection, or
     assert.ok(h.state.now >= 45_000 && h.state.now < 45_080);
     assert.deepEqual(h.state.timeouts, [45_000]);
   }
+});
+
+test('an earlier imported fixture is selected through its Host option value and original label', async (t) => {
+  t.mock.method(process.stderr, 'write', () => true);
+  const hostValue = 'host-team:TEST-handle-1';
+  const option = (label, value) => ({
+    querySelector: selector => selector === 'p' ? { textContent: label } : null,
+    getAttribute: name => name === 'data-value' ? value : null,
+  });
+  let options = [option('other-team', 'other-team'), option(` ${teamName} `, hostValue)];
+  const renderer = { document: { querySelectorAll: selector => selector === '[cmdk-item]' ? options : [] } };
+  const calls = [];
+  const client = {
+    async waitFor(expression, label, timeoutMs) {
+      calls.push({ kind: 'wait', expression, label, timeoutMs });
+      if (!runInNewContext(expression, renderer)) throw new Error('TEST wait not satisfied');
+    },
+    async evaluate(expression) { calls.push({ kind: 'read', expression }); return runInNewContext(expression, renderer); },
+    async click(expression, task, observedTeam) { calls.push({ kind: 'click', expression, task, observedTeam }); },
+  };
+  assert.equal(await resolveScheduleTeamOptionValue(client, teamName), hostValue);
+  assert.deepEqual(calls.map(call => call.kind), ['wait', 'read']);
+  assert.equal(calls[0].timeoutMs, 30_000);
+  assert.notEqual(scheduleOptionObservationSource(hostValue), '');
+  assert.equal(scheduleOptionObservationSource('host-team:bad value'), '');
+
+  calls.length = 0;
+  await observeScheduleTeamSelection({ ...client, async waitFor() {}, async evaluate() { return null; } }, teamName, hostValue);
+  assert.deepEqual(calls.map(call => call.kind), ['click']);
+  assert.equal(calls[0].observedTeam, hostValue);
+  assert.ok(calls[0].expression.includes(JSON.stringify(hostValue)) && calls[0].expression.includes(JSON.stringify(teamName)));
+
+  for (const unexpected of ['other-team', 'host-team:bad value']) {
+    options = [option(teamName, unexpected)];
+    await assert.rejects(resolveScheduleTeamOptionValue(client, teamName), /unexpected value/);
+  }
+  options = [option(teamName, teamName), option(teamName, hostValue)];
+  await assert.rejects(resolveScheduleTeamOptionValue(client, teamName), /TEST wait not satisfied/);
 });

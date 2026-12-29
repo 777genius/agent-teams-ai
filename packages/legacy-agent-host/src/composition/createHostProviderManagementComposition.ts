@@ -1,6 +1,9 @@
 import { assertRuntimeAccountTemplateViewOriginal, type RuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
+import { withCheckBracket } from '../adapters/fs/verificationPass.js';
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
+import { takeRuntimeSourceRefusalSite } from './runtimeSourceRefusalSite.js';
 import { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 import { RuntimeSourceIndex } from './RuntimeSourceIndex.js';
 import { ManagementFingerprintIdentity } from './ManagementFingerprintIdentity.js';
@@ -25,12 +28,14 @@ import { providerManagementProfileSchema } from '../management/profile.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
 import type { ProviderModelProbePreparationPorts } from './ProviderModelProbePreparation.js';
 import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
+import type { OpenCodeCatalogPhase } from '../adapters/providers/createClaudeCloseDiagnostic.js';
 import type { CapturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
 import type { OpenCodeManagementHost } from '../adapters/providers/OpenCodeManagementHost.js';
 import type { OpenCodeV2ManagementHost } from '../adapters/providers/OpenCodeV2ManagementHost.js';
 import type { createOpenCodeV2CredentialOperation } from '../adapters/providers/OpenCodeV2CredentialOperation.js';
 import type { OpenCodeManagementProfile } from '../management/profile.js';
 import type { ProviderManagementCatalog } from '../management/contracts.js';
+import type { OpenCodeCatalogReadLanes } from './OpenCodeCatalogReadLanes.js';
 import type {
   CredentialCommand,
   CredentialTarget,
@@ -77,10 +82,28 @@ async function settledPreparation<T>(flight: {
   result: Promise<T>;
   settlement: Promise<Readonly<{ confirmed: boolean }>>;
 }): Promise<T> {
+  // The flight already ran its synchronous checks, so a site set by them is still unread here.
   const [result, settlement] = await Promise.allSettled([flight.result, flight.settlement]);
-  if (settlement.status !== 'fulfilled' || !settlement.value.confirmed)
+  const site = takeRuntimeSourceRefusalSite();
+  if (site && result.status !== 'fulfilled') reportUnexpectedHostHold(`preparation.refused.${site}`, result.reason);
+  if (settlement.status !== 'fulfilled' || !settlement.value.confirmed) {
+    // Name which half refused: an unconfirmed settlement and a rejected one read the same.
+    reportUnexpectedHostHold(
+      settlement.status === 'fulfilled'
+        ? `preparation.settlement.unconfirmed.${result.status === 'fulfilled' ? 'result' : 'failed'}`
+        : 'preparation.settlement.rejected',
+      settlement.status === 'fulfilled'
+        ? result.status === 'fulfilled'
+          ? new Error('unconfirmed')
+          : result.reason
+        : settlement.reason
+    );
     throw new ManagementCommandError('held');
-  if (result.status !== 'fulfilled') throw result.reason;
+  }
+  if (result.status !== 'fulfilled') {
+    reportUnexpectedHostHold('preparation.result', result.reason);
+    throw result.reason;
+  }
   return result.value;
 }
 
@@ -100,11 +123,15 @@ export function createHostProviderManagementComposition(
   let originalLost = false;
   const assertHostOriginal = () => {
     if (originalLost) throw new ManagementCommandError('held');
+    let step = 'writer';
     try {
       assertCleanupWriter();
+      step = 'profile';
       if (!managementValuesEqual(profile, originalHost)) throw new ManagementCommandError('held');
     } catch (error) {
       originalLost = true;
+      // A lost Host original holds every later management command; name its first cause.
+      reportUnexpectedHostHold(`host.original.${step}`, error);
       throw error;
     }
   };
@@ -323,10 +350,14 @@ export function createHostProviderManagementComposition(
     let lost = false;
     const assertOriginal = () => {
       if (lost) throw new ManagementCommandError('held');
+      let step = 'host';
       try {
         assertHostOriginal();
+        step = 'runtime';
         runtimeOriginal?.assertCurrent();
+        step = 'management';
         managementOriginal?.assertCurrent();
+        step = 'input';
         if (
           input.profileId !== coordinates.profileId ||
           input.configRevision !== coordinates.configRevision ||
@@ -336,6 +367,7 @@ export function createHostProviderManagementComposition(
           throw new ManagementCommandError('held');
       } catch (error) {
         lost = true;
+        if (step !== 'host') reportUnexpectedHostHold(`selection.original.${step}`, error);
         throw error;
       }
     };
@@ -348,20 +380,29 @@ export function createHostProviderManagementComposition(
         let preparedSource: PreparedRuntimeSourceManagement | undefined;
         let preparedRuntime: PreparedRuntimeSourceLauncher | undefined;
         const captured: { header?: CapturedHostFingerprintIdentity; cutoff?: number | undefined } = {};
-        const stable = () => {
+        // Each guard is one check bracket: the draft and source checks it repeats run in full
+        // once on each side instead of once per nested original (withCheckBracket).
+        const stable = () => withCheckBracket(() => {
           assertOriginal();
           captured.header?.assertCurrent();
           preparedSource?.assertCurrent();
           preparedRuntime?.assertCurrent();
           assertOriginal();
-        };
-        const preparing = () => {
+        });
+        const preparing = () => withCheckBracket(() => {
           stable();
-          assertOperation();
-          if (captured.cutoff !== undefined && (!Number.isFinite(captured.cutoff) || Date.now() >= captured.cutoff))
+          try {
+            assertOperation();
+          } catch (error) {
+            reportUnexpectedHostHold('selection.operation', error);
+            throw error;
+          }
+          if (captured.cutoff !== undefined && (!Number.isFinite(captured.cutoff) || Date.now() >= captured.cutoff)) {
+            reportUnexpectedHostHold('selection.cutoff', new Error('expired'));
             throw new ManagementCommandError('held');
+          }
           stable();
-        };
+        });
         observe('prepare-source-failed');
         preparing();
         if (managementOriginal)
@@ -415,7 +456,7 @@ export function createHostProviderManagementComposition(
         if (expected !== undefined && !managementValuesEqual({ origin }, { origin: expected }))
           throw new ManagementCommandError('held');
         launcher?.assertProcessOrigin(origin);
-        const assertCurrent = () => {
+        const assertCurrent = () => withCheckBracket(() => {
           stable();
           target.assertMatches(selected);
           launcher?.assertCurrent();
@@ -427,7 +468,7 @@ export function createHostProviderManagementComposition(
           if (!managementValuesEqual({ origin: currentOrigin }, { origin }))
             throw new ManagementCommandError('held');
           launcher?.assertProcessOrigin(origin);
-        };
+        });
         assertCurrent();
         preparing();
         return Object.freeze({
@@ -523,7 +564,10 @@ export interface ProviderManagementOperationPorts {
   readonly hostSelections: WeakMap<OpenCodeManagementHost, string>;
   readonly v1EndpointOperations: Map<string, { tail: Promise<unknown>; pending: number }>;
   readonly v2Hosts: Map<string, OpenCodeV2ManagementHost>;
-  readonly v2CatalogReads: Map<string, Promise<ProviderManagementCatalog>>;
+  readonly v2CatalogReads: OpenCodeCatalogReadLanes<
+    OpenCodeManagementProfile,
+    ProviderManagementCatalog
+  >;
   readonly v2Keys: Map<string, ReturnType<typeof createOpenCodeV2CredentialOperation>>;
   readonly preparedCredentials: WeakMap<
     CredentialCommand,
@@ -594,7 +638,8 @@ export interface ProviderManagementOperationPorts {
       providerId?: string | undefined;
       includeModels?: boolean | undefined;
     },
-    deadline: number
+    deadline: number,
+    observe?: (phase: OpenCodeCatalogPhase) => void
   ): Promise<ProviderManagementCatalog>;
 }
 

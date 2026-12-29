@@ -6,6 +6,7 @@ import {
   resolveHostProfileLimits,
 } from './contracts.js';
 import { BoundedLineDecoder } from './framing.js';
+import { captureProcessHostExitDiagnostics } from './hostExitDiagnostic.js';
 import { HostOutput } from './output.js';
 import {
   HOST_CUSTODY_BIND_METHOD,
@@ -21,13 +22,21 @@ import type {
   HostHandshake,
   HostReviewTransportProfile,
   HostLimits,
+  HostTransportFailure,
   JsonValue,
   RpcId,
   RpcRequest,
+  RpcResponse,
 } from './contracts.js';
 import type { Readable, Writable } from 'node:stream';
 
-export type { HostCloseResult, HostHandshake, HostLimits, JsonValue } from './contracts.js';
+export type {
+  HostCloseResult,
+  HostHandshake,
+  HostLimits,
+  HostTransportFailure,
+  JsonValue,
+} from './contracts.js';
 
 export interface HostHandlerContext {
   requestId: RpcId;
@@ -57,6 +66,8 @@ export interface HostServerOptions {
   onSeal?(): void;
   /** Caller must retain durable obligations; called once even after transport failure. */
   onDispose?(reason: HostCloseReason, deadlineMs: number): void | Promise<void>;
+  /** Private diagnostic of the output guard that closes the Host; never changes the outcome. */
+  onTransportFailure?(failure: HostTransportFailure): void;
 }
 
 export interface HostServer {
@@ -116,7 +127,17 @@ export function createHostServer(options: HostServerOptions): HostServer {
   const closed = new Promise<HostCloseResult>((resolve) => {
     finish = resolve;
   });
-  const fail = (reason: HostCloseReason): void => {
+  const exitDiagnostics = captureProcessHostExitDiagnostics(options);
+  exitDiagnostics?.observe(closed);
+  const fail = (reason: HostCloseReason, failure?: HostTransportFailure): void => {
+    if (!closing && failure) {
+      exitDiagnostics?.transportFailure(failure);
+      try {
+        options.onTransportFailure?.(failure);
+      } catch {
+        /* Diagnostics never change the original disposal. */
+      }
+    }
     void dispose(reason);
   };
   const output: HostOutput = new HostOutput(options.output, limits, fail, () => nativeCustody?.resumeAdmission());
@@ -228,16 +249,13 @@ export function createHostServer(options: HostServerOptions): HostServer {
   }
 
   async function execute(request: RpcRequest, method: HostMethod): Promise<void> {
+    let response: RpcResponse;
     try {
       const result = await method.handle(request.params, {
         requestId: request.id,
         signal: abort.signal,
       });
-      if (!closing)
-        output.sendPriority(
-          { jsonrpc: '2.0', id: request.id, result },
-          hostMethodFrameLimit(request.method, options.reviewTransport)
-        );
+      response = { jsonrpc: '2.0', id: request.id, result };
     } catch (error) {
       // Only transport owns pre-admission rejection codes. A handler can fail
       // after effects and must never manufacture a safe-to-retry busy/mismatch.
@@ -246,12 +264,21 @@ export function createHostServer(options: HostServerOptions): HostServer {
         Number.isSafeInteger(error.code) &&
         error.code >= -32099 &&
         error.code <= -32010;
+      response = {
+        jsonrpc: '2.0',
+        id: request.id,
+        error: {
+          code: safeError ? error.code : -32603,
+          message: safeError ? 'Operation failed' : 'Handler failed',
+        },
+      };
+    }
+    try {
+      // Exactly one send per request; a rejected send must not trigger a second one or escape.
       if (!closing)
-        sendError(
-          request.id,
-          safeError ? error.code : -32603,
-          safeError ? 'Operation failed' : 'Handler failed'
-        );
+        await output.sendResponse(response, hostMethodFrameLimit(request.method, options.reviewTransport));
+    } catch {
+      fail('output_error');
     } finally {
       pending.delete(request.id);
       if (method.lane === 'work') workCount--;

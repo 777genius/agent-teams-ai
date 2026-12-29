@@ -5,7 +5,7 @@ import { digest, effectId } from '../team/identity.js';
 import { hostedTeamDefinitionSchema } from '../team-registry/definition.js';
 import { teamRegistryRecordSchema } from '../team-registry/contracts.js';
 import { importedReferenceTeam, qualifyImportReferences } from './references.js';
-import { safeImportPath, snapshotJson } from './snapshot.js';
+import { isStoppedAttachment, safeImportPath, snapshotJson } from './snapshot.js';
 import type { StoppedTeamSnapshot, StoppedTeamImportRequest } from './contracts.js';
 import type { HostedTeamDefinition } from '../team-registry/definition.js';
 import type { TeamRegistryRecord } from '../team-registry/contracts.js';
@@ -34,6 +34,13 @@ export interface ImportIntent {
   phase: 'prepared' | 'installed' | 'published';
   children?: ImportIntent[];
   familyCommandId?: string;
+}
+/** The published record names its legacy original, so Desktop can show the two as one Team. */
+export function importedRecord(
+  intent: Pick<ImportIntent, 'record'> & { snapshot: Pick<StoppedTeamSnapshot, 'header'> }
+): TeamRegistryRecord {
+  const { sourceOwnerId, sourceTeamName } = intent.snapshot.header;
+  return { ...intent.record, importedFrom: { sourceOwnerId, teamName: sourceTeamName } };
 }
 /** Pure construction of the existing immutable publication; no new writer or authority. */
 export function prepareStoppedImport(
@@ -144,16 +151,16 @@ export function prepareStoppedImport(
   for (const file of snapshot.files) {
     if (file.disposition === 'excluded') continue;
     const bytes = Buffer.from(file.base64!, 'base64');
+    const attachment = isStoppedAttachment(file);
     let target: string;
     if (file.category === 'tasks' && file.disposition === 'product')
       target = `tasks/${request.teamName}/${file.path}`;
+    else if (attachment) target = `${metadata}/blobs/${file.category}/${file.path}`;
     else if (file.category === 'team' && file.disposition === 'product')
       target = `${team}/${file.path}`;
-    else if (file.category === 'attachments' || file.category === 'task-attachments')
-      target = `${metadata}/blobs/${file.category}/${file.path}`;
     else target = `${metadata}/archive/${file.category}/${file.path}`;
     let product =
-      file.disposition === 'product' && file.path.endsWith('.json')
+      file.disposition === 'product' && file.path.endsWith('.json') && !attachment
         ? rewriteBlobs(qualifyImportReferences(snapshotJson(file), snapshot, request.teamName))
         : undefined;
     if (file.category === 'team' && file.path === 'kanban-state.json') {

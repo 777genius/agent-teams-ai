@@ -1,6 +1,7 @@
 import {
   assertMixedRestartProcessConservation,
   selectMixedProcessChildren,
+  mixedRuntimeOpeningDeadline,
 } from './desktop-mixed-process-proof.ts';
 import {
   startNativeTeamModel,
@@ -14,6 +15,7 @@ import {
   type ObservedMixedTaskNotice,
 } from '../../packages/legacy-agent-host/tests/fixtures/native-mixed-task-notifications.ts';
 import { initialMixedBusinessTurns, mixedInputAccounting } from './desktop-mixed-input-proof.ts';
+import { assertMixedSavedSettings, mixedConfiguredMembers, mixedDescription, observeMixedProjectLaunchPermissions } from './desktop-mixed-dialog-settings.ts';
 import { runDesktopMixedGroupUiSmoke } from './desktop-mixed-group-ui-smoke.ts';
 import type { DesktopMixedModels } from './desktop-mixed-native-fixture.ts';
 import type { TestContext } from 'node:test';
@@ -32,7 +34,9 @@ import {
   type SettingsModelProbe,
 } from '../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/model.ts';
 import {
+  MIXED_OPENCODE_V2_REQUEST_MS,
   mixedDesktopTeamName,
+  mixedOwnerClientProfile,
   readMixedCapturedPrincipal,
   readMixedLiveMembershipIdentity,
 } from './desktop-mixed-native-fixture.ts';
@@ -324,7 +328,7 @@ test('Claude mixed opt-in allows nine native probes and refuses the tenth withou
   assert.equal(principalReads, 0, 'preflight budget never resolves a business principal');
 });
 
-for (const hotCount of [8, 9] as const) {
+for (const hotCount of [6, 8, 9] as const) {
   test(`Claude mixed ${hotCount} native probes permit exactly one cold preflight, then refuse replay`, async (t) => {
     let phase: 'native' | 'cold-readback' = 'native';
     let principalReads = 0;
@@ -1324,7 +1328,7 @@ const commands = new Map([
 
 test('Mixed separates the exact management endpoint without dropping any original child', () => {
   const selected = selectMixedProcessChildren(before, paths, managementCommand, commands);
-  assert.deepEqual(selected.managementChild, management);
+  assert.deepEqual(selected.managementChildren, [management]);
   assert.deepEqual(selected.runtimeChildren, [claude, codex, opencode]);
   assert.throws(() => selectMixedProcessChildren(before, paths, managementCommand + '0', commands));
   assert.throws(() =>
@@ -1352,17 +1356,22 @@ test('Mixed Restart conserves the management and both runtime peers while replac
   assert.deepEqual(proof.currentHost, host);
 });
 
-test('V2 Mixed separates metadata by its original pre-Launch identity even when both Bun arguments match', () => {
+test('V2 Mixed separates both original metadata identities when all Bun arguments match', () => {
+  const projectManagement = processFact(16, '/TEST/opencode');
+  const v2Before = [...before, projectManagement];
   const equalCommands = new Map(commands);
-  equalCommands.set(11, '/TEST/opencode --no-env-file --no-install embedded-child.js');
-  equalCommands.set(14, equalCommands.get(11)!);
-  const selected = selectMixedProcessChildren(before, paths, management, equalCommands);
-  assert.deepEqual(selected.managementChild, management);
+  for (const child of [management, opencode, projectManagement])
+    equalCommands.set(child.pid, '/TEST/opencode --no-env-file --no-install embedded-child.js');
+  const original = [management, projectManagement];
+  const selected = selectMixedProcessChildren(v2Before, paths, original, equalCommands);
+  assert.deepEqual(selected.managementChildren, original);
   assert.deepEqual(selected.runtimeChildren, [claude, codex, opencode]);
-  for (const stale of [{ ...management, birth: 'TEST-reused-PID' },
-    { ...management, parentPid: 99 }, { ...management, groupId: 99 }])
-    assert.throws(() => selectMixedProcessChildren(before, paths, stale, equalCommands));
-  assert.throws(() => selectMixedProcessChildren([...before, processFact(16, '/TEST/opencode')], paths, management, equalCommands));
+  for (const stale of [{ ...projectManagement, birth: 'TEST-reused-PID' },
+    { ...projectManagement, parentPid: 99 }, { ...projectManagement, groupId: 99 }])
+    assert.throws(() => selectMixedProcessChildren(v2Before, paths, [management, stale], equalCommands));
+  assert.throws(() => selectMixedProcessChildren(v2Before, paths, [management, management], equalCommands));
+  assert.throws(() => selectMixedProcessChildren(before, paths, original, equalCommands));
+  assert.throws(() => selectMixedProcessChildren([...v2Before, processFact(17, '/TEST/opencode')], paths, original, equalCommands));
 });
 
 test('Mixed Restart refuses old Bob, peer PID reuse, Host replacement and unexplained child changes', () => {
@@ -1383,4 +1392,94 @@ test('Mixed Restart refuses old Bob, peer PID reuse, Host replacement and unexpl
     assert.throws(() =>
       assertMixedRestartProcessConservation(host, before, codex, changed, paths.codex)
     );
+});
+
+
+test('mixed saved settings compare disabled overrides and refuse enabled or invalid values', () => {
+  const workspace = '/TEST/workspace';
+  const model = 'test-local/TEST-model';
+  const state = {
+    savedSettings: {
+      cwd: workspace, prompt: 'NATIVE_TEAM_ONE', model: 'claude-opus-4-6',
+      effort: 'medium', fastMode: 'off', limitContext: true, skipPermissions: true,
+      syncModelsWithLead: false, description: mixedDescription, color: 'blue',
+    },
+    members: mixedConfiguredMembers.map(({ name, ...settings }) => ({
+      name, settings: name === 'carol' ? { ...settings, model } : settings,
+    })),
+  };
+  const withOverride = (value: unknown) => ({
+    ...state, savedSettings: { ...state.savedSettings, allowExperimentalLocalModels: value },
+  });
+  assert.deepEqual(
+    assertMixedSavedSettings(withOverride(false), workspace, model),
+    assertMixedSavedSettings(state, workspace, model)
+  );
+  for (const invalid of [true, null, 0, 'false'])
+    assert.throws(() => assertMixedSavedSettings(withOverride(invalid), workspace, model),
+      /original experimental override remains disabled/);
+});
+
+
+test('mixed project launch checks manual permission default before one explicit enable', async () => {
+  const selector = '[role="dialog"] #dialog-skip-permissions';
+  let state = 'unchecked', clicks = 0;
+  const controls = {
+    async waitRead(expression: string) {
+      const document = {
+        querySelector: (query: string) => {
+          assert.equal(query, selector);
+          return { getAttribute: (name: string) => {
+            assert.equal(name, 'data-state');
+            return state;
+          } };
+        },
+      };
+      assert.equal(new Function('document', 'return ' + expression)(document), true);
+    },
+    async scrollTo(query: string) { assert.equal(query, selector); },
+    async click(query: string) {
+      assert.equal(query, selector);
+      assert.equal(state, 'unchecked');
+      clicks++;
+      state = 'checked';
+    },
+  } as unknown as Parameters<typeof observeMixedProjectLaunchPermissions>[0];
+  assert.deepEqual(await observeMixedProjectLaunchPermissions(controls, false),
+    { initiallyChecked: false, checkedBeforeSubmit: false });
+  assert.equal(clicks, 0);
+  assert.deepEqual(await observeMixedProjectLaunchPermissions(controls, true),
+    { initiallyChecked: false, checkedBeforeSubmit: true });
+  assert.equal(clicks, 1);
+  await assert.rejects(observeMixedProjectLaunchPermissions(controls, true));
+  assert.equal(clicks, 1);
+});
+
+test('mixed allocation uses the captured opening clock even when the observer sees it late', () => {
+  const binding = { backendId: 'TEST-host', teamId: 'TEST-team', runId: 'TEST-launch',
+    memberId: 'TEST-carol', generation: 'TEST-generation' };
+  const sourceId = runtimeDigest(binding);
+  const openedAt = Date.parse('2026-12-27T09:12:30.510Z');
+  const opening = { sequence: 1, eventId: sourceId + ':1', observedAt: new Date(openedAt).toISOString(),
+    data: { kind: 'state', state: { phase: 'opening', custody: 'unknown' } } };
+  const later = { sequence: 2, eventId: sourceId + ':2', observedAt: new Date(openedAt + 88_000).toISOString(),
+    data: { kind: 'state', state: { phase: 'opening', custody: 'unknown' } } };
+  assert.equal(mixedRuntimeOpeningDeadline({ binding, events: [opening, later] }, binding, sourceId, 120_000),
+    openedAt + 120_000);
+  assert.equal(mixedRuntimeOpeningDeadline({ binding, events: [later] }, binding, sourceId, 120_000), undefined);
+  assert.equal(mixedRuntimeOpeningDeadline({ binding: { ...binding, generation: 'TEST-other' }, events: [opening] },
+    binding, sourceId, 120_000), undefined);
+});
+
+test('a mixed V2 Team gives its live roster requests the product Host request budget', () => {
+  const original = { env: { HOME: '/TEST-home', LEGACY_AGENT_HOST_PROFILE_SHA256: 'old' }, requestTimeoutMs: 60_000 };
+  assert.deepEqual(mixedOwnerClientProfile(original, 'new', true), {
+    env: { HOME: '/TEST-home', LEGACY_AGENT_HOST_PROFILE_SHA256: 'new' },
+    requestTimeoutMs: MIXED_OPENCODE_V2_REQUEST_MS,
+  });
+  assert.equal(MIXED_OPENCODE_V2_REQUEST_MS, 180_000);
+  const v1 = mixedOwnerClientProfile(original, 'new', false);
+  assert.deepEqual(v1, { env: { HOME: '/TEST-home', LEGACY_AGENT_HOST_PROFILE_SHA256: 'new' } });
+  assert.equal(Object.hasOwn(v1, 'requestTimeoutMs'), false, 'V1 keeps the original TEST client budget');
+  assert.equal(original.requestTimeoutMs, 60_000);
 });

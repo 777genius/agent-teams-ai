@@ -14,14 +14,21 @@ import {
 import { isAbsolute, join, parse, resolve, sep } from 'node:path';
 
 import { beginModelReadinessNamespaceTiming } from '../../diagnostics/modelReadinessTiming.js';
+import {
+  noteTeamAuthorityLock,
+  noteTeamNamespaceScan,
+} from '../../diagnostics/teamAuthorityCounters.js';
 import { TeamOwnerError } from '../../team/contracts.js';
 import { digest, safeSegment } from '../../team/identity.js';
 
 import type { TeamStore } from '../../team/ports.js';
-import { withTeamFileFence, writeTeamJson } from './ControllerAdapter.js';
+import { withTeamFileFence, withTeamFileLock, writeTeamJson } from './ControllerAdapter.js';
 import {
   noteOriginalWrite,
+  noteVerificationFailure,
   passObservation,
+  verificationLockFence,
+  verificationInterval,
   withVerificationFrame,
 } from '../fs/verificationPass.js';
 
@@ -71,21 +78,40 @@ function sameDirectoryRoot(stat: BigIntStats, expected: DirectoryIdentity): bool
     stat.gid === expected.gid && stat.birthtimeNs === expected.birthtimeNs;
 }
 
+/**
+ * A directory that moved while it was being observed: a scanned root kept its identity, or a
+ * listed child vanished or became another directory. Authority-lock contenders publish and
+ * remove transient gate/candidate entries in the owner directory even while this process holds
+ * the lock, so such an observation is retaken (synchronously, a bounded number of times), never
+ * adopted. A replaced root, symlink or non-directory is still refused at once.
+ */
+class NamespaceObservationRaced extends TeamOwnerError {
+  constructor() {
+    super('hold');
+  }
+}
+const NAMESPACE_OBSERVATION_ATTEMPTS = 8;
+
 function reliableDirectoryIdentity(row: DirectoryIdentity): boolean {
   return row.dev !== 0n && row.ino !== 0n && row.mtimeNs !== 0n &&
     row.ctimeNs !== 0n && row.birthtimeNs !== 0n;
 }
 
 /** Full recursive scan used at preflight and whenever any outside namespace changes. */
-function scanDirectoryTree(target: string, required: boolean): DirectoryIdentity[] {
+function scanDirectoryTree(target: string, required: boolean, contended: string): DirectoryIdentity[] {
   const directories: DirectoryIdentity[] = [];
-  const visit = (directory: string, mustExist: boolean): void => {
+  // `parent`: its readdir named this child, which may since have been removed. Only the
+  // `contended` owner directory receives the lock contenders' transient gate directories.
+  const visit = (directory: string, mustExist: boolean, parent?: string): void => {
+    const listed = parent !== undefined;
     let before: BigIntStats;
     try {
       before = lstatSync(directory, { bigint: true });
       if (!before.isDirectory() || before.isSymbolicLink()) throw new TeamOwnerError('hold');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !mustExist) return;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && listed)
+        throw new NamespaceObservationRaced();
       throw error;
     }
     let entries;
@@ -93,21 +119,32 @@ function scanDirectoryTree(target: string, required: boolean): DirectoryIdentity
       entries = readdirSync(directory, { withFileTypes: true });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !mustExist) return;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && listed)
+        throw new NamespaceObservationRaced();
       throw error;
     }
     const identity = directoryIdentity(directory, before);
     for (const entry of entries) {
       if (entry.isSymbolicLink() || (!entry.isFile() && !entry.isDirectory()))
         throw new TeamOwnerError('hold');
-      if (entry.isDirectory()) visit(join(directory, entry.name), true);
+      if (entry.isDirectory()) visit(join(directory, entry.name), true, directory);
     }
     let after: BigIntStats;
     try {
       after = lstatSync(directory, { bigint: true });
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && listed)
+        throw new NamespaceObservationRaced();
       throw new TeamOwnerError('hold');
     }
-    if (!sameDirectory(after, identity)) throw new TeamOwnerError('hold');
+    if (!sameDirectory(after, identity)) {
+      // A contender renames its own candidate onto a gate path another one just removed:
+      // an owner child may become a different directory. A scanned root never may.
+      if (sameDirectoryRoot(after, identity) ||
+          (parent === contended && after.isDirectory() && !after.isSymbolicLink()))
+        throw new NamespaceObservationRaced();
+      throw new TeamOwnerError('hold');
+    }
     directories.push(identity);
   };
   visit(target, required);
@@ -115,6 +152,27 @@ function scanDirectoryTree(target: string, required: boolean): DirectoryIdentity
 }
 
 const namespaceWalks = {};
+
+/**
+ * Team authority locks this process holds, by namespace, shared by every store of that namespace.
+ * `holds` are the snapshots of open authority holds (TeamOwnerStore.holdAuthority); `bodies`
+ * counts fence bodies running under a lock a store acquired itself.
+ */
+const holds = new Map<string, { snapshot: NamespaceSnapshot }>();
+const bodies = new Map<string, number>();
+
+function synchronousHold<T>(value: T): T {
+  // A thenable result means `run` did not finish synchronously.
+  const result: unknown = value;
+  if (
+    ((typeof result === 'object' && result !== null) || typeof result === 'function') &&
+    typeof (result as { then?: unknown }).then === 'function'
+  ) {
+    void Promise.resolve(value).catch(() => undefined);
+    throw new TeamOwnerError('hold');
+  }
+  return value;
+}
 
 export class TeamOwnerStore implements TeamStore {
   readonly directory: string;
@@ -159,6 +217,23 @@ export class TeamOwnerStore implements TeamStore {
       this.validateCurrentNamespace();
       return withVerificationFrame(action);
     }
+    const hold = holds.get(this.namespaceKey);
+    if (hold) {
+      // The lock is already held by an authority hold: this fence is the same boundary as one that
+      // acquires the lock, minus the acquisition. Its namespace check is the nested one against the
+      // hold's snapshot (fresh identities of every observed directory, a census on any change), and
+      // its body still starts without the outer pass (verificationFence).
+      let snapshot: NamespaceSnapshot;
+      try {
+        snapshot = this.validateNamespace(hold.snapshot, true);
+      } catch (error) {
+        // This check runs before the fence boundary: its refusal still ends every shared verdict.
+        noteVerificationFailure();
+        throw error;
+      }
+      hold.snapshot = snapshot;
+      return verificationLockFence(() => this.body(snapshot, action, hold));
+    }
     // Full preflight remains before lock publication. Lock-owned changes rescan
     // only the owner directory; other Team/Tasks changes trigger a full census.
     // Outside ancestors keep fresh identity checks without treating sibling churn as an owned-tree change.
@@ -166,19 +241,83 @@ export class TeamOwnerStore implements TeamStore {
     return withTeamFileFence(
       join(this.directory, 'authority'),
       () => {
-        const snapshot = this.validateNamespace(preflight, true);
-        const previous = this.activeNamespaceSnapshot;
-        this.activeNamespaceSnapshot = snapshot;
-        this.fenceDepth++;
+        noteTeamAuthorityLock();
+        const key = this.namespaceKey;
+        bodies.set(key, (bodies.get(key) ?? 0) + 1);
         try {
-          return withVerificationFrame(action);
+          return this.body(this.validateNamespace(preflight, true), action);
         } finally {
-          this.fenceDepth--;
-          this.activeNamespaceSnapshot = previous;
+          const left = bodies.get(key)! - 1;
+          if (left) bodies.set(key, left);
+          else bodies.delete(key);
         }
       },
       { createParent: false }
     );
+  }
+
+  /**
+   * Hold this Team's authority lock for one synchronous check: every Team fence of this namespace
+   * inside `run` (through any store) joins the held lock instead of acquiring it again. Each such
+   * fence stays a boundary of its own: its body starts without the outer verification pass, opens
+   * its own verification frame and checks the namespace identities again (a full census on any
+   * change). The hold shares no observation or verdict: it opens no pass and no frame, bounds the
+   * memo of an enclosing pass on both sides and ends when `run` returns or throws. `run` must be
+   * synchronous. Inside a fence body or another hold of this namespace it only runs `run`.
+   *
+   * Inside a fence body of another store of this namespace (`bodies`) it also only runs `run`: a
+   * fence of this store there finds no hold, tries the non-reentrant lock that body holds and is
+   * refused after the acquisition timeout, as before. The namespace key is the exact `root` and
+   * Team name strings. A differently spelled alias of the same directory (case on NTFS or APFS,
+   * 8.3 names) never joins: its fence waits for the lock and is refused, which fails closed.
+   */
+  holdAuthority<T>(run: () => T): T {
+    const key = this.namespaceKey;
+    if (this.fenceDepth || holds.has(key) || bodies.has(key)) return run();
+    try {
+      const preflight = this.validateNamespace();
+      return withTeamFileLock(
+        join(this.directory, 'authority'),
+        () => {
+          noteTeamAuthorityLock();
+          holds.set(key, { snapshot: this.validateNamespace(preflight, true) });
+          verificationInterval();
+          try {
+            return synchronousHold(run());
+          } finally {
+            holds.delete(key);
+            verificationInterval();
+          }
+        },
+        { createParent: false }
+      );
+    } catch (error) {
+      // A refusal of the hold itself, before any pass of `run`, still ends every shared verdict.
+      noteVerificationFailure();
+      throw error;
+    }
+  }
+
+  private get namespaceKey(): string {
+    return this.root + '\0' + this.teamName;
+  }
+
+  private body<T>(
+    snapshot: NamespaceSnapshot,
+    action: () => T,
+    hold?: { snapshot: NamespaceSnapshot }
+  ): T {
+    const previous = this.activeNamespaceSnapshot;
+    this.activeNamespaceSnapshot = snapshot;
+    this.fenceDepth++;
+    try {
+      return withVerificationFrame(action);
+    } finally {
+      this.fenceDepth--;
+      // Later fences of a hold compare against the latest identities this body observed.
+      if (hold && this.activeNamespaceSnapshot) hold.snapshot = this.activeNamespaceSnapshot;
+      this.activeNamespaceSnapshot = previous;
+    }
   }
 
   private validateCurrentNamespace(): void {
@@ -188,6 +327,19 @@ export class TeamOwnerStore implements TeamStore {
 
   /** Reject changed/symlinked product paths before the portable controller can follow them. */
   private validateNamespace(previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {
+    // Only an observation that raced a concurrent entry change is retaken from scratch;
+    // a namespace that stays unstable or is invalid is still refused.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return this.observeNamespace(previous, lockHeld);
+      } catch (error) {
+        if (!(error instanceof NamespaceObservationRaced) || attempt >= NAMESPACE_OBSERVATION_ATTEMPTS)
+          throw error;
+      }
+    }
+  }
+
+  private observeNamespace(previous: NamespaceSnapshot | undefined, lockHeld: boolean): NamespaceSnapshot {
     const timing = beginModelReadinessNamespaceTiming();
     try {
       const team = join(this.root, 'teams', this.teamName);
@@ -212,8 +364,8 @@ export class TeamOwnerStore implements TeamStore {
         } catch {
           throw new TeamOwnerError('hold');
         }
-        if (!sameDirectoryRoot(stat, originalOwner) || (scanned && !sameDirectory(stat, scanned)))
-          throw new TeamOwnerError('hold');
+        if (!sameDirectoryRoot(stat, originalOwner)) throw new TeamOwnerError('hold');
+        if (scanned && !sameDirectory(stat, scanned)) throw new NamespaceObservationRaced();
       };
       assertOriginalOwner();
       if (previous && previous.reliable &&
@@ -221,8 +373,13 @@ export class TeamOwnerStore implements TeamStore {
         const ownerPrefix = this.directory + sep;
         const isOwnerPath = (path: string) => path === this.directory || path.startsWith(ownerPrefix);
         let fullCensusRequired = false;
-        let ownerCensusRequired = previous.lockHeld !== lockHeld;
-        for (const expected of previous.directories) {
+        // The first observation under a newly acquired lock always rescans the owner tree and then
+        // checks every outside directory and missing path in full against `previous`. That closing
+        // check covers an opening pass completely (a change seen there forces the census it also
+        // forces), and the pinned owner root was just checked above, so none is taken.
+        const lockTransition = previous.lockHeld !== lockHeld;
+        let ownerCensusRequired = lockTransition;
+        if (!lockTransition) for (const expected of previous.directories) {
           let stat: BigIntStats;
           try {
             stat = lstatSync(expected.path, { bigint: true });
@@ -251,7 +408,7 @@ export class TeamOwnerStore implements TeamStore {
             break;
           }
         }
-        if (!fullCensusRequired) {
+        if (!fullCensusRequired && !lockTransition) {
           for (const missing of previous.missingPaths) {
             try {
               lstatSync(missing, { bigint: true });
@@ -269,7 +426,8 @@ export class TeamOwnerStore implements TeamStore {
             return { ...previous, lockHeld };
           }
           timing?.tree();
-          const ownerDirectories = scanDirectoryTree(this.directory, true);
+          noteTeamNamespaceScan();
+          const ownerDirectories = scanDirectoryTree(this.directory, true, this.directory);
           assertOriginalOwner(ownerDirectories.find(row => row.path === this.directory));
           const outsideDirectories = previous.directories.filter(row => !isOwnerPath(row.path));
           // The scoped owner scan can itself overlap an outside namespace change.
@@ -314,6 +472,9 @@ export class TeamOwnerStore implements TeamStore {
           const next = target.indexOf(sep, cursor), end = next < 0 ? target.length : next;
           part = end === cursor ? join(part, '') : target.slice(0, end);
           cursor = next < 0 ? target.length + 1 : next + 1;
+          // The Team and Tasks paths share their root ancestors: one census observes each once
+          // (both walks run back to back before the tree scans; a repeat adds no observation).
+          if (directories.has(part)) continue;
           try {
             const stat = lstatSync(part, { bigint: true });
             if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TeamOwnerError('hold');
@@ -328,12 +489,26 @@ export class TeamOwnerStore implements TeamStore {
           }
         }
       };
+      noteTeamNamespaceScan();
       directoryPath(this.directory, true);
       directoryPath(tasks);
       timing?.tree();
-      for (const row of scanDirectoryTree(team, true)) directories.set(row.path, row);
-      for (const row of scanDirectoryTree(tasks, directories.has(tasks))) directories.set(row.path, row);
-      assertOriginalOwner(directories.get(this.directory));
+      for (const row of scanDirectoryTree(team, true, this.directory)) directories.set(row.path, row);
+      for (const row of scanDirectoryTree(tasks, directories.has(tasks), this.directory))
+        directories.set(row.path, row);
+      try {
+        assertOriginalOwner(directories.get(this.directory));
+      } catch (error) {
+        if (!(error instanceof NamespaceObservationRaced)) throw error;
+        // Contenders touch the pinned owner during the whole Team and Tasks scans; when only its
+        // volatile stamps moved, retake just its subtree instead of the full census.
+        const ownerPrefix = this.directory + sep;
+        for (const path of [...directories.keys()])
+          if (path === this.directory || path.startsWith(ownerPrefix)) directories.delete(path);
+        const ownerDirectories = scanDirectoryTree(this.directory, true, this.directory);
+        assertOriginalOwner(ownerDirectories.find(row => row.path === this.directory));
+        for (const row of ownerDirectories) directories.set(row.path, row);
+      }
       const rows = [...directories.values()];
       return {
         directories: rows,

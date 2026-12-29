@@ -3,10 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { OpenCodeV2InstallAction } from '@features/opencode-runtime-installer/renderer';
-import { getRuntimeInstallLabel } from '@renderer/components/dashboard/runtimeInstallActionUi';
+import {
+  getRuntimeInstallLabel,
+  shouldShowOpenCodeInstallAction,
+} from '@renderer/components/dashboard/runtimeInstallActionUi';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { OpenCodeRuntimeStatus } from '@shared/types';
+import type { CliProviderStatus, OpenCodeRuntimeStatus } from '@shared/types';
 
 vi.mock('@features/localization/renderer', () => ({
   useAppTranslation: () => ({ t: (key: string) => key }),
@@ -26,6 +29,38 @@ describe('V2 installation choice', () => {
       t
     );
     expect(label).toBe('cliStatus.runtimeInstall.install OpenCode V1');
+  });
+  it('keeps the OpenCode V1 install beside a ready embedded V1 engine without a CLI', () => {
+    const t = ((key: string) => key) as Parameters<typeof getRuntimeInstallLabel>[1];
+    const provider = {
+      providerId: 'opencode',
+      supported: true,
+      authenticated: true,
+      verificationState: 'verified',
+      capabilities: { teamLaunch: true },
+    } as unknown as CliProviderStatus;
+    const embedded: OpenCodeRuntimeStatus = {
+      installed: true,
+      source: 'captured-host',
+      state: 'ready',
+      nativeGeneration: 'v1',
+      sourceRevision: 'TEST revision',
+    };
+    const missing: OpenCodeRuntimeStatus = {
+      ...embedded,
+      cliMaintenance: { generation: 'v1', kind: 'missing' },
+    };
+    expect(shouldShowOpenCodeInstallAction(provider, false, missing, false)).toBe(true);
+    expect(getRuntimeInstallLabel(missing, t)).toBe('cliStatus.runtimeInstall.install OpenCode V1');
+    expect(shouldShowOpenCodeInstallAction(provider, false, embedded, false)).toBe(false);
+    expect(
+      shouldShowOpenCodeInstallAction(
+        provider,
+        false,
+        { ...missing, sourceRevision: undefined },
+        false
+      )
+    ).toBe(false);
   });
   it('labels a failed first-time OpenCode installation as retry', () => {
     const t = ((key: string) => key) as Parameters<typeof getRuntimeInstallLabel>[1];

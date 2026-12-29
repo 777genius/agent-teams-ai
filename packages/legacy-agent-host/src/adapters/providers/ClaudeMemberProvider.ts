@@ -10,19 +10,22 @@ import { capturedWindowsProcessPort, capturedRuntimeTransportCurrent,
   capturedRuntimeTransportEnvironment } from './capturedNativeProcessFactory.js';
 import { observeMemberProcessStderr } from './observeMemberProcessStderr.js';
 import { createClaudeCloseDiagnostic } from './createClaudeCloseDiagnostic.js';
-import { claudeSessionExists } from './claudeSessionExists.js';
+import { claudeSessionAbsent, claudeSessionExists } from './claudeSessionExists.js';
 import { claudeMcpServers } from './claudeMcpServers.js';
 import { claudeSessionCommands } from './claudeSessionCommands.js';
 import { createTeamMcpTools } from '../../mcp/tools.js';
+import { RuntimeOpenNotDispatchedError } from '../../runtime/contracts.js';
 
 import type { ClaudeConfig } from '@agent-teams/provider-implementations/claude';
-import type { Session } from '@agent-teams/provider-session-contracts';
+import type { OpenConfig, Session } from '@agent-teams/provider-session-contracts';
 import type { MemberProvider, MemberProviderContext } from './MemberProvider.js';
 
 /** Outer adapter builds one selected D configuration; all native protocol/SDK logic stays in D. */
 export function createClaudeMemberProvider(context: MemberProviderContext): MemberProvider {
   const { profile } = context;
-  if (profile.provider !== 'claude') throw new Error('Invalid Claude profile');
+  const restored = context.restored?.profile;
+  if (profile.provider !== 'claude' || restored && restored.provider !== 'claude')
+    throw new Error('Invalid Claude profile');
   if (profile.claudeConnection ? !context.claudeConnection?.matches(profile.claudeConnection) : context.claudeConnection)
     throw new Error('Captured Claude connection unavailable');
   const profileCurrent = () => {
@@ -69,6 +72,17 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
   );
   let ready = false;
   let sealed = false;
+  // Any launch request, even a refused one, ends the pre-allocation proof window.
+  let launchAttempted = false;
+  // The one request D may resolve: the original, or its proved turnless fresh form.
+  let accepted: OpenConfig = context.request;
+  const namespace = () => {
+    const directory =
+      profile.configNamespace === 'native-default'
+        ? join(profile.environment.HOME!, '.claude')
+        : profile.environment.CLAUDE_CONFIG_DIR;
+    return directory?.normalize('NFC');
+  };
   let commands: ReturnType<typeof claudeSessionCommands> = [];
   const required = createTeamMcpTools(context.connection)
     .list()
@@ -123,19 +137,31 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
       ...new Set([...profile.autoAllowedTools, ...required.map((name) => `mcp__team__${name}`)]),
     ],
     mcpServers: claudeMcpServers(profile, context.endpoint),
+    // Recorded in every checkpoint, so a later Restore may prove the same servers behind a new URL.
+    runtimeMcpServer: 'team',
+    ...(restored
+      ? {
+          restoreSelection: {
+            configRevision: restored.configRevision,
+            model: restored.model,
+            ...(restored.nativeOptions?.effort === undefined
+              ? {}
+              : { effort: restored.nativeOptions.effort }),
+            ...(context.attachments ? { attachments: context.restored!.attachments } : {}),
+          },
+        }
+      : {}),
     requiredTools: { team: required },
     probe: async () => !sealed && context.isCurrent() && profileCurrent(),
     limits: { ...profile.limits },
     sessionExists: async (nativeSession) => {
-      const directory =
-        profile.configNamespace === 'native-default'
-          ? join(profile.environment.HOME!, '.claude')
-          : profile.environment.CLAUDE_CONFIG_DIR;
+      const directory = namespace();
       if (!directory) return false;
-      return claudeSessionExists(directory.normalize('NFC'), profile.cwd, nativeSession);
+      return claudeSessionExists(directory, profile.cwd, nativeSession);
     },
     custody: {
       launch: (request) => {
+        launchAttempted = true;
         const child = custody.launch(request);
         observeMemberProcessStderr(child, context, request.args, launchProfile.environment);
         return child;
@@ -149,16 +175,63 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
       !sealed &&
       context.isCurrent() &&
       profileCurrent() &&
-      JSON.stringify(request) === JSON.stringify(context.request)
+      JSON.stringify(request) === JSON.stringify(accepted)
         ? config
         : undefined,
     readCheckpoint: context.readCheckpoint,
     ...(context.readCheckpointSource ? { readCheckpointSource: context.readCheckpointSource } : {}),
   });
+  /**
+   * A checkpoint of a native session that never accepted a turn has no native history:
+   * Claude persisted no transcript and the Host source recorded no input. Resuming it would
+   * refuse forever, while a fresh native session is lossless. Both proofs are required.
+   */
+  async function turnlessFreshRequest(request: OpenConfig): Promise<OpenConfig> {
+    const reference = request.checkpointRef;
+    if (reference === undefined || !context.proveTurnlessCheckpoint) return request;
+    const checkpoint = await context.readCheckpoint(reference, request);
+    const nativeSession =
+      checkpoint && typeof checkpoint === 'object'
+        ? (checkpoint as { nativeSession?: unknown }).nativeSession
+        : undefined;
+    const directory = namespace();
+    if (typeof nativeSession !== 'string' || !directory) return request;
+    const lineage = context.proveTurnlessCheckpoint(reference, request);
+    // Every link's native session must lack a transcript: a link resumed natively could carry
+    // history even with no Host input, so one present transcript anywhere keeps --resume.
+    if (
+      !lineage?.length ||
+      lineage[0] !== nativeSession ||
+      !lineage.every((session) => claudeSessionAbsent(directory, session))
+    )
+      return request;
+    const { checkpointRef: proved, ...fresh } = request;
+    if (proved !== reference) return request;
+    return Object.freeze({
+      ...fresh,
+      requiredCapabilities: Object.freeze([...request.requiredCapabilities]),
+    });
+  }
   return {
     factory: {
       async open(request) {
-        const opened = await native.open(request);
+        let opened: Awaited<ReturnType<typeof native.open>>;
+        try {
+          const selected =
+            JSON.stringify(request) === JSON.stringify(context.request)
+              ? await turnlessFreshRequest(request)
+              : request;
+          accepted = selected === request ? context.request : selected;
+          opened = await native.open(selected);
+        } catch (error) {
+          // A prepared Windows launcher is outside this captured custody: no release proof.
+          if (launchAttempted || context.preparedLauncher) throw error;
+          // Seal synchronously: no launch can begin afterwards, so "never attempted" is final.
+          sealed = true;
+          ready = false;
+          custody.seal();
+          throw new RuntimeOpenNotDispatchedError(error);
+        }
         const source = opened.driver;
         const driver: Session = {
           sessionRef: source.sessionRef,

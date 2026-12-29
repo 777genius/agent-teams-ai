@@ -8,12 +8,14 @@ import {
 } from './runtimeSourceContracts.js';
 import type { RuntimeSourceFamilyAuthority } from './runtimeSourceContracts.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
+import { refuseRuntimeSourceAt as refuse } from './runtimeSourceRefusalSite.js';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { runtimeDigest } from '../runtime/identity.js';
 import {
+  bracketedCheck,
   passGuard,
   verificationBarrier,
   verificationFence,
@@ -77,7 +79,8 @@ interface RuntimeSourceRecipeCapturePorts {
   captureHistory(): {
     index: ReturnType<FileRuntimeSourceIndex['read']>;
     rows: StoredRuntimeSourceCommand[];
-    assertCurrent(): ReturnType<FileRuntimeSourceIndex['read']>;
+    assertCurrent(): void;
+    observeCurrent(): ReturnType<FileRuntimeSourceIndex['read']>;
   };
   captureOriginalFingerprintIdentity:
     | ((receipt: StoredRuntimeSourceCommand) => CapturedHostFingerprintIdentity)
@@ -384,26 +387,42 @@ export function captureRuntimeSourceRecipeOriginalInput(
     )
       held();
   };
-  const assertSelection = () => {
-    const current = history.assertCurrent();
-    if (choice.kind === 'current') {
-      const selected = selectCurrentRuntimeSourceRecord(
-        current,
-        selection.scope,
-        selection.projectPath,
-        recipe.provider,
-        accountProfileId
-      );
-      if (!isDeepStrictEqual(selected, record)) held();
+  // The current-source pointer is compared against the index observed by this call (never the
+  // index of an earlier skipped history check). Inside a check bracket an identical repeat of this
+  // guard is skipped, and so is the history guard's own repeat on its second side; the closing
+  // phase runs this guard and observes the history again. A refusal here or in the closing phase
+  // is latched by this guard itself.
+  let selectionLost = false;
+  const checkSelection = () => {
+    if (selectionLost) held();
+    try {
+      const current = history.observeCurrent();
+      if (choice.kind === 'current') {
+        const selected = selectCurrentRuntimeSourceRecord(
+          current,
+          selection.scope,
+          selection.projectPath,
+          recipe.provider,
+          accountProfileId
+        );
+        if (!isDeepStrictEqual(selected, record)) held();
+      }
+    } catch (error) {
+      selectionLost = true;
+      throw error;
     }
   };
+  const assertSelection = (): void => bracketedCheck(checkSelection, checkSelection);
   // A completed effect-free metadata guard is shared by the next one in the same pass until any
-  // write or boundary; an opaque qualification or Header store run is never recorded.
+  // write or boundary; an opaque qualification or Header store run is never shared by a pass, but
+  // a check bracket records it by the opaque-check contract (verificationBarrier).
   const metadataGuard = {};
-  const metadataCurrent = () => withVerificationPass(() => passGuard(metadataGuard, checkMetadata));
+  // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket).
+  const metadataCurrent = () => bracketedCheck(metadataGuard,
+    () => withVerificationPass(() => passGuard(metadataGuard, checkMetadata)));
   const checkMetadata = () => {
     // Both sides of every qualification bracket below observe the originals themselves.
-    if (record) verificationInterval();
+    if (record) verificationInterval('host-read');
     stable();
     if (!record) return;
     if (!seed || !receipt || receipt.phase !== 'published' || receipt.resourceHeld)
@@ -417,9 +436,10 @@ export function captureRuntimeSourceRecipeOriginalInput(
     if (ports.assertQualification === assertRuntimeSourceQualification) {
       // The Host's own qualification is a pure in-memory comparison.
       ports.assertQualification(seed, record.candidate);
-      verificationInterval();
+      verificationInterval('host-read');
     } else {
-      // Any other injected qualification may have effects and is never shared by a pass.
+      // Any other injected qualification is never shared by a pass. It must stay effect-free: an
+      // open check bracket is not reset by an opaque check (verificationBarrier).
       verificationFence(() => ports.assertQualification(seed, record.candidate));
       verificationBarrier('opaque-check');
     }
@@ -523,10 +543,9 @@ export function captureRuntimeSourceGrantAuthority(
 ) {
   const grant = protectedRuntimeSourceGrantSchema.parse(raw);
   const view = readActualAuthority();
+  if (view.kind !== grant.sourceAuthority.kind) refuse('kind');
+  if (profile.owner.ownerId !== grant.ownerId || profile.owner.revision !== grant.ownerRevision) refuse('owner');
   if (
-    view.kind !== grant.sourceAuthority.kind ||
-    profile.owner.ownerId !== grant.ownerId ||
-    profile.owner.revision !== grant.ownerRevision ||
     grant.teamScopes.some(
       (scope) =>
         !profile.teams.some(
@@ -537,7 +556,7 @@ export function captureRuntimeSourceGrantAuthority(
         )
     )
   )
-    held();
+    refuse('teams');
   const owner = {
     ownerId: profile.owner.ownerId,
     profileId: profile.owner.profileId,
@@ -562,7 +581,7 @@ export function captureRuntimeSourceGrantAuthority(
       row.profileId !== grant.profileId ||
       row.configRevision !== grant.configRevision
     )
-      held();
+      refuse('row');
     const actual = view.descriptor.handles
       .filter(
         (handle) =>
@@ -579,7 +598,7 @@ export function captureRuntimeSourceGrantAuthority(
       [
         ...new Set(rows.map((row) => JSON.stringify([row.teamId, row.projectId, row.workspaceId]))),
       ].sort();
-    if (!isDeepStrictEqual(scopes(actual), scopes(grant.teamScopes))) held();
+    if (!isDeepStrictEqual(scopes(actual), scopes(grant.teamScopes))) refuse('handles');
     authority = {
       version: 1,
       kind: 'desktop',
@@ -600,7 +619,7 @@ export function captureRuntimeSourceGrantAuthority(
         ? [index]
         : []
     );
-    if (matches.length !== 1) held();
+    if (matches.length !== 1) refuse('slot');
     authority = {
       version: 1,
       kind: 'host-profile',
@@ -612,7 +631,7 @@ export function captureRuntimeSourceGrantAuthority(
     contextId: grant.contextId,
     projectPath: grant.projectPath,
   });
-  if (address.sourceId !== grant.targetId) held();
+  if (address.sourceId !== grant.targetId) refuse('address');
   const original = structuredClone(raw);
   const assertCurrent = () => {
     readActualAuthority();
@@ -676,10 +695,10 @@ export function captureRuntimeSourceFamily(
   const owner = current.authority.owner;
   const familyFor = (original: RuntimeSourceGrant): string => {
     current.assertCurrent();
-    if (original.runtimeId !== 'opencode' || original.ownerId !== profile.owner.ownerId) held();
+    if (original.runtimeId !== 'opencode' || original.ownerId !== profile.owner.ownerId) refuse('familyOwner');
     let authority: RuntimeSourceFamilyAuthority;
     if (view.kind === 'desktop') {
-      if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'desktop') held();
+      if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'desktop') refuse('familyKind');
       const rows =
         view.descriptor.management?.filter(
           (row) =>
@@ -691,7 +710,7 @@ export function captureRuntimeSourceFamily(
             row.profileId === original.profileId &&
             row.configRevision === original.configRevision
         ) ?? [];
-      if (rows.length !== 1) held();
+      if (rows.length !== 1) refuse('familyRow');
       if (!('sourceAuthority' in original)) {
         const historicalOwner = historicalDesktopOwnerPreimage(view.owner);
         if (
@@ -699,7 +718,7 @@ export function captureRuntimeSourceFamily(
           (!historicalOwner ||
             legacyDesktopRuntimeSourceTargetId(rows[0]!, historicalOwner) !== original.targetId)
         )
-          held();
+          refuse('familyLegacy');
       }
       authority = {
         version: 1,
@@ -713,7 +732,7 @@ export function captureRuntimeSourceFamily(
         },
       };
     } else {
-      if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'host-profile') held();
+      if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'host-profile') refuse('familyKind');
       const matches = (profile.management ?? []).flatMap((row, index) => {
         if (row.provider !== 'opencode' || row.profileId !== original.profileId) return [];
         const selected: RuntimeSourceFamilyAuthority = {
@@ -734,14 +753,14 @@ export function captureRuntimeSourceFamily(
           ? [selected]
           : [];
       });
-      if (matches.length !== 1) held();
+      if (matches.length !== 1) refuse('familySlot');
       authority = matches[0]!;
     }
     const address = runtimeSourceFamilyAddress(authority, {
       contextId: original.contextId,
       projectPath: original.projectPath,
     });
-    if ('sourceAuthority' in original && address.sourceId !== original.targetId) held();
+    if ('sourceAuthority' in original && address.sourceId !== original.targetId) refuse('familyAddress');
     current.assertCurrent();
     return address.familyId;
   };

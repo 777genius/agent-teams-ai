@@ -146,8 +146,9 @@ test('V1 account identity derives the complete configured raw key under the orig
   assert.throws(() => captureOpenCodeProbeAccount(f.profile, f.input, f.isCurrent), held);
 });
 
-test('V1 preparation groups nested synchronous account reads without sharing proof across operations', testOptions, async t => {
-  const f = await fixture(t), target = await f.target(), before = f.bytes();
+for (const generation of ['V1', 'V2'] as const)
+test(generation + ' preparation groups nested synchronous account reads without sharing proof across operations', testOptions, async t => {
+  const f = await fixture(t, generation === 'V2'), target = await f.target(), before = f.bytes();
   let depth = 0, authorityReads = 0, nestedReads = 0, brackets = 0, compositeReads = 0;
   const assertMatches = PreparedOpenCodeAccount.prototype.assertMatches;
   t.mock.method(PreparedOpenCodeAccount.prototype, 'assertMatches', function (
@@ -187,14 +188,18 @@ test('V1 preparation groups nested synchronous account reads without sharing pro
   assert.ok(brackets > 0 && nestedReads > 0, 'the original nested checks still run');
   assert.equal(compositeReads, 1, 'the final identity comparison shares one enclosing observation');
   assert.ok(authorityReads < baseline, 'synchronous account reads share the owning bracket');
+  // Each full owner check of a Runtime member costs a Team lock and physical profile reads on the
+  // single Host thread (about 34 ms on Windows CI, where a V2 restore preparation ran ~1,400).
+  if (generation === 'V2') assert.ok(authorityReads * 2 <= baseline, `${authorityReads} of ${baseline}`);
   assert.equal(depth, 0);
   assert.deepEqual(f.bytes(), before);
   f.writeConfig('TEST-next-key');
   assert.equal(account.isCurrent(), false, 'a new observation must read the changed source');
 });
 
-test('V1 synchronous account read cannot publish after closing authority is revoked', testOptions, async t => {
-  const f = await fixture(t), target = await f.target();
+for (const generation of ['V1', 'V2'] as const)
+test(generation + ' synchronous account read cannot publish after closing authority is revoked', testOptions, async t => {
+  const f = await fixture(t, generation === 'V2'), target = await f.target();
   let entered = false;
   await assert.rejects(prepareOpenCodeProbeAccount({
     profile: f.profile, input: f.input, target, isCurrent: f.isCurrent,

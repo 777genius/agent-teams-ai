@@ -1,6 +1,7 @@
 import { createOpenCodeV2CredentialClient } from '@agent-teams/provider-implementations/opencode';
 
 import { ManagementCommandError } from '../../management/commandRecords.js';
+import { withVerificationPass } from '../fs/verificationPass.js';
 import { isOpenCodeV2ConfigurationKey, isOpenCodeV2DeferredConfigurationKey,
   OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
 import type { CapturedOpenCodeV2Key } from './OpenCodeV2CredentialScope.js';
@@ -51,7 +52,7 @@ export function captureOpenCodeV2SessionCredential(
     try { preparedCredential!.assertBinding(captured!); }
     catch (error) { bindingFailure = { error }; throw error; }
   };
-  const check = () => {
+  const check = () => withVerificationPass(() => {
     if (selectedFile) {
       if (!selectedFile.isCurrent() || !(fileProof?.filesCurrent() ?? true)) held();
     } else {
@@ -59,7 +60,7 @@ export function captureOpenCodeV2SessionCredential(
       assertBinding();
       if (!captured!.isCurrent()) held();
     }
-  };
+  });
   const current = () => { try { check(); return true; } catch { return false; } };
   async function prepare(config: CredentialTransport, owner: NativeClient, restored?: Awaited<ReturnType<NativeClient['readSession']>>,
     nativeFile?: (integrationId: string) => NativeFileBinding): Promise<Witness> {

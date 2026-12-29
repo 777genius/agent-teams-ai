@@ -1,8 +1,10 @@
+import { withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
 import {
   cancelCreateTeamPreparation,
   readCancelledCreateTeamPreparation,
 } from './createTeamPreparationCancellation.js';
 import { prepareCreateTeamModels } from './createTeamCreationMethods.js';
+import { readCreateTeamProbeStatus } from './createTeamProbeStatus.js';
 import { CreateTeamCaptureCache } from './createTeamCaptureCache.js';
 import type { CapturedCreateTeamDraft } from './captureCreateTeamDraft.js';
 import { runtimeDigest } from '../runtime/identity.js';
@@ -300,6 +302,17 @@ export class CreateTeamLaunchCoordinator {
     return (await this.prepareModels(action, raw, origin, undefined, action === 'read')).snapshot;
   }
 
+  /** Waiting observation of one running model group; never an outcome (see createTeamProbeStatus). */
+  status(commandId: string, raw: unknown): { commandId: string; running: boolean } {
+    return readCreateTeamProbeStatus({
+      probes: this.options.management.probes,
+      commandId,
+      input: this.input(raw),
+      probeCommand: this.probeCommand.bind(this),
+      original: this.original.bind(this),
+    });
+  }
+
   private prepareModels(
     action: 'start' | 'read',
     raw: unknown,
@@ -559,8 +572,11 @@ export class CreateTeamLaunchCoordinator {
     if (!prepared.ready) throw new TeamLaunchError('conflict', 'creation-probe-required');
     if (captureCutoff !== undefined && Date.now() >= captureCutoff)
       throw new TeamLaunchError('hold', 'creation-readiness-expired');
-    this.options.assertCurrent();
-    preparedModels.assertOriginal();
+    // Closing check of the Team publication: physical, whatever the preparation verified.
+    withPhysicalChecks(() => {
+      this.options.assertCurrent();
+      preparedModels.assertOriginal();
+    });
     const creation = this.options.registry.create(commandId, input.draft);
     if (creation.phase !== 'published') throw new TeamLaunchError('hold', 'creation-pending');
     const team = this.options.team(creation.record.teamId);

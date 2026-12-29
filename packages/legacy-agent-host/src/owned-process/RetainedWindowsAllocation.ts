@@ -65,6 +65,14 @@ export interface LauncherMaterial {
   value?: HostLauncherPair;
 }
 
+/** A refused qualify-launcher: running guard, timing and the original failure for a closed sink. */
+export type WindowsQualificationObservation = [
+  stage: string,
+  startedAt: number,
+  deadline?: number,
+  failure?: unknown,
+];
+
 /** WindowsAllocationPhase identifies completed, secret-free guards in one Main allocation. */
 export type WindowsAllocationPhase =
   | 'entered'

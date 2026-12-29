@@ -12,7 +12,7 @@ import type {
 } from '../../runtime/contracts.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../../runtime/identity.js';
 import { FileCheckpointStorage } from './FileCheckpointStorage.js';
-import { verificationBarrier, verificationFence } from '../fs/verificationPass.js';
+import { verificationBarrier, verificationLockFence } from '../fs/verificationPass.js';
 import { FileRuntimeEventStorage } from './FileRuntimeEventStorage.js';
 import { validateConversationMarker } from '../../runtime/runtimeConversation.js';
 import type {
@@ -133,6 +133,14 @@ function validate(record: RuntimeSessionRecord): void {
     invalid();
   validateConversationMarker(record);
   if (record.closeClaimed !== undefined && typeof record.closeClaimed !== 'boolean') invalid();
+  if (record.cleanupConfirmed !== undefined && (
+    !record.cleanupConfirmed || typeof record.cleanupConfirmed !== 'object' ||
+    Object.keys(record.cleanupConfirmed).some(key => !['hostIncarnation', 'bindingDigest'].includes(key)) ||
+    typeof record.cleanupConfirmed.hostIncarnation !== 'string' || !record.cleanupConfirmed.hostIncarnation ||
+    record.cleanupConfirmed.hostIncarnation !== record.hostIncarnation ||
+    record.cleanupConfirmed.bindingDigest !== runtimeDigest(record.binding) ||
+    !['held', 'closed'].includes(record.phase)
+  )) invalid();
   if (record.explicitStop !== undefined && (
     !record.explicitStop || typeof record.explicitStop !== 'object' ||
     Object.keys(record.explicitStop).some(key => !['commandId', 'bindingDigest'].includes(key)) ||
@@ -275,7 +283,7 @@ export class FileRuntimeStore implements RuntimeStore, CheckpointStorage, Runtim
     };
     // The lock fence is a verification boundary (no outer pass observation is reused inside).
     return locks.withFileLockSync(join(directory, 'member'), () =>
-      verificationFence(() => action({
+      verificationLockFence(() => action({
         get: () => read(path),
         metadata: () => {
           try {

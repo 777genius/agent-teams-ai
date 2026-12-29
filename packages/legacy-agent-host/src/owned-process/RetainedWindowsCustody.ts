@@ -5,6 +5,7 @@ import type {
   Allocation,
   LauncherMaterial,
   WindowsAllocationPhase,
+  WindowsQualificationObservation,
 } from './RetainedWindowsAllocation.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -77,6 +78,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
   constructor(
     private readonly options: {
       observeAllocation?(phase: WindowsAllocationPhase, elapsedMs: number): void;
+      observeQualification?(...value: WindowsQualificationObservation): void;
       profileId: string;
       originalLauncherSource: unknown;
       fingerprintOwner: Readonly<Pick<HostFingerprintIdentity, 'ownerId' | 'profileId'>>;
@@ -280,6 +282,9 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
     let material: LauncherMaterial | undefined,
       selected: HostLauncherSelectionPreparation | undefined;
     let prepared = false;
+    const startedAt = performance.now();
+    let stage = 'admission',
+      failure: unknown;
     const current = () => {
       this.input(attached);
       if (!context || !Number.isFinite(context.deadline) || performance.now() >= context.deadline)
@@ -292,6 +297,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
     };
     try {
       current();
+      stage = 'header';
       if (
         call.header.ownerId !== this.options.fingerprintOwner.ownerId ||
         call.header.profileId !== this.options.fingerprintOwner.profileId ||
@@ -303,7 +309,9 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
       if (!isDeepStrictEqual(call.header, identity.value)) unavailable();
       this.assertLauncherOriginal(identity);
       current();
+      stage = 'material';
       material = this.material(identity);
+      stage = 'selection';
       if (call.selection)
         selected = this.options.prepareLauncherSelection!(call.selection, identity, context!);
       const results = await Promise.allSettled([
@@ -311,8 +319,10 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
         ...(selected ? [selected.result] : []),
       ]);
       prepared = results.every((result) => result.status === 'fulfilled');
-    } catch {
-      /* A closed unavailable result is emitted only after any admitted work settles. */
+      stage = 'settled:' + results.map((result) => result.status).join(',');
+      for (const result of results) if (result.status === 'rejected') failure ??= result.reason;
+    } catch (error) {
+      failure = error; // A closed unavailable result is emitted only after admitted work settles.
     }
     if (material) await material.settlement;
     if (selected) {
@@ -321,6 +331,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
     }
     if (prepared && material?.value) {
       try {
+        stage = 'final';
         current();
         this.assertLauncher(material.value);
         const result: unknown = selected?.assertCurrent();
@@ -333,10 +344,11 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
           operation: call.operation,
           outcome: { state: 'prepared', launcher: material.value },
         };
-      } catch {
-        /* Retirement denies adoption without disguising actual callback settlement. */
+      } catch (error) {
+        failure = error; // Retirement denies adoption without disguising actual callback settlement.
       }
     }
+    this.options.observeQualification?.(stage, startedAt, context?.deadline, failure);
     return { operation: call.operation, outcome: { state: 'unavailable' } };
   }
 

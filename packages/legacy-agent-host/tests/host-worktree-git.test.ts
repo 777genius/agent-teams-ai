@@ -18,6 +18,7 @@ import type { TestContext } from 'node:test';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import { HostWorktreeGit } from '../dist/adapters/worktrees/HostWorktreeGit.js';
 import { materializeWorktree } from '../dist/team-launch/materializeWorktree.js';
+import { ownedWorktreeBindingSchema } from '../dist/team-launch/worktreeSchema.js';
 import type {
   LaunchWorktreeCapturePort,
   LaunchWorktreePlan,
@@ -31,13 +32,15 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 function fixture(t: TestContext) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-owned-worktree-')));
+  // Git reports long canonical paths; the Windows tmpdir may be an 8.3 alias such as RUNNER~1.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'TEST-owned-worktree-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, 'TEST repository with spaces');
   const owned = join(root, 'TEST owner');
   mkdirSync(repo);
   mkdirSync(owned);
   git(repo, 'init', '-b', 'main');
+  git(repo, 'config', 'core.autocrlf', 'false');
   git(repo, 'config', 'user.name', 'iliya');
   git(repo, 'config', 'user.email', 'iliyazelenkog@gmail.com');
   writeFileSync(join(repo, 'tracked.txt'), 'original committed bytes\n');
@@ -70,7 +73,7 @@ function capture(plan: LaunchWorktreePlan, receipt?: LaunchWorktreeReceipt) {
         new HostWorktreeGit(join(plan.targetPath, '..')).digest(record.plan)
       );
       if (next.state === 'reserved' || next.state === 'attempted') {
-        assert.equal(lstatSync(next.target.path).ino, next.target.inode);
+        assert.equal(lstatSync(next.target.path, { bigint: true }).ino.toString(), next.target.inode);
         assert.equal(
           existsSync(join(next.target.path, '.git')),
           false,
@@ -98,7 +101,7 @@ test('durable original plan precedes Git and pins the captured commit despite ba
     'original committed bytes\n'
   );
   assert.equal(readFileSync(join(f.repo, 'tracked.txt'), 'utf8'), 'new base commit\n');
-  assert.equal(binding.target.inode, lstatSync(binding.target.path).ino);
+  assert.equal(binding.target.inode, lstatSync(binding.target.path, { bigint: true }).ino.toString());
   const replay = await materializeWorktree(plan, new HostWorktreeGit(f.owned), c.port);
   assert.deepEqual(replay, binding);
   assert.deepEqual(
@@ -137,7 +140,7 @@ test('fresh named and member relaunch preserve current commit, staged bytes and 
       readFileSync(join(cwd, 'scratch file.txt'), 'utf8'),
       'untracked prior bytes\0with binary\n'
     );
-    assert.equal(lstatSync(cwd).ino, binding.target.inode);
+    assert.equal(lstatSync(cwd, { bigint: true }).ino.toString(), binding.target.inode);
   }
 });
 
@@ -214,11 +217,33 @@ test('foreign completion binding and replaced owned inode cannot authorize reuse
   await assert.rejects(
     f.adapter.inspect(plan, {
       ...binding,
-      target: { ...binding.target, inode: binding.target.inode + 1 },
+      target: { ...binding.target, inode: (BigInt(binding.target.inode) + 1n).toString() },
     }),
     /owned-worktree-identity-changed/
   );
   assert.equal(git(binding.target.path, 'rev-parse', 'HEAD'), plan.capturedCommit);
+});
+
+test('worktree identities keep 64-bit NTFS file ids exact and reject lossy numbers', async (t) => {
+  const f = fixture(t);
+  const plan = await f.adapter.plan(f.input);
+  const binding = await materializeWorktree(plan, f.adapter, capture(plan).port);
+  const above = '9007199254740993'; // 2^53 + 1: Number() would round it to 2^53
+  const max = '18446744073709551615';
+  const parsed = ownedWorktreeBindingSchema.parse({
+    ...binding,
+    target: { ...binding.target, device: max, inode: above },
+  });
+  assert.equal(parsed.target.inode, above);
+  assert.equal(parsed.target.device, max);
+  for (const value of [Number(above), 7, '-1', '01', '1.5', '', '18446744073709551616']) {
+    assert.equal(
+      ownedWorktreeBindingSchema.safeParse({ ...binding, target: { ...binding.target, inode: value } })
+        .success,
+      false,
+      `inode ${String(value)} must fail closed`
+    );
+  }
 });
 
 test('Git status is read-only for plain, unborn and committed TEST directories', async (t) => {

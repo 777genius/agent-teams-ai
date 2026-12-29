@@ -1,4 +1,6 @@
+import { matchesWindowsLaunchSourceOrigin } from './matchesWindowsLaunchSourceOrigin.js';
 import { createWindowsLaunchRefusalDiagnostic } from './HostWindowsLaunchDiagnostic.js';
+import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { Writable } from 'node:stream';
@@ -15,6 +17,7 @@ import {
   HostWindowsServices,
   RemoteOutput,
   captureRemoteLaunchSpec,
+  createWindowsRemoteLaunchTiming,
   stageRemoteLaunch,
   prepareRemoteLaunch,
   type LaunchPhase,
@@ -130,36 +133,7 @@ export class PreparedHostLauncher {
   /** Pure preclaim admission of the complete prospective allocation envelope. */
   assertProcessOrigin(raw?: RuntimeSourceProcessOrigin): void {
     const origin = raw === undefined ? undefined : runtimeSourceProcessOriginSchema.parse(raw);
-    const selected = this.#selection;
-    if ((selected === undefined) !== (origin === undefined)) unavailable();
-    if (selected && origin) {
-      if (selected.sourceId !== origin.sourceId || selected.revision !== origin.revision)
-        unavailable();
-      if (selected.kind === 'management-source') {
-        if (
-          origin.origin.kind !== 'management' ||
-          selected.profileId !== origin.origin.profileId ||
-          selected.configRevision !== origin.origin.configRevision
-        )
-          unavailable();
-      } else if (
-        origin.origin.kind !== 'runtime' ||
-        !isDeepStrictEqual(selected.scope, origin.origin.scope) ||
-        selected.memberId !== origin.origin.memberId ||
-        selected.projectPath !== origin.origin.projectPath ||
-        selected.scope.teamId !== origin.origin.teamId
-      )
-        unavailable();
-      if (
-        origin.origin.kind === 'runtime' &&
-        origin.origin.baseIdentity &&
-        !isDeepStrictEqual(
-          origin.origin.baseIdentity.fingerprintKdf,
-          this.#header.value.fingerprintKdf
-        )
-      )
-        unavailable();
-    }
+    if (!matchesWindowsLaunchSourceOrigin(this.#selection, origin, this.#header)) unavailable();
     this.assertCurrent();
     assertProspectiveHostAllocation(this.#client.originalBinding(), this.launcher, origin);
     this.assertCurrent();
@@ -472,9 +446,7 @@ class RemotePending implements PreparedOwnedProcess {
       key: this.key,
       deadline: this.deadline,
       process: this,
-      phase: (value) => {
-        this.phase = value;
-      },
+      phase: (value) => (this.phase = this.timing(this.phase, value)),
       isQueued: () => this.stageQueued,
       markQueued: () => {
         this.stageQueued = true;
@@ -520,15 +492,14 @@ class RemotePending implements PreparedOwnedProcess {
       root: { ...this.root },
     };
   }
-  diagnostics(): ControlDiagnostics {
-    return { writeCompleted: false };
-  } // No synchronous Main wire proof is asserted.
+  diagnostics(): ControlDiagnostics { return { writeCompleted: false }; } // No synchronous Main wire proof is asserted.
   abandonControl(expectedOwner: ProcessOwner): void {
     if (!sameOwner(expectedOwner, this.owner)) unavailable();
     this.sealed = true;
     throw new Error('Original Main retains physical cleanup');
   }
 
+  private readonly timing = createWindowsRemoteLaunchTiming();
   private readonly refuse = createWindowsLaunchRefusalDiagnostic(() => ({
     capability: this.key,
     phase: this.phase,
@@ -536,14 +507,19 @@ class RemotePending implements PreparedOwnedProcess {
     staged: this.staged,
     rootCaptured: this.rootIdentity !== undefined,
   }));
-  private assertInput(preparing = false, checkSite: LaunchCheckSite = null): void {
+  private assertInput(
+    preparing = false,
+    checkSite: LaunchCheckSite = null,
+    resumeChecks?: readonly [afterOwnerAt: number, builderEntryAt: number]
+  ): void {
     if (this.sealed) {
       if (preparing) this.refuse('sealed', null, checkSite);
       unavailable();
     }
     let current: boolean;
     try {
-      current = this.current();
+      // One bracket for the whole guard, the prepared launcher's process origin check included.
+      current = withCheckBracket(() => { const ok = this.current(); if (ok) this.preparedLauncher.assertProcessOrigin(this.processOrigin); return ok; });
     } catch (error) {
       if (preparing) this.refuse('current-threw', null, checkSite);
       throw error;
@@ -552,9 +528,14 @@ class RemotePending implements PreparedOwnedProcess {
       if (preparing) this.refuse('current-false', null, checkSite);
       unavailable();
     }
-    this.preparedLauncher.assertProcessOrigin(this.processOrigin);
-    if (preparing && performance.now() >= this.deadline) {
-      this.refuse('launch-deadline', true, checkSite);
+    const checkedAt = preparing ? performance.now() : undefined;
+    if (checkedAt !== undefined && checkedAt >= this.deadline) {
+      const resumeBudgetMs = resumeChecks
+        ? [...resumeChecks, checkedAt].map((time) =>
+            Math.max(-86_400_000, Math.ceil(this.deadline - time))
+          )
+        : undefined;
+      this.refuse('launch-deadline', true, checkSite, resumeBudgetMs);
       unavailable();
     }
   }
@@ -595,10 +576,11 @@ class RemotePending implements PreparedOwnedProcess {
       throw error;
     }
     this.assertInput(true, 'after-owner');
+    const afterOwnerAt = performance.now();
     const result = await this.source.request(
       'resume',
       () => {
-        this.assertInput(true, 'request-builder');
+        this.assertInput(true, 'request-builder', [afterOwnerAt, performance.now()]);
         return { operation: 'resume', capability: this.key };
       },
       this.deadline,

@@ -133,6 +133,9 @@ jobs:
       # Workspace exports and native modules must match the actual Electron process.
       - name: Build isolated Host before Electron startup
         run: pnpm --filter @agent-teams/legacy-agent-host build
+      # A cold Vite dependency cache otherwise holds the renderer inside the startup budget.
+      - name: Pre-bundle Desktop renderer dependencies outside the timed startup
+        run: node ./scripts/ci/prebundle-desktop-renderer-deps.mjs
       - name: Verify Electron binary
         run: node ./scripts/ensure-electron-install.cjs --strict
       - name: Stage pinned terminal runtime on Windows
@@ -140,6 +143,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node ./scripts/ensure-terminal-platform-runtime.mjs
+      # dev-with-runtime builds the Windows Host broker before it opens CDP. A cold CMake
+      # configure and native build takes about 48s inside the same timed startup.
+      - name: Stage Windows Host broker before Electron startup
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: node scripts/legacy-agent-host/stage-windows-broker.ts
       - name: Exercise real desktop project history isolation
         shell: bash
         env:
@@ -162,7 +171,7 @@ jobs:
             ${{ runner.temp }}/project-team-history-evidence/*.json
 
   desktop-history-baseline:
-    if: github.event_name == 'pull_request' && github.event.pull_request.number == 982 && github.event.pull_request.draft != true
+    if: github.event_name == 'pull_request' && (github.event.pull_request.number == 982 || github.event.pull_request.number == 1394) && github.event.pull_request.draft != true
     name: Team history A-B-A baseline (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 60

@@ -1,0 +1,8 @@
+schemaVersion: 1
+packageManager: pnpm
+profiles:
+  - id: ci-feedback
+    concurrency: 2
+    tasks:
+      - id: typecheck:workspace
+      - id: lint:fast

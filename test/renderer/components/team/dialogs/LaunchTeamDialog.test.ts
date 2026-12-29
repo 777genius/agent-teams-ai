@@ -43,14 +43,7 @@ const stoppedScheduleSelection = vi.hoisted(() => ({
 vi.mock('@renderer/components/team/dialogs/stoppedTeamLaunch', () => ({
   stoppedTeamScheduleSelection: stoppedScheduleSelection.prepare,
 }));
-const retainedLaunchTeam = vi.fn<
-  (request: TeamLaunchRequest, dispatch?: TeamsAPI['launchTeam']) => Promise<void>
->(async (request, dispatch) => {
-  if (!dispatch) throw new Error('TEST original launch dispatcher required');
-  await dispatch(request);
-});
 const teamRosterEditorSectionMock = vi.hoisted(() => ({ lastProps: null as any }));
-const retainedAccountControls = vi.hoisted(() => ({ fast: false, models: false }));
 const provisioningActivity = vi.hoisted(() => ({ active: false }));
 const projectPathSelectorMock = vi.hoisted(() => ({
   onSelect: (_path: string) => {},
@@ -136,7 +129,10 @@ const createTeamDraftMock = vi.hoisted(() => ({
 
 const storeSubscriptions = new Set<() => void>();
 
+const settleResumeCard = vi.fn();
+
 const storeState = {
+  currentProvisioningRunIdByTeam: {} as Record<string, string>,
   activeContextId: 'TEST-local',
   isContextSwitching: false,
   appConfig: { general: { multimodelEnabled: true } },
@@ -148,7 +144,6 @@ const storeState = {
   fetchCliProviderStatus,
   createSchedule,
   updateSchedule,
-  launchTeam: retainedLaunchTeam,
   repositoryGroups: [],
   branchByPath: { '/tmp/project': 'main', '/tmp/project/.worktrees/jack': 'feature/current-work' },
   fetchBranches: vi.fn(async () => {}),
@@ -158,6 +153,7 @@ const storeState = {
   openDashboard,
   openTeamTab,
   refreshTeamData: vi.fn(async () => {}),
+  beginHostResume: vi.fn(() => ({ isCurrent: () => true, settle: settleResumeCard })),
 };
 
 vi.mock('@renderer/api', () => ({
@@ -263,6 +259,7 @@ vi.mock('@renderer/api', () => ({
     },
     teams: {
       createConfig: vi.fn(async () => {}),
+      stop: vi.fn(async () => {}),
       getSavedRequest: vi.fn(async () => null),
       replaceMembers: vi.fn(async () => {}),
       prepareProvisioning: vi.fn(async () => ({})),
@@ -450,13 +447,7 @@ vi.mock('@renderer/components/team/members/TeamRosterEditorSection', () => ({
           )
         : null,
       'team-roster-editor',
-      props.headerBottom,
-      retainedAccountControls.models
-        ? React.createElement(RetainedModelProviderProbe, {
-            providerId: props.providerId,
-            projectPath: props.projectPath,
-          })
-        : null
+      props.headerBottom
     );
   },
 }));
@@ -563,27 +554,7 @@ vi.mock('@renderer/components/ui/checkbox', () => ({
 }));
 
 vi.mock('@renderer/components/ui/combobox', () => ({
-  Combobox: (props: any) =>
-    props.id === 'launch-continuation-mode' || props.id?.startsWith('resume-checkpoint-')
-      ? React.createElement(
-          'select',
-          {
-            id: props.id,
-            value: props.value,
-            disabled: props.disabled,
-            onChange: (event: React.ChangeEvent<HTMLSelectElement>) =>
-              props.onValueChange(event.target.value),
-          },
-          React.createElement('option', { value: '' }, props.placeholder ?? 'Select'),
-          props.options.map((option: any) =>
-            React.createElement(
-              'option',
-              { key: option.value, value: option.value, disabled: option.disabled },
-              option.label
-            )
-          )
-        )
-      : React.createElement('div', null, 'combobox'),
+  Combobox: () => React.createElement('div', null, 'combobox'),
 }));
 
 vi.mock('@renderer/components/ui/dialog', () => ({
@@ -608,8 +579,13 @@ vi.mock('@renderer/components/ui/dialog', () => ({
           )
         )
       : null,
-  DialogContent: ({ children }: { children: React.ReactNode }) =>
-    React.createElement('div', null, children),
+  DialogContent: ({
+    children,
+    'data-host-launch-plan': plan,
+  }: {
+    children: React.ReactNode;
+    'data-host-launch-plan'?: string;
+  }) => React.createElement('div', { 'data-host-launch-plan': plan }, children),
   DialogTrigger: ({ children }: { children: React.ReactNode }) => children,
   DialogHeader: ({ children }: { children: React.ReactNode }) =>
     React.createElement('div', null, children),
@@ -876,8 +852,6 @@ vi.mock('@renderer/components/team/dialogs/CodexFastModeSelector', async (import
     >();
   return {
     CodexFastModeSelector: (props: React.ComponentProps<typeof actual.CodexFastModeSelector>) => {
-      if (retainedAccountControls.fast)
-        return React.createElement(actual.CodexFastModeSelector, props);
       const { value, onValueChange } = props;
       return React.createElement(
         'div',
@@ -896,15 +870,21 @@ vi.mock('@renderer/components/team/dialogs/CodexFastModeSelector', async (import
   };
 });
 
-import { createRetainedLegacyLaunchClient } from '@features/agent-backend/renderer';
 import { sanitizeProviderStatusAuthority } from '@main/services/runtime/providerStatusCheckContract';
 import { api } from '@renderer/api';
 import { CreateTeamDialog } from '@renderer/components/team/dialogs/CreateTeamDialog';
 import { LaunchTeamDialog } from '@renderer/components/team/dialogs/LaunchTeamDialog';
+import { HostTeamResumeUnavailable } from '@renderer/components/team/dialogs/createHostTeamResume';
+import {
+  decideHostTeamLaunchPlan,
+  HOST_CHECKPOINT_WAIT_LIMIT_MS,
+  HOST_LAUNCH_NOTICES,
+  nextHostCheckpointWaitStep,
+  resumeAwaitsChecks,
+} from '@renderer/components/team/dialogs/useHostTeamResume';
 import { runProviderPrepareDiagnostics } from '@renderer/components/team/dialogs/providerPrepareDiagnostics';
 import { computeEffectiveTeamModel as computeModelMock } from '@renderer/components/team/dialogs/TeamModelSelector';
 import { computeEffectiveTeamModel } from '@renderer/components/team/dialogs/teamModelSummary';
-import { useTeamModelProviderStatus } from '@renderer/components/team/dialogs/useTeamModelProviderStatus';
 import { getCliProviderStatusScopeKey } from '@renderer/store/slices/cliInstallerSlice';
 import { reconcileCliProviderSnapshot } from '@renderer/store/slices/cliInstallerStatusReconciliation';
 import {
@@ -918,18 +898,14 @@ import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadines
 import { createDefaultCliExtensionCapabilities } from '@shared/utils/providerExtensionCapabilities';
 
 import { ForegroundModelChecks } from '../../../../../src/features/agent-backend/main/application/ForegroundModelChecks';
-import { validateRetainedLegacyLaunchRequest } from '../../../../../src/features/agent-backend/main/application/validateRetainedLegacyLaunchRequest';
 
-import type { RetainedLegacyLaunchRequest } from '@features/agent-backend/contracts';
 import type {
   CliInstallationStatus,
   CliProviderId,
   CliProviderStatus,
   TeamCreateRequest,
-  TeamLaunchRequest,
   TeamProviderId,
 } from '@shared/types';
-import type { TeamsAPI } from '@shared/types/api';
 
 // Preserve the factory implementation before afterEach restores the mock's explicit slot.
 const originalLoadView = vi.mocked(api.runtimeProviderManagement.loadView).getMockImplementation()!;
@@ -940,16 +916,12 @@ async function flush(): Promise<void> {
   await Promise.resolve();
 }
 
-function RetainedModelProviderProbe({
-  providerId,
-  projectPath,
-}: {
-  providerId: TeamProviderId;
-  projectPath: string | null;
-}) {
-  // This is the actual provider hook called by TeamModelSelector, inside the roster render boundary.
-  useTeamModelProviderStatus(providerId, projectPath, true);
-  return React.createElement('span', { 'data-testid': 'retained-model-provider-probe' });
+/** The Host refuses a Create without its current proof; unproven Create cases use the original path. */
+function selectOriginalCreatePath(): void {
+  vi.mocked(api.agentBackend.getConnections).mockResolvedValue({
+    state: 'unconfigured',
+    bindings: [],
+  });
 }
 
 async function flushCustomFolderProbe(): Promise<void> {
@@ -1025,6 +997,112 @@ function createAuthoritativeProviderStatus(
     },
   };
 }
+
+/** English texts of the Launch notes, as the dialog renders them through translations. */
+const HOST_LAUNCH_NOTICE_TEXT = {
+  waiting:
+    'A teammate is still stopping. Launch now and the team will continue as soon as it has stopped.',
+  stuck: 'The stop did not finish. Retry the stop, or start with a clean slate.',
+  unavailable: 'There is no previous conversation for this team. The team will start fresh.',
+  edited:
+    'You changed the settings, so the team will start fresh, without its previous conversation.',
+} as const;
+
+describe('Host Launch wait for a stopping teammate', () => {
+  const decide = (waitExpired: boolean) =>
+    decideHostTeamLaunchPlan({
+      visible: true,
+      settled: true,
+      readFailed: false,
+      continuation: { kind: 'wait' },
+      committed: false,
+      startFresh: false,
+      refused: false,
+      waitExpired,
+      hydrated: true,
+      changed: false,
+    });
+
+  it('waits, then keeps the history behind a visible retry once the stop is stuck', () => {
+    expect(decide(false)).toEqual({ plan: 'pending', notice: HOST_LAUNCH_NOTICES.waiting });
+    expect(decide(true)).toEqual({ plan: 'blocked', notice: HOST_LAUNCH_NOTICES.stuck });
+  });
+
+  it('keeps waiting for the stop for every kind of launch and shows an edit while it waits', () => {
+    const base = {
+      visible: true,
+      settled: true,
+      readFailed: false,
+      continuation: { kind: 'wait' } as const,
+      committed: false,
+      startFresh: false,
+      refused: false,
+      waitExpired: false,
+      hydrated: true,
+      changed: false,
+    };
+    expect(decideHostTeamLaunchPlan({ ...base, startFresh: true })).toEqual({
+      plan: 'pending',
+      notice: HOST_LAUNCH_NOTICES.waitingFresh,
+    });
+    expect(decideHostTeamLaunchPlan({ ...base, changed: true })).toEqual({
+      plan: 'pending',
+      notice: HOST_LAUNCH_NOTICES.waitingEdited,
+    });
+    expect(decideHostTeamLaunchPlan({ ...base, startFresh: true, waitExpired: true }).plan).toBe(
+      'fresh'
+    );
+  });
+
+  it('starts fresh by the checkbox, except for an already admitted restore', () => {
+    const base = {
+      visible: true,
+      settled: true,
+      readFailed: false,
+      continuation: { kind: 'wait' } as const,
+      committed: false,
+      startFresh: true,
+      refused: false,
+      waitExpired: false,
+      hydrated: true,
+      changed: false,
+    };
+    expect(decideHostTeamLaunchPlan({ ...base, continuation: { kind: 'unavailable' } }).plan).toBe(
+      'fresh'
+    );
+    expect(decideHostTeamLaunchPlan({ ...base, committed: true }).plan).toBe('resume');
+    expect(decideHostTeamLaunchPlan({ ...base, continuation: undefined }).plan).toBe('fresh');
+  });
+
+  it('bounds the re-reads and tolerates a few failed ones', () => {
+    const limit = HOST_CHECKPOINT_WAIT_LIMIT_MS;
+    expect(nextHostCheckpointWaitStep({ elapsedMs: 2_000, failures: 0 })).toBe('poll');
+    expect(nextHostCheckpointWaitStep({ elapsedMs: limit, failures: 0 })).toBe('expired');
+    const failed = new Error('TEST read failed');
+    expect(nextHostCheckpointWaitStep({ elapsedMs: 2_000, failures: 1, error: failed })).toBe(
+      'poll'
+    );
+    expect(nextHostCheckpointWaitStep({ elapsedMs: 4_000, failures: 2, error: failed })).toBe(
+      'poll'
+    );
+    expect(nextHostCheckpointWaitStep({ elapsedMs: 6_000, failures: 3, error: failed })).toBe(
+      'blocked'
+    );
+    expect(nextHostCheckpointWaitStep({ elapsedMs: limit, failures: 1, error: failed })).toBe(
+      'expired'
+    );
+  });
+
+  it('treats history that disappeared during the wait as an ordinary launch, not a block', () => {
+    expect(
+      nextHostCheckpointWaitStep({
+        elapsedMs: 2_000,
+        failures: 5,
+        error: new HostTeamResumeUnavailable('No original launch checkpoint exists.'),
+      })
+    ).toBe('history-gone');
+  });
+});
 
 describe('LaunchTeamDialog', () => {
   it.each([
@@ -1194,7 +1272,9 @@ describe('LaunchTeamDialog', () => {
           );
           expect(onOpenTeam).not.toHaveBeenCalled();
           expect(onClose).not.toHaveBeenCalled();
-          expect(host.textContent).toContain('Team context changed before finishing Create.');
+          expect(host.textContent).toContain(
+            'You switched workspaces while the team was being created.'
+          );
         }
       } finally {
         releaseReset();
@@ -1212,444 +1292,35 @@ describe('LaunchTeamDialog', () => {
     }
   );
 
-  it.each([
-    ['launch', 'readonly'],
-    ['relaunch', 'readonly'],
-    ['launch', 'defaults'],
-    ['relaunch', 'defaults'],
-  ] as const)(
-    'uses the original dispatcher for retained %s with %s settings',
-    async (mode, settings) => {
-      const clearDefaults = settings === 'defaults';
-      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-      if (clearDefaults) {
-        const provider = storeState.cliStatus.providers.find(
-          (row) => row.providerId === 'anthropic'
+  it('reads the Codex account snapshot once for a closed Launch dialog', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    localStorage.setItem('team:lastSelectedProvider', 'codex');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'launch',
+            open: false,
+            teamName: 'host-team:TEST-closed-account',
+            members: [],
+            defaultProjectPath: '/tmp/project',
+            provisioningError: null,
+            clearProvisioningError: vi.fn(),
+            activeTeams: [],
+            onClose: vi.fn(),
+            onLaunch: vi.fn(async () => {}),
+          })
         );
-        if (!provider?.modelCatalog) throw new Error('TEST original model catalogue is missing');
-        for (const model of provider.modelCatalog.models) {
-          model.supportedReasoningEfforts = ['low', 'medium', 'high'];
-          model.defaultReasoningEffort = 'medium';
-        }
-      }
-      const teamName = `TEST-retained-${settings}-${mode}`;
-      const choice = {
-        scopeId: `${teamName}-scope`,
-        teamName,
-        mode: 'original-runtime' as const,
-        expiresAt: Date.now() + 60_000,
-        projectPath: '/tmp/project',
-      };
-      const original: TeamCreateRequest = {
-        teamName,
-        cwd: '/tmp/project',
-        projectContextMode: clearDefaults ? 'shared' : 'per_project',
-        providerId: 'anthropic',
-        model: 'sonnet',
-        ...(clearDefaults
-          ? {
-              effort: 'high' as const,
-              worktree: 'TEST-saved-worktree',
-              extraCliArgs: '--max-turns 5',
-            }
-          : {}),
-        skipPermissions: false,
-        syncModelsWithLead: false,
-        members: [{ name: 'original-inherited', role: 'TEST authored role' }],
-      };
-      const effects: RetainedLegacyLaunchRequest[] = [];
-      createRetainedLegacyLaunchClient(choice, async (submitted) => {
-        const request = validateRetainedLegacyLaunchRequest(structuredClone(submitted));
-        if (request.action === 'read') return { ok: true, action: 'read', value: original };
-        if (request.action === 'status')
-          return {
-            ok: true,
-            action: 'status',
-            value: {
-              flavor: 'agent_teams_orchestrator',
-              displayName: 'TEST captured runtime',
-              supportsSelfUpdate: false,
-              showVersionDetails: false,
-              showBinaryPath: false,
-              installed: true,
-              installedVersion: null,
-              binaryPath: null,
-              latestVersion: null,
-              updateAvailable: false,
-              authLoggedIn: true,
-              authStatusChecking: false,
-              authMethod: 'TEST',
-              providers: storeState.cliStatus.providers,
-            },
-          };
-        if (request.action === 'roster') {
-          effects.push(request);
-          return { ok: true, action: 'roster', value: null };
-        }
-        if (request.action === 'launch') {
-          effects.push(request);
-          return { ok: true, action: 'launch', value: { runId: 'TEST-retained-run' } };
-        }
-        if (request.action === 'close') return { ok: true, action: 'close', value: null };
-        return { ok: false, reason: 'unavailable', outcome: 'not-dispatched' };
+        await flush();
       });
-      const host = document.createElement('div');
-      document.body.appendChild(host);
-      const root = createRoot(host);
-      const onLaunch = vi.fn(async () => {}),
-        onRelaunch = vi.fn(async () => {}),
-        onClose = vi.fn();
-      const common = {
-        open: true,
-        teamName,
-        retainedLegacyLaunch: choice,
-        rosterReadOnly: !clearDefaults,
-        members: [],
-        defaultProjectPath: '/tmp/project',
-        provisioningError: null,
-        clearProvisioningError: vi.fn(),
-        activeTeams: [],
-        onClose,
-      };
-      try {
-        await act(async () => {
-          root.render(
-            mode === 'launch'
-              ? React.createElement(LaunchTeamDialog, { ...common, mode, onLaunch })
-              : React.createElement(LaunchTeamDialog, { ...common, mode, onRelaunch })
-          );
-          await flush();
-          await flush();
-        });
-        await flushCustomFolderProbe();
-        if (clearDefaults) {
-          expect(teamRosterEditorSectionMock.lastProps.model).toBe('sonnet');
-          expect(teamRosterEditorSectionMock.lastProps.effort).toBe('high');
-          expect(advancedCliMock.lastProps.worktreeEnabled).toBe(true);
-          expect(advancedCliMock.lastProps.customArgs).toBe('--max-turns 5');
-          await act(async () => {
-            teamRosterEditorSectionMock.lastProps.onModelChange('');
-            teamRosterEditorSectionMock.lastProps.onEffortChange('');
-            advancedCliMock.lastProps.onWorktreeEnabledChange(false);
-            advancedCliMock.lastProps.onCustomArgsChange('');
-            await flush();
-            await flush();
-          });
-        }
-        const button = await confirmLaunchPreflight(
-          host,
-          mode === 'launch' ? 'Launch team' : 'Relaunch team'
-        );
-        expect(button.disabled).toBe(false);
-        await act(async () => {
-          button.click();
-          await flush();
-          await flush();
-        });
-        expect(effects).toEqual([
-          {
-            action: 'roster',
-            scopeId: choice.scopeId,
-            request: clearDefaults
-              ? expect.objectContaining({
-                  members: [expect.objectContaining(original.members[0]!)],
-                })
-              : { members: original.members },
-          },
-          expect.objectContaining({
-            action: 'launch',
-            scopeId: choice.scopeId,
-            request: expect.objectContaining({
-              teamName,
-              cwd: '/tmp/project',
-              model: clearDefaults ? undefined : 'sonnet',
-              skipPermissions: false,
-              syncModelsWithLead: false,
-            }),
-          }),
-        ]);
-        if (clearDefaults) {
-          const launched = effects.find((effect) => effect.action === 'launch');
-          if (!launched || launched.action !== 'launch')
-            throw new Error('TEST launch was not sent');
-          for (const key of ['model', 'effort', 'worktree', 'extraCliArgs'] as const) {
-            expect(Object.hasOwn(launched.request, key)).toBe(true);
-            expect(launched.request[key]).toBeUndefined();
-          }
-        }
-        expect(retainedLaunchTeam).toHaveBeenCalledTimes(1);
-        expect(api.teams.replaceMembers).not.toHaveBeenCalled();
-        expect(api.teams.getSavedRequest).not.toHaveBeenCalled();
-        expect(onLaunch).not.toHaveBeenCalled();
-        expect(onRelaunch).not.toHaveBeenCalled();
-        expect(onClose).toHaveBeenCalledTimes(1);
-      } finally {
-        await act(async () => root.unmount());
-        host.remove();
-      }
+      expect(api.getCodexAccountSnapshot).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
     }
-  );
-  describe('retained Codex account admission', () => {
-    let sequence = 0;
-    const snapshot = () => ({
-      preferredAuthMode: 'api_key' as const,
-      effectiveAuthMode: 'api_key' as const,
-      launchAllowed: true,
-      launchIssueMessage: null,
-      launchReadinessState: 'ready_api_key' as const,
-      appServerState: 'healthy' as const,
-      appServerStatusMessage: null,
-      managedAccount: null,
-      apiKey: {
-        available: true,
-        source: 'environment' as const,
-        sourceLabel: 'TEST original account',
-      },
-      requiresOpenaiAuth: false,
-      login: { status: 'idle' as const, error: null, startedAt: null },
-      rateLimits: null,
-      updatedAt: new Date().toISOString(),
-    });
-    function fixture(retained = true, controls: 'none' | 'fast' | 'models' | 'both' = 'none') {
-      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-      retainedAccountControls.fast = controls === 'fast' || controls === 'both';
-      retainedAccountControls.models = controls === 'models' || controls === 'both';
-      localStorage.setItem('team:lastSelectedProvider', 'codex');
-      const id = ++sequence;
-      const teamName = `TEST-retained-account-${id}`;
-      const choice = retained
-        ? {
-            scopeId: `TEST-retained-account-scope-${id}`,
-            teamName,
-            mode: 'original-runtime' as const,
-            expiresAt: Date.now() + 60_000,
-            projectPath: '/tmp/project',
-          }
-        : undefined;
-      let resolve!: (value: TeamCreateRequest) => void;
-      const saved = new Promise<TeamCreateRequest>((yes) => {
-        resolve = yes;
-      });
-      const accountRead = vi.fn(async () => snapshot());
-      if (choice)
-        createRetainedLegacyLaunchClient(choice, async (request) => {
-          if (request.action === 'read') return { ok: true, action: 'read', value: await saved };
-          if (request.action === 'status')
-            return {
-              ok: true,
-              action: 'status',
-              value: storeState.cliStatus as CliInstallationStatus,
-            };
-          if (request.action === 'account')
-            return { ok: true, action: 'account', value: await accountRead() };
-          if (request.action === 'close') return { ok: true, action: 'close', value: null };
-          return { ok: false, reason: 'unavailable', outcome: 'not-dispatched' };
-        });
-      vi.mocked(api.getCodexAccountSnapshot).mockResolvedValue(snapshot());
-      const host = document.createElement('div');
-      document.body.appendChild(host);
-      const root = createRoot(host);
-      return {
-        accountRead,
-        host,
-        async render(open = true) {
-          await act(async () => {
-            root.render(
-              React.createElement(LaunchTeamDialog, {
-                mode: 'launch',
-                open,
-                teamName,
-                retainedLegacyLaunch: choice,
-                members: [],
-                defaultProjectPath: '/tmp/project',
-                provisioningError: null,
-                clearProvisioningError: vi.fn(),
-                activeTeams: [],
-                onClose: vi.fn(),
-                onLaunch: vi.fn(async () => {}),
-              })
-            );
-            await flush();
-          });
-        },
-        async hydrate(
-          providerId: TeamProviderId,
-          teammate = false,
-          syncModelsWithLead = false,
-          cwd = '/tmp/project'
-        ) {
-          await act(async () => {
-            resolve({
-              teamName,
-              savedSettingsFingerprint: 'b'.repeat(64),
-              cwd,
-              providerId,
-              model:
-                providerId === 'codex'
-                  ? 'gpt-5.4'
-                  : providerId === 'opencode'
-                    ? 'opencode/big-pickle'
-                    : 'opus',
-              syncModelsWithLead,
-              members: teammate
-                ? [
-                    {
-                      name: 'bob',
-                      ...(syncModelsWithLead
-                        ? {}
-                        : { providerId: 'codex' as const, model: 'gpt-5.4' }),
-                    },
-                  ]
-                : [],
-            });
-            await flush();
-            await flush();
-          });
-        },
-        async unmount() {
-          await act(async () => root.unmount());
-          host.remove();
-        },
-      };
-    }
-
-    it.each([
-      {
-        label: 'Anthropic lead',
-        providerId: 'anthropic',
-        memberCodex: false,
-        sync: false,
-        reads: 0,
-      },
-      { label: 'OpenCode lead', providerId: 'opencode', memberCodex: false, sync: false, reads: 0 },
-      { label: 'Codex lead', providerId: 'codex', memberCodex: false, sync: false, reads: 1 },
-      {
-        label: 'explicit Codex teammate',
-        providerId: 'anthropic',
-        memberCodex: true,
-        sync: false,
-        reads: 1,
-      },
-      {
-        label: 'teammate inheriting Anthropic',
-        providerId: 'anthropic',
-        memberCodex: true,
-        sync: true,
-        reads: 0,
-      },
-    ] as const)(
-      'admits account only after saved provider hydration ($label)',
-      async ({ providerId, memberCodex, sync, reads }) => {
-        const view = fixture();
-        try {
-          await view.render();
-          expect(
-            view.host.querySelector<HTMLTextAreaElement>('#dialog-prompt')?.closest('fieldset')
-              ?.disabled
-          ).toBe(true);
-          expect(view.accountRead).not.toHaveBeenCalled();
-          await view.hydrate(providerId, memberCodex, sync);
-          expect(teamRosterEditorSectionMock.lastProps.providerId).toBe(providerId);
-          expect(view.accountRead).toHaveBeenCalledTimes(reads);
-          expect(api.getCodexAccountSnapshot).not.toHaveBeenCalled();
-        } finally {
-          await view.unmount();
-        }
-      }
-    );
-
-    it('loads the captured account on Anthropic to Codex selection and retains it when switching back', async () => {
-      const view = fixture();
-      try {
-        await view.render();
-        await view.hydrate('anthropic');
-        expect(view.accountRead).not.toHaveBeenCalled();
-        await act(async () => {
-          teamRosterEditorSectionMock.lastProps.onProviderChange('codex');
-          await flush();
-        });
-        expect(view.accountRead).toHaveBeenCalledTimes(1);
-        await act(async () => {
-          teamRosterEditorSectionMock.lastProps.onProviderChange('anthropic');
-          await flush();
-        });
-        expect(view.accountRead).toHaveBeenCalledTimes(1);
-        expect(api.getCodexAccountSnapshot).not.toHaveBeenCalled();
-      } finally {
-        await view.unmount();
-      }
-    });
-
-    it('does not read account while the retained dialog is closed', async () => {
-      const view = fixture();
-      try {
-        await view.render(false);
-        await view.hydrate('codex');
-        expect(view.accountRead).not.toHaveBeenCalled();
-      } finally {
-        await view.unmount();
-      }
-    });
-
-    it('preserves the existing nonretained account admission', async () => {
-      const view = fixture(false);
-      try {
-        await view.render(false);
-        expect(api.getCodexAccountSnapshot).toHaveBeenCalledTimes(1);
-        expect(view.accountRead).not.toHaveBeenCalled();
-      } finally {
-        await view.unmount();
-      }
-    });
-
-    it.each(['fast', 'models'] as const)(
-      'holds the actual %s child account hook until retained provider controls are ready',
-      async (controls) => {
-        const view = fixture(true, controls);
-        try {
-          await view.render();
-          expect(view.accountRead).not.toHaveBeenCalled();
-          expect(
-            view.host.querySelector('[data-testid="original-runtime-project"]')
-          ).not.toBeNull();
-          expect(
-            view.host.querySelector('[data-testid="retained-model-provider-probe"]')
-          ).toBeNull();
-          await view.hydrate('anthropic');
-          expect(view.accountRead).not.toHaveBeenCalled();
-          if (controls === 'models')
-            expect(
-              view.host.querySelector('[data-testid="retained-model-provider-probe"]')
-            ).not.toBeNull();
-          await act(async () => {
-            teamRosterEditorSectionMock.lastProps.onProviderChange('codex');
-            await flush();
-          });
-          expect(view.accountRead).toHaveBeenCalledTimes(1);
-          expect(api.getCodexAccountSnapshot).not.toHaveBeenCalled();
-        } finally {
-          await view.unmount();
-        }
-      }
-    );
-
-    it('holds both actual child hooks for missing cwd while keeping project repair visible', async () => {
-      const view = fixture(true, 'both');
-      try {
-        await view.render();
-        await view.hydrate('codex', false, false, '');
-        expect(view.accountRead).not.toHaveBeenCalled();
-        expect(view.host.querySelector('[data-testid="retained-model-provider-probe"]')).toBeNull();
-        expect(view.host.querySelector('[data-testid="original-runtime-project"]')).not.toBeNull();
-        expect(
-          view.host.querySelector<HTMLTextAreaElement>('#dialog-prompt')?.closest('fieldset')
-            ?.disabled
-        ).toBe(false);
-        expect(api.getCodexAccountSnapshot).not.toHaveBeenCalled();
-      } finally {
-        await view.unmount();
-      }
-    });
   });
 
   it.each([
@@ -1804,15 +1475,16 @@ describe('LaunchTeamDialog', () => {
             await flush();
           });
           await settle();
-          // Prompt editing cannot admit another provider while the unchanged Codex
-          // intent is active: Main would cancel it and retain the cancelled receipt.
+          // The prompt is not part of the provider checks: editing it neither cancels the active
+          // Codex check nor starts another one.
           const startedBeforeOriginalSettled = vi.mocked(runProviderPrepareDiagnostics).mock.calls
             .length;
           await finish();
           expect(effects).toContain('finish:codex');
           expect(startedBeforeOriginalSettled).toBe(2);
           expect(effects.some((effect) => effect.startsWith('superseded:'))).toBe(false);
-          for (let i = 0; i < 3; i++) await finish();
+          // The remaining providers of the same draft still run, once each and never superseded.
+          while (pending.length) await finish();
           expect(effects.some((effect) => effect.startsWith('superseded:'))).toBe(false);
           expect(host.querySelector<HTMLTextAreaElement>('#dialog-prompt')!.value).toBe(
             'TEST edited launch prompt'
@@ -1910,7 +1582,8 @@ describe('LaunchTeamDialog', () => {
     }
   );
   it.each([
-    'fresh',
+    'no-checkpoint',
+    'stopping',
     'unknown',
     'edited',
     'ready',
@@ -1918,14 +1591,32 @@ describe('LaunchTeamDialog', () => {
     'failed',
     'late-rejection',
     'delayed-bindings',
+    'provider-failed',
+    'stuck-stop',
+    'fresh-while-stopping',
+    'gone-while-stopping',
+    'checks-pending',
+    'stuck-stop-unedited',
+    'interrupted',
+    'interrupted-held',
   ] as const)(
-    'preserves Fresh Launch and explicit Resume in the existing dialog (%s)',
+    'Launch continues the latest saved checkpoint without a checkpoint choice (%s)',
     async (outcome) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       vi.stubGlobal('crypto', webcrypto);
       const delayedBindings = outcome === 'delayed-bindings';
       const key = 'host-team:TEST-resume-dialog';
+      settleResumeCard.mockClear();
+      const older = `cp1-${'b'.repeat(64)}`;
       const reference = `cp1-${'c'.repeat(64)}`;
+      let eligible = outcome !== 'no-checkpoint';
+      // A member that is still stopping has not released its newest checkpoint yet.
+      let stopping =
+        outcome === 'stopping' ||
+        outcome === 'stuck-stop' ||
+        outcome === 'stuck-stop-unedited' ||
+        outcome === 'fresh-while-stopping' ||
+        outcome === 'gone-while-stopping';
       const saved: TeamCreateRequest = {
         teamName: key,
         savedSettingsFingerprint: 'a'.repeat(64),
@@ -1973,14 +1664,39 @@ describe('LaunchTeamDialog', () => {
         listBindings.mockImplementation(() => lookup);
       }
       let rejectRestore: ((error: Error) => void) | undefined;
-      let releaseStatus: (() => void) | undefined;
-      let deferNextStatus = false;
       const ledger: any = {
         launchId: launch.launchId,
         rosterRevision: launch.rosterRevision,
         preparations: [],
         restorations: [],
       };
+      vi.mocked(api.teams.stop).mockReset().mockResolvedValue(undefined);
+      if (outcome === 'interrupted' || outcome === 'interrupted-held') {
+        const member = (memberId: string, requested: boolean) => ({
+          memberId,
+          commandId: `TEST-earlier-${memberId}`,
+          reference: older,
+          sourceGeneration: 'TEST-earlier-generation',
+          requested,
+        });
+        const members: any[] = [member('TEST-lead', true), member('TEST-other', false)];
+        ledger.preparations.push({
+          resumeId: 'TEST-earlier-resume',
+          rosterRevision: launch.rosterRevision,
+          members,
+        });
+        ledger.restorations.push({
+          ...members[0],
+          selectedGeneration: 'TEST-source-generation',
+          current: true,
+          phase: 'closed',
+          custody: 'released',
+          attached: false,
+        });
+        vi.mocked(api.teams.stop).mockImplementation(async () => {
+          if (outcome === 'interrupted') members[1].refused = 'conflict';
+        });
+      }
       vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
       vi.mocked(api.agentBackend.getConnections).mockResolvedValue({
         state: 'ready',
@@ -2011,32 +1727,37 @@ describe('LaunchTeamDialog', () => {
           };
         if (request.operation === 'team.launch.read')
           return { ok: true, value: structuredClone(launch) };
+        if (request.operation === 'runtime.checkpoints.read' && stopping)
+          return {
+            ok: true,
+            value: {
+              memberId: request.payload.memberId,
+              sourceGeneration: launch.members[0].generation,
+              status: 'unavailable',
+              reason: 'custody-unreleased',
+              nativeBacking: 'unverified',
+              checkpoints: [],
+            },
+          };
         if (request.operation === 'runtime.checkpoints.read')
           return {
             ok: true,
             value: {
               memberId: request.payload.memberId,
               sourceGeneration: launch.members[0].generation,
-              status: 'owner-eligible',
-              reason: 'native-backing-unverified',
+              status: eligible ? 'owner-eligible' : 'unavailable',
+              reason: eligible ? 'native-backing-unverified' : 'payload-unavailable',
               nativeBacking: 'unverified',
-              checkpoints: [
-                {
-                  checkpointId: 'TEST-checkpoint',
-                  reference,
-                  status: 'owner-eligible',
-                  reason: 'native-backing-unverified',
-                },
-              ],
+              // Capture order, oldest first.
+              checkpoints: [older, reference].map((value, index) => ({
+                checkpointId: `TEST-checkpoint-${index}`,
+                reference: value,
+                status: eligible ? 'owner-eligible' : 'unavailable',
+                reason: eligible ? 'native-backing-unverified' : 'payload-unavailable',
+              })),
             },
           };
         if (request.operation === 'team.launch.restorations.read') {
-          if (deferNextStatus) {
-            deferNextStatus = false;
-            await new Promise<void>((resolve) => {
-              releaseStatus = resolve;
-            });
-          }
           return { ok: true, value: structuredClone(ledger) };
         }
         if (request.operation === 'team.launch.resume.prepare') {
@@ -2049,14 +1770,17 @@ describe('LaunchTeamDialog', () => {
           return { ok: true, value: structuredClone(prepared) };
         }
         if (request.operation === 'runtime.restore') {
-          ledger.preparations[0].members[0].requested = true;
+          const restored = outcome === 'interrupted' ? 'ready' : outcome;
+          ledger.preparations.at(-1).members[0].requested = true;
           if (outcome === 'late-rejection')
             return new Promise((_resolve, reject) => {
               rejectRestore = reject;
             });
-          if (outcome !== 'ready' && outcome !== 'pending' && outcome !== 'failed')
+          if (restored !== 'ready' && restored !== 'pending' && restored !== 'failed')
             throw new Error('TEST original restore ACK unknown before selection');
           provisioningActivity.active = outcome === 'pending';
+          // The generation that never opened has no checkpoint of its own.
+          if (outcome === 'failed') eligible = false;
           launch.rosterRevision = 'TEST-live-restored-roster';
           ledger.rosterRevision = launch.rosterRevision;
           Object.assign(launch.members[0], {
@@ -2064,15 +1788,15 @@ describe('LaunchTeamDialog', () => {
             status:
               outcome === 'failed'
                 ? 'failed'
-                : outcome === 'pending'
+                : restored === 'pending'
                   ? 'pending-bootstrap'
                   : 'ready',
-            nativeReady: outcome === 'ready',
-            usable: outcome === 'ready',
+            nativeReady: restored === 'ready',
+            usable: restored === 'ready',
             ...(outcome === 'failed' ? { noAllocation: true, reason: 'no-allocation' } : {}),
           });
           ledger.restorations.push({
-            ...ledger.preparations[0].members[0],
+            ...ledger.preparations.at(-1).members[0],
             selectedGeneration: 'TEST-restored-generation',
             current: true,
             phase: outcome === 'failed' ? 'unopened' : 'allocated',
@@ -2087,7 +1811,7 @@ describe('LaunchTeamDialog', () => {
               phase: outcome === 'failed' ? 'unopened' : 'allocated',
               sealed: false,
               custody: outcome === 'failed' ? 'released' : 'owned',
-              nativeReady: outcome === 'ready',
+              nativeReady: restored === 'ready',
               attached: outcome !== 'failed',
               inputs: [],
               interactions: [],
@@ -2122,25 +1846,49 @@ describe('LaunchTeamDialog', () => {
             await flush();
           });
       };
-      const choose = async (id: string, value: string) =>
-        act(async () => {
-          const select = host.querySelector<HTMLSelectElement>(`#${id}`)!;
-          select.value = value;
-          select.dispatchEvent(new Event('change', { bubbles: true }));
-          await flush();
-        });
       const button = (label: string) =>
         Array.from(host.querySelectorAll('button')).find((row) => row.textContent === label)!;
+      const launchButton = () => button('Launch team');
+      const plan = () =>
+        host.querySelector('[data-host-launch-plan]')?.getAttribute('data-host-launch-plan');
+      const operations = (operation: string) =>
+        vi
+          .mocked(api.agentBackend.invoke)
+          .mock.calls.filter(([request]) => request.operation === operation);
+      const freshCheckbox = () =>
+        Array.from(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find((row) =>
+          row.parentElement?.textContent?.includes('Start with a clean slate')
+        );
+      let releaseChecks: (() => void) | undefined;
+      if (outcome === 'checks-pending')
+        vi.mocked(runProviderPrepareDiagnostics).mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              releaseChecks = () =>
+                resolve({ status: 'ready', warnings: [], details: [], modelResultsById: {} });
+            })
+        );
+      if (outcome === 'provider-failed')
+        vi.mocked(runProviderPrepareDiagnostics).mockResolvedValue({
+          status: 'failed',
+          warnings: [],
+          details: ['TEST provider check failed'],
+          modelResultsById: {},
+        });
       try {
         await act(async () => {
           render();
           await flush();
         });
         await settle();
-        expect(host.querySelector<HTMLSelectElement>('#launch-continuation-mode')?.value).toBe(
-          'fresh'
+        // Nothing about checkpoints is offered: Launch itself continues the latest saved state.
+        expect(host.querySelector('#launch-continuation-mode, [id^="resume-checkpoint-"]')).toBe(
+          null
         );
-        if (outcome === 'fresh') {
+        expect(host.textContent).not.toMatch(/checkpoint/i);
+        if (outcome === 'no-checkpoint') {
+          expect(plan()).toBe('fresh');
+          expect(host.textContent).toContain(HOST_LAUNCH_NOTICE_TEXT.unavailable);
           provisioningActivity.active = true;
           await act(async () => {
             render();
@@ -2153,17 +1901,10 @@ describe('LaunchTeamDialog', () => {
           expect(ledger.restorations).toHaveLength(0);
           return;
         }
-        await choose('launch-continuation-mode', 'resume');
-        await settle();
-        expect(button('Resume selected checkpoints').disabled).toBe(true);
-        expect(host.textContent).toContain('Saved history is checked when resuming');
-        await choose('resume-checkpoint-TEST-lead', reference);
-        await settle();
         if (delayedBindings) {
-          await choose('resume-checkpoint-TEST-alice', reference);
-          await settle();
           expect(listBindings).toHaveBeenCalled();
-          expect(button('Resume selected checkpoints').disabled).toBe(true);
+          expect(plan()).toBe('pending');
+          expect(launchButton().disabled).toBe(true);
           expect(teamRosterEditorSectionMock.lastProps?.members).toEqual([
             expect.objectContaining({ name: 'alice', providerId: 'anthropic' }),
           ]);
@@ -2172,209 +1913,283 @@ describe('LaunchTeamDialog', () => {
             await flush();
           });
           await settle();
-          expect(host.textContent).not.toContain('Settings changed. Use Fresh Launch');
-          expect(button('Resume selected checkpoints').disabled).toBe(false);
+          expect(plan()).toBe('resume');
+          expect(launchButton().disabled).toBe(false);
           expect(ledger.preparations).toHaveLength(0);
           expect(ledger.restorations).toHaveLength(0);
           expect(onLaunch).not.toHaveBeenCalled();
           expect(api.teams.replaceMembers).not.toHaveBeenCalled();
           return;
         }
-        expect(button('Resume selected checkpoints').disabled).toBe(false);
+        if (outcome === 'checks-pending') {
+          // A click passes the same provider block as a queued one: after the checks, never before.
+          expect(plan()).toBe('resume');
+          await act(async () => {
+            launchButton().click();
+            await flush();
+          });
+          expect(operations('team.launch.resume.prepare')).toHaveLength(0);
+          await act(async () => {
+            releaseChecks!();
+            await flush();
+          });
+          await settle();
+          expect(operations('team.launch.resume.prepare')).toHaveLength(1);
+          return;
+        }
+        if (outcome === 'provider-failed') {
+          // A definite provider failure blocks the resume with its reason; the Host is not asked.
+          expect(plan()).toBe('resume');
+          expect(launchButton().disabled).toBe(true);
+          expect(operations('team.launch.resume.prepare')).toHaveLength(0);
+          return;
+        }
+        if (outcome === 'fresh-while-stopping' || outcome === 'gone-while-stopping') {
+          // A click waits for the release only for what it promised. A change of the promise (a clean
+          // slate chosen, or no history left to continue) drops the click: never a silent other launch.
+          expect(plan()).toBe('pending');
+          await act(async () => {
+            launchButton().click();
+            await flush();
+          });
+          if (outcome === 'fresh-while-stopping') {
+            await act(async () => {
+              freshCheckbox()!.click();
+              await flush();
+            });
+            expect(plan()).toBe('pending');
+            expect(host.textContent).toContain(
+              'Launch now and the team will start fresh as soon as it has stopped.'
+            );
+          } else eligible = false;
+          stopping = false;
+          const droppedText = 'Nothing was started';
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 2_200));
+            await flush();
+          });
+          await settle();
+          expect(operations('team.launch.resume.prepare')).toHaveLength(0);
+          expect(onLaunch).not.toHaveBeenCalled();
+          // Only a click that promised the conversation is explained by the changed promise.
+          if (outcome === 'gone-while-stopping') expect(host.textContent).toContain(droppedText);
+          else expect(host.textContent).not.toContain(droppedText);
+          return;
+        }
+        if (outcome === 'stuck-stop' || outcome === 'stuck-stop-unedited') {
+          const realNow = Date.now.bind(Date);
+          let skew = 0;
+          const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
+          try {
+            expect(plan()).toBe('pending');
+            if (outcome === 'stuck-stop') {
+              // Settings edited while the stop runs: the choice to start fresh stays available.
+              await act(async () => {
+                teamRosterEditorSectionMock.lastProps.onProviderChange('codex');
+                await flush();
+              });
+              await settle();
+              expect(host.textContent).toContain(
+                'You changed the settings, so once it has stopped'
+              );
+              expect(freshCheckbox()).toBeDefined();
+            }
+            await act(async () => {
+              launchButton().click();
+              await flush();
+            });
+            skew = 61_000;
+            await act(async () => {
+              await new Promise((resolve) => setTimeout(resolve, 2_200));
+              await flush();
+            });
+            await settle();
+            // The history stays: the queued click is dropped without a provider message, the reason
+            // and the retry are visible, and the clean-slate checkbox is the only other way out.
+            expect(plan()).toBe('blocked');
+            expect(host.textContent).toContain(HOST_LAUNCH_NOTICE_TEXT.stuck);
+            expect(host.textContent).not.toContain('Failed to prepare selected providers');
+            expect(operations('team.launch.resume.prepare')).toHaveLength(0);
+            expect(freshCheckbox()).toBeDefined();
+            await act(async () => {
+              button('Retry stop').click();
+              await flush();
+            });
+            await settle();
+            expect(api.teams.stop).toHaveBeenCalledWith(key);
+            expect(plan()).toBe('pending');
+          } finally {
+            clock.mockRestore();
+          }
+          return;
+        }
+        if (outcome === 'interrupted' || outcome === 'interrupted-held') {
+          await act(async () => {
+            launchButton().click();
+            await flush();
+          });
+          await settle();
+          expect(api.teams.stop).toHaveBeenCalledTimes(1);
+          expect(onLaunch).not.toHaveBeenCalled();
+          if (outcome === 'interrupted') {
+            // The same click goes on once the owner released the interrupted resume.
+            expect(operations('runtime.restore')).toHaveLength(1);
+            expect(onClose).toHaveBeenCalledTimes(1);
+          } else {
+            expect(operations('runtime.restore')).toHaveLength(0);
+            expect(onClose).not.toHaveBeenCalled();
+            expect(host.textContent).toContain('The previous launch was interrupted');
+          }
+          return;
+        }
+        if (outcome === 'stopping') {
+          // Neither an ordinary launch nor an older checkpoint while the member stops.
+          expect(plan()).toBe('pending');
+          expect(host.textContent).toContain(HOST_LAUNCH_NOTICE_TEXT.waiting);
+          // A click is not refused: it waits for the release and then resumes by itself.
+          expect(launchButton().disabled).toBe(false);
+          await act(async () => {
+            launchButton().click();
+            await flush();
+          });
+          expect(operations('team.launch.resume.prepare')).toHaveLength(0);
+          stopping = false;
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 2_200));
+            await flush();
+          });
+          await settle();
+          expect(onClose).toHaveBeenCalledTimes(1);
+          // The queued click resumed once, without a second click and never as an ordinary launch.
+          expect(operations('team.launch.resume.prepare')).toHaveLength(1);
+          expect(onLaunch).not.toHaveBeenCalled();
+          return;
+        }
+        expect(plan()).toBe('resume');
+        expect(host.textContent).not.toContain(HOST_LAUNCH_NOTICE_TEXT.edited);
+        expect(launchButton().disabled).toBe(false);
+        if (outcome === 'ready') {
+          // Continuing is the default and the checkbox is the one way to leave the conversation behind.
+          expect(host.textContent).toContain('Continuing the previous conversation.');
+          expect(freshCheckbox()!.checked).toBe(false);
+          await act(async () => {
+            freshCheckbox()!.click();
+            await flush();
+          });
+          expect(plan()).toBe('fresh');
+          await act(async () => {
+            freshCheckbox()!.click();
+            await flush();
+          });
+          expect(plan()).toBe('resume');
+        }
         if (outcome === 'edited') {
           await act(async () => {
             teamRosterEditorSectionMock.lastProps.onProviderChange('codex');
             await flush();
           });
-          expect(button('Resume selected checkpoints').disabled).toBe(true);
-          expect(host.textContent).toContain('Settings changed. Use Fresh Launch');
+          await settle();
+          // Edited settings apply only through the ordinary launch, and the dialog says so.
+          expect(plan()).toBe('fresh');
+          expect(host.textContent).toContain(HOST_LAUNCH_NOTICE_TEXT.edited);
+          expect(ledger.preparations).toHaveLength(0);
         } else {
           await act(async () => {
-            button('Resume selected checkpoints').click();
+            launchButton().click();
             await flush();
           });
           await settle();
+          expect(api.agentBackend.invoke).toHaveBeenCalledWith(
+            expect.objectContaining({
+              operation: 'runtime.restore',
+              payload: expect.objectContaining({
+                resumeId: ledger.preparations[0].resumeId,
+                reference,
+                expectedGeneration: 'TEST-source-generation',
+              }),
+            })
+          );
           if (outcome === 'pending') {
-            expect(onClose).not.toHaveBeenCalled();
-            expect(openTeamTab).not.toHaveBeenCalled();
-            expect(button('Check Resume status').disabled).toBe(false);
-            expect(host.textContent).toContain('Original Resume remains pending or unknown');
-            await act(async () => {
-              render(false);
-              await flush();
-            });
-            await act(async () => {
-              render();
-              await flush();
-            });
-            await settle();
-            expect(onClose).not.toHaveBeenCalled();
-            expect(button('Check Resume status').disabled).toBe(false);
-            Object.assign(launch.members[0], {
-              status: 'ready',
-              nativeReady: true,
-              usable: true,
-            });
-            await act(async () => {
-              button('Check Resume status').click();
-              await flush();
-            });
-            await settle();
+            // An owner-confirmed restoration that is still starting hands over to the team page.
             expect(onClose).toHaveBeenCalledTimes(1);
             expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
-            ).toHaveLength(1);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(
-                  ([request]) => request.operation === 'team.launch.resume.prepare'
-                )
-            ).toHaveLength(1);
+            expect(operations('runtime.restore')).toHaveLength(1);
+            expect(operations('team.launch.resume.prepare')).toHaveLength(1);
           } else if (outcome === 'failed') {
-            expect(onClose).not.toHaveBeenCalled();
-            expect(openTeamTab).not.toHaveBeenCalled();
-            expect(host.textContent).toContain('Original Resume has failed members');
-            expect(host.textContent).not.toContain('Original Resume remains pending or unknown');
-            expect(button('Check Resume status').disabled).toBe(false);
-            await act(async () => {
-              button('Check Resume status').click();
-              await flush();
+            // The team page shows which members failed and why, so the dialog does not stay in its way.
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(settleResumeCard).toHaveBeenCalledWith(0, {
+              error: expect.stringContaining('failed to start'),
+              failed: true,
             });
-            await settle();
-            expect(host.textContent).toContain('Original Resume has failed members');
-            expect(button('Check Resume status').disabled).toBe(false);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
-            ).toHaveLength(1);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(
-                  ([request]) => request.operation === 'team.launch.resume.prepare'
-                )
-            ).toHaveLength(1);
-          } else if (outcome === 'late-rejection') {
-            expect(rejectRestore).toBeTypeOf('function');
-            await act(async () => {
-              render(false);
-              await flush();
-            });
+            expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             await act(async () => {
               render();
               await flush();
             });
             await settle();
-            expect(host.querySelector<HTMLSelectElement>('#launch-continuation-mode')?.value).toBe(
-              'resume'
-            );
-            const statusReads = () =>
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(
-                  ([request]) => request.operation === 'team.launch.restorations.read'
-                ).length;
-            const readsBeforeCheck = statusReads();
-            const statusButton = button('Check Resume status');
-            expect(statusButton.disabled).toBe(false);
-            deferNextStatus = true;
+            // The failed restore was released, so launching again is an ordinary new launch.
+            expect(plan()).toBe('fresh');
+            expect(operations('runtime.restore')).toHaveLength(1);
+            expect(operations('team.launch.resume.prepare')).toHaveLength(1);
+          } else if (outcome === 'late-rejection') {
+            // Closed as soon as the first restore is on its way, while the owner has not answered.
+            expect(rejectRestore).toBeTypeOf('function');
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
+            expect(settleResumeCard).not.toHaveBeenCalled();
             await act(async () => {
-              statusButton.click();
-              statusButton.click();
+              render();
               await flush();
             });
-            expect(statusReads()).toBe(readsBeforeCheck + 1);
-            expect(releaseStatus).toBeTypeOf('function');
-            expect(host.textContent).toContain('Reading original Resume status');
-            expect(statusButton.disabled).toBe(true);
+            await settle();
+            const statusReads = () => operations('team.launch.restorations.read').length;
+            const readsBefore = statusReads();
             await act(async () => {
               rejectRestore!(new Error('TEST obsolete Restore transport rejection'));
               await flush();
             });
             await settle();
-            expect(statusReads()).toBe(readsBeforeCheck + 1);
-            expect(host.textContent).toContain('Reading original Resume status');
-            expect(statusButton.disabled).toBe(true);
-            await act(async () => {
-              releaseStatus!();
-              await flush();
+            // The closed dialog's launch still finishes its own status read, outside the new dialog.
+            expect(statusReads()).toBe(readsBefore + 1);
+            expect(settleResumeCard).toHaveBeenCalledWith(0, {
+              error: expect.stringContaining('still starting'),
+              failed: false,
             });
-            await settle();
-            expect(statusReads()).toBe(readsBeforeCheck + 1);
-            expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
             expect(host.textContent).not.toContain('TEST obsolete Restore transport rejection');
-            expect(onClose).not.toHaveBeenCalled();
-            expect(openTeamTab).not.toHaveBeenCalled();
-            expect(button('Check Resume status').disabled).toBe(false);
-            await act(async () => {
-              button('Check Resume status').click();
-              await flush();
-            });
-            await settle();
-            expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
-            expect(statusReads()).toBe(readsBeforeCheck + 2);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
-            ).toHaveLength(1);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(
-                  ([request]) => request.operation === 'team.launch.resume.prepare'
-                )
-            ).toHaveLength(1);
+            expect(plan()).toBe('resume');
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(operations('runtime.restore')).toHaveLength(1);
           } else if (outcome === 'ready') {
             expect(onClose).toHaveBeenCalledTimes(1);
             expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             expect(ledger.preparations[0].rosterRevision).toBe('TEST-original-roster');
           } else {
-            expect(button('Check Resume status').disabled).toBe(false);
-            expect(api.agentBackend.invoke).toHaveBeenCalledWith(
-              expect.objectContaining({
-                operation: 'runtime.restore',
-                payload: expect.objectContaining({
-                  resumeId: ledger.preparations[0].resumeId,
-                  reference,
-                  expectedGeneration: 'TEST-source-generation',
-                }),
-              })
-            );
-            const freshChecks = vi.mocked(runProviderPrepareDiagnostics).mock.calls.length;
-            await act(async () => {
-              render(false);
-              await flush();
+            // The restore was sent, so the team page keeps the unconfirmed notice, not the dialog.
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(settleResumeCard).toHaveBeenCalledWith(0, {
+              error: expect.stringContaining('still starting'),
+              failed: false,
             });
+            const freshChecks = vi.mocked(runProviderPrepareDiagnostics).mock.calls.length;
             await act(async () => {
               render();
               await flush();
             });
             await settle();
-            expect(host.querySelector<HTMLSelectElement>('#launch-continuation-mode')?.value).toBe(
-              'resume'
-            );
+            expect(plan()).toBe('resume');
             await act(async () => {
-              button('Check Resume status').click();
+              launchButton().click();
               await flush();
             });
             await settle();
             expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(freshChecks);
-            expect(
-              vi
-                .mocked(api.agentBackend.invoke)
-                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
-            ).toHaveLength(1);
+            expect(operations('runtime.restore')).toHaveLength(1);
           }
         }
         expect(api.teams.replaceMembers).not.toHaveBeenCalled();
         expect(onLaunch).not.toHaveBeenCalled();
-        if (outcome !== 'ready' && outcome !== 'pending') expect(onClose).not.toHaveBeenCalled();
+        if (outcome === 'edited') expect(onClose).not.toHaveBeenCalled();
         expect(
           vi
             .mocked(api.agentBackend.invoke)
@@ -2388,7 +2203,6 @@ describe('LaunchTeamDialog', () => {
         await act(async () => {
           root.unmount();
           rejectRestore?.(new Error('TEST fixture cleanup'));
-          releaseStatus?.();
           releaseBindings?.();
           await flush();
         });
@@ -2620,7 +2434,7 @@ describe('LaunchTeamDialog', () => {
     }
   );
 
-  it('keeps its own failed Host launch open with the error while the store reported it in flight', async () => {
+  it('gives way to the team page while its own Host launch is in flight, and a late failure does not reopen it', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const key = 'host-team:TEST-submit';
     vi.mocked(api.teams.getSavedRequest).mockResolvedValueOnce({
@@ -2646,11 +2460,11 @@ describe('LaunchTeamDialog', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
-    const render = () =>
+    const render = (open = true) =>
       root.render(
         React.createElement(LaunchTeamDialog, {
           mode: 'launch',
-          open: true,
+          open,
           teamName: key,
           members: [],
           defaultProjectPath: '/tmp/project',
@@ -2661,6 +2475,7 @@ describe('LaunchTeamDialog', () => {
           onLaunch,
         })
       );
+    onClose.mockImplementation(() => render(false));
     try {
       await act(async () => {
         render();
@@ -2675,23 +2490,32 @@ describe('LaunchTeamDialog', () => {
         await flush();
       });
       expect(onLaunch).toHaveBeenCalledTimes(1);
-      // The store marks this very submit in flight while the Host captures and starts it.
+      // A run that was already there says nothing about this submit, which may still be stopping it.
       provisioningActivity.active = true;
+      storeState.currentProvisioningRunIdByTeam = { [key]: 'TEST-earlier-run' };
       await act(async () => {
         render();
         await flush();
       });
       expect(onClose).not.toHaveBeenCalled();
-      // The Host start fails; the store drops the pending run and keeps only its error.
+      // The store marks this very submit in flight while the Host captures and starts it.
+      storeState.currentProvisioningRunIdByTeam = { [key]: `pending:${key}:1` };
+      await act(async () => {
+        render();
+        await flush();
+      });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
+      // The Host start fails; the store keeps the error and the team page shows it.
       provisioningActivity.active = false;
       await act(async () => {
         failStart(new Error('TEST launch result unknown'));
         await flush();
         await flush();
       });
-      expect(onClose).not.toHaveBeenCalled();
-      expect(openTeamTab).not.toHaveBeenCalled();
-      expect(host.textContent).toContain('TEST launch result unknown');
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(openTeamTab).toHaveBeenCalledTimes(1);
+      expect(host.textContent).not.toContain('TEST launch result unknown');
     } finally {
       await act(async () => root.unmount());
     }
@@ -2966,42 +2790,16 @@ describe('LaunchTeamDialog', () => {
     }
   );
 
-  it.each([
-    { retained: false, edited: false },
-    { retained: false, edited: true },
-    { retained: true, edited: false },
-    { retained: true, edited: true },
-  ])(
-    'hydrates owner launch fields without overwriting user edits (retained=$retained, edited=$edited)',
-    async ({ retained, edited }) => {
+  it.each([false, true])(
+    'hydrates owner launch fields without overwriting user edits (edited=%s)',
+    async (edited) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       let resolveSaved!: (value: TeamCreateRequest) => void;
       const saved = new Promise<TeamCreateRequest>((resolve) => {
         resolveSaved = resolve;
       });
-      const key = retained ? 'TEST-retained-owner' : 'host-team:TEST-owner';
-      const choice = retained
-        ? {
-            scopeId: `TEST-retained-hydration-${edited}`,
-            teamName: key,
-            mode: 'original-runtime' as const,
-            expiresAt: Date.now() + 60_000,
-            projectPath: '/tmp/TEST-owner',
-          }
-        : undefined;
-      if (choice)
-        createRetainedLegacyLaunchClient(choice, async (request) => {
-          if (request.action === 'read') return { ok: true, action: 'read', value: await saved };
-          if (request.action === 'status')
-            return {
-              ok: true,
-              action: 'status',
-              value: storeState.cliStatus as CliInstallationStatus,
-            };
-          if (request.action === 'close') return { ok: true, action: 'close', value: null };
-          return { ok: false, reason: 'unavailable', outcome: 'not-dispatched' };
-        });
-      else vi.mocked(api.teams.getSavedRequest).mockReturnValueOnce(saved);
+      const key = 'host-team:TEST-owner';
+      vi.mocked(api.teams.getSavedRequest).mockReturnValueOnce(saved);
       localStorage.setItem(`team:lastCustomArgs:${key}`, 'WRONG-local-args');
       const host = document.createElement('div');
       document.body.appendChild(host);
@@ -3013,7 +2811,6 @@ describe('LaunchTeamDialog', () => {
               mode: 'launch',
               open: true,
               teamName: key,
-              retainedLegacyLaunch: choice,
               members: [],
               defaultProjectPath: '/tmp/project',
               provisioningError: null,
@@ -3043,7 +2840,6 @@ describe('LaunchTeamDialog', () => {
           await flush();
           await flush();
         });
-        if (retained) expect(api.teams.getSavedRequest).not.toHaveBeenCalled();
         if (edited)
           await act(async () => {
             advancedCliMock.lastProps.onCustomArgsChange('--user-args');
@@ -3364,7 +3160,9 @@ describe('LaunchTeamDialog', () => {
           );
         } else {
           expect(api.teams.createConfig).not.toHaveBeenCalled();
-          expect(host.textContent).toMatch(/Team context .*Create\./);
+          expect(host.textContent).toContain(
+            'You switched workspaces while the team was being created.'
+          );
           expect(onClose).not.toHaveBeenCalled();
           expect(onOpenTeam).not.toHaveBeenCalled();
         }
@@ -3562,6 +3360,7 @@ describe('LaunchTeamDialog', () => {
     'sends the confirmed Anthropic gateway default in the %s request while the draft stays Default',
     async (mode) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      if (mode === 'create') selectOriginalCreatePath();
       vi.mocked(computeModelMock).mockImplementation(computeEffectiveTeamModel);
       localStorage.setItem('team:lastSelectedProvider', 'anthropic');
       localStorage.setItem('team:lastSelectedModel:anthropic', '');
@@ -3695,6 +3494,7 @@ describe('LaunchTeamDialog', () => {
     'enables %s skip during %s without repeating completed deep checks',
     async (mode, scenario) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      if (mode === 'create') selectOriginalCreatePath();
       const modelAvailability = await vi.importActual<
         typeof import('@renderer/utils/teamModelAvailability')
       >('@renderer/utils/teamModelAvailability');
@@ -4041,6 +3841,7 @@ describe('LaunchTeamDialog', () => {
     'optional skip %s with %s %s completion fences duplicates and resumes after rejection without repeating successful diagnostics',
     async (mode, completion, selectedProvider) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      if (mode === 'create') selectOriginalCreatePath();
       localStorage.setItem('team:lastSelectedProvider', selectedProvider);
       localStorage.setItem(
         `team:lastSelectedModel:${selectedProvider}`,
@@ -4185,8 +3986,6 @@ describe('LaunchTeamDialog', () => {
   beforeEach(() => {
     stoppedScheduleSelection.prepare.mockReset().mockImplementation(async (teamName) => teamName);
     provisioningActivity.active = false;
-    retainedAccountControls.fast = false;
-    retainedAccountControls.models = false;
     // Each case creates a fresh mock application; actual dialog unmounts within a case retain intent.
     __resetRetainedCreateSubmissionForTests();
     vi.mocked(api.agentBackend.getConnections)
@@ -5203,7 +5002,7 @@ describe('LaunchTeamDialog', () => {
       submit().click();
       await flush();
     });
-    expect(host.textContent).toContain('Launching when checks pass...');
+    expect(host.textContent).toContain('Checking the setup, then launching...');
     expect(onLaunch).not.toHaveBeenCalled();
     expect(api.teams.replaceMembers).not.toHaveBeenCalled();
     await act(async () => {
@@ -9570,14 +9369,16 @@ describe('LaunchTeamDialog', () => {
       });
       for (let attempt = 0; attempt < 20 && compatibility.length === 0; attempt++) await act(turn);
       expect(compatibility.length).toBeGreaterThan(0);
+      // A final Host proof ends the row with its one check: that reply settles in the layout window.
       prepareHelperFixture.onLayout = () => {
-        if (deep.length) {
-          layoutCompletions += deep.length;
-          for (const finish of deep.splice(0)) finish();
-        }
+        const pending = [...compatibility.splice(0), ...deep.splice(0)];
+        layoutCompletions += pending.length;
+        for (const finish of pending) finish();
       };
-      // The native deep reply settles after ready progress renders but before its passive effects.
+      // The native reply settles after a render commits but before its passive effects.
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+      render();
+      await turn();
       for (const finish of compatibility.splice(0)) finish();
       for (let attempt = 0; attempt < 40 && layoutCompletions === 0; attempt++) await turn();
       for (let attempt = 0; attempt < 4; attempt++) await turn();
@@ -9590,7 +9391,7 @@ describe('LaunchTeamDialog', () => {
         await flush();
       });
       expect(onLaunch).toHaveBeenCalledTimes(1);
-      expect(api.teams.prepareProvisioning).toHaveBeenCalledTimes(2);
+      expect(api.teams.prepareProvisioning).toHaveBeenCalledTimes(1);
     } finally {
       prepareHelperFixture.onLayout = null;
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -9675,11 +9476,11 @@ describe('LaunchTeamDialog', () => {
       });
       for (let attempt = 0; attempt < 20 && compatibility.length === 0; attempt++) await act(turn);
       expect(compatibility.length).toBeGreaterThan(0);
+      // A final Host proof ends the row with its one check: that reply settles in the layout window.
       prepareHelperFixture.onLayout = () => {
-        if (deep.length) {
-          layoutCompletions += deep.length;
-          for (const finish of deep.splice(0)) finish();
-        }
+        const pending = [...compatibility.splice(0), ...deep.splice(0)];
+        layoutCompletions += pending.length;
+        for (const finish of pending) finish();
       };
       // Native replies arrive outside React act. A layout commit resolves the IPC promise
       // before this ready-progress render's passive effects, matching the desktop race.
@@ -9700,6 +9501,7 @@ describe('LaunchTeamDialog', () => {
       for (let attempt = 0; attempt < 40 && layoutCompletions === 0; attempt++) await turn();
       for (let attempt = 0; attempt < 4; attempt++) await turn();
       expect(layoutCompletions).toBeGreaterThan(0);
+      expect(deep).toHaveLength(0);
       expect(submit().disabled, host.textContent ?? '').toBe(false);
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       await act(async () => {
@@ -10132,9 +9934,7 @@ describe('LaunchTeamDialog', () => {
         }),
         undefined
       );
-      expect(host.textContent).not.toContain(
-        'The form changed, so the waiting action was cancelled.'
-      );
+      expect(host.textContent).not.toContain('You changed the form, so we stopped waiting.');
     } finally {
       preflight.resolve();
       await act(async () => root.unmount());
@@ -10250,8 +10050,10 @@ describe('LaunchTeamDialog', () => {
     await act(async () => root.unmount());
   });
 
-  it('permits saving a draft after opting out of a pending launch preflight and ignores its late failure', async () => {
+  // The Host path offers no unproven Create while its check is pending; a save-only draft stays free.
+  async function saveDraftAfterPendingPreflight(path: 'original' | 'Host', pendingLabel: string) {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    if (path === 'original') selectOriginalCreatePath();
     vi.useFakeTimers();
     let finishPreflight!: (
       result: Awaited<ReturnType<typeof runProviderPrepareDiagnostics>>
@@ -10297,7 +10099,7 @@ describe('LaunchTeamDialog', () => {
       });
       await settle();
       expect(runProviderPrepareDiagnostics).toHaveBeenCalled();
-      expect(submit().textContent).toBe('Skip preflight and create');
+      expect(submit().textContent).toBe(pendingLabel);
       expect(host.textContent).not.toContain('All selected providers are ready.');
       createTeamDraftMock.state.launchTeam = false;
       await act(async () => {
@@ -10328,7 +10130,11 @@ describe('LaunchTeamDialog', () => {
     } finally {
       await act(async () => root.unmount());
     }
-  });
+  }
+  it('permits saving a draft after opting out of a pending launch preflight and ignores its late failure', () =>
+    saveDraftAfterPendingPreflight('original', 'Skip preflight and create'));
+  it('offers no unproven Host Create during a pending preflight and still saves a draft', () =>
+    saveDraftAfterPendingPreflight('Host', 'Create'));
 
   it('clears completed create preflight while selection is unresolved but permits create without launch', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -10559,6 +10365,7 @@ describe('LaunchTeamDialog', () => {
 
   it('does not report the submitted team name as a duplicate while creation is in flight', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    selectOriginalCreatePath();
     storeState.cliProviderStatusByScope[getCliProviderStatusScopeKey('opencode', '/tmp/project')] =
       storeState.cliStatus.providers.find((provider) => provider.providerId === 'opencode');
 
@@ -10926,5 +10733,25 @@ describe('LaunchTeamDialog', () => {
       host.remove();
       vi.mocked(api.teams.getSavedRequest).mockReset().mockResolvedValue(null);
     }
+  });
+});
+
+describe('resume click passes the provider block after the checks', () => {
+  const base = {
+    plan: 'resume',
+    committed: false,
+    prepareState: 'ready',
+    selectionReady: true,
+  } as const;
+  it.each([
+    [{ ...base, prepareState: 'idle' }, true],
+    [{ ...base, prepareState: 'loading' }, true],
+    [{ ...base, selectionReady: false }, true],
+    [base, false],
+    [{ ...base, prepareState: 'failed' }, false],
+    [{ ...base, committed: true, prepareState: 'idle' }, false],
+    [{ ...base, plan: 'fresh', prepareState: 'idle' }, false],
+  ] as const)('%j holds the click: %s', (input, expected) => {
+    expect(resumeAwaitsChecks(input)).toBe(expected);
   });
 });

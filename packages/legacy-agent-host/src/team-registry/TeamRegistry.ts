@@ -1,6 +1,6 @@
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest, effectId } from '../team/identity.js';
-import { createTeamRegistryPayloadSchema, teamRegistryListSchema, teamProjectContextRelationSchema } from './contracts.js';
+import { createTeamRegistryPayloadSchema, MAX_HOST_TEAMS, teamRegistryListSchema, teamProjectContextRelationSchema } from './contracts.js';
 
 import type {
   CreateTeamRegistryPayload,
@@ -254,7 +254,7 @@ export class TeamRegistry {
         additional.some((record) => record.teamName.toLowerCase() === name)
       )
         throw new TeamOwnerError('conflict');
-      if (records.length + this.options.staticTeams.length + additional.length >= 256)
+      if (records.length + this.options.staticTeams.length + additional.length >= MAX_HOST_TEAMS)
         throw new TeamOwnerError('hold');
       const record = this.prepare(commandId, intent, projectContext);
       this.options.admit(record.definition, true, false);
@@ -299,7 +299,7 @@ export class TeamRegistry {
     result.held.push(...additional.held.filter((entry) => entry.record.contextId === contextId));
     const all = [...result.teams, ...result.held.map((entry) => entry.record)];
     if (
-      all.length > 256 ||
+      all.length > MAX_HOST_TEAMS ||
       new Set(all.map((entry) => entry.teamId)).size !== all.length ||
       new Set(all.map((entry) => entry.teamName.toLowerCase())).size !== all.length
     )

@@ -10,6 +10,7 @@ import { projectHostProjectProgress } from './hostProjectProvisioningOwner';
 import { hostTeamSelectionKey } from './hostTeamRouting';
 import { projectHostProvisioningProgress } from './projectHostProvisioningProgress';
 import { readHostLaunchConfiguration } from './readHostLaunchConfiguration';
+import { withLaunchStartingText } from './withLaunchStartingText';
 
 import type { AgentBackendApi } from '../contracts/operations';
 import type { TeamProductReadOrder } from './TeamProductReadOrder';
@@ -92,8 +93,11 @@ export function createHostTeamProvisioning(
         await lifecycle.stopCaptured(
           selected.connection,
           selected.configuration.launch,
-          selected.check
+          selected.check,
+          { waitForStart: true }
         );
+      } catch (error) {
+        throw withLaunchStartingText(error);
       } finally {
         if (selected.check()) readOrder?.invalidateReads(handleId);
       }

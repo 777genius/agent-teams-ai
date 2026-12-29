@@ -34,3 +34,18 @@ export function parseTeamCreationFailure(value: unknown): TeamCreationFailure | 
     outcome: row.outcome as TeamCreationFailure['outcome'],
   };
 }
+
+/** The Host refused the project folder; the form explains it instead of reporting a hold. */
+export class TeamCreationWorkspaceRefused extends Error {
+  /** `realPath` is set when the entered path is a symlink to that directory. */
+  constructor(missing: boolean, realPath?: string) {
+    super(
+      missing
+        ? 'Project folder does not exist. Create it first.'
+        : realPath
+          ? 'Project folder must be given by its real path: ' + realPath
+          : 'Project folder must be a directory given by its real path (no symlinked path).'
+    );
+    this.name = 'TeamCreationWorkspaceRefused';
+  }
+}

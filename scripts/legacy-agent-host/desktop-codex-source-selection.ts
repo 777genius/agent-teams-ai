@@ -5,7 +5,8 @@ import { copyFile, lstat, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
-import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
 import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
@@ -105,21 +106,9 @@ function sourceIndex(root: string, allowMissing = false) {
     if (allowMissing && (error as NodeJS.ErrnoException).code === 'ENOENT') return { records: [], current: [] };
     throw error;
   }
-  const { digest: expected, ...body } = value;
-  assert.equal(expected, runtimeDigest(body));
-  assert.deepEqual(Object.keys(body).sort(), ['current', 'records', 'schemaVersion']); assert.equal(body.schemaVersion, 1);
-  const records = rows(body.records).map(row => runtimeSourceRecordSchema.parse(row)), current = rows(body.current);
-  assert.ok(records.length <= 1024 && current.length <= 256);
-  assert.equal(new Set(records.map(row => row.revision)).size, records.length);
-  assert.equal(new Set(records.map(row => row.commandId)).size, records.length);
-  assert.equal(new Set(current.map(row => row.sourceId)).size, current.length);
-  for (const { revision, ...selection } of records) assert.equal(revision, runtimeDigest(selection));
-  for (const pointer of current) {
-    assert.deepEqual(Object.keys(pointer).sort(), ['commandId', 'revision', 'sourceId']);
-    const selected = records.filter(row => row.revision === hash(pointer.revision));
-    assert.equal(selected.length, 1); assert.equal(selected[0]!.commandId, pointer.commandId);
-    assert.equal(selected[0]!.grant.targetId, hash(pointer.sourceId));
-  }
+  // The Host decoder owns digest, row schemas, the revision graph and current pointers for both
+  // index generations, including the mixed version 2 graph once a protected source exists.
+  const { records, current }: { records: RuntimeSourceRecord[]; current: Row[] } = decodeRuntimeSourceIndex(value).value;
   return { records, current };
 }
 
@@ -151,7 +140,8 @@ async function registrySelection() {
     for await (const chunk of response.body) { bytes += chunk.length; assert.ok(bytes <= 1024 * 1024); chunks.push(chunk); }
     return record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))));
   };
-  const root = await read('https://registry.npmjs.org/%40openai%2Fcodex/latest');
+  // The installer selects the qualified version, independent of npm's latest dist-tag.
+  const root = await read('https://registry.npmjs.org/%40openai%2Fcodex/0.169.0');
   const platform = await read('https://registry.npmjs.org/%40openai%2Fcodex/0.169.0-darwin-arm64');
   assert.equal(root.name, '@openai/codex'); assert.equal(root.version, '0.169.0');
   assert.equal(record(root.optionalDependencies)['@openai/codex-darwin-arm64'], 'npm:@openai/codex@0.169.0-darwin-arm64');
@@ -216,10 +206,12 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
     const found = groupMembers(firstGroup).filter(row => command(row.pid) === fixture.node + ' ' + fixture.hostEntry);
     assert.equal(found.length, 1); return found[0]!;
   };
-  const poll = async <T>(read: () => T | Promise<T>, accept: (value: T) => boolean, label: string) => {
+  const poll = async <T>(read: () => T | Promise<T>, accept: (value: T) => boolean, label: string, onFail?: () => Promise<void>) => {
     const until = Date.now() + 60000; let value: T;
     do { observe(); value = await read(); if (accept(value)) return value; await tick(); } while (Date.now() < until);
-    assert.ok(accept(value!), label); return value!;
+    if (onFail) await onFail().catch(() => undefined);
+    assert.ok(accept(value!), `${label}: ${JSON.stringify(value, (key, item) => key === 'sourceRevision' ? undefined : item)?.slice(0, 1200)}`);
+    return value!;
   };
   const status = async () => {
     const value = await cdp.evaluate(`(()=>{const s=window.__agentTeamsDevStore?.getState();const r=s?.codexRuntimeStatus;
@@ -235,6 +227,21 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
     }
     return row;
   };
+  // Why provider status stays 'unknown': finite store flags only, no text or secrets.
+  const statusDiagnostic = async () => {
+    proof.statusUnavailable = {
+      store: await cdp.evaluate(`(()=>{const s=window.__agentTeamsDevStore?.getState();if(!s)return null;
+        const p=s.cliStatus?.providers??[];
+        return{cliStatusLoading:s.cliStatusLoading??null,cliStatusError:s.cliStatusError??null,
+        cliProviderStatusLoading:s.cliProviderStatusLoading??null,codexRuntimeStatusLoading:s.codexRuntimeStatusLoading??null,
+        codexRuntimeError:s.codexRuntimeError??null,codexRuntimeStatusPresent:Boolean(s.codexRuntimeStatus),
+        providers:p.map(x=>({id:x.providerId,supported:x.supported??null,authenticated:x.authenticated??null,
+        statusMessage:typeof x.statusMessage==='string'?x.statusMessage.slice(0,120):null,
+        catalog:x.modelCatalogRefreshState??null,catalogStatus:x.modelCatalog?.status??null}))}})()`),
+      businessRequests: model.observations.length, probes: model.probes.length, nativeObservations: nativeObservations.length,
+      atMs: Date.now(),
+    };
+  };
   let first: { capture: Row; source: ReturnType<typeof capturedSource>; native: CodeMode; revision: string } | undefined;
   let selected: ReturnType<typeof sourceIndex> | undefined, bPair: NativePair | undefined;
   return {
@@ -242,7 +249,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
     async beforeTerminal(capture: Row) {
       await alias.verify();
       await poll(async () => model.firstFinalHeld(), Boolean, 'same original A final response held');
-      assert.equal(model.observations.length, 8); assert.equal(model.probes.length, 1);
+      assert.equal(model.observations.length, 8); assert.equal(model.probes.length, model.launchProbes());
       assert.deepEqual(rows(state().runtimeCaptures), [capture]);
       const sessions = (await readDesktopNativeStopSessions(root)).filter(row => record(row.binding).runId === capture.launchId);
       assert.equal(sessions.length, 1); assert.equal(rows(sessions[0]!.inputs).length, 1);
@@ -260,7 +267,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       const original = await poll(status, row => row?.version === '0.162.0' && row.latestVersion === '0.169.0' &&
         row.updateAvailable === true && row.loading === false && row.provider !== null &&
         record(row.provider).modelCatalogRefreshState === 'ready' && record(record(row.provider).modelCatalog).status === 'ready',
-        'actual A status offers qualified B');
+        'actual A status offers qualified B', statusDiagnostic);
       assert.ok(original); const revision = hash(original.sourceRevision);
       first = { capture: structuredClone(capture), source, native, revision };
       assert.ok(nativeObservations.some(row => row.path === codex.nativeInputs[0]!.path && row.businessRequests === 0),
@@ -273,6 +280,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       await ui.click(card + ' button', 'open real Codex Update confirmation', label);
       await ui.waitRead(`Boolean(document.querySelector('[role="dialog"]'))&&document.querySelector('[role="dialog"]').innerText.includes('Codex')`, 'original Update dialog');
       const priorCatalogTime = text(record(record(original.provider).modelCatalog).fetchedAt);
+      const priorCommands = new Set(managementRows(root).map(row => row.value.commandId));
       await ui.click('[role="dialog"] button', 'one original stock Update action', label);
       const ready = await poll(status, row => row?.installed === true && row.version === '0.169.0' &&
         row.source === 'app-managed' && row.state === 'ready' && row.loading === false &&
@@ -286,7 +294,6 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       assert.equal(catalog.providerId, 'codex'); assert.equal(catalog.source, 'app-server');
       assert.ok(Date.parse(text(catalog.fetchedAt)) > Date.parse(priorCatalogTime));
       assert.ok(rows(catalog.models).some(row => row.launchModel === codex.model && row.source === 'app-server'));
-      assert.ok(pairs.get(bPair[0]!.path)!.captured().length > 0, 'actual B metadata/version child observed before B Runtime');
       assert.ok(progress.some(row => ['checking', 'downloading', 'installing'].includes(String(row.phase))));
       selected = sourceIndex(root); assert.equal(selected.records.length, before.records.length + 1);
       for (const row of before.records) assert.ok(selected.records.some(next => isDeepStrictEqual(next, row)));
@@ -314,15 +321,25 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       assert.equal(originalCommand.phase, 'published'); assert.equal(originalCommand.resourceHeld, false);
       assert.equal(originalCommand.expectedRevision, revision); assert.equal(originalCommand.revision, publication.revision);
       assert.equal(originalCommand.sourceId, publication.grant.targetId); assert.equal(originalCommand.nativeVersion, '0.169.0');
+      // A short-lived native --version may finish between live samples. Fresh Darwin publication
+      // independently executes the exact candidate and confirms its process stopped before commit.
+      assert.equal(process.platform, 'darwin');
+      assert.ok(!priorCommands.has(originalCommand.commandId), 'B native qualification command was created by this Update');
+      const checkedPublication = record(JSON.parse(text(originalCommand.publicationJson)));
+      assert.equal(checkedPublication.commandId, publication.commandId);
+      assert.equal(checkedPublication.expectedRevision, revision);
+      assert.deepEqual(checkedPublication.grant, publication.grant);
+      assert.deepEqual(checkedPublication.candidate, publication.candidate);
       assert.deepEqual(rows(state().runtimeCaptures), [capture]); assert.deepEqual(capturedSource(root, capture), source);
       const stillA = await captureCodexCodeModeProcess(host().pid, codex.nativeInputs);
       assert.deepEqual(stillA.codex, native.codex); assert.deepEqual(stillA.helper, native.helper);
-      assert.equal(model.firstFinalHeld(), true); assert.equal(model.probes.length, 1); assert.equal(model.observations.length, 8);
+      assert.equal(model.firstFinalHeld(), true); assert.equal(model.probes.length, model.launchProbes()); assert.equal(model.observations.length, 8);
       const pending = (await readDesktopNativeStopSessions(root)).filter(row => record(row.binding).runId === capture.launchId);
       assert.equal(pending.length, 1); assert.equal(pending[0]!.sessionRef, sessions[0]!.sessionRef);
       assert.deepEqual(pending[0]!.binding, sessions[0]!.binding); assert.deepEqual(pending[0]!.config, sessions[0]!.config);
       assert.equal(rows(pending[0]!.inputs).length, 1); assert.notEqual(rows(pending[0]!.inputs)[0]!.phase, 'terminal');
       proof.update = { status: ready, manifest: installed.row, publication, receipt: originalCommand,
+        BMetadataWitness: { directChildren: pairs.get(bPair[0]!.path)!.captured(), qualifiedCommandId: originalCommand.commandId },
         nativeInputs: bPair, AStillOriginal: stillA, sourceIndex: selected };
       await ui.waitRead(`document.querySelector('[role="dialog"]')?.innerText.includes('Update Ready')`, 'actual Update Ready');
       await ui.click('[role="dialog"] button', 'close completed Update dialog', 'Close');
@@ -336,19 +353,19 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       assert.equal(input.session.phase, 'closed'); assert.equal(input.session.custody, 'released');
       assert.equal(observeCodexCodeModeProcess(first.native).state, 'absent');
       const firstCheckpoint = await checkpoint(root, input.session, 'codex');
-      assert.equal(model.observations.length, 8); assert.equal(model.probes.length, 1);
+      assert.equal(model.observations.length, 8); assert.equal(model.probes.length, model.launchProbes());
       assert.deepEqual(capturedSource(root, first.capture), first.source);
       await ui.clickSidebar(options.seed.subject);
       await ui.scrollTo('button', 'original Launch after A Stop', 'Launch');
       await ui.click('button', 'original Fresh Launch dialog', 'Launch');
       const prompt = '[role="dialog"] #dialog-prompt';
       await ui.waitRead(`Boolean(document.querySelector(${literal(prompt)}))`, 'original Launch dialog');
-      await ui.waitRead(`document.querySelector('#launch-continuation-mode')?.textContent.includes('Fresh Launch')`, 'original explicit Fresh Launch mode');
       await ui.scrollTo(prompt, 'original fresh B prompt'); await ui.click(prompt, 'focus original fresh B prompt');
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 4, commands: ['selectAll'] });
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 4 });
       await cdp.send('Input.insertText', { text: 'CODEX_TEAM_TWO' });
       await ui.waitRead(`document.querySelector(${literal(prompt)})?.value==='CODEX_TEAM_TWO'`, 'fresh B prompt typed');
+      await ui.waitRead(`document.querySelector('[role="dialog"][data-host-launch-plan]')?.getAttribute('data-host-launch-plan')==='fresh'`, 'edited prompt applies through an ordinary Launch');
       await ui.scrollTo('[role="dialog"] button', 'original fresh B Launch team', 'Launch team');
       await ui.click('[role="dialog"] button', 'one original fresh B Launch team', 'Launch team');
       await ui.waitRead(`!document.querySelector(${literal(prompt)})`, 'fresh B dialog closes', 60000);
@@ -370,7 +387,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       const old = terminal.find(row => record(row.binding).runId === first!.capture.launchId)!;
       const fresh = terminal.find(row => record(row.binding).runId === second.launchId)!;
       assert.deepEqual(old, input.session); assert.equal(fresh.restoredFrom, undefined);
-      assert.equal(model.observations.length, 11); assert.equal(model.probes.length, 2);
+      assert.equal(model.observations.length, 11); assert.equal(model.probes.length, model.launchProbes() + 1);
       const requests = model.observations.filter(row => row.turn === 'CODEX_TEAM_TWO');
       assert.equal(requests.length, 3); assert.deepEqual(requests.map(row => row.step), [0, 1, 2]);
       assert.ok(requests.every(row => !row.priorTurn && row.contextEffective && row.requestedModel === codex.model && row.requestedEffort === 'medium'));
@@ -415,7 +432,7 @@ export function createDesktopCodexSourceSelection(cdp: UiCdpPort, options: {
       await coldUi.click('button[aria-label^="alice,"]', 'read retained original A/B product history');
       for (const reply of ['REPLY_CODEX_ONE', 'REPLY_CODEX_TWO'])
         await revealDesktopReply(cold, reply, { assertOwnedRenderer: options.assertOwnedRenderer, step: value => steps.push(value) });
-      assert.equal(model.observations.length, 11); assert.equal(model.probes.length, 2); assert.deepEqual(model.failures, []);
+      assert.equal(model.observations.length, 11); assert.equal(model.probes.length, model.launchProbes() + 1); assert.deepEqual(model.failures, []);
       proof.status = 'PASS';
     },
   };
@@ -434,7 +451,7 @@ async function restartCodexSourceSelection(options: Parameters<Restart>[0], inpu
   assert.equal(options.createdHandleId, undefined); assert.equal(options.afterOriginalSettingsQuit, undefined); assert.equal(options.afterOriginalMembershipQuit, undefined);
   assert.equal(options.model, input.model);
   const hosts = groupMembers(group).filter(row => command(row.pid) === fixture.node + ' ' + fixture.hostEntry);
-  assert.equal(hosts.length, 1); const originalHost = hosts[0]!; options.adoptRenderer(cdp, originalHost.pid);
+  assert.equal(hosts.length, 1); const originalHost = hosts[0]!; options.adoptRenderer(cdp, originalHost.pid, options.custody);
   const proof: Row = { status: 'INCOMPLETE', firstEpoch: { app: evidence.app, host: originalHost, rendererTarget: evidence.rendererTarget } };
   input.proof.cold = proof; proof.originalCheckpointsAndHistories = input.frozen.witnesses;
   const unchanged = async () => {
@@ -448,7 +465,7 @@ async function restartCodexSourceSelection(options: Parameters<Restart>[0], inpu
     }
     for (const pair of input.nativePairs) for (const value of pair) assert.equal(await fileDigest(value.path), value.sha256);
     await input.verifyInstalled();
-    assert.equal(input.model.observations.length, 11); assert.equal(input.model.probes.length, 2); assert.deepEqual(input.model.failures, []);
+    assert.equal(input.model.observations.length, 11); assert.equal(input.model.probes.length, input.model.launchProbes() + 1); assert.deepEqual(input.model.failures, []);
   };
   const before = await readDesktopNativeStopSessions(fixture.root);
   const business = before.filter(row => rows(row.inputs).length > 0);
@@ -477,12 +494,12 @@ async function restartCodexSourceSelection(options: Parameters<Restart>[0], inpu
     assert.equal(await fileDigest(target), sha); assert.equal(await fileDigest(source), sha);
   }
   proof.epoch1BundleSnapshot = { directory: bundleDirectory, files: pins };
-  assertOwnedCdpListener(group); for (const census of input.pairs.values()) census.observe();
+  options.custody?.assertLive(); assertOwnedCdpListener(group); for (const census of input.pairs.values()) census.observe();
   options.markQuitRequested(); const quit: Row = { attempted: true }; proof.firstQuit = quit;
   try { await bounded(cdp.evaluate('window.electronAPI.windowControls.close()'), 3000, 'original Codex source Quit'); quit.reply = 'acknowledged'; }
   catch (error) { quit.reply = 'unconfirmed'; quit.reason = /timed out/i.test(String(error)) ? 'timeout' : 'closed-or-rejected'; }
   const until = Date.now() + 30000;
-  while (Date.now() < until && (app.exitCode === null || groupMembers(group).length)) await tick();
+  while (Date.now() < until && (app.exitCode === null || groupMembers(group).length || (options.custody && groupMembers(options.custody.launcherGroup).length))) await tick();
   const remaining = groupMembers(group), absent = !processTable().some(row => row.pid === originalHost.pid);
   const writerReleased = await lstat(join(fixture.root, 'hoststore/.legacy-agent-host-writer.lock')).then(() => false,
     (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return true; throw error; });
@@ -499,22 +516,23 @@ async function restartCodexSourceSelection(options: Parameters<Restart>[0], inpu
   assert.equal(await portOccupied(), false);
   for (const [path, sha] of [[fixture.node, fixture.pins.nodeSha256], [fixture.hostEntry, fixture.pins.hostEntrySha256],
     [fixture.profilePath, fixture.pins.profileSha256], [fixture.descriptorPath, fixture.pins.descriptorSha256]]) assert.equal(await fileDigest(path!), sha);
+  options.custody?.assertAbsent();
   const next = options.spawnNext(fixture); assert.ok(next.group > 0 && next.group !== group);
   const second: Row = { status: 'INCOMPLETE', app: { pid: next.app.pid, processGroup: next.group, identity: next.identity, invocation: next.invocation } };
   proof.secondEpoch = second;
-  const connected = await connectCapturedDesktopApp({ app: next.app, group: next.group, spawnError: next.spawnError,
+  const connected = await connectCapturedDesktopApp({ app: next.app, group: next.group, custody: next.custody, spawnError: next.spawnError,
     packed: undefined, cdpLibrary, evidence: second });
-  options.adoptRenderer(connected.cdp);
+  options.adoptRenderer(connected.cdp, undefined, next.custody);
   await attachRendererDiagnostics(connected.cdp, String(connected.target.url), second, {
-    remainingMs: connected.startupBudgetMs - (performance.now() - connected.startupStarted), assertOwnedRenderer: () => assertOwnedCdpListener(next.group) });
-  await verifyCapturedDesktopBinding({ cdp: connected.cdp, group: next.group, mode: options.mode, fixture, evidence: second, repo, packed: undefined });
-  const newHosts = groupMembers(next.group).filter(row => command(row.pid) === fixture.node + ' ' + fixture.hostEntry);
+    remainingMs: connected.startupBudgetMs - (performance.now() - connected.startupStarted), assertOwnedRenderer: () => { next.custody?.assertLive(); assertOwnedCdpListener(connected.group); } });
+  await verifyCapturedDesktopBinding({ cdp: connected.cdp, group: connected.group, custody: next.custody, mode: options.mode, fixture, evidence: second, repo, packed: undefined });
+  const newHosts = groupMembers(connected.group).filter(row => command(row.pid) === fixture.node + ' ' + fixture.hostEntry);
   assert.equal(newHosts.length, 1); assert.notEqual(newHosts[0]!.pid, originalHost.pid);
-  options.adoptRenderer(connected.cdp, newHosts[0]!.pid); second.host = newHosts[0];
-  const coldCensus = [...input.pairs.keys()].map(path => ({ path, census: captureDesktopNativeExecutable(path, next.group) }));
+  options.adoptRenderer(connected.cdp, newHosts[0]!.pid, next.custody); second.host = newHosts[0];
+  const coldCensus = [...input.pairs.keys()].map(path => ({ path, census: captureDesktopNativeExecutable(path, connected.group) }));
   const coldUntil = Math.min(performance.now() + 30000, connected.startupStarted + connected.startupBudgetMs);
   do {
-    assertOwnedCdpListener(next.group);
+    next.custody?.assertLive(); assertOwnedCdpListener(connected.group);
     for (const row of coldCensus) row.census.observe();
     if (coldCensus.every(row => selectedDesktopRuntime(row.path).length === 0)) break;
     await tick();

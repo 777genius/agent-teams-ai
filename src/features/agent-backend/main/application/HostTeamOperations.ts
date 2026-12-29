@@ -138,6 +138,19 @@ export function withTeamCreationOperations(
         () => target.prepare(action, captured, readiness)
       );
     },
+    status: (probeCommandId, input) => {
+      const captured = structuredClone(input);
+      return runHostTeamOperation(
+        integration(),
+        {
+          ...owner,
+          commandId: probeCommandId,
+          method: 'team.creation.probe.status',
+          payload: captureBackendPayload(captured),
+        },
+        () => target.status(probeCommandId, captured)
+      );
+    },
     submit: (commandId, input) => {
       const captured = structuredClone(input);
       return runHostTeamOperation(

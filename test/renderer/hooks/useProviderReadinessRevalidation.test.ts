@@ -117,6 +117,52 @@ describe('selected provider readiness revalidation', () => {
     vi.unstubAllGlobals();
   });
 
+  it('revalidates a fresh catalog without launch authority at its expiry instead of never again', async () => {
+    // A compatible endpoint keeps teamLaunch false until its model is tested, yet its catalog expires.
+    const untested = (expiry: number): CliProviderStatus => {
+      const provider = catalogProvider('anthropic', expiry);
+      return { ...provider, capabilities: { ...provider.capabilities, teamLaunch: false } };
+    };
+    selected = ['anthropic'];
+    projectPath = '/test/project-a';
+    const scope = getCliProviderStatusScopeKey('anthropic', projectPath);
+    state.cliProviderStatusByScope = { [scope]: untested(Date.now() - 1) };
+    await render();
+    expect(state.fetchCliProviderStatus).toHaveBeenCalledTimes(1);
+    state.cliProviderStatusByScope = { [scope]: untested(Date.now() + 30_000) };
+    await render();
+    expect(state.fetchCliProviderStatus).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTime(30_000));
+    await render();
+    expect(state.fetchCliProviderStatus).toHaveBeenCalledTimes(2);
+    // Still one attempt per episode: the expired catalog is not retried in a loop.
+    await render();
+    expect(state.fetchCliProviderStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the attempt of a fresh catalog without launch authority through a refresh in flight', async () => {
+    // A loading refresh is not an expired catalog. Ending the episode on it re-requested the status
+    // as soon as each refresh settled, in a loop.
+    const untested = (expiry: number, refresh: CliProviderStatus['modelCatalogRefreshState'] = 'ready') => {
+      const provider = catalogProvider('anthropic', expiry);
+      return { ...provider, modelCatalogRefreshState: refresh,
+        capabilities: { ...provider.capabilities, teamLaunch: false } };
+    };
+    selected = ['anthropic'];
+    projectPath = '/test/project-a';
+    const scope = getCliProviderStatusScopeKey('anthropic', projectPath);
+    state.cliProviderStatusByScope = { [scope]: untested(Date.now() - 1) };
+    await render();
+    expect(state.fetchCliProviderStatus).toHaveBeenCalledTimes(1);
+    state.cliProviderStatusByScope = { [scope]: untested(Date.now() + 30_000) };
+    await render();
+    state.cliProviderStatusByScope = { [scope]: untested(Date.now() + 30_000, 'loading') };
+    await render();
+    state.cliProviderStatusByScope = { [scope]: untested(Date.now() + 30_000) };
+    await render();
+    expect(state.fetchCliProviderStatus).toHaveBeenCalledTimes(1);
+  });
+
   it('revalidates the project Anthropic catalog at its own TTL despite fresh global evidence', async () => {
     selected = ['anthropic'];
     projectPath = '/test/project-a';

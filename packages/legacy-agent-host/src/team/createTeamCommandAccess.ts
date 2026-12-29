@@ -5,6 +5,7 @@ import { pageOwnerKanban } from './pageOwnerKanban.js';
 import { pageOwnerSnapshot } from './pageOwnerSnapshot.js';
 import { createTeamReadQueries } from './createTeamReadQueries.js';
 import { lookupCapturedTeamCommand } from './captureCommandSelection.js';
+import { lookupOwnedProductCommand } from './commandEntries.js';
 import { lookupEvidenceCause } from './lookupEvidenceCause.js';
 import { ordinarySubagentAllowed } from './ordinarySubagentPolicy.js';
 import { lookupRetainedTaskStartCause } from './lookupRetainedTaskStartCause.js';
@@ -287,6 +288,9 @@ export function createTeamProductAccess(options: {
     const grant = options.authorize(principalId, 'read');
     const state = options.state();
     const members = state.members.map(({ name, role }) => ({ name, role }));
+    const autonomousGoal = state.autonomousGoal
+      ? options.goals.publicStatus(principalId)
+      : undefined;
     const snapshot = {
       teamName: options.binding.teamName,
       lifecycle: options.commandAccess.lifecycle(principalId).view(),
@@ -305,7 +309,7 @@ export function createTeamProductAccess(options: {
         : {}),
       members,
       autonomousGoalAvailable: options.goals.canStart(),
-      ...(state.autonomousGoal ? { autonomousGoal: options.goals.publicStatus(principalId) } : {}),
+      ...(autonomousGoal ? { autonomousGoal } : {}),
       tasks: options.policy.taskBoard().listTasks(),
       ...(options.policy.processes
         ? { processes: options.commandAccess.process(principalId).list() }
@@ -349,6 +353,17 @@ export function createTeamProductAccess(options: {
     });
   }
 
+  /** Where an unsent message went after its member's generation was replaced; the receipt stays original. */
+  function transferredBinding(principalId: string, commandId: string) {
+    return options.store.fenced(() => {
+      options.authorize(principalId, 'read');
+      const original = lookupOwnedProductCommand(options.store, principalId, commandId);
+      if (original?.command.operation !== 'message.send') return undefined;
+      const intent = options.store.read<DeliveryIntent>(`outbox/${original.effects.deliveryId}.json`);
+      return intent?.transferredFrom ? structuredClone(intent.binding) : undefined;
+    });
+  }
+
   function readTaskInputCause(principalId: string, raw: ImmutableDelivery) {
     return options.withReadAuthority(principalId, () =>
       lookupRetainedTaskStartCause({
@@ -389,11 +404,11 @@ export function createTeamProductAccess(options: {
       key: options.messagesPageKey,
       changes: options.productChanges,
       fenced: (action) => options.store.fenced(action),
-      authority: () => ({
-        grant: options.authorize(principalId, 'read'),
-        members: options.state().members,
-        removedMembers: options.state().removedMembers ?? [],
-      }),
+      authority: () => {
+        const grant = options.authorize(principalId, 'read');
+        const state = options.state();
+        return { grant, members: state.members, removedMembers: state.removedMembers ?? [] };
+      },
       productMessages: (grant, members) => productMessages(grant, members),
       productRevision: () => digest(collectProductState(principalId)),
       ...(conversation ? { conversation } : {}),
@@ -412,6 +427,7 @@ export function createTeamProductAccess(options: {
       ) => options.execute(principalId, command, prepare, nudge),
       lookup: (commandId: string, expected?: TeamCommand) =>
         lookupCommand(principalId, commandId, expected),
+      transferredBinding: (commandId: string) => transferredBinding(principalId, commandId),
       getTask: (taskId: string) => options.getTask(principalId, taskId),
       readTaskPage: (taskId: string, cursor?: string) =>
         options.store.fenced(() => {

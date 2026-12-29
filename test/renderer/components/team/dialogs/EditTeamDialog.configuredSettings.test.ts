@@ -13,7 +13,12 @@ vi.mock('@renderer/api', () => ({
     },
     teams: {
       getSavedRequest: vi.fn(),
+      getMemberSettingsTarget: vi.fn(async () => ({
+        name: 'other',
+        configuredSettingsFingerprint: 'a'.repeat(64),
+      })),
       updateConfig: vi.fn(() => Promise.resolve()),
+      updateMemberSettings: vi.fn(),
       replaceMembers: vi.fn(() => Promise.resolve()),
       removeMember: vi.fn(() => Promise.resolve()),
       restartMember: vi.fn(() => Promise.resolve()),
@@ -179,24 +184,33 @@ describe('EditTeamDialog canonical settings', () => {
     vi.unstubAllGlobals();
   });
 
-  async function setup(teamName = 'sandbox-team', strict = false, currentLeadPrompt?: string) {
+  async function setup(
+    teamName = 'sandbox-team',
+    strict = false,
+    currentLeadPrompt?: string,
+    savedDisplayName?: string | null,
+    isTeamAlive = false
+  ) {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
     const onClose = vi.fn();
     const onSaved = vi.fn();
-    const members = sourceMembers();
+    const members = isTeamAlive ? sourceMembers().slice(0, 1) : sourceMembers();
     const render = async (
       currentMembers = members,
       open = true,
-      nextLeadPrompt = currentLeadPrompt
+      nextLeadPrompt = currentLeadPrompt,
+      nextSavedDisplayName = savedDisplayName,
+      nextName = 'Sandbox'
     ) => {
       await act(() => {
         const dialog = React.createElement(EditTeamDialog, {
           open,
           teamName,
-          currentName: 'Sandbox',
+          currentName: nextName,
+          savedDisplayName: nextSavedDisplayName,
           currentDescription: '',
           currentColor: 'blue',
           currentLeadPrompt: nextLeadPrompt,
@@ -204,8 +218,11 @@ describe('EditTeamDialog canonical settings', () => {
           onClose,
           onSaved,
           onChangeLeadRuntime: vi.fn(),
-          isTeamAlive: false,
-          leadMember: { name: 'team-lead', providerId: 'opencode' } as ResolvedTeamMember,
+          isTeamAlive,
+          leadMember: {
+            name: 'team-lead',
+            providerId: isTeamAlive ? 'anthropic' : 'opencode',
+          } as ResolvedTeamMember,
         });
         root.render(strict ? React.createElement(React.StrictMode, null, dialog) : dialog);
         return Promise.resolve();
@@ -304,6 +321,179 @@ describe('EditTeamDialog canonical settings', () => {
     };
   }
 
+  it('rejects a changed saved name after live dialog props refresh', async () => {
+    const saved = {
+      ...hostSource(),
+      displayName: 'host-team:original',
+      members: hostSource().members.slice(0, 1),
+    };
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const { root, host, click, render, members, onClose } = await setup(
+      saved.teamName,
+      false,
+      undefined,
+      saved.displayName,
+      true
+    );
+    try {
+      await click('change-member-role');
+      const changed = { ...saved, displayName: 'host-team:changed' };
+      vi.mocked(api.teams.getSavedRequest).mockResolvedValue(changed);
+      await render(members, true, undefined, changed.displayName);
+      await click('Save');
+      expect(host.textContent).toContain('Team settings changed while this dialog was open');
+      expect(api.teams.updateConfig).not.toHaveBeenCalled();
+      expect(api.teams.removeMember).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      await act(() => Promise.resolve(root.unmount()));
+    }
+  });
+
+  it('retries a live member update from a confirmed config checkpoint', async () => {
+    const saved = {
+      ...hostSource(),
+      displayName: 'Sandbox',
+      members: hostSource().members.slice(0, 1),
+    };
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    vi.mocked(api.teams.updateConfig).mockImplementationOnce(async () => {
+      vi.mocked(api.teams.getSavedRequest).mockResolvedValue({ ...saved, displayName: 'Renamed' });
+      return { name: 'Renamed' };
+    });
+    vi.mocked(api.teams.updateMemberSettings)
+      .mockResolvedValueOnce({ outcome: 'target_conflict' } as never)
+      .mockResolvedValueOnce({ outcome: 'completed', effect: 'member_restart_started' } as never);
+    const { root, host, click, render, members, onClose } = await setup(
+      saved.teamName,
+      false,
+      undefined,
+      saved.displayName,
+      true
+    );
+    try {
+      await click('change-member-role');
+      const nameInput = host.querySelector<HTMLInputElement>('#edit-team-name')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          nameInput,
+          'Renamed'
+        );
+        nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await click('Save');
+      expect(api.teams.updateConfig).toHaveBeenCalledOnce();
+      expect(api.teams.updateMemberSettings).toHaveBeenCalledOnce();
+      expect(onClose).not.toHaveBeenCalled();
+      await click('Save');
+      expect(api.teams.updateConfig).toHaveBeenCalledOnce();
+      expect(api.teams.updateMemberSettings).toHaveBeenCalledOnce();
+      await render(members, true, undefined, 'Renamed', 'Renamed');
+      await click('Save');
+      expect(api.teams.updateConfig).toHaveBeenCalledOnce();
+      expect(api.teams.updateMemberSettings).toHaveBeenCalledTimes(2);
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      await act(() => Promise.resolve(root.unmount()));
+    }
+  });
+
+  it('rejects a changed saved prompt after live dialog props refresh', async () => {
+    const saved = {
+      ...hostSource(),
+      displayName: 'Sandbox',
+      prompt: 'Original prompt',
+      members: hostSource().members.slice(0, 1),
+    };
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const { root, host, click, render, members, onClose } = await setup(
+      saved.teamName,
+      false,
+      saved.prompt,
+      saved.displayName,
+      true
+    );
+    try {
+      await click('change-member-role');
+      vi.mocked(api.teams.getSavedRequest).mockResolvedValue({
+        ...saved,
+        prompt: 'Changed prompt',
+      });
+      await render(members, true, 'Changed prompt');
+      await click('Save');
+      expect(host.textContent).toContain('Team settings changed while this dialog was open');
+      expect(api.teams.updateConfig).not.toHaveBeenCalled();
+      expect(api.teams.removeMember).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      await act(() => Promise.resolve(root.unmount()));
+    }
+  });
+
+  it('saves a shared-history imported Host team with a human-readable name', async () => {
+    const saved = { ...hostSource(), displayName: 'host-team:TEST-edit-owner' };
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const { root, click, onClose } = await setup(
+      saved.teamName,
+      false,
+      undefined,
+      saved.displayName
+    );
+    try {
+      await click('Save');
+      expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
+      expect(vi.mocked(api.teams.replaceMembers).mock.calls[0][1].configuration).toMatchObject({
+        expectedRevision: saved.savedSettingsFingerprint,
+        savedSettings: { displayName: 'Sandbox' },
+      });
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      await act(() => Promise.resolve(root.unmount()));
+    }
+  });
+
+  it('compares the saved imported name independently of its displayed fallback', async () => {
+    const saved = { ...hostSource(), displayName: 'host-team:TEST-edit-owner' };
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const baseline = {
+      name: 'Imported team',
+      savedDisplayName: saved.displayName,
+      description: '',
+      color: 'blue',
+      members: sourceMembers(),
+    };
+    const submission = createEditTeamHostSubmission({
+      teams: api.teams,
+      teamName: saved.teamName,
+      baseline,
+      isCurrent: () => true,
+    });
+    await submission.submit({
+      name: baseline.name,
+      description: '',
+      color: 'blue',
+      members: saved.members,
+    });
+    expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
+    expect(vi.mocked(api.teams.replaceMembers).mock.calls[0][1].configuration).toMatchObject({
+      expectedRevision: saved.savedSettingsFingerprint,
+      savedSettings: { displayName: 'Imported team' },
+    });
+
+    vi.mocked(api.teams.replaceMembers).mockClear();
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue({ ...saved, displayName: 'Changed' });
+    const stale = createEditTeamHostSubmission({
+      teams: api.teams,
+      teamName: saved.teamName,
+      baseline,
+      isCurrent: () => true,
+    });
+    await expect(
+      stale.submit({ name: baseline.name, description: '', color: 'blue', members: saved.members })
+    ).rejects.toMatchObject({ code: 'saved-config-changed' });
+    expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+  });
+
   it('retries failed Host hydration on explicit Save without losing the edited draft', async () => {
     const saved = hostSource();
     vi.mocked(api.teams.getSavedRequest)
@@ -344,7 +534,7 @@ describe('EditTeamDialog canonical settings', () => {
       await click('Save');
       expect(api.teams.getSavedRequest).toHaveBeenCalledOnce();
       expect(api.teams.replaceMembers).not.toHaveBeenCalled();
-      expect(host.textContent).toContain('Team context changed');
+      expect(host.textContent).toContain('result is unknown');
     } finally {
       await act(() => Promise.resolve(root.unmount()));
     }
@@ -379,7 +569,7 @@ describe('EditTeamDialog canonical settings', () => {
       [0, 1].map(() => ({
         status: 'rejected',
         reason: expect.objectContaining({
-          message: expect.stringContaining('Team context changed'),
+          code: 'context-changed',
         }),
       }))
     );
@@ -473,7 +663,7 @@ describe('EditTeamDialog canonical settings', () => {
       await act(async () => {
         release();
       });
-      expect(host.textContent).toContain('Team context changed');
+      expect(host.textContent).toContain('result is unknown');
       await click('Save');
       expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
       expect(api.gatewayProvider.reconcileGatewayDraftBindings).toHaveBeenCalledOnce();
@@ -641,7 +831,7 @@ describe('EditTeamDialog canonical settings', () => {
       expect(readDrafts(host)[0].model).toBe('TEST-replacement-after-unknown');
       await click('Save');
       expect(replace.mock.calls).toEqual([original, original]);
-      expect(host.textContent).toContain('Retry its original settings');
+      expect(host.textContent).toContain('Retry it with the same settings');
       expect(onSaved).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();
       await act(async () => {
@@ -824,7 +1014,7 @@ describe('EditTeamDialog canonical settings', () => {
     expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
     const original = structuredClone(vi.mocked(api.teams.replaceMembers).mock.calls[0]!);
     expect(original[1].configuration?.savedSettings?.prompt).toBe('TEST original authored prompt');
-    await expect(submission.submit(values)).rejects.toThrow('Retry its original settings');
+    await expect(submission.submit(values)).rejects.toMatchObject({ code: 'save-unresolved' });
     expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
     values.prompt = '  TEST original authored prompt  ';
     await submission.submit(values);
@@ -833,7 +1023,7 @@ describe('EditTeamDialog canonical settings', () => {
     expect(original[1].command?.commandId).toBe(original[1].command?.idempotencyKey);
     expect(api.teams.getSavedRequest).toHaveBeenCalledOnce();
     current = false;
-    await expect(submission.submit(values)).rejects.toThrow('Team context changed');
+    await expect(submission.submit(values)).rejects.toMatchObject({ code: 'context-changed' });
     expect(api.teams.replaceMembers).toHaveBeenCalledTimes(2);
     expect(api.teams.updateConfig).not.toHaveBeenCalled();
   });
@@ -857,7 +1047,7 @@ describe('EditTeamDialog canonical settings', () => {
       expect(readDrafts(host)[0].model).toBe('edited/model');
       await click('Save');
       expect(api.teams.replaceMembers).toHaveBeenCalledTimes(2);
-      expect(host.textContent).toContain('Retry its original settings');
+      expect(host.textContent).toContain('Retry it with the same settings');
       expect(onSaved).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();
     } finally {

@@ -1,3 +1,4 @@
+import { HOST_LAUNCH_PROGRESS_MESSAGES } from '../../contracts/launchProgressMessages';
 import { hostLaunchRunId } from '../../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../../contracts/teamSelection';
 
@@ -49,36 +50,46 @@ export function projectHostProvisioningProgress(
         member.status === 'skipped' ||
         (member.status === 'ready' && member.usable && member.nativeReady)
     );
+  const leadId = view.members.find((member) => member.role === 'lead')?.memberId;
+  // A usable lead makes the launch finished with teammate errors, not a failed team.
+  const leadUsable = members.some(
+    (member) => member.memberId === leadId && member.usable && member.nativeReady
+  );
+  const readyWithFailures = failed.length > 0 && !pending && !unknown && leadUsable;
   const ready = launch.status === 'ready' && allReady;
   if (launch.status === 'ready' && !allReady) throw new Error('Invalid Host aggregate readiness');
-  const state: TeamProvisioningProgress['state'] = unknown
-    ? 'disconnected'
-    : stopped
+  // One unobservable member never hides the progress of the members that are still starting.
+  const state: TeamProvisioningProgress['state'] =
+    unknown && !pending
       ? 'disconnected'
-      : partialStop
-        ? 'assembling'
-        : failed.length && !pending
-          ? 'failed'
-          : ready
-            ? 'ready'
-            : human
-              ? 'verifying'
-              : 'assembling';
-  const message = unknown
-    ? 'Some team members have unavailable runtime observations.'
-    : stopped
-      ? 'Team launch stopped.'
-      : partialStop
-        ? 'Some team members were stopped.'
-        : partialFailure
-          ? 'Some team members failed; other members are still starting.'
-          : failed.length
-            ? 'Some team members failed to start.'
+      : // Nobody is starting any more once some members were stopped and the rest settled.
+        // A team whose lead works is still running, whoever else was stopped.
+        stopped || (partialStop && !leadUsable)
+        ? 'disconnected'
+        : readyWithFailures || partialStop
+          ? 'ready'
+          : failed.length && !pending
+            ? 'failed'
             : ready
-              ? 'Team is ready.'
+              ? 'ready'
               : human
-                ? 'Waiting for a tool permission or answer.'
-                : 'Waiting for native readiness and team context.';
+                ? 'verifying'
+                : 'assembling';
+  const message = unknown
+    ? HOST_LAUNCH_PROGRESS_MESSAGES.unobservable
+    : stopped
+      ? HOST_LAUNCH_PROGRESS_MESSAGES.stopped
+      : partialStop
+        ? HOST_LAUNCH_PROGRESS_MESSAGES.partialStop
+        : partialFailure
+          ? HOST_LAUNCH_PROGRESS_MESSAGES.partialFailure
+          : failed.length
+            ? HOST_LAUNCH_PROGRESS_MESSAGES.failed
+            : ready
+              ? HOST_LAUNCH_PROGRESS_MESSAGES.ready
+              : human
+                ? HOST_LAUNCH_PROGRESS_MESSAGES.awaitingDecision
+                : HOST_LAUNCH_PROGRESS_MESSAGES.awaitingReadiness;
   const observedAtIso = new Date(observedAt).toISOString();
   const diagnostics: TeamLaunchDiagnosticItem[] = [];
   for (const member of members) {
@@ -122,9 +133,11 @@ export function projectHostProvisioningProgress(
     configReady: true,
     launchDiagnostics: diagnostics,
     ...(state === 'failed' ? { error: message, messageSeverity: 'error' as const } : {}),
-    ...(unknown || human || partialFailure || partialStop
+    ...(unknown || human || partialFailure || (partialStop && !leadUsable) || readyWithFailures
       ? { messageSeverity: 'warning' as const }
       : {}),
-    ...(partialFailure ? { warnings: ['Some team members failed to start.'] } : {}),
+    ...(partialFailure || readyWithFailures
+      ? { warnings: [HOST_LAUNCH_PROGRESS_MESSAGES.failed] }
+      : {}),
   };
 }

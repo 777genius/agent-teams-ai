@@ -1,3 +1,4 @@
+import { hostUnavailableError, isHostUnavailableBinding } from '../../contracts/connections';
 import { HostTeamOperationError } from '../../contracts/taskSubmission';
 import { parseHostTeamSelectionKey } from '../../contracts/teamSelection';
 
@@ -52,6 +53,8 @@ export function captureHostProjectFamily(snapshot: BackendConnectionSnapshot, se
         return fail();
     }
   }
+  // A stopped Host is a known state with its own explicit Restart, not an unreadable family.
+  if ([selected, logical, ...children].some(isHostUnavailableBinding)) throw hostUnavailableError();
   if (
     snapshot.unavailableOwners?.some((owner) => owner.ownerResourceRef === logical.ownerResourceRef)
   )

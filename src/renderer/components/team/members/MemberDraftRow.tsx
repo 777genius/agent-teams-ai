@@ -461,7 +461,7 @@ export const MemberDraftRow = ({
                         'h-8 w-full justify-start gap-1 overflow-hidden text-left',
                         modelTone.getModelTriggerToneClass(hasModelIssue, hasModelAdvisory)
                       )}
-                      aria-label={`${hasGetTokBinding ? 'GetTok · ' : ''}${modelButtonAriaLabel}`}
+                      aria-label={`${hasGetTokBinding ? 'Agent Teams AI · ' : ''}${modelButtonAriaLabel}`}
                       aria-describedby={modelButtonDescribedBy}
                       disabled={modelButtonDisabled}
                       onClick={() => setModelExpanded((prev) => !prev)}
@@ -478,7 +478,7 @@ export const MemberDraftRow = ({
                         />
                       )}
                       <span className="min-w-0 flex-1 truncate">
-                        {hasGetTokBinding ? 'GetTok · ' : ''}
+                        {hasGetTokBinding ? 'Agent Teams AI · ' : ''}
                         {modelButtonText}
                       </span>
                       {hasModelIssue ? (

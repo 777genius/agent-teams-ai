@@ -14,6 +14,7 @@ import { initialContextDigest } from '../team-launch/context.js';
 import { runtimeDigest, normalizeBinding } from '../runtime/identity.js';
 import { readMemberProfilePairs, readMemberProfileOriginal } from './createMemberEntry.js';
 import { inDisplayRead } from './displayReadCache.js';
+import { withOriginalCheckRegion } from './originalCheckRegion.js';
 import { managementValuesEqual } from '../management/identity.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import type {
@@ -66,19 +67,25 @@ function capturedLaunchPorts(options: CapturedTeamLaunchOptions, createNamespace
   });
   let readinessRead = false;
   let originalRead: Readonly<Pick<TeamStore, 'read'>> | undefined;
+  const authorizedRead = <T>(callback: () => T) =>
+    owner.withLaunchAuthority(options.principalId, 'read', (_revision, original) => {
+      const previous = originalRead;
+      originalRead = original;
+      try {
+        return callback();
+      } finally {
+        originalRead = previous;
+      }
+    });
   const boundedStore: TeamLaunchOptions['store'] = {
+    // A retained original launch loads its record before, inside and after each fence's callback:
+    // one region per fence lets those loads share one physical capture check (originalCheckRegion.ts).
     fenced: <T>(callback: () => T) =>
-      readinessRead || !createNamespace
-        ? owner.withLaunchAuthority(options.principalId, 'read', (_revision, original) => {
-            const previous = originalRead;
-            originalRead = original;
-            try {
-              return callback();
-            } finally {
-              originalRead = previous;
-            }
-          })
-        : store.fenced(callback),
+      !createNamespace
+        ? withOriginalCheckRegion(() => authorizedRead(callback))
+        : readinessRead
+          ? authorizedRead(callback)
+          : store.fenced(callback),
     read: <T>(name: string, decode?: (text: string) => T): T | undefined => {
       try {
         const stat = lstatSync(join(store.directory, name));

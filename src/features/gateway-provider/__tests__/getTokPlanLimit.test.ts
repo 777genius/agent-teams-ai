@@ -130,10 +130,16 @@ describe('parseGetTokPlanLimitError', () => {
   it('round-trips its own summary, link included, because diagnostics travel as text', () => {
     const summary = formatGetTokPlanLimitSummary(PERIOD_LIMIT);
     expect(summary).toBe(
-      `GetTok Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue: ${UPGRADE_URL}`
+      `Agent Teams AI Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan to continue: ${UPGRADE_URL}`
     );
     // Our own wording is not GetTok's message, so it never fills "details".
     expect(parseGetTokPlanLimitError(summary)).toEqual({ ...PERIOD_LIMIT, detail: undefined });
+    // Diagnostics saved by earlier builds still carry the previous product name.
+    expect(
+      parseGetTokPlanLimitError(
+        `GetTok Lite plan: monthly usage limit exceeded. Paid period ends at 2027-01-12 10:00 UTC. Upgrade the plan in GetTok to continue: ${UPGRADE_URL}`
+      )
+    ).toEqual({ ...PERIOD_LIMIT, detail: undefined });
     // A refill inside the period is the earlier block end, so it replaces the period end.
     expect(parseGetTokPlanLimitError(formatGetTokPlanLimitSummary(DAILY_LIMIT))).toEqual({
       ...DAILY_LIMIT,

@@ -10,11 +10,6 @@ import {
 } from 'react';
 
 import {
-  useRetainedLegacyInstallers,
-  useRetainedLegacyLaunch,
-  useRetainedLegacyRuntimeStatus,
-} from '@features/agent-backend/renderer';
-import {
   resolveOpenCodeQuickConnectGate,
   resolveOpenCodeQuickConnectRuntimeRevision,
   RuntimeProviderAccountContext,
@@ -55,17 +50,12 @@ export function useOpenCodeSourceDirectory(
 }
 
 export function useScopedOpenCodeStatus(projectPath: string): CliProviderStatus | null {
-  const retained = useRetainedLegacyLaunch();
-  const original = useRetainedLegacyRuntimeStatus(projectPath);
-  const stored = useStore((state) =>
+  return useStore((state) =>
     projectPath
       ? (state.cliProviderStatusByScope?.[getCliProviderStatusScopeKey('opencode', projectPath)] ??
         null)
       : null
   );
-  return retained
-    ? (original.status?.providers.find((p) => p.providerId === 'opencode') ?? null)
-    : stored;
 }
 
 /** One summary-only source lookup per dialog, not per team member. */
@@ -85,14 +75,11 @@ export const OpenCodeSourceDirectoryProvider = ({
 }>): JSX.Element => {
   const inheritedConnectionContextToken = useContext(RuntimeProviderAccountContext);
   const connectionContextToken = requestedConnectionContextToken ?? inheritedConnectionContextToken;
-  const retained = useRetainedLegacyLaunch();
-  const original = useRetainedLegacyRuntimeStatus(projectPath, enabled);
-  const installers = useRetainedLegacyInstallers();
   const normalizedPath = projectPath?.trim() || null;
   const accountRuntime = useAccountOpenCodeRuntimeStatus({
     projectPath: normalizedPath,
     connectionContextToken,
-    enabled: enabled && !retained,
+    enabled,
   });
   const storedRuntimeStatus = useStore((state) => state.openCodeRuntimeStatus ?? null);
   const storedRuntimeStatusLoading = useStore(
@@ -100,32 +87,17 @@ export const OpenCodeSourceDirectoryProvider = ({
   );
   const storedRuntimeError = useStore((state) => state.openCodeRuntimeError ?? null);
   const fetchRuntimeStatus = useStore((state) => state.fetchOpenCodeRuntimeStatus);
-  const storedCliStatusLoading = useStore((state) => state.cliStatusLoading === true);
-  const storedProvider = useStore(
+  const cliStatusLoading = useStore((state) => state.cliStatusLoading === true);
+  const provider = useStore(
     (state) => state.cliStatus?.providers.find((item) => item.providerId === 'opencode') ?? null
   );
-  const provider = retained
-    ? (original.status?.providers.find((p) => p.providerId === 'opencode') ?? null)
-    : storedProvider;
-  const runtimeStatus = retained
-    ? installers.opencode
-    : accountRuntime.scoped
-      ? accountRuntime.status
-      : storedRuntimeStatus;
-  const runtimeStatusLoading = retained
-    ? installers.loading
-    : accountRuntime.scoped
-      ? accountRuntime.loading
-      : storedRuntimeStatusLoading;
-  const runtimeError = retained
-    ? installers.error
-    : accountRuntime.scoped
-      ? accountRuntime.error
-      : storedRuntimeError;
-  const cliStatusLoading = retained ? original.loading : storedCliStatusLoading;
+  const runtimeStatus = accountRuntime.scoped ? accountRuntime.status : storedRuntimeStatus;
+  const runtimeStatusLoading = accountRuntime.scoped
+    ? accountRuntime.loading
+    : storedRuntimeStatusLoading;
+  const runtimeError = accountRuntime.scoped ? accountRuntime.error : storedRuntimeError;
   useEffect(() => {
     if (
-      !retained &&
       !accountRuntime.scoped &&
       enabled &&
       !runtimeStatus &&
@@ -136,7 +108,6 @@ export const OpenCodeSourceDirectoryProvider = ({
       void fetchRuntimeStatus();
     }
   }, [
-    retained,
     enabled,
     fetchRuntimeStatus,
     runtimeError,
@@ -151,9 +122,7 @@ export const OpenCodeSourceDirectoryProvider = ({
     provider,
     cliStatusLoading,
   });
-  const runtimeRevision = retained
-    ? retained.choice.scopeId
-    : resolveOpenCodeQuickConnectRuntimeRevision({ gate, runtimeStatus });
+  const runtimeRevision = resolveOpenCodeQuickConnectRuntimeRevision({ gate, runtimeStatus });
   const runtimeReady = enabled && gate === 'ready';
   const checking = enabled && (gate === 'checking' || gate === 'installing');
   const contextEpoch = useSyncExternalStore(
@@ -167,19 +136,10 @@ export const OpenCodeSourceDirectoryProvider = ({
       deferDiscovery,
       normalizedPath,
       runtimeRevision,
-      retained,
       contextEpoch,
       connectionContextToken,
     }),
-    [
-      enabled,
-      deferDiscovery,
-      normalizedPath,
-      runtimeRevision,
-      retained,
-      contextEpoch,
-      connectionContextToken,
-    ]
+    [enabled, deferDiscovery, normalizedPath, runtimeRevision, contextEpoch, connectionContextToken]
   );
   const currentScope = useRef(demandScope);
   currentScope.current = demandScope;

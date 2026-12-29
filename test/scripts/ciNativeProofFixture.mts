@@ -7,8 +7,9 @@ import type { JsonObject } from '../../scripts/ci/ci-feedback-reuse.mts';
 
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const jobKeys = [
-  'retained-opencode-coexistence',
+  'opencode-source-selection-desktop',
   'codex-login-desktop',
+  'stage1-desktop-canary',
   'stage1-desktop',
   'stage1-process-qualification',
   'stage1-process-diagnostic',
@@ -81,8 +82,12 @@ export function nativeProofFixture(
             name.replace('${{ matrix.label }}', match[1]!)
           )
         : [name];
+    // A job may reuse the anchored stage1-desktop steps through a YAML alias.
+    const stepSource = /^ {4}steps: \*stage1_desktop_steps$/m.test(source)
+      ? body('stage1-desktop')
+      : source;
     const steps = active
-      ? namedSteps(source)
+      ? namedSteps(stepSource)
           .filter((step) => !step.condition || step.condition === 'always()')
           .map((step) => ({ name: step.name, status: 'completed', conclusion: 'success' }))
       : [];

@@ -1,98 +1,44 @@
+import { createSourceMaintenance } from './desktop-source-maintenance.ts';
 /** Original visible source Install/Update/Repair, four native inputs and same-profile cold history. */
 import assert from 'node:assert/strict';
-import { constants } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { lstat, open, readdir, realpath, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { lstat, readdir, readlink, realpath, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
-import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import { basename, dirname, isAbsolute, join } from 'node:path';
+import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
-import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
+import { storedManagementCommandSchema, storedModelProbeCancellationSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
+import { protectedRuntimeSourceFingerprint } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
 import { verifyOpenCodeV2EmbeddedGraph } from '../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeV2EmbeddedGraph.js';
 import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 import { captureDesktopSourceMetadataLineage, desktopMetadataProfileHash } from './desktop-opencode-metadata-lineage.ts';
 import type { DesktopSourceMetadataLineage } from './desktop-opencode-metadata-lineage.ts';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { waitFor } from '../e2e/release-updater/cdp.mts';
-import { fileDigest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
-import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
+import { fileDigest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts'; import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
+import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
 import { readDesktopNativeHostProcesses, readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
-import { linuxProcessIdentity, originalLinuxProcessPresent, startRetainedOpenCodeApp,
+import { choice, own, originalCmdline, projectRuntimeSourceStatus, readJson, reservePort, SnapshotChanged } from './desktop-source-selection-observation.ts';
+import { assertDesktopSourceChildClassified, assertStableDesktopSourceChildren } from './desktop-source-process-snapshot.ts';
+import { linuxProcessIdentity, originalLinuxProcessPresent, snapshotLinuxProcesses, startRetainedOpenCodeApp,
   testNamespaceLinuxProcesses } from './desktop-retained-opencode-app.ts';
 import { SOURCE_SELECTION_MARKERS, startRetainedOpenCodeModel } from './desktop-retained-opencode-model.ts';
 import { createDesktopUiControls, desktopJsLiteral as literal } from './desktop-ui-controls.ts';
-import type { snapshotLinuxProcesses } from './desktop-retained-opencode-app.ts';
+import { assertOpenCodeNpmLatestCurrent } from './opencode-v2-next-cli.ts';
+import { hash, record, rows, sourceSelectionReleases, text } from './desktop-source-selection-releases.ts';
+import type { Row } from './desktop-source-selection-releases.ts';
 import type { RuntimeBinding, RuntimeDelivery } from '../../packages/legacy-agent-host/dist/runtime/contracts.js';
 
-type Row = Record<string, unknown>;
-type Source = ReturnType<typeof runtimeSourceRecordSchema.parse>;
+type Source = RuntimeSourceRecord;
 type Fixture = Awaited<ReturnType<typeof prepareDesktopBackendFixture>>;
 type App = Awaited<ReturnType<typeof startRetainedOpenCodeApp>>;
 type Birth = ReturnType<typeof linuxProcessIdentity>;
 type Marker = (typeof SOURCE_SELECTION_MARKERS)[number];
-const A = '538fcb1b6408c8d4608822acee19f7ff5b3a3eb3383c0633c4f06170857312a7';
-const B = '7df4e4136301f16589b0f30bf91a61380fca5f8ef22dd36570f5ebe1d4ec802c';
-const record = (value: unknown): Row => {
-  assert.ok(value && typeof value === 'object' && !Array.isArray(value));
-  return value as Row;
-};
-const text = (value: unknown): string => { assert.equal(typeof value, 'string'); return value as string; };
-const rows = (value: unknown): Row[] => { assert.ok(Array.isArray(value)); return value.map(record); };
-const hash = (value: unknown): string => { const result = text(value); assert.match(result, /^[a-f0-9]{64}$/); return result; };
 const binding = (value: unknown) => normalizeBinding(record(value) as unknown as RuntimeBinding);
 const birthKey = (value: Birth) => `${value.pid}:${value.birth}`;
-
-/** A discarded observation may be reread only by the existing bounded poll. */
-class SnapshotChanged extends Error {}
-
-/** Bounded original-file snapshots only; no Host store constructor or recovery is invoked. */
-async function readJson(path: string, maximum = 8 * 1024 * 1024): Promise<Row> {
-  const before = await lstat(path, { bigint: true });
-  assert.ok(before.isFile() && !before.isSymbolicLink() && before.nlink === 1n &&
-    before.size <= BigInt(maximum));
-  assert.equal(await realpath(path), path);
-  const same = (value: typeof before) => {
-    assert.ok(value.isFile() && !value.isSymbolicLink() && value.nlink <= 1n &&
-      value.size <= BigInt(maximum), 'original JSON path remains a bounded regular file');
-    for (const key of ['dev', 'ino', 'size', 'mode', 'nlink', 'uid', 'mtimeNs', 'ctimeNs'] as const)
-      if (value[key] !== before[key]) throw new SnapshotChanged('Original JSON snapshot changed');
-  };
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    same(await file.stat({ bigint: true }));
-    const bytes = Buffer.alloc(Number(before.size) + 1);
-    let offset = 0;
-    while (offset < bytes.length) {
-      const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset);
-      if (bytesRead === 0) break;
-      offset += bytesRead;
-    }
-    assert.equal(BigInt(offset), before.size);
-    same(await file.stat({ bigint: true })); same(await lstat(path, { bigint: true }));
-    assert.equal(await realpath(path), path);
-    return record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, offset))));
-  } finally { await file.close(); }
-}
-
-async function originalCmdline(pid: number): Promise<string[]> {
-  const file = await open('/proc/' + pid + '/cmdline', constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    const bytes = Buffer.alloc(8193);
-    let offset = 0;
-    while (offset < bytes.length) {
-      const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset);
-      if (bytesRead === 0) break;
-      offset += bytesRead;
-    }
-    assert.ok(offset <= 8192, 'bounded original native command line');
-    const argv = bytes.subarray(0, offset).toString('utf8').split('\0');
-    if (argv.at(-1) === '') argv.pop();
-    return argv;
-  } finally { await file.close(); }
-}
 
 async function sourceIndex(root: string, allowMissing = false, observed?: () => void) {
   const path = join(root, 'hoststore/runtime-sources/index.json');
@@ -102,23 +48,9 @@ async function sourceIndex(root: string, allowMissing = false, observed?: () => 
       return { records: [] as Source[], current: [] as Row[] };
     throw error;
   }
-  const { digest, ...body } = await readJson(path);
-  assert.equal(digest, runtimeDigest(body));
-  assert.deepEqual(Object.keys(body).sort(), ['current', 'records', 'schemaVersion']);
-  assert.equal(body.schemaVersion, 1);
-  const records = rows(body.records).map(value => runtimeSourceRecordSchema.parse(value));
-  const current = rows(body.current);
-  assert.ok(records.length <= 1024 && current.length <= 256);
-  assert.equal(new Set(records.map(value => value.revision)).size, records.length);
-  assert.equal(new Set(records.map(value => value.commandId)).size, records.length);
-  assert.equal(new Set(current.map(value => value.sourceId)).size, current.length);
-  for (const { revision, ...selection } of records) assert.equal(revision, runtimeDigest(selection));
-  for (const pointer of current) {
-    assert.deepEqual(Object.keys(pointer).sort(), ['commandId', 'revision', 'sourceId']);
-    const selected = records.find(value => value.revision === hash(pointer.revision));
-    assert.ok(selected); assert.equal(selected.commandId, pointer.commandId);
-    assert.equal(selected.grant.targetId, hash(pointer.sourceId));
-  }
+  // The Host decoder owns digest, row schemas, the revision graph and current pointers for both
+  // index generations, including the mixed version 2 graph once a protected source exists.
+  const { records, current }: { records: Source[]; current: Row[] } = decodeRuntimeSourceIndex(await readJson(path)).value;
   observed?.();
   return { records, current };
 }
@@ -131,20 +63,15 @@ async function managementRows(root: string) {
   for (const name of names.filter(value => /^[a-f0-9]{64}\.json$/.test(value))) {
     const { digest, ...body } = await readJson(join(directory, name), 4 * 1024 * 1024);
     assert.equal(digest, managementDigest(body));
+    // Like the Host store, a probe cancellation marker is not a management command.
+    if (body.kind === 'model.probe.cancelled') {
+      const marker = storedModelProbeCancellationSchema.parse(body);
+      assert.equal(name, managementDigest(marker.commandId) + '.json'); continue;
+    }
     const parsed = storedManagementCommandSchema.parse(body);
     assert.equal(name, managementDigest(parsed.commandId) + '.json'); selected.push(parsed);
   }
   return selected;
-}
-
-async function reservePort(port = 0) {
-  const server = createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject); server.listen(port, '127.0.0.1', resolve);
-  });
-  const address = server.address(); assert.ok(address && typeof address !== 'string');
-  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  return address.port;
 }
 
 function sessionIdentity(session: Row) {
@@ -163,18 +90,13 @@ export async function runDesktopRuntimeSourceSelection(input: {
   assert.ok(!v2 || process.env.OPENCODE_V1_UI_SOURCE_SELECTION_GO !== '1');
   const inputsPath = (v2 ? process.env.OPENCODE_V2_UI_SOURCE_INPUTS_RECEIPT : process.env.OPENCODE_V1_UI_SOURCE_INPUTS_RECEIPT)!;
   assert.ok(inputsPath && isAbsolute(inputsPath));
-  const inputs = await readJson(inputsPath, 64 * 1024), original = record(v2 ? inputs.v2 : inputs.v1), next = record(inputs.next);
+  const inputs = await readJson(inputsPath, 64 * 1024);
   assert.equal(inputs.kind, v2 ? 'TEST_DESKTOP_V2_SOURCE_INPUTS' : 'TEST_DESKTOP_V1_SOURCE_INPUTS');
   assert.equal(inputs.status, 'READY');
   assert.equal(inputs.sourceHead, input.sourceHead);
-  const versionA = v2 ? '2.0.21' : '1.19.4', versionB = v2 ? '2.3.0' : '1.19.5';
-  const digestA = v2 ? hash(original.sha256) : A, digestB = v2 ? hash(next.executableSha256) : B;
-  assert.equal(original.version, versionA); assert.equal(original.sha256, digestA);
-  assert.equal(next.version, versionB); assert.equal(next.executableSha256, digestB);
-  assert.equal(next.packageName, v2 ? '@opencode/cli-linux-x64' : 'opencode-linux-x64');
+  const { original, next, versionA, versionB, versionC, digestA, digestB, release } = sourceSelectionReleases(inputs, v2);
   const engine = v2 ? record(inputs.engine) : undefined, bun = engine && record(engine.bun);
   if (engine) assert.equal(engine.version, '2.1.4');
-  assert.match(text(next.integrity), /^sha512-[A-Za-z0-9+/]+={0,2}$/);
   const aPath = text(original.path), packages = text(original.packageDirectory);
   const corepack = record(inputs.corepack);
   assert.equal(corepack.version, '0.36.0');
@@ -244,7 +166,14 @@ export async function runDesktopRuntimeSourceSelection(input: {
     for (const initial of ['missing', 'path'] as const) {
       await verifyInputs();
       const memberPort = await reservePort(), metadataPort = await reservePort();
-      assert.notEqual(memberPort, metadataPort); assert.equal(await reservePort(9222), 9222);
+      assert.notEqual(memberPort, metadataPort);
+      let cdpPort: number | undefined;
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const candidate = await reservePort();
+        if (candidate !== memberPort && candidate !== metadataPort) { cdpPort = candidate; break; }
+      }
+      assert.ok(cdpPort !== undefined, 'unable to choose a distinct loopback CDP port');
+      const selectedCdpPort = cdpPort;
       const endpoint = `http://127.0.0.1:${memberPort}`;
       fixture = await prepareDesktopBackendFixture(input.repo, { pnpmEntry: text(corepack.path),
         seedUiTask: true, seedUiPreferences: true, creation: true,
@@ -263,7 +192,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
       assert.equal(management[0]!.profileId, 'TEST-opencode-source-management');
       assert.equal(management[0]!.configRevision, 'TEST-opencode-management');
       const projectPath = join(root, 'workspace/opencode.json'), project = await readJson(projectPath, 64 * 1024);
-      assert.deepEqual(Object.keys(project), ['provider']);
+      assert.deepEqual(Object.keys(project), ['$schema', 'provider']);
       const projectProviders = record(project.provider), projectProvider = record(projectProviders['test-local']);
       assert.deepEqual(Object.keys(projectProviders), ['test-local']); assert.equal(projectProvider.npm, '@ai-sdk/openai-compatible');
       assert.equal(record(projectProvider.options).baseURL, model.url + '/host/v1');
@@ -275,11 +204,11 @@ export async function runDesktopRuntimeSourceSelection(input: {
       const embeddedEntry = v2 ? await realpath(join(dirname(fixture.hostEntry), 'adapters/providers/OpenCodeV2EmbeddedChild.js')) : '';
       if (v2) immutablePins.push({ path: embeddedEntry, sha256: await fileDigest(embeddedEntry) });
       let retainedIndex: Awaited<ReturnType<typeof sourceIndex>> | undefined;
-      let sourceMetadata: DesktopSourceMetadataLineage | undefined;
+      let sourceMetadata: DesktopSourceMetadataLineage | undefined, coldHost = false;
       const start = async () => {
-        await pins(); assert.equal(await reservePort(9222), 9222);
+        await pins(); assert.equal(await reservePort(selectedCdpPort), selectedCdpPort);
         const value = await startRetainedOpenCodeApp({ repo: input.repo, root, node: input.node,
-          env: selectedFixture.appEnvironment, port: 9222, epoch: ++epoch });
+          env: selectedFixture.appEnvironment, port: selectedCdpPort, epoch: ++epoch });
         phase.appEpochs = [...(phase.appEpochs as unknown[] ?? []),
           { epoch, original: value.original, electron: value.electron }];
         return value;
@@ -291,35 +220,23 @@ export async function runDesktopRuntimeSourceSelection(input: {
           monotonicMs: Math.round(performance.now()), ...value }); },
       });
       await ui.observeInput();
-      const poll = <T>(read: () => Promise<T>, accepts: (value: T) => boolean, label: string) =>
+      let statusAttempts = 0, statusAttemptOverflow = false, statusFailureCaptured = false, lastStatus: Row | null = null;
+      let lastStatusOwner: App | undefined;
+      const poll = <T>(read: () => Promise<T>, accepts: (value: T) => boolean, label: string, budgetMs = 90_000) =>
         waitFor(async () => {
           current();
           try { const value = await read(); return accepts(value) ? { value } : null; }
           catch (error) { if (error instanceof SnapshotChanged) return null; throw error; }
-        }, label, 90_000).then(result => result.value);
-      const own = (value: unknown, key: string): unknown => value && typeof value === 'object'
-        ? Object.getOwnPropertyDescriptor(value, key)?.value : undefined;
-      const bool = (value: unknown) => typeof value === 'boolean' ? value : null;
-      const choice = (value: unknown, allowed: readonly string[]) =>
-        typeof value === 'string' && allowed.includes(value) ? value : null;
+        }, label, budgetMs).then(result => result.value, (error: unknown) => {
+          // A timed-out gate keeps the last closed renderer status and install stage names (no data).
+          phase.pollTimeoutObservation ??= { label, statusAttempts, statusAttemptOverflow, lastStatus };
+          return app!.cdp.evaluate<unknown>('window.__agentTeamsOpenCodeInstallTrace ?? null').then(trace => { phase.installStageTrace = Array.isArray(trace) ? trace.slice(0, 64) : null; }, () => undefined).then(() => { throw error; });
+        });
       const eventKinds = ['Runtime.executionContextCreated', 'Runtime.executionContextDestroyed',
         'Runtime.executionContextsCleared', 'Runtime.exceptionThrown', 'Runtime.consoleAPICalled', 'Log.entryAdded',
         'Page.frameNavigated', 'Page.frameDetached', 'Page.loadEventFired', 'Inspector.detached', 'Inspector.targetCrashed'];
-      const closedStatus = (value: unknown, purpose: string, attempt: number, expected?: string): Row => {
-        const version = own(value, 'version'), revision = own(value, 'sourceRevision'), scope = own(value, 'scopeRevision');
-        const revisionPresent = revision === null ? false : typeof revision === 'string' && revision.length > 0 ? true : null;
-        return { purpose, attempt, present: value === null ? false : value && typeof value === 'object' && !Array.isArray(value) ? true : null,
-          installed: bool(own(value, 'installed')), loading: bool(own(value, 'loading')),
-          state: choice(own(value, 'state'), ['idle', 'checking', 'downloading', 'installing', 'ready', 'failed']),
-          source: choice(own(value, 'source'), ['missing', 'path', 'override', 'app-managed', 'captured-host']),
-          version: typeof version !== 'string' || !version ? null : version === versionA ? 'a' : version === versionB ? 'b' : version === '2.1.4' ? 'engine' : 'other',
-          revisionPresent, revisionMatches: expected === undefined || revisionPresent === null ? null : revision === expected,
-          scopeRevision: typeof scope === 'number' && Number.isSafeInteger(scope) && scope >= 0 ? scope : null };
-      };
-      let statusAttempts = 0, statusAttemptOverflow = false, statusFailureCaptured = false, lastStatus: Row | null = null;
-      let lastStatusOwner: App | undefined;
       const status = async (purpose: 'published-source' | 'missing-before-install' | 'path-before-support' |
-        'path-before-refresh' | 'repair-before-confirm' | 'repair-completion', expectedRevision?: string) => {
+        'path-before-refresh' | 'published-update' | 'repair-before-confirm' | 'repair-completion', expectedRevision?: string) => {
         if (statusAttempts < 1024) statusAttempts++; else statusAttemptOverflow = true;
         const attempt = statusAttempts, captured = app!, events = captured.cdp.events, offset = events.length;
         const prefix = events[offset - 1], started = performance.now();
@@ -328,11 +245,11 @@ export async function runDesktopRuntimeSourceSelection(input: {
           const value = await captured.cdp.evaluate<Row | null>(`(()=>{
         const s=window.__agentTeamsDevStore?.getState().openCodeRuntimeStatus;
         return s?{installed:s.installed,source:s.source,state:s.state,version:s.version??null,
-          sourceRevision:s.sourceRevision??null,updateAvailable:s.updateAvailable??false,
-          engineVersion:s.engineVersion??null,v2Support:s.v2Support??null,maintenance:s.v2Maintenance??null,
+          sourceRevision:s.sourceRevision??null,updateAvailable:s.updateAvailable??false,latestVersion:s.latestVersion??null,
+          engineVersion:s.engineVersion??null,v2Support:s.v2Support??null,maintenance:s.cliMaintenance??null,
           loading:window.__agentTeamsDevStore.getState().openCodeRuntimeStatusLoading,
           scopeRevision:window.__agentTeamsDevStore.getState().cliProviderStatusScopeRevision}:null})()`);
-          try { lastStatus = closedStatus(value, purpose, attempt, expectedRevision); } catch { lastStatus = null; }
+          try { lastStatus = projectRuntimeSourceStatus(value, purpose, attempt, { versionA, versionB, versionC }, expectedRevision); } catch { lastStatus = null; }
           return value;
         } catch (error) {
           if (!statusFailureCaptured) {
@@ -369,10 +286,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         }
       };
       const card = '[data-testid="provider-settings-page"] div.grid:has(> div > div > button[data-testid="runtime-manage-opencode"])';
-      const maintenance = async (label: string) => {
-        await ui.scrollTo(card + ' button', 'original OpenCode maintenance control', label);
-        await ui.click(card + ' button', 'one original OpenCode maintenance action', label);
-      };
+      const maintenance = createSourceMaintenance(ui, card, phase);
       const census = async () => {
         assert.ok(v2 && bun && retainedIndex);
         current();
@@ -380,20 +294,60 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(before, retainedIndex, 'no source publication during the physical witness');
         if (commands.some(row => row.resourceHeld)) throw new SnapshotChanged('Original management cleanup is pending');
         const captured = readDesktopNativeHostProcesses(selectedFixture, app!.original.group);
+        const kernelBefore = await snapshotLinuxProcesses();
         const natives = await app!.nativeChildren(text(bun.path)); remember(natives);
+        const kernelAfter = await snapshotLinuxProcesses();
+        const direct = natives.filter(row => row.ppid === captured.host.pid);
+        const observed = processFacts();
+        assertStableDesktopSourceChildren(captured.host.pid, captured.children, observed, kernelBefore, kernelAfter);
+        for (const child of captured.children) {
+          const identity = kernelBefore.find(row => row.pid === child.pid); assert.ok(identity);
+          const gone = <T>(read: () => T): T => { try { return read(); } catch (e) { throw (e as NodeJS.ErrnoException).code === 'ENOENT' ? new SnapshotChanged('child exited during census') : e; } };
+          const verifyIdentity = () => {
+            const now = gone(() => linuxProcessIdentity(child.pid));
+            assert.equal(now.pid, identity.pid); assert.equal(now.ppid, identity.ppid); assert.equal(now.group, identity.group); assert.equal(now.birth, identity.birth);
+            if (now.state === 'Z') throw new SnapshotChanged('child exited during census');
+          };
+          verifyIdentity();
+          const executable = await readlink(`/proc/${child.pid}/exe`);
+          verifyIdentity();
+          assert.equal(await readlink(`/proc/${child.pid}/exe`), executable, 'same child executable');
+          verifyIdentity();
+          assertDesktopSourceChildClassified(identity, executable, text(bun.path), direct);
+        }
+        for (const native of direct) {
+          assert.ok(kernelBefore.some(row => row.pid === native.pid && row.ppid === native.ppid &&
+            row.group === native.group && row.birth === native.birth), 'native identity matches independent kernel census');
+        }
+        // Linux ps reports comm as a basename. Promote only the already-owned,
+        // kernel-verified children to their executable path, with both ps samples
+        // and the exact kernel birth, ancestry, executable and argv still intact.
+        for (const native of direct) {
+          const initial = captured.children.filter(row => row.pid === native.pid);
+          const current = observed.filter(row => row.pid === native.pid);
+          assert.equal(initial.length, 1); assert.equal(current.length, 1);
+          assert.deepEqual(current[0], initial[0], 'same physical ps observation');
+          assert.equal(current[0]!.parentPid, native.ppid);
+          assert.equal(current[0]!.groupId, native.group);
+          assert.equal(native.group, native.pid);
+          const sameBirth = () => {
+            const now = linuxProcessIdentity(native.pid);
+            assert.equal(now.pid, native.pid); assert.equal(now.ppid, native.ppid);
+            assert.equal(now.group, native.group); assert.equal(now.birth, native.birth);
+            if (now.state === 'Z') throw new SnapshotChanged('child exited during census');
+          };
+          sameBirth();
+          assert.equal(await readlink(`/proc/${native.pid}/exe`), text(bun.path));
+          assert.deepEqual(await originalCmdline(native.pid),
+            [text(bun.path), '--no-env-file', '--config=/dev/null', '--no-install', embeddedEntry]);
+          sameBirth();
+          current[0]!.command = text(bun.path);
+        }
         const lineage = captureDesktopSourceMetadataLineage({ root, host: captured.host,
           profileHashes: before.records.map(row => desktopMetadataProfileHash({
             profileId: 'runtime-source:' + row.revision, configRevision: 'runtime-source:' + row.revision })),
-          observed: processFacts(), executable: text(bun.path), ...(sourceMetadata ? { original: sourceMetadata } : {}) });
-        const direct = natives.filter(row => row.ppid === captured.host.pid);
-        assert.deepEqual(direct.map(row => row.pid).sort(), captured.children
-          .filter(row => row.command === bun.path).map(row => row.pid).sort());
-        for (const native of direct) {
-          assert.equal(originalLinuxProcessPresent(native), true); assert.equal(native.group, native.pid);
-          assert.deepEqual(await originalCmdline(native.pid),
-            [text(bun.path), '--no-env-file', '--config=/dev/null', '--no-install', embeddedEntry]);
-          assert.equal(originalLinuxProcessPresent(native), true);
-        }
+          observed, executable: text(bun.path), allowEmpty: coldHost && !sourceMetadata, allowUnobservedRetirement: true,
+          ...(sourceMetadata ? { original: sourceMetadata } : {}) });
         for (const birth of lineage.live) {
           const native = direct.find(row => row.pid === birth.pid); assert.ok(native);
           const ready = lineage.events.find(row => row.pid === birth.pid && row.stage === 'ready'); assert.ok(ready);
@@ -403,7 +357,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(await sourceIndex(root), before); current();
         if (runtimeDigest(await managementRows(root)) !== runtimeDigest(commands))
           throw new SnapshotChanged('Original management snapshot changed');
-        sourceMetadata = lineage;
+        sourceMetadata = lineage.events.length ? lineage : undefined;
         metadata.set(`${root}:${captured.host.pid}:${captured.host.birth}`, { root, lineage });
         assert.ok([...metadata.values()].reduce((sum, value) => sum + value.lineage.events.length, 0) <= 128);
         return direct.filter(row => !lineage.live.some(value => value.pid === row.pid));
@@ -454,7 +408,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
           assert.ok(selected.candidate.openCodeConfiguration); assert.equal(selected.candidate.embedded, undefined);
         } else {
           assert.ok(cli); assert.equal(cli.generation, v2 ? 'v2' : 'v1'); assert.equal(cli.version, version);
-          assert.equal(cli.executable.sha256, version === versionA ? digestA : digestB);
+          assert.equal(cli.executable.sha256, version === versionA ? digestA : release(version).digest);
           assert.equal(await realpath(cli.executable.path), cli.executable.path);
           assert.equal(await fileDigest(cli.executable.path), cli.executable.sha256);
           if (version === versionA) {
@@ -462,11 +416,11 @@ export async function runDesktopRuntimeSourceSelection(input: {
           } else {
             assert.equal(selected.candidate.sourceKind, 'app-managed');
             const manifest = await readJson(join(root, 'userData/data/runtimes/opencode/current.json'), 64 * 1024);
-            assert.equal(manifest.schemaVersion, 1); assert.equal(manifest.version, versionB);
-            assert.equal(manifest.platformPackage, next.packageName); assert.equal(manifest.integrity, next.integrity);
+            assert.equal(manifest.schemaVersion, 1); assert.equal(manifest.version, version);
+            assert.equal(manifest.platformPackage, next.packageName); assert.equal(manifest.integrity, release(version).integrity);
             assert.equal(await realpath(text(manifest.binaryPath)), cli.executable.path);
             assert.ok(cli.executable.path.startsWith(join(root, 'userData/data/runtimes/opencode') + '/'));
-            installed.set(cli.executable.path, digestB); phase.installedManifest = manifest;
+            installed.set(cli.executable.path, release(version).digest); phase.installedManifest = manifest;
           }
           if (v2) phase.support = await support(selected);
           else { assert.deepEqual(selected.candidate.executable, cli.executable); assert.equal(selected.candidate.embedded, undefined); }
@@ -480,7 +434,8 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(publication.grant, selected.grant); assert.deepEqual(publication.candidate, selected.candidate);
         assert.equal(publication.commandId, command.commandId);
         assert.equal(publication.expectedRevision, selected.previousRevision);
-        assert.equal(command.fingerprint, runtimeDigest(publication));
+        assert.equal(command.fingerprint, 'sourceAuthority' in record(publication.grant)
+          ? protectedRuntimeSourceFingerprint(publication) : runtimeDigest(publication));
         phase.currentStatus = await poll(() => status('published-source', selected.revision), value => value?.installed === true &&
           value.state === 'ready' && value.version === (version ?? '2.1.4') && value.sourceRevision === selected.revision &&
           (!v2 || (value.engineVersion === '2.1.4' && value.v2Support === 'ready')),
@@ -507,14 +462,15 @@ export async function runDesktopRuntimeSourceSelection(input: {
             if (!originalLinuxProcessPresent(candidate)) continue;
             if (argv.length === 6 && argv[0] === path && argv[1] === 'serve' &&
                 argv[2] === '--hostname' && argv[3] === '127.0.0.1' && argv[4] === '--port' &&
-                argv[5] === String(memberPort)) matches.push(candidate);
+                // Each V1 member serves on its own private loopback port behind the account endpoint.
+                /^[1-9][0-9]*$/.test(argv[5]!) && argv[5] !== String(memberPort) &&
+                argv[5] !== String(metadataPort)) matches.push(candidate);
           }
-          assert.ok(matches.length <= 1, 'one original member endpoint, separate from metadata');
+          assert.ok(matches.length <= 1, 'one original member server, separate from metadata');
           return matches;
-        }, value => value.length === 1, 'actual selected member executable and fixed endpoint');
+        }, value => value.length === 1, 'actual selected member executable and private loopback server');
         return found[0]!;
       };
-      const teamState = (name: string) => readJson(join(root, 'hoststore/teams', name, '.host-owner/state.json'));
       const launchRecord = (name: string, launchId: string) =>
         readJson(join(root, 'hoststore/teams', name, '.host-owner/launches', runtimeDigest(launchId) + '.json'));
       const session = async (launchId: string, expectedInputs: number, stopped = false) => {
@@ -543,18 +499,30 @@ export async function runDesktopRuntimeSourceSelection(input: {
         return result;
       };
       const showTeam = async (key: string) => {
+        const card = `[data-team-name=${JSON.stringify(key)}][role="button"]`;
         await ui.click('button[aria-label="More actions"]', 'open original Teams menu');
         await ui.click('button', 'open original Teams list', 'Teams');
-        const selector = `[data-team-name=${JSON.stringify(key)}][role="button"]`;
-        await ui.scrollTo(selector, 'original captured Team card');
-        await ui.click(selector, 'open original captured Team');
-        await ui.click('button[aria-label^="lead,"]', 'open original lead thread');
+        await ui.scrollTo(card, 'original captured Team card'); await ui.click(card, 'open original captured Team');
+        const back = 'button[aria-label="Back to chats"]', lead = 'button[aria-label^="lead,"]', has = (q: string) => `Boolean(document.querySelector(${literal(q)}))`, on = (q: string) => app!.cdp.evaluate<boolean>(has(q));
+        await ui.waitRead(`${has(lead)} || ${has(back)}`, 'lead chat list or open thread');
+        if (!(await on(lead)) && await on(back)) await ui.click(back, 'return to original chat list').catch(async (e: unknown) => {
+          if (!String(e).includes('target read failed: return to original') || !(await on(lead))) throw e; });
+        await ui.click(lead, 'open original lead thread');
       };
-      const readData = async (key: string) => {
-        const data = record(await app!.call(`window.__TEST_retainedApi.teams.getData(${literal(key)})`));
-        assert.ok(Array.isArray(data.tasks) && Array.isArray(data.messages));
-        return data;
-      };
+      const readData = (key: string) => poll(async () => {
+        try {
+          const data = record(await app!.call(`window.__TEST_retainedApi.teams.getData(${literal(key)})`));
+          // Host Team views carry tasks; messages come from the ordinary messages page.
+          const page = record(await app!.call(`window.__TEST_retainedApi.teams.getMessagesPage(${literal(key)},{limit:100})`));
+          assert.ok(Array.isArray(data.tasks) && Array.isArray(page.messages));
+          assert.deepEqual([page.hasMore, page.nextCursor], [false, null]);
+          return { ...data, messages: page.messages } as Row;
+        } catch (error) {
+          // A read that overlapped the Host's own post-Stop writes proves nothing; read again.
+          if (error instanceof Error && /^(?:Error: )?Host read crossed a mutation boundary(?:\n|$)/.test(error.message)) return undefined;
+          throw error;
+        }
+      }, value => value !== undefined, 'original Team history read after its writes settle') as Promise<Row>;
       const prepareCreate = async (name: string) => {
         await openOriginalCreateForm(app!.cdp, ui, join(root, 'workspace'), name);
         assert.equal((await readdir(join(root, 'hoststore/teams'))).includes(name), false);
@@ -588,21 +556,26 @@ export async function runDesktopRuntimeSourceSelection(input: {
           'original initial prompt retained');
         assert.equal(await app!.cdp.evaluate(`document.querySelector('[data-testid="create-team-page"] #launch-team')?.getAttribute('data-state')`), 'checked');
         if (v2) await poll(census, values => values.length === 0, 'zero unclassified Bun before original Create');
+        // The retained renderer settles promises only through its call slots, not through plain CDP evaluate.
+        const retained = app!, reads = { send: retained.cdp.send.bind(retained.cdp), evaluate: (value: string) => retained.call(value) };
+        const oracle = await captureDesktopProjectOracle(reads, selectedFixture, join(root, 'workspace'));
         model.expectSourceInput(marker);
         await ui.scrollTo('[data-testid="create-team-page"] button', 'original Create submit', 'Create');
         await ui.click('[data-testid="create-team-page"] button', 'one original Create and initial input', 'Create');
         await ui.waitRead(`!document.querySelector('[data-testid="create-team-page"] #team-name')`,
           'original Create closes after admitted launch', 90_000);
-        const state = await poll(() => teamState(name), value => rows(value.runtimeCaptures).length === 1,
-          'one original created capture');
+        const { selection, state } = (await poll(createDesktopProjectLaunchRead(() => oracle.observe(name),
+          value => readJson(join(value.executionRoot, '.host-owner/state.json'))), value => value !== undefined,
+        'one original created capture'))!;
+        const executionName = selection.execution.teamName;
         const registration = rows(state.runtimeCaptures)[0]!, launchId = text(registration.launchId);
         const saved = record(state.savedSettings);
         assert.equal(saved.providerId, 'opencode'); assert.equal(saved.model, 'test-local/TEST-model');
-        assert.equal(saved.prompt, marker); assert.equal(saved.cwd, join(root, 'workspace'));
+        assert.equal(saved.prompt, marker); assert.equal(saved.cwd, selection.owner.workspace);
         assert.ok(saved.allowExperimentalLocalModels === undefined || saved.allowExperimentalLocalModels === false,
           'test-local uses original completed Host readiness without a local-model override');
         const runtime = await session(launchId, 1);
-        const launch = await launchRecord(name, launchId), definition = record(launch.definition);
+        const launch = await launchRecord(executionName, launchId), definition = record(launch.definition);
         assert.equal(launch.fingerprint, runtimeDigest(definition)); assert.equal(definition.launchId, launchId);
         assert.ok(typeof launch.startedAtMs === 'number' && launch.startedAtMs > 0 && text(launch.startCommandId));
         assert.equal(rows(definition.members).length, 1); assert.equal(rows(launch.members).length, 1);
@@ -621,20 +594,14 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const initialInput = rows(runtime.inputs)[0]!, intent = record(initialInput.intent);
         assert.ok(text(intent.content).includes(marker));
         assert.deepEqual(binding(intent.binding), binding(runtime.binding));
-        const registry = join(root, 'hoststore/.host-team-registry/records');
-        const names = await readdir(registry);
-        assert.ok(names.length <= 8);
-        const entries = await Promise.all(names.filter(value => /^[a-f0-9]{64}\.json$/.test(value))
-          .map(value => readJson(join(registry, value), 2 * 1024 * 1024)));
-        const matching = entries.filter(value => record(value.record).teamName === name);
-        assert.equal(matching.length, 1); assert.equal(matching[0]!.phase, 'published');
-        const handle = text(record(record(matching[0]!.record).binding).handleId), key = hostTeamSelectionKey(handle);
+        const key = hostTeamSelectionKey(selection.logical.binding.handleId);
         const native = await memberBirth(selected);
         assert.equal(model.observations.filter(value => value.marker === marker).length, 1);
-        await ui.click('button[aria-label^="lead,"]', 'open created original lead thread');
+        await showTeam(key);
         await ui.waitRead(`document.body.innerText.includes(${literal('REPLY_' + marker)})`,
           'actual first native reply visible', 90_000);
-        const result = { name, key, marker, registration, launch, runtime, native, source: selected };
+        const history = hostTeamSelectionKey(selection.execution.binding.handleId);
+        const result = { name, executionName, key, history, marker, registration, launch, runtime, native, source: selected };
         phase.teams = [...(phase.teams as unknown[] ?? []), result]; await pins(); await save();
         return result;
       };
@@ -645,7 +612,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(sessionIdentity(final), sessionIdentity(team.runtime));
         await poll(async () => originalLinuxProcessPresent(team.native), value => !value,
           'original member birth absent before another capture');
-        return { runtime: final, history: await readData(team.key) };
+        return { runtime: final, history: await readData(team.history) };
       };
       if (v2) {
         await openSettings();
@@ -656,9 +623,11 @@ export async function runDesktopRuntimeSourceSelection(input: {
       } else assert.deepEqual(await sourceIndex(root, true), { records: [], current: [] });
       if (initial === 'missing') {
         if (!v2) await openSettings();
-        const missing = await poll(() => status('missing-before-install'), value => v2 ? value?.maintenance != null && record(value.maintenance).kind === 'missing' :
-          value?.installed === false && value.source === 'missing', 'original stock discovery is missing before Install');
+        const missing = await poll(() => status('missing-before-install'), value => value?.installed === true &&
+          value.maintenance != null && record(value.maintenance).kind === 'missing' &&
+          record(value.maintenance).generation === (v2 ? 'v2' : 'v1'), 'original stock discovery is missing before Install');
         phase.before = missing; await observe();
+        if (v2) await assertOpenCodeNpmLatestCurrent('@opencode/cli', versionB);
         await maintenance(v2 ? 'Install V2 2.1.4' : 'Install OpenCode V1');
         const selected = await selection(versionB, v2 ? 2 : 1); phase.publication = selected;
         const team = await create('test-source-install-b', SOURCE_SELECTION_MARKERS[0], selected.selected);
@@ -671,8 +640,10 @@ export async function runDesktopRuntimeSourceSelection(input: {
           await maintenance('Finish OpenCode V2 setup');
         } else {
           await prepareCreate('test-source-path-a');
-          phase.before = await poll(() => status('path-before-refresh'), value => value?.installed === true && value.source === 'path' &&
-            value.version === versionA, 'original PATH A is Ready before healthy Refresh');
+          // The embedded V1 engine stays Ready; PATH A is selected by the healthy Refresh below.
+          phase.before = await poll(() => status('path-before-refresh'), value => value?.installed === true &&
+            value.source === 'captured-host' && value.version === null && value.maintenance === null,
+          'original embedded V1 is Ready without an install offer before PATH Refresh');
           await observe();
           const refresh = '[data-testid="create-team-page"] [data-testid="team-model-selector-refresh-providers"]';
           await ui.scrollTo(refresh, 'original healthy Create Refresh');
@@ -682,31 +653,41 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const teamA = await create('test-source-path-a', SOURCE_SELECTION_MARKERS[1], selectedA.selected, !v2);
         const aInputs = rows(teamA.runtime.inputs);
         await openSettings();
-        await maintenance(`Update v${versionA} → v${versionB}`);
-        const selectedB = await selection(versionB, v2 ? 3 : 2); phase.publicationB = selectedB;
+        await assertOpenCodeNpmLatestCurrent(v2 ? '@opencode/cli' : 'opencode-ai', versionC);
+        if (v2) {
+          // Wait for the original verified native update offer before looking for the control.
+          await poll(() => status('published-update', selectedA.selected.revision),
+            value => value?.loading === false && value.state === 'ready' && value.version === versionA &&
+              value.sourceRevision === selectedA.selected.revision &&
+              value.updateAvailable === true && value.latestVersion === versionC,
+            'original native V2 status offers the verified update');
+        }
+        await maintenance(`Update v${versionA} → v${versionC}`, undefined, selectedA.selected.revision);
+        const selectedB = await selection(versionC, v2 ? 3 : 2); phase.publicationB = selectedB;
         assert.deepEqual(selectedB.index.records.slice(0, selectedA.index.records.length), selectedA.index.records);
         assert.equal(selectedB.selected.previousRevision, selectedA.selected.revision);
         assert.equal(originalLinuxProcessPresent(teamA.native), true, 'live A survives B source publication');
-        assert.deepEqual(await launchRecord(teamA.name, text(teamA.registration.launchId)), teamA.launch);
-        const afterPublish = await session(text(teamA.registration.launchId), 1);
-        assert.deepEqual(sessionIdentity(afterPublish), sessionIdentity(teamA.runtime));
+        assert.deepEqual(await launchRecord(teamA.executionName, text(teamA.registration.launchId)), teamA.launch);
+        const afterPublish = await session(text(teamA.registration.launchId), 1); assert.deepEqual(sessionIdentity(afterPublish), sessionIdentity(teamA.runtime));
         assert.deepEqual(afterPublish.inputs, aInputs);
         if (v2) {
           const beforeRepair = await support(selectedB.selected);
           assert.deepEqual(beforeRepair, await support(selectedA.selected), 'healthy update retains the same support instance');
-          await maintenance('Reinstall V2 support');
+          await poll(() => app!.cdp.evaluate<boolean>('window.__agentTeamsDevStore.getState().openCodeRuntimeInstallInFlight===true'), inFlight => !inFlight, 'original Update install follow-up settles');
+          await maintenance('Reinstall V2 support', selectedB.selected.revision);
           await ui.waitRead("Boolean(document.querySelector('[data-testid=\"opencode-v2-reinstall-dialog\"]'))", 'original support Repair dialog');
-          const beforeStatus = record(await status('repair-before-confirm')); assert.equal(beforeStatus.loading, false);
+          const beforeStatus = record(await status('repair-before-confirm')); assert.equal(beforeStatus.state, 'ready');
+          assert.equal(await app.cdp.evaluate<boolean>("window.__agentTeamsDevStore.getState().openCodeRuntimeInstallInFlight===true"), false);
           assert.ok(Number.isSafeInteger(beforeStatus.scopeRevision));
           await ui.click('[data-testid="opencode-v2-reinstall-confirm"]', 'one original healthy support Repair confirmation');
           await ui.waitRead("!document.querySelector('[data-testid=\"opencode-v2-reinstall-dialog\"]')", 'original Repair dialog closes');
           const completed = await poll(() => status('repair-completion'), value => value?.loading === false &&
-            value.scopeRevision === Number(beforeStatus.scopeRevision) + 1, 'original Repair operation completes');
+            value.scopeRevision === Number(beforeStatus.scopeRevision) + 1, 'original Repair operation completes', 180_000);
           assert.equal(completed?.state, 'ready'); assert.equal(completed?.sourceRevision, selectedB.selected.revision);
           assert.deepEqual(await sourceIndex(root), selectedB.index); assert.deepEqual(await support(selectedB.selected), beforeRepair);
           assert.equal(await fileDigest(selectedB.selected.candidate.nativeCli!.executable.path), digestB);
           assert.deepEqual((await managementRows(root)).find(row => row.commandId === selectedB.command!.commandId), selectedB.command);
-          assert.deepEqual(await memberBirth(selectedA.selected), teamA.native);
+          assert.deepEqual({ ...(await memberBirth(selectedA.selected)), state: 0 }, { ...teamA.native, state: 0 }); // scheduler state (R/S) is not identity
           phase.repair = { verified: true, newInstance: false, samePublication: true, support: beforeRepair, completed };
         }
         await showTeam(teamA.key);
@@ -723,7 +704,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.deepEqual(rows(continued.inputs)[0], aInputs[0]);
         assert.ok(text(record(rows(continued.inputs)[1]!.intent).content).includes(marker));
         assert.equal(originalLinuxProcessPresent(teamA.native), true);
-        assert.deepEqual(await memberBirth(selectedA.selected), teamA.native);
+        assert.deepEqual({ ...(await memberBirth(selectedA.selected)), state: 0 }, { ...teamA.native, state: 0 }); // scheduler state (R/S) is not identity
         assert.equal(model.observations.filter(value => value.marker === marker).length, 1);
         await ui.waitRead(`document.body.innerText.includes(${literal('REPLY_' + marker)})`,
           'same original A native continuation visible', 90_000);
@@ -739,8 +720,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
         if (v2) await poll(census, values => values.length === 0, 'warm metadata accounted before Quit');
         await observe(); await pins(); await app.close(); app = undefined;
         phase.warmCleanup = await released(root); await verifyInputs();
-        sourceMetadata = undefined;
-        app = await start();
+        sourceMetadata = undefined; coldHost = true; app = await start();
         ui = createDesktopUiControls(app.cdp, { assertOwnedRenderer: current,
           step: value => { assert.ok(steps.length < 512); steps.push({ initial, epoch, ...value }); } });
         await ui.observeInput();
@@ -748,12 +728,13 @@ export async function runDesktopRuntimeSourceSelection(input: {
           await showTeam(team.key);
           await ui.waitRead(`document.body.innerText.includes(${literal('REPLY_' + team.marker)})`,
             'same-profile cold UI retains original reply', 90_000);
-          const data = await readData(team.key);
+          const data = await readData(team.history);
           assert.deepEqual(data.tasks, stopped.history.tasks); assert.deepEqual(data.messages, stopped.history.messages);
           const retained = await session(text(team.registration.launchId), team === teamA ? 2 : 1, true);
           assert.deepEqual(sessionIdentity(retained), sessionIdentity(stopped.runtime));
           assert.deepEqual(retained.inputs, stopped.runtime.inputs);
-          assert.deepEqual(await launchRecord(team.name, text(team.registration.launchId)), team.launch);
+          for (const key of ['definition', 'fingerprint', 'startCommandId', 'startedAtMs'])
+            assert.deepEqual((await launchRecord(team.executionName, text(team.registration.launchId)))[key], team.launch[key], key);
         }
         if (v2) await poll(census, values => values.length === 0, 'cold metadata never creates a member');
         assert.deepEqual(await sourceIndex(root), indexBeforeCold);

@@ -78,7 +78,15 @@ export function createQualifiedDarwinProcessApi(artifact: {
     identity(capture.root, artifact.osBuild);
     return identity(capture.target, artifact.osBuild);
   };
-  const roots = new WeakMap<ChildProcess, { root: DarwinProcessIdentity; current(): boolean }>();
+  const roots = new WeakMap<
+    ChildProcess,
+    {
+      root: DarwinProcessIdentity;
+      current(): boolean;
+      /** Digest already proven for this very child, bound to the exact file generation it covered. */
+      image?: { key: string; sha256: string };
+    }
+  >();
   assertCurrent();
   return {
     /** Synchronous immediately after actual spawn, before yielding/reaping the original child. */
@@ -169,37 +177,61 @@ export function createQualifiedDarwinProcessApi(artifact: {
         return value.birth;
       };
       const birth = measure();
-      const before = lstatSync(executable.path);
+      const before = lstatSync(executable.path, { bigint: true });
       if (
         !before.isFile() ||
         before.isSymbolicLink() ||
-        before.nlink !== 1 ||
-        before.size > 512 * 1024 * 1024 ||
+        before.nlink !== 1n ||
+        before.size > 512n * 1024n * 1024n ||
         realpathSync(executable.path) !== executable.path
       )
         return hold();
-      const file = openSync(executable.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+      // The 100+ MB image is hashed once per child. Later calls skip only that read: the file
+      // generation (device, inode, size, birth, mtime, ctime in ns) must be identical, so any
+      // write, replace, or touch changes the key and forces a fresh full hash. The kernel
+      // identity above and the closing guards below still run on every call.
+      const key = [
+        executable.path,
+        before.dev,
+        before.ino,
+        before.size,
+        before.birthtimeNs,
+        before.mtimeNs,
+        before.ctimeNs,
+      ].join(':');
       let digest: string;
-      try {
-        const opened = fstatSync(file);
-        if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino)
-          return hold();
-        digest = digestOpenExecutable(file);
-      } finally {
-        closeSync(file);
+      // Racy-timestamp rule: a generation changed within the last seconds may still be mutated
+      // without moving a coarse clock, so its digest is never trusted for reuse.
+      const settled = Number(before.ctimeNs / 1_000_000n) + 2000 < Date.now();
+      if (captured.image?.key === key && captured.image.sha256 === executable.sha256) {
+        digest = captured.image.sha256;
+      } else {
+        const file = openSync(executable.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+        try {
+          const opened = fstatSync(file, { bigint: true });
+          if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino)
+            return hold();
+          digest = digestOpenExecutable(file);
+        } finally {
+          closeSync(file);
+        }
       }
-      const after = lstatSync(executable.path);
+      const after = lstatSync(executable.path, { bigint: true });
       if (
         digest !== executable.sha256 ||
         before.dev !== after.dev ||
         before.ino !== after.ino ||
         before.size !== after.size ||
-        before.mtimeMs !== after.mtimeMs ||
-        before.ctimeMs !== after.ctimeMs ||
+        before.mtimeNs !== after.mtimeNs ||
+        before.ctimeNs !== after.ctimeNs ||
         // The second measurement already closes with this same currentness guard.
         measure() !== birth
-      )
+      ) {
+        delete captured.image;
         return hold();
+      }
+      if (settled) captured.image = { key, sha256: digest };
+      else delete captured.image;
       return {
         executablePath: executable.path,
         executableSha256: digest,

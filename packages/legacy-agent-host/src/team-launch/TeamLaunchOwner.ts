@@ -26,6 +26,7 @@ import {
 } from './launchPreparation.js';
 import type { LaunchPreparationIntent, LaunchOpening } from './launchPreparation.js';
 import { publishRestoreSelection, restoreSelectionFingerprint } from './validateRestoreJournal.js';
+import type { RestoreRecipe } from './restoreRecipe.js';
 import {
   createLiveRosterLaunch,
   liveRosterValidationRecord,
@@ -50,7 +51,12 @@ import type {
   LaunchReadinessCaptureAdmission,
   LiveReadinessCapture,
 } from './launchReadiness.js';
-import { prepareResume, requestResumeMember, refuseResumeMember } from './launchResume.js';
+import {
+  prepareResume,
+  requestResumeMember,
+  refuseResumeMember,
+  closeResumeOnStop,
+} from './launchResume.js';
 import type {
   ResumeJournal,
   ResumePreparation,
@@ -373,8 +379,10 @@ export class TeamLaunchOwner {
     if (this.sealed) throw new TeamLaunchError('hold', 'sealed');
     this.options.store.fenced(() => this.write(consumeLaunchReadiness(this.load(), consumerId)));
   }
-  retireModelReadiness(memberId?: string): void {
-    this.options.store.fenced(() => this.write(retireLaunchReadiness(this.load(), memberId)));
+  retireModelReadiness(memberId?: string, generation?: string): void {
+    this.options.store.fenced(() =>
+      this.write(retireLaunchReadiness(this.load(), memberId, generation))
+    );
   }
   start(
     commandId: string,
@@ -454,7 +462,7 @@ export class TeamLaunchOwner {
     return this.options.authorized('read', () => {
       const previous = this.load().restorations?.find((item) => item.commandId === commandId);
       if (!previous) return undefined;
-      if (previous.fingerprint !== restoreSelectionFingerprint(memberId, reference, previous.source))
+      if (previous.fingerprint !== restoreSelectionFingerprint(memberId, reference, previous.source, previous))
         throw new TeamLaunchError('conflict', 'restore-command');
       return structuredClone(previous.member);
     });
@@ -507,6 +515,9 @@ export class TeamLaunchOwner {
   refuseResumeMember(input: ResumeRefusal, prove: () => boolean): void {
     refuseResumeMember(this.resumeJournal(), input.resumeId, input.commandId, input.code, prove);
   }
+  closeResumeOnStop(memberId: string, sourceGeneration: string, stopCommandId?: string): void {
+    closeResumeOnStop(this.resumeJournal(), memberId, sourceGeneration, stopCommandId);
+  }
   private resumeJournal(): ResumeJournal {
     return {
       read: () => this.load(),
@@ -517,7 +528,7 @@ export class TeamLaunchOwner {
 
   /** One atomic launch publication also changes Team's active technical binding projection. */
   selectRestore(
-    input: { commandId: string; member: ExpectedLaunchMember },
+    input: { commandId: string; member: ExpectedLaunchMember } & RestoreRecipe,
     verifySource: () => void,
     onPublished?: (created: boolean) => void
   ): ExpectedLaunchMember {

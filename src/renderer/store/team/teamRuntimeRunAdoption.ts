@@ -9,6 +9,7 @@ import {
   hostProjectProgressOwners,
 } from '@features/agent-backend/renderer';
 
+import { presentResumingMembers } from './pendingProvisioningRun';
 import { areMemberSpawnSnapshotsSemanticallyEqual } from './teamMemberSpawnSnapshotEquality';
 import { addIgnoredTeamRun, isTeamRunIgnored } from './teamProvisioningRunIdentity';
 import { isTerminalProvisioningState } from './teamProvisioningStateRules';
@@ -302,7 +303,8 @@ export function projectIncomingMemberSpawnSnapshot(input: {
     true
   );
   const previousSnapshot = prev.memberSpawnSnapshotsByTeam[teamName];
-  if (areMemberSpawnSnapshotsSemanticallyEqual(previousSnapshot, snapshot)) {
+  const presented = presentResumingMembers(teamName, snapshot);
+  if (areMemberSpawnSnapshotsSemanticallyEqual(previousSnapshot, presented)) {
     input.onEqualSuppressed(teamName, snapshot.runId);
     if (nextCurrentRuntimeRunIdByTeam === prev.currentRuntimeRunIdByTeam) {
       return {};
@@ -315,11 +317,11 @@ export function projectIncomingMemberSpawnSnapshot(input: {
     currentRuntimeRunIdByTeam: nextCurrentRuntimeRunIdByTeam,
     memberSpawnStatusesByTeam: {
       ...prev.memberSpawnStatusesByTeam,
-      [teamName]: snapshot.statuses,
+      [teamName]: presented.statuses,
     },
     memberSpawnSnapshotsByTeam: {
       ...prev.memberSpawnSnapshotsByTeam,
-      [teamName]: snapshot,
+      [teamName]: presented,
     },
   };
 }

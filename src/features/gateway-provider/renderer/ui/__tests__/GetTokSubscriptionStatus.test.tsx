@@ -115,9 +115,68 @@ it.each(['card', 'compact'] as const)(
       updated.phase = 'reauth_required';
       await render(updated);
       expect(host.querySelector('[aria-live="polite"]')).toBe(live);
-      expect(live?.textContent).toContain('Sign in again to continue using GetTok');
+      expect(live?.textContent).toContain(
+        'Sign in again to continue using your Agent Teams AI subscription'
+      );
     } finally {
       await act(async () => root.unmount());
     }
   }
 );
+
+it('shows the card under the app name without a heading or the upstream brand', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const instance = createI18nextInstance('en');
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const action = vi.fn();
+  const base: GetTokSnapshot = {
+    sequence: 1,
+    phase: 'disconnected',
+    status: null,
+    models: [],
+    refreshing: false,
+    stale: false,
+    message: null,
+  };
+  const render = (value: GetTokSnapshot) =>
+    act(async () => {
+      root.render(
+        <I18nextProvider i18n={instance}>
+          <TooltipProvider>
+            <GetTokSubscriptionStatus
+              snapshot={value}
+              onSignIn={action}
+              onCancel={action}
+              onDisconnect={action}
+              onRefresh={action}
+              onPortal={action}
+            />
+          </TooltipProvider>
+        </I18nextProvider>
+      );
+    });
+  const headline = () =>
+    host.querySelector('[data-testid="gettok-subscription-headline"]')?.textContent;
+  try {
+    await render(base);
+    expect(host.querySelector('h1, h2, h3, h4')).toBeNull();
+    expect(headline()).toBe('Use your Agent Teams AI subscription');
+    expect(Array.from(host.querySelectorAll('button')).map((button) => button.textContent)).toEqual(
+      ['Sign in']
+    );
+    for (const phase of ['authorizing', 'reauth_required', 'unavailable'] as const) {
+      await render({ ...base, phase });
+      expect(host.textContent).not.toMatch(/gettok/i);
+    }
+    await render({ ...base, phase: 'connected', accountId: '1' });
+    expect(headline()).toMatch(/^Connected to Agent Teams AI/);
+    expect(host.textContent).not.toMatch(/gettok/i);
+    await act(async () => instance.changeLanguage('ru'));
+    await render(base);
+    expect(headline()).toBe('Используйте подписку Agent Teams AI');
+    expect(host.querySelector('button')?.textContent).toBe('Войти');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

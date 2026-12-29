@@ -9,6 +9,7 @@ import {
   readdirSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
+import { bracketedCheck } from '../adapters/fs/verificationPass.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest } from '../team/identity.js';
 import { importCategories, snapshotHeaderSchema } from './contracts.js';
@@ -30,6 +31,10 @@ const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('he
 const hold = (): never => {
   throw new TeamOwnerError('hold');
 };
+/** The source changed while it was read: a short race, named so the caller can ask again. */
+const sourceChanged = (): never => {
+  throw new TeamOwnerError('hold', 'source-changed');
+};
 export function safeImportPath(value: string): string {
   if (
     !value ||
@@ -46,13 +51,36 @@ export function safeImportPath(value: string): string {
 export function relativeImportPath(root: string, path: string): string {
   return relative(root, path).split(sep).join('/');
 }
-export function plainImportAncestors(path: string): void {
+function plainDirectory(path: string): void {
+  const stat = lstatSync(path);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) hold();
+}
+/** Bracket owner of one ancestor directory; a token only, no observation is kept here. */
+const ancestorOwners = new Map<string, object>();
+function ancestorOwner(path: string): object {
+  let owner = ancestorOwners.get(path);
+  if (owner) return owner;
+  // A cleared token only makes a later check run again; an open bracket still closes the old one.
+  if (ancestorOwners.size >= 4096) ancestorOwners.clear();
+  ancestorOwners.set(path, (owner = {}));
+  return owner;
+}
+/**
+ * Every component of `path` is a plain directory. `bracketed`: each component is one
+ * bracketedCheck, so inside a synchronous read-only check bracket (withCheckBracket) a parent
+ * shared by several files is observed once and checked again in full when the bracket closes.
+ * Never bracket a check that precedes an effect: it would rely on an observation from before.
+ */
+export function plainImportAncestors(path: string, bracketed = false): void {
   if (!isAbsolute(path) || resolve(path) !== path) hold();
   let part = parse(path).root;
   for (const name of path.slice(part.length).split(sep).filter(Boolean)) {
     part = join(part, name);
-    const stat = lstatSync(part);
-    if (!stat.isDirectory() || stat.isSymbolicLink()) hold();
+    if (!bracketed) plainDirectory(part);
+    else {
+      const directory = part;
+      bracketedCheck(ancestorOwner(directory), () => plainDirectory(directory));
+    }
   }
 }
 function boundedFd(fd: number, size: number): Buffer {
@@ -66,8 +94,8 @@ function boundedFd(fd: number, size: number): Buffer {
   if (length !== size) return hold();
   return buffer.subarray(0, length);
 }
-export function readImportBytes(path: string, limit: number): Buffer {
-  plainImportAncestors(dirname(path));
+export function readImportBytes(path: string, limit: number, bracketed = false): Buffer {
+  plainImportAncestors(dirname(path), bracketed);
   const before = lstatSync(path);
   if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1 || before.size > limit)
     return hold();
@@ -90,6 +118,18 @@ export function readImportBytes(path: string, limit: number): Buffer {
     closeSync(fd);
   }
 }
+/** The pinned controller stores task attachments inside the team directory itself. */
+function isTeamTaskAttachment(category: ImportCategory, path: string): boolean {
+  return category === 'team' && path.startsWith('task-attachments/');
+}
+/** User attachment bytes are opaque: never parsed or rewritten, whatever their extension. */
+export function isStoppedAttachment(file: Pick<SnapshotFile, 'category' | 'path'>): boolean {
+  return (
+    file.category === 'attachments' ||
+    file.category === 'task-attachments' ||
+    isTeamTaskAttachment(file.category, file.path)
+  );
+}
 function disposition(category: ImportCategory, path: string): SnapshotFile['disposition'] {
   const name = path.split('/').at(-1)!;
   if (
@@ -105,24 +145,14 @@ function disposition(category: ImportCategory, path: string): SnapshotFile['disp
     if (path === '.lock') return 'excluded';
     if (path.startsWith('_internal/')) return 'archive';
     if (!path.includes('/') && name.endsWith('.json')) return 'product';
-    return hold();
+    return 'excluded';
   }
   if (path.startsWith('.host-owner/')) return hold();
+  if (isTeamTaskAttachment(category, path)) return 'product';
   // Main-owned profile/recovery state and derived lookup caches never grant the new Host authority.
   // Their bytes still participate in both exhaustive source censuses, but are not transported.
   if (path === '.agent-teams-owner.json' || path === '.team-runtime-recovery/state.json')
     return 'excluded';
-  const affinity = /^cache\/transcript-affinity\/([^/]+)\.json$/.exec(path);
-  if (affinity) {
-    let canonical = false;
-    try {
-      canonical = encodeURIComponent(decodeURIComponent(affinity[1]!)) === affinity[1];
-    } catch {
-      // The Main writer only creates encodeURIComponent(projectId) file names.
-    }
-    if (!canonical) return hold();
-    return 'excluded';
-  }
   if (
     /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime\/|\.member-work-sync\/)/.test(
       path
@@ -151,10 +181,13 @@ function disposition(category: ImportCategory, path: string): SnapshotFile['disp
     path === 'comment-notification-journal.json.sqlite-fallback-replica'
   )
     return 'archive';
-  return hold(); // Unknown files are censused as refusal, never silently omitted.
+  // Unknown legacy files (backups, replicas, retired runtime state) stay in the source and are
+  // censused but not transported, so an existing Team imports as it is (owner decision 2026-12-18).
+  return 'excluded';
 }
 function json(file: SnapshotFile): unknown[] {
-  if (file.base64 === undefined || !/\.jsonl?$/.test(file.path)) return [];
+  if (file.base64 === undefined || !/\.jsonl?$/.test(file.path) || isStoppedAttachment(file))
+    return [];
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(
       Buffer.from(file.base64, 'base64')
@@ -248,7 +281,7 @@ function captureFiles(source: StoppedTeamSource): {
         try {
           const opened = fstatSync(fd);
           if (opened.dev !== info.dev || opened.ino !== info.ino || opened.size !== info.size)
-            hold();
+            sourceChanged();
           const bytes = boundedFd(fd, opened.size),
             after = fstatSync(fd);
           if (
@@ -257,7 +290,7 @@ function captureFiles(source: StoppedTeamSource): {
             after.ctimeMs !== opened.ctimeMs ||
             bytes.byteLength !== opened.size
           )
-            hold();
+            sourceChanged();
           total += bytes.length;
           if (total > STOPPED_IMPORT_LIMITS.totalBytes) hold();
           identities.push([
@@ -345,9 +378,7 @@ function validateProduct(
     }
   const blobs = new Map<string, StoppedTeamSnapshot['blobs'][number]>();
   const attachments = snapshot.files.filter(
-    (file) =>
-      file.disposition !== 'excluded' &&
-      (file.category === 'attachments' || file.category === 'task-attachments')
+    (file) => file.disposition !== 'excluded' && isStoppedAttachment(file)
   );
   const visit = (value: unknown, depth = 0): void => {
     if (depth > 64) hold();
@@ -364,19 +395,31 @@ function validateProduct(
     ) {
       if (typeof row.filePath === 'string') {
         if (!isAbsolute(row.filePath) || resolve(row.filePath) !== row.filePath) hold();
+        // A stored path may go through a symlinked profile root: match it lexically against both
+        // the real root and the path it was configured with. No filesystem access on untrusted paths.
         const selected = source.roots
-          .filter((root) => root.category === 'attachments' || root.category === 'task-attachments')
-          .flatMap((root) => {
-            const path = relativeImportPath(root.path, row.filePath as string);
-            return attachments.filter(
-              (file) => file.category === root.category && file.path === path
-            );
-          });
+          .filter(
+            (root) =>
+              root.category === 'attachments' ||
+              root.category === 'task-attachments' ||
+              root.category === 'team'
+          )
+          .flatMap((root) =>
+            [root.path, root.configuredPath]
+              .filter((base): base is string => base !== undefined)
+              .flatMap((base) => {
+                const path = relativeImportPath(base, row.filePath as string);
+                return attachments.filter(
+                  (file) => file.category === root.category && file.path === path
+                );
+              })
+          )
+          .filter((file, index, all) => all.indexOf(file) === index);
         if (selected.length !== 1) hold();
         const file = selected[0]!;
         blobs.set(row.filePath, {
           originalPath: row.filePath,
-          category: file.category as 'attachments' | 'task-attachments',
+          category: file.category as StoppedTeamSnapshot['blobs'][number]['category'],
           path: file.path,
         });
       } else if (
@@ -427,11 +470,8 @@ export async function exportStoppedTeam(source: StoppedTeamSource): Promise<Stop
       )
         hold();
       const first = captureFiles(source);
-      if (
-        !hasSourceConfiguration(header, first.files) ||
-        !first.roots.find((root) => root.category === 'tasks')?.exists
-      )
-        hold();
+      // A Team that never created a task has no tasks root; it is an already-missing gap.
+      if (!hasSourceConfiguration(header, first.files)) hold();
       for (const root of first.roots)
         if (
           !root.exists &&
@@ -452,7 +492,7 @@ export async function exportStoppedTeam(source: StoppedTeamSource): Promise<Stop
       const product = validateProduct(body, source);
       const after = snapshotHeaderSchema.parse(await source.describe()),
         second = captureFiles(source);
-      if (digest(header) !== digest(after) || digest(first) !== digest(second)) hold();
+      if (digest(header) !== digest(after) || digest(first) !== digest(second)) sourceChanged();
       const complete = { ...body, ...product };
       return { ...complete, digest: digest(complete) };
     });
@@ -537,7 +577,6 @@ function validateDetachedSnapshot(raw: StoppedTeamSnapshot): StoppedTeamSnapshot
     hold();
   if (
     !raw.roots.find((root) => root.category === 'team')?.exists ||
-    !raw.roots.find((root) => root.category === 'tasks')?.exists ||
     !hasSourceConfiguration(raw.header, raw.files)
   )
     hold();
@@ -591,7 +630,7 @@ function validateDetachedSnapshot(raw: StoppedTeamSnapshot): StoppedTeamSnapshot
       hold();
     json(file);
   }
-  const roots = importCategories.map((category) => {
+  const roots = importCategories.flatMap((category) => {
     const mappings = raw.blobs.filter((blob) => blob.category === category);
     const inferred = mappings.map((blob) => {
       safeImportPath(blob.path);
@@ -604,8 +643,11 @@ function validateDetachedSnapshot(raw: StoppedTeamSnapshot): StoppedTeamSnapshot
         return hold();
       return blob.originalPath.slice(0, -nativeSuffix.length);
     });
-    if (new Set(inferred).size > 1) hold();
-    return { category, path: inferred[0] ?? `/__host_import_without_source_reads__/${category}` };
+    // A team may hold paths written through a symlinked root and through its real directory.
+    const prefixes = [...new Set(inferred)];
+    return (
+      prefixes.length ? prefixes : [`/__host_import_without_source_reads__/${category}`]
+    ).map((path) => ({ category, path }));
   });
   const product = validateProduct(raw, { roots });
   if (

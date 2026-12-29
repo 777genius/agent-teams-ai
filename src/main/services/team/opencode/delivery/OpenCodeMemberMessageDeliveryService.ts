@@ -183,6 +183,9 @@ export class OpenCodeMemberMessageDeliveryService {
     input: OpenCodeMemberMessageDeliveryInput
   ): Promise<OpenCodeMemberInboxDelivery> {
     let admissionRequired = true;
+    const peers = this.deps.openCodeVisibleReplyProofService;
+    const knownPeer = async (recipient: string): Promise<boolean> =>
+      (await peers.isConfiguredPeerRecipient?.(teamName, recipient)) ?? false;
     let assertAuthorized = createOpenCodeDeliveryAuthorization(input.isCurrent);
     assertAuthorized();
     const adapter = this.deps.getOpenCodeRuntimeMessageAdapter();
@@ -606,6 +609,7 @@ export class OpenCodeMemberMessageDeliveryService {
           runId: runtimeRunId ?? null,
           inboxMessageId: messageId,
           groupChatId: input.groupChatId,
+          deliveryModel,
           inboxTimestamp: input.inboxTimestamp ?? now,
           source: input.source ?? 'manual',
           replyRecipient: input.replyRecipient ?? 'user',
@@ -694,7 +698,6 @@ export class OpenCodeMemberMessageDeliveryService {
       }
       const unknownHandoff = unknownGroupHandoffSnapshot(ledgerRecord, laneIdentity.laneId);
       // An uncertain handoff forbids another send, not read-only reconciliation.
-      // Returning here forever used to strand every later message in this lane.
       if (unknownHandoff && !adapter.observeMessageDelivery) return unknownHandoff;
       if (!ledgerRecord.groupChatId) {
         ledgerRecord = await this.deps.requeueOpenCodeRuntimeManifestWatermarkDeliveryIfNeeded({
@@ -849,6 +852,7 @@ export class OpenCodeMemberMessageDeliveryService {
               observed.diagnostics[0] ?? null
             ),
           sessionId: observed.sessionId,
+          runtimeVersion: observed.runtimeVersion,
           runtimePromptMessageId: observed.runtimePromptMessageId,
           diagnostics: observed.diagnostics,
           turnUsedTokens,
@@ -950,9 +954,7 @@ export class OpenCodeMemberMessageDeliveryService {
           observedDiagnostics: observed.diagnostics,
           turnActivity,
           hasExecutionEvidence,
-          knownPeerRecipient: (await this.deps.openCodeVisibleReplyProofService.isConfiguredPeerRecipient?.(
-            teamName, ledgerRecord.replyRecipient
-          )) ?? false,
+          knownPeerRecipient: await knownPeer(ledgerRecord.replyRecipient),
           nowMs: Date.now(),
           config: this.deps.openCodeStalePendingPolicyConfig,
         });
@@ -1144,8 +1146,7 @@ export class OpenCodeMemberMessageDeliveryService {
             send,
           }),
         sendMessage: async () => {
-          const knownPeerRecipient = (await this.deps.openCodeVisibleReplyProofService.isConfiguredPeerRecipient?.(
-            teamName, input.replyRecipient ?? '')) ?? false;
+          const knownPeerRecipient = await knownPeer(input.replyRecipient ?? '');
           assertCurrentRun();
           admissionRequired = false;
           if (ledgerRecord?.groupChatId && ledger)
@@ -1318,6 +1319,7 @@ export class OpenCodeMemberMessageDeliveryService {
         attempted: true,
         responseObservation,
         sessionId: result.sessionId,
+        runtimeVersion: result.runtimeVersion,
         runtimePromptMessageId: result.runtimePromptMessageId,
         deliveryAttemptId,
         prePromptCursor: result.prePromptCursor,
@@ -1526,13 +1528,11 @@ export class OpenCodeMemberMessageDeliveryService {
         : ledgerRecord?.diagnostics.length
           ? ledgerRecord.diagnostics
           : result.diagnostics;
-    // INVARIANT: delivered alone never proves acceptance. Keep an uncertain
-    // or responsePending inbox row unread until read-commit is allowed;
-    // otherwise an unconfirmed message can silently disappear on a dead lane.
+    // Delivered alone never proves acceptance. Keep uncertain or pending rows unread
+    // until read-commit is allowed so an unconfirmed message cannot disappear.
     if (!promptAccepted || !responsePending) {
-      // Settled in this frame: response read-committable, or the prompt was not
-      // (or not provably) accepted. An accepted-but-pending turn stays 'active'
-      // until a later observation/watchdog settles it.
+      // Only an accepted turn with a pending response stays active until a later
+      // observation or watchdog settles it.
       notifyActivity('idle');
     }
     return {

@@ -261,6 +261,79 @@ describe('reconcileCliStatus', () => {
     }
   );
 
+  it('keeps a fresh scoped Codex catalog without preserving earlier launch authority', () => {
+    const incoming = createLoadingMultimodelCliStatus();
+    const index = incoming.providers.findIndex((provider) => provider.providerId === 'codex');
+    const now = Date.now();
+    const provider: CliProviderStatus = {
+      ...incoming.providers[index],
+      supported: true,
+      authenticated: false,
+      authMethod: null,
+      verificationState: 'unknown',
+      statusCheckOutcome: 'model_only',
+      capabilities: { ...incoming.providers[index].capabilities, teamLaunch: false },
+      catalogScope: 'b'.repeat(64),
+      modelCatalogRefreshState: 'ready',
+      modelCatalog: {
+        schemaVersion: 1,
+        providerId: 'codex',
+        source: 'app-server',
+        status: 'ready',
+        fetchedAt: new Date(now).toISOString(),
+        staleAt: new Date(now + 60_000).toISOString(),
+        defaultModelId: 'id',
+        defaultLaunchModel: 'launch-model',
+        models: [
+          {
+            id: 'id',
+            launchModel: 'launch-model',
+            displayName: 'Native model',
+            hidden: false,
+            supportedReasoningEfforts: [],
+            defaultReasoningEffort: null,
+            inputModalities: ['text'],
+            supportsPersonality: false,
+            isDefault: true,
+            upgrade: false,
+            source: 'app-server',
+          },
+        ],
+        diagnostics: { configReadState: 'ready', appServerState: 'healthy' },
+      },
+    };
+    incoming.providers[index] = provider;
+    const previous = structuredClone(incoming);
+    previous.providers[index] = {
+      ...previous.providers[index],
+      authenticated: true,
+      verificationState: 'verified',
+      statusCheckOutcome: 'authoritative',
+      capabilities: { ...provider.capabilities, teamLaunch: true },
+      catalogScope: 'a'.repeat(64),
+      modelCatalog: null,
+      models: ['old-model'],
+    };
+
+    expect(reconcileCliStatus(previous, incoming).providers[index]).toMatchObject({
+      authenticated: false,
+      capabilities: { teamLaunch: false },
+      modelCatalogRefreshState: 'ready',
+      modelCatalog: provider.modelCatalog,
+      models: ['launch-model'],
+    });
+    incoming.providers[index] = {
+      ...provider,
+      statusCheckOutcome: 'transient_error',
+      modelCatalog: null,
+    };
+    expect(reconcileCliStatus(previous, incoming).providers[index]).toMatchObject({
+      authenticated: false,
+      capabilities: { teamLaunch: false },
+      modelCatalog: null,
+    });
+  });
+
   it('retains both model evidence arrays but revokes launch for authoritative exact-empty input', () => {
     const current = createLoadingMultimodelCliStatus();
     current.providers[1] = {

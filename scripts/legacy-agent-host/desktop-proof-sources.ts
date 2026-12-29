@@ -3,7 +3,6 @@ import { desktopProofUiSources } from './desktop-proof-ui-sources.ts';
 import { desktopProofSupplementarySources, desktopProofProcessSources } from './desktop-proof-supplementary-sources.ts';
 import { desktopProofIntegratedSources } from './desktop-proof-integrated-sources.ts';
 import { desktopProofManagementSources } from './desktop-proof-management-sources.ts';
-
 const desktopProofBaseSources = [
   'scripts/legacy-agent-host/startup-passive-observer.ts',
   'scripts/legacy-agent-host/candidate-electron.ts',
@@ -279,7 +278,6 @@ const desktopProofBaseSources = [
   'packages/task-change-ledger/src/review/storage/index.ts',
   'packages/task-change-ledger/src/review/storage/mutationPhases.ts',
   'pnpm-lock.yaml',
-  'src/renderer/components/team/dialogs/HostTeamResumeSection.tsx',
   'src/renderer/components/team/dialogs/buildLaunchDialogSubmission.ts',
   'src/renderer/components/team/dialogs/createHostTeamResume.ts',
   'src/renderer/components/team/dialogs/useHostTeamResume.ts',
@@ -632,6 +630,8 @@ const desktopProofBaseSources = [
   'scripts/legacy-agent-host/desktop-approval-ui-smoke.ts',
   'scripts/legacy-agent-host/desktop-backend-fixture.ts',
   'scripts/legacy-agent-host/desktop-runtime-source-fixture.ts',
+  ...['dev-node', 'dev-custody', 'renderer-failure', 'ipc-pair', 'child-identity']
+    .map(name => `scripts/legacy-agent-host/desktop-${name}.ts`),
   'scripts/legacy-agent-host/desktop-backend-smoke.ts',
   'scripts/legacy-agent-host/desktop-captured-app.ts',
   'scripts/legacy-agent-host/desktop-claude-checkpoint-upgrade.ts',

@@ -1478,7 +1478,7 @@ describe('GetTok source selection within the existing picker', () => {
     await act(() => latest.choose(model));
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(latest.error).toBe(
-      'GetTok could not update this participant. Retry to recover the same operation.'
+      'Agent Teams AI subscription could not update this participant. Retry to recover the same operation.'
     );
   });
 
@@ -1493,7 +1493,7 @@ describe('GetTok source selection within the existing picker', () => {
     await act(() => latest.choose(model));
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(latest.error).toBe(
-      'GetTok could not update this participant. Retry to recover the same operation.'
+      'Agent Teams AI subscription could not update this participant. Retry to recover the same operation.'
     );
   });
   it.each([false, true])(

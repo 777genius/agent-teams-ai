@@ -1,3 +1,5 @@
+import { createDesktopDevCustody, type DesktopDevCustody } from './desktop-dev-custody.ts';
+import { desktopDevNode, desktopDevEnvironment } from './desktop-dev-node.ts';
 import { runDesktopOwnerRoutingContinuation } from './desktop-owner-routing-ui-smoke.ts';
 import { prepareDesktopEmulatedManagementFixture, observeDesktopEmulatedManagementCleanup } from './desktop-emulated-management-fixture.ts';
 import { runDesktopEmulatedManagementUi } from './desktop-emulated-management-ui.ts';
@@ -7,7 +9,6 @@ import { prepareDesktopEmulatedExtensionsFixture } from './desktop-emulated-exte
 import { prepareDesktopEmulatedImportFixture } from './desktop-emulated-import-fixture.ts';
 import { runDesktopEmulatedImportUi } from './desktop-emulated-import-ui.ts';
 import { prepareDesktopFiniteStoppedImportFixture, produceDesktopFiniteStoppedTeam, runDesktopFiniteStoppedImportUi } from './desktop-finite-stopped-import-ui.ts';
-import { prepareDesktopRetainedOriginalFixture, isDesktopRetainedOriginalFixture, closeDesktopRetainedOriginalCatalog, runDesktopRetainedOriginalUi, finishDesktopRetainedOriginalCleanup } from './desktop-retained-original-ui.ts';
 import { restartDesktopEmulatedRuntimeApp } from './desktop-emulated-lifecycle-boundary.ts';
 import { verifyDesktopEmulatedLifecycleQuit } from './desktop-emulated-lifecycle-ui.ts';
 import { runDesktopScheduleUiProof } from './desktop-schedule-ui-proof.ts';
@@ -118,7 +119,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   assertDesktopProofEnvironment(mode === 'process-cold-ui' || codexAccountMode || finiteMembership);
   const emulatedOnly = process.env.LEGACY_DESKTOP_EMULATED_ONLY === '1';
   const emulatedManagementMode = ['emulated-management-ui', 'emulated-codex-login-ui'].includes(mode);
-  const emulatedRuntimeProvider = ['emulated-codex-runtime-ui', 'emulated-selection-ui', 'emulated-installer-ui'].includes(mode) ? 'codex' : ['emulated-claude-runtime-ui', 'emulated-claude-lifecycle-ui', 'emulated-collaboration-ui', 'emulated-extensions-ui', 'emulated-import-ui', 'emulated-import-lifecycle-ui', 'emulated-retained-original-ui'].includes(mode) ? 'claude' : mode === 'emulated-opencode-runtime-ui' ? 'opencode' : undefined;
+  const emulatedRuntimeProvider = ['emulated-codex-runtime-ui', 'emulated-selection-ui', 'emulated-installer-ui'].includes(mode) ? 'codex' : ['emulated-claude-runtime-ui', 'emulated-claude-lifecycle-ui', 'emulated-collaboration-ui', 'emulated-extensions-ui', 'emulated-import-ui', 'emulated-import-lifecycle-ui'].includes(mode) ? 'claude' : mode === 'emulated-opencode-runtime-ui' ? 'opencode' : undefined;
   const emulatedRuntimeMode = emulatedRuntimeProvider !== undefined;
   if (emulatedManagementMode || emulatedRuntimeMode) assert.equal(emulatedOnly, true, 'TEST providers require provider-emulation admission');
   assert.equal(
@@ -156,7 +157,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   const pnpm = await realpath(process.env.LEGACY_DESKTOP_PNPM_PATH ?? '/opt/homebrew/bin/pnpm');
   const suggestionFixture = suggestionMixedMode ? await prepareDesktopNativeNextPromptMixedFixture(repo, pnpm, suggestionMixedModels!) : undefined;
   const emulatedManagementFixture = emulatedManagementMode ? await prepareDesktopEmulatedManagementFixture(repo, pnpm, mode === 'emulated-codex-login-ui' ? 'codex-login' : undefined) : undefined;
-  const emulatedRuntimeFixture = mode === 'emulated-retained-original-ui' ? await prepareDesktopRetainedOriginalFixture(repo, pnpm) : mode === 'emulated-extensions-ui' ? await prepareDesktopEmulatedExtensionsFixture(repo, pnpm)
+  const emulatedRuntimeFixture = mode === 'emulated-extensions-ui' ? await prepareDesktopEmulatedExtensionsFixture(repo, pnpm)
     : mode === 'emulated-import-ui' ? await prepareDesktopEmulatedImportFixture(repo, pnpm)
     : mode === 'emulated-import-lifecycle-ui' ? await prepareDesktopFiniteStoppedImportFixture(repo, pnpm)
     : emulatedRuntimeProvider ? await prepareDesktopEmulatedRuntimeFixture(repo, pnpm, emulatedRuntimeProvider, mode === 'emulated-collaboration-ui' ? 'collaboration' : mode === 'emulated-claude-lifecycle-ui' ? 'lifecycle' : mode === 'emulated-selection-ui' ? 'selection' : mode === 'emulated-installer-ui' ? 'installer' : undefined) : undefined;
@@ -193,7 +194,8 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     ? await prepareDesktopOversizedCommentUiFixture(fixture, fixture.uiSeed!)
     : undefined;
   if (mode === 'task-board-cross-team-ui') assert.ok(oversizedCommentSeed);
-  if (startupDiagnosticMode || mixedMode) Object.assign(fixture.appEnvironment, { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' });
+  // TEST-only phase timings; OpenCode V2 journeys keep them to explain slow macOS catalog reads.
+  if (startupDiagnosticMode || mixedMode || mode === 'native-resume-ui' || mode === 'native-create-ui' || mode === 'task-board-cross-team-ui' || process.env.LEGACY_DESKTOP_OPENCODE_GENERATION === 'v2') Object.assign(fixture.appEnvironment, { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' });
   const activitySource = baseFixture.activitySource;
   const checkpointUpgrade = baseFixture.claudeCheckpointUpgrade;
   const require = createRequire(import.meta.url);
@@ -255,20 +257,20 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     evidence.nativeProcessReadbackSource = processReadbackSource;
     evidence.scope = 'Separate original M19 cold UI continuation only: no model server, native allocation, input, launch or crash replay; original pre-app INCOMPLETE/HOLD retained';
   }
-  const selectedSourceHashes = await captureDesktopSourceHashes(repo, desktopProofSources);
-  evidence.selectedSourceHashesBeforeApp = selectedSourceHashes;
+  const selectedSourceHashes = await captureDesktopSourceHashes(repo, desktopProofSources); evidence.selectedSourceHashesBeforeApp = selectedSourceHashes;
   if (nativeInputs.length) evidence.selectedNativeInputHashesBeforeApp = nativeInputs;
   const artifacts = desktopReadbackArtifacts({ readbackMode, nativeReviewContinuationMode, nativeReviewReadbackMode, reviewReadbackMode });
   const receiptPath = join(fixture.root, artifacts.receipt);
   await writeFile(receiptPath, JSON.stringify(evidence, null, 2), { mode: 0o600, flag: 'wx' });
   console.log(JSON.stringify({ phase: 'prepared', receipt: receiptPath }));
+  let previousProducerCustody: Pick<DesktopDevCustody, 'assertAbsent'> | undefined;
   if (mode === 'emulated-import-lifecycle-ui' || donorSavedOnly || (legacyImportMode && process.env.LEGACY_DESKTOP_STOPPED_IMPORT_LAUNCH === '1')) {
     try {
-      if (mode === 'emulated-import-lifecycle-ui') await produceDesktopFiniteStoppedTeam({ repo, fixture: emulatedRuntimeFixture!, cdpLibrary, electron, evidence });
+      if (mode === 'emulated-import-lifecycle-ui') previousProducerCustody = await produceDesktopFiniteStoppedTeam({ repo, fixture: emulatedRuntimeFixture!, cdpLibrary, electron, evidence });
       else {
         assert.ok(conversationModel);
         if (donorSavedOnly) await produceDesktopDonorSavedTeam({ fixture, model: conversationModel, cdpLibrary, evidence });
-        else await produceDesktopCurrentStoppedTeam({ repo, fixture, model: conversationModel, cdpLibrary, evidence });
+        else previousProducerCustody = await produceDesktopCurrentStoppedTeam({ repo, fixture, model: conversationModel, cdpLibrary, evidence });
       }
       await verifyDesktopSourceFreeze(repo, desktopProofSources, selectedSourceHashes, evidence);
     } catch (error) {
@@ -291,12 +293,13 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   const mcpBuilderEntry = !packed && process.platform === 'linux'
     ? await realpath(join(repo, 'mcp-server/node_modules/tsup/dist/cli-default.js')).catch(() => undefined)
     : undefined;
-  // Invoke the pinned pnpm JS entry through selected Node: no /usr/bin/env
-  // shebang exec transition can invalidate the captured leader identity.
-  const invocation = packed ? [packed.executable, `--remote-debugging-port=${selectedCdpPort}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] : [fixture.node, pnpm, 'dev:mcp', '--remoteDebuggingPort', String(selectedCdpPort), ...(process.platform === 'linux' ? ['--noSandbox'] : [])];
+  const devNode = packed ? undefined : desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
+  const devEnvironment = (selected: typeof fixture) => desktopDevEnvironment(selected.appEnvironment, selected.root, devNode!, selected.packageManager.entry, mode === 'emulated-installer-ui' ? emulatedRuntimeFixture?.emulatedRuntime.installer?.executable ?? assert.fail('captured installer Codex required') : undefined);
+  const invocation = packed ? [packed.executable, `--remote-debugging-port=${selectedCdpPort}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] : [devNode!, pnpm, 'dev:mcp', '--remoteDebuggingPort', String(selectedCdpPort), ...(process.platform === 'linux' ? ['--noSandbox'] : [])];
+  previousProducerCustody?.assertAbsent();
   let app = spawn(invocation[0]!, invocation.slice(1), {
     cwd: packed ? fixture.root : repo,
-    env: packed ? { ...fixture.appEnvironment, NODE_ENV: 'production', PATH: join(fixture.root, 'bin') + ':/usr/bin:/bin' } : fixture.appEnvironment,
+    env: packed ? { ...fixture.appEnvironment, NODE_ENV: 'production', PATH: join(fixture.root, 'bin') + ':/usr/bin:/bin' } : devEnvironment(fixture),
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
@@ -308,7 +311,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   });
   app.stdout.pipe(log, { end: false });
   app.stderr.pipe(log, { end: false });
-  let appIdentity = '', quitRequested = false;
+  let appIdentity = '', quitRequested = false, custody: DesktopDevCustody | undefined;
   let cdp: CdpPort | undefined, hostPid: number | undefined;
   let finishMixedSettings: (() => Promise<void>) | undefined, disposeMixedReadObservations: (() => void) | undefined;
   const spawnNextDesktopEpoch = (nextFixture: typeof fixture) => {
@@ -317,33 +320,34 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
         nextFixture === checkpointUpgrade.successor);
       fixture = nextFixture;
     }
-    app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: fixture.appEnvironment,
+    app = spawn(invocation[0]!, invocation.slice(1), { cwd: repo, env: packed ? fixture.appEnvironment : devEnvironment(fixture),
       stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-    appEpochHandles.push(app); group = app.pid ?? 0; spawnError = false; appIdentity = '';
+    custody = undefined; appEpochHandles.push(app); group = app.pid ?? 0; spawnError = false; appIdentity = '';
     hostPid = undefined; quitRequested = false;
     app.once('error', () => { spawnError = true; });
     app.stdout.pipe(log, { end: false }); app.stderr.pipe(log, { end: false });
     assert.ok(group > 0);
     appIdentity = execFileSync('/bin/ps', ['-p', String(group), '-o', 'lstart=,command='],
       { encoding: 'utf8', timeout: 3000 }).trim();
-    return { app, group, identity: appIdentity, invocation, spawnError: () => spawnError };
+    custody = packed ? undefined : createDesktopDevCustody({ app, launcherGroup: group, launcherIdentity: appIdentity, repo, devNode: devNode!, port: selectedCdpPort, noSandbox: process.platform === 'linux' });
+    return { app, group, identity: appIdentity, invocation, custody, spawnError: () => spawnError };
   };
   const restartSameProfile = async (selection: Pick<Parameters<typeof restartCapturedDesktopApp>[0],
     'model' | 'provider' | 'boundary' | 'createdHandleId' | 'createdProject' | 'afterOriginalSettingsQuit' | 'afterOriginalMembershipQuit'> & { codexSourceSelectionRestart?: typeof restartCapturedDesktopApp }) => {
     assert.ok(cdp && !packed && selection.model);
     return (selection.codexSourceSelectionRestart ?? restartCapturedDesktopApp)({
-      app, cdp, group, fixture, repo, mode, evidence, cdpLibrary, ...selection,
+      app, cdp, group, fixture, repo, mode, evidence, cdpLibrary, custody, ...selection,
       ...(checkpointUpgrade ? { checkpointUpgrade } : {}),
       markQuitRequested: () => { quitRequested = true; },
-      adoptRenderer: (next, nextHostPid) => { cdp = next; if (nextHostPid !== undefined) hostPid = nextHostPid; },
+      adoptRenderer: (next, nextHostPid, nextCustody) => { cdp = next; if (nextCustody) { custody = nextCustody; group = nextCustody.desktopGroup; } if (nextHostPid !== undefined) hostPid = nextHostPid; },
       spawnNext: spawnNextDesktopEpoch,
     });
   };
   const restartEmulatedSameProfile = async () => {
     assert.ok(cdp && !packed && emulatedRuntimeFixture);
-    return restartDesktopEmulatedRuntimeApp({ app, cdp, group, fixture: emulatedRuntimeFixture, repo, mode, evidence, cdpLibrary,
+    return restartDesktopEmulatedRuntimeApp({ app, cdp, group, custody, fixture: emulatedRuntimeFixture, repo, mode, evidence, cdpLibrary,
       markQuitRequested: () => { quitRequested = true; },
-      adoptRenderer: (next, nextHostPid) => { cdp = next; if (nextHostPid !== undefined) hostPid = nextHostPid; },
+      adoptRenderer: (next, nextHostPid, nextCustody) => { cdp = next; if (nextCustody) { custody = nextCustody; group = nextCustody.desktopGroup; } if (nextHostPid !== undefined) hostPid = nextHostPid; },
       spawnNext: spawnNextDesktopEpoch });
   };
   try {
@@ -352,14 +356,15 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
       encoding: 'utf8',
       timeout: 3000,
     }).trim();
+    custody = packed ? undefined : createDesktopDevCustody({ app, launcherGroup: group, launcherIdentity: appIdentity, repo, devNode: devNode!, port: selectedCdpPort, noSandbox: process.platform === 'linux' });
     evidence.app = {
       pid: app.pid,
       processGroup: group,
       identity: appIdentity,
       invocation,
     };
-    const { cdp: connected, target, startupStarted, startupBudgetMs } = await connectCapturedDesktopApp({ app, group, spawnError: () => spawnError, packed, cdpLibrary, evidence });
-    cdp = connected;
+    const { cdp: connected, target, startupStarted, startupBudgetMs, group: connectedGroup } = await connectCapturedDesktopApp({ app, group, spawnError: () => spawnError, packed, cdpLibrary, evidence, custody });
+    group = connectedGroup; cdp = connected;
     if (emulatedOnly) {
       if (emulatedRuntimeFixture) await observeDesktopEmulatedRuntimeChildren(group, emulatedRuntimeFixture, 'before-first-team-read');
       else assertNoNativeHostChildren(group, fixture, 'before-first-team-read', emulatedManagementFixture?.emulatedManagement);
@@ -409,8 +414,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
       hostPid = setup.hostPid;
     }
     if (emulatedRuntimeFixture) {
-      if (isDesktopRetainedOriginalFixture(emulatedRuntimeFixture)) await runDesktopRetainedOriginalUi(cdp, { fixture: emulatedRuntimeFixture, evidence, group, electron, assertOwnedRenderer: () => assertOwnedCdpListener(group) });
-      else if (mode === 'emulated-extensions-ui') await runDesktopNativeExtensionsUiSmoke(cdp, {
+      if (mode === 'emulated-extensions-ui') await runDesktopNativeExtensionsUiSmoke(cdp, {
         root: fixture.root, evidence, assertOwnedRenderer: () => assertOwnedCdpListener(group) });
       else if (mode === 'emulated-import-ui' || mode === 'emulated-import-lifecycle-ui') await (mode === 'emulated-import-lifecycle-ui' ? runDesktopFiniteStoppedImportUi : runDesktopEmulatedImportUi)(cdp, {
         fixture: emulatedRuntimeFixture, evidence, electron, assertOwnedRenderer: () => assertOwnedCdpListener(group),
@@ -653,7 +657,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
       error instanceof Error ? error.message.slice(0, 4000) : 'unclassified harness failure';
     const metadataFailure = readDesktopMetadataLineageFailure(error);
     if (metadataFailure) evidence.metadataObservationFailure = metadataFailure;
-    if (uiMode && cdp) await captureDesktopRendererFailure(cdp, { group, root: fixture.root, screenshotName: artifacts.failureScreenshot, evidence });
+    if (uiMode && cdp) await captureDesktopRendererFailure(cdp, { group, custody, root: fixture.root, screenshotName: artifacts.failureScreenshot, evidence });
     if ((nativeStopMode || questionUiMode || suggestionMixedMode) && evidence.nativeSetup) {
       try {
         evidence.nativeBeforeFailureQuit = captureDesktopNativeStopPresence(evidence.nativeSetup);
@@ -680,16 +684,16 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     await verifyDesktopSourceFreeze(repo, desktopProofSources, selectedSourceHashes, evidence);
     if (cdp) await bounded(cdp.close(), 3000, 'disconnect test renderer').catch(() => undefined);
     const { remaining, cleanupFailure, capturedHostAbsent, hostPid: cleanedHostPid } =
-      await cleanupCapturedDesktopApp({ app, group, fixture, evidence, appIdentity, hostPid, packedRelaunchMode });
+      await cleanupCapturedDesktopApp({ app, group: custody?.launcherGroup ?? group, fixture, evidence, appIdentity, hostPid, packedRelaunchMode, custody });
     hostPid = cleanedHostPid;
     const coldBoundary = evidence.coldResumeBoundary ?? evidence.coldExtensionBoundary ?? evidence.coldSettingsBoundary ?? evidence.coldMembershipBoundary ?? evidence.emulatedColdResumeBoundary;
     if (coldBoundary && object(coldBoundary).secondEpoch) object(coldBoundary).secondCleanup = {
-      processGroup: group, remaining, appExitCode: app.exitCode, appSignalCode: app.signalCode, capturedHostAbsent,
+      processGroup: custody?.launcherGroup ?? group, remaining, appExitCode: app.exitCode, appSignalCode: app.signalCode, capturedHostAbsent,
       ...(cleanupFailure ? { cleanupFailure } : {}),
     };
     evidence.cleanup = {
       ...(coldBoundary ? { scope: object(coldBoundary).secondEpoch ? 'second captured app epoch; firstCleanup retained separately' : 'original epoch; second spawn refused' } : {}),
-      processGroup: group,
+      processGroup: custody?.launcherGroup ?? group, ...(custody ? { desktopProcessGroup: group } : {}),
       remaining,
       appExitCode: app.exitCode,
       appSignalCode: app.signalCode,
@@ -706,18 +710,17 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
           ? 'saved Runtime readback; consult per-flow custody and allocation evidence'
           : 'not exposed by main-owned transport; no separate Host exit code recorded',
     };
-    if (cleanupFailure || remaining === null || remaining.length) evidence.status = 'INCOMPLETE';
+    if (cleanupFailure || remaining === null || remaining.length || (!packed && !custody)) evidence.status = 'INCOMPLETE';
     if (emulatedManagementFixture) {
       try { const cleanup = await observeDesktopEmulatedManagementCleanup(emulatedManagementFixture);
         evidence.emulatedManagementCleanup = cleanup; if (!cleanup.absent) evidence.status = 'INCOMPLETE';
       } catch { evidence.emulatedManagementCleanup = { absent: false, observationFailed: true }; evidence.status = 'INCOMPLETE'; }
     }
     if (emulatedRuntimeFixture) {
-      try { const cleanup = await observeDesktopEmulatedRuntimeCleanup(emulatedRuntimeFixture, !isDesktopRetainedOriginalFixture(emulatedRuntimeFixture));
+      try { const cleanup = await observeDesktopEmulatedRuntimeCleanup(emulatedRuntimeFixture);
         evidence.emulatedRuntimeCleanup = cleanup; if (!cleanup.absent) evidence.status = 'INCOMPLETE';
       } catch { evidence.emulatedRuntimeCleanup = { absent: false, observationFailed: true }; evidence.status = 'INCOMPLETE'; }
     }
-    if (emulatedRuntimeFixture && isDesktopRetainedOriginalFixture(emulatedRuntimeFixture)) await finishDesktopRetainedOriginalCleanup(repo, emulatedRuntimeFixture, evidence);
     try {
       const census = (await readFile(fixture.sentinelLog, 'utf8'))
         .trim()
@@ -778,10 +781,9 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   if (finiteMembership) assert.equal(evidence.status, 'PASS', 'original finite-peer V2 membership and cleanup must both pass');
   if (mode === 'task-board-cross-team-ui') {
     assert.equal(evidence.status, 'PASS', 'original Taskboard proof and cleanup must finish before owner continuation');
-    return { fixture, repo, invocation, cdpLibrary, evidence, receiptPath, frozenSources: desktopProofSources, selectedSourceHashes };
+    return { fixture, repo, invocation, cdpLibrary, evidence, receiptPath, frozenSources: desktopProofSources, selectedSourceHashes, previousCustody: custody };
   }
 }
-
 let originalFailure: unknown;
 try {
   const ownerContinuation = await main();
@@ -794,5 +796,5 @@ try {
   await questionModel?.close();
   await suggestionMixedModels?.close();
   await (capturedMcpModel ?? openCodeReviewModel ?? openCodeLifecycleModel ?? codexResumeModel ?? conversationModel)?.close();
-  await Promise.all([mixedModels?.close(), closeDesktopRetainedOriginalCatalog()]);
+  await mixedModels?.close();
 }

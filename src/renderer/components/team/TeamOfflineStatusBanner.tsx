@@ -3,7 +3,9 @@ import { memo } from 'react';
 import { useAppTranslation } from '@features/localization/renderer';
 import { Button } from '@renderer/components/ui/button';
 import { useStore } from '@renderer/store';
+import { getCurrentProvisioningProgressForTeam } from '@renderer/store/team/teamProvisioningRunIdentity';
 import { buildPendingRuntimeSummaryCopy } from '@renderer/utils/teamLaunchSummaryCopy';
+import { withHostLaunchFailure } from '@renderer/utils/teamListStatus';
 import { Play, Power } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -17,7 +19,10 @@ export const TeamOfflineStatusBanner = memo(function TeamOfflineStatusBanner({
   const { t } = useAppTranslation('team');
   const summary = useStore(
     useShallow((s) => {
-      const team = s.teamByName[teamName];
+      const team = withHostLaunchFailure(
+        s.teamByName[teamName],
+        getCurrentProvisioningProgressForTeam(s, teamName)
+      );
       if (!team) {
         return null;
       }

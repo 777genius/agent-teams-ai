@@ -150,6 +150,25 @@ export interface HostCloseResult {
   cleanup: 'completed' | 'failed' | 'timeout';
 }
 
+/** Host stderr framing for an unsuccessful close or a fatal error, read by the Desktop owner. */
+export const HOST_CLOSED_DIAGNOSTIC_PREFIX = 'legacy-agent-host: host-closed ';
+export const HOST_FATAL_DIAGNOSTIC_PREFIX = 'legacy-agent-host: host-fatal ';
+
+/** Which bounded output guard closed the Host. Private diagnostics only, never wire data. */
+export interface HostTransportFailure {
+  reason: Extract<HostCloseReason, 'priority_overflow' | 'write_timeout' | 'output_error'>;
+  cause:
+    | 'unencodable-frame'
+    | 'priority-count'
+    | 'priority-bytes'
+    | 'reader-stalled'
+    | 'stream-error';
+  queuedFrames: number;
+  queuedBytes: number;
+  frameBytes?: number;
+  stalledMs?: number;
+}
+
 export function resolveHostLimits(overrides: Partial<HostLimits> = {}): HostLimits {
   const limits = { ...DEFAULT_HOST_LIMITS, ...overrides };
   for (const [key, value] of Object.entries(limits)) {

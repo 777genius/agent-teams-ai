@@ -18,9 +18,6 @@ vi.mock('@renderer/api', () => ({ api: { teams: { getSavedRequest } } }));
 vi.mock('@renderer/store', () => ({
   useStore: (select: (state: unknown) => unknown) => select(context),
 }));
-vi.mock('@features/agent-backend/renderer', () => ({
-  useRetainedLegacyLaunch: () => null,
-}));
 // The saved-request validator has its own tests; these exercise the hook's read lifetime.
 vi.mock('@renderer/components/team/dialogs/launchDialogPrefill', () => ({
   isHostSavedRequest: (value: { savedSettingsFingerprint?: string } | null) =>

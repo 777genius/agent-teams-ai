@@ -1,11 +1,13 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TeamPermanentDeletionIdentity } from '../../../packages/legacy-agent-host/src/adapters/lifecycle/TeamPermanentDeletionIdentity';
+import { exportStoppedTeam } from '@agent-teams/legacy-agent-host/stopped-team-import';
+import { captureLegacyStoppedSource } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/captureLegacyStoppedSource';
 import { createLegacyStoppedTeamSource } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createLegacyStoppedTeamSource';
 import { createDraftTeamConfig } from '../../../src/main/services/team/createDraftTeamConfig';
 import {
@@ -210,7 +212,7 @@ describe('actual saved-draft product format', () => {
     }
   );
 
-  it('refuses malformed or foreign backup identity fields without rewriting saved records', async () => {
+  it('imports a configured Team with malformed or foreign backup identity fields without rewriting saved records', async () => {
     const f = await stoppedOpenCodeConfig();
     const variants = [
       ...['', ' ', ' padded', 'padded ', 'bad\0identity', null, false, 1, {}, [], 'x'.repeat(256 * 1024 + 1)]
@@ -220,12 +222,12 @@ describe('actual saved-draft product format', () => {
     for (const config of variants) {
       const bytes = JSON.stringify(config); writeFileSync(f.configPath, bytes);
       expect(isLegacySavedTeamProductRecords(f.teamName, { config, meta: f.meta, roster: f.roster })).toBe(false);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'source-unreadable' });
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceTeamName: f.teamName });
       expect(readFileSync(f.configPath, 'utf8')).toBe(bytes);
     }
   });
 
-  it('keeps native release requirements with a valid backup identity marker', async () => {
+  it('imports retained native identity with a valid backup identity marker as it is', async () => {
     const f = await stoppedOpenCodeConfig();
     for (const fields of [{ leadSessionId: 'TEST-native-session' }, { sessionHistory: ['TEST-native-session'] }]) {
       const config = { ...f.config, _backupIdentityId: 'TEST-identity', ...fields };
@@ -233,7 +235,7 @@ describe('actual saved-draft product format', () => {
       const records = { config, meta: f.meta, roster: f.roster };
       expect(classifyLegacySavedTeamNativeRecords(f.teamName, records)).toBe('retained');
       expect(isLegacySavedTeamProductRecords(f.teamName, records)).toBe(false);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'native-custody-unverified' });
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceTeamName: f.teamName });
       expect(readFileSync(f.configPath, 'utf8')).toBe(bytes);
     }
   });
@@ -258,7 +260,7 @@ describe('actual saved-draft product format', () => {
     }
   );
 
-  it('refuses malformed, oversized and unknown maintenance product fields', async () => {
+  it('refuses a malformed used setting but imports malformed or unknown maintenance fields', async () => {
     const f = await maintainedOpenCodeConfig('post-launch');
     const variants = [
       ...[null, 1, {}, [], 'bad\0language', 'x'.repeat(256 * 1024 + 1)].map(language => ({ ...f.config, language })),
@@ -270,12 +272,14 @@ describe('actual saved-draft product format', () => {
     for (const config of variants) {
       const bytes = JSON.stringify(config); writeFileSync(f.configPath, bytes);
       expect(isLegacySavedTeamProductRecords(f.teamName, { config, meta: f.meta, roster: f.roster })).toBe(false);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'source-unreadable' });
+      const described = f.source.fenced(() => f.source.describe());
+      if ((config as Record<string, unknown>).language === f.config.language) await expect(described).resolves.toMatchObject({ sourceTeamName: f.teamName });
+      else await expect(described).rejects.toMatchObject({ reason: 'source-unreadable' });
       expect(readFileSync(f.configPath, 'utf8')).toBe(bytes);
     }
   });
 
-  it('retains original native custody requirements for nonempty maintenance session identity', async () => {
+  it('imports nonempty maintenance session identity as it is', async () => {
     const f = await maintainedOpenCodeConfig('post-launch');
     for (const fields of [{ sessionHistory: ['TEST-native-session'] }, { leadSessionId: 'TEST-native-session' }]) {
       const config = { ...f.config, ...fields };
@@ -283,7 +287,7 @@ describe('actual saved-draft product format', () => {
       writeFileSync(f.configPath, bytes);
       expect(classifyLegacySavedTeamNativeRecords(f.teamName, records)).toBe('retained');
       expect(isLegacySavedTeamProductRecords(f.teamName, records)).toBe(false);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'native-custody-unverified' });
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceTeamName: f.teamName });
       expect(readFileSync(f.configPath, 'utf8')).toBe(bytes);
     }
   });
@@ -306,7 +310,7 @@ describe('actual saved-draft product format', () => {
     }
   );
 
-  it('refuses active or malformed member flags, malformed color and unknown product keys', async () => {
+  it('imports a configured Team with any member flag, color or unknown key of an earlier version', async () => {
     const f = await stoppedOpenCodeConfig({ stopped: true });
     const variants = [
       ...[true, 'false', 0, null, [], {}].map(isActive => ({ ...f.config,
@@ -318,12 +322,12 @@ describe('actual saved-draft product format', () => {
     for (const config of variants) {
       const bytes = JSON.stringify(config); writeFileSync(f.configPath, bytes);
       expect(isLegacySavedTeamProductRecords(f.teamName, { config, meta: f.meta, roster: f.roster })).toBe(false);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'source-unreadable' });
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceTeamName: f.teamName });
       expect(readFileSync(f.configPath, 'utf8')).toBe(bytes);
     }
   });
 
-  it('does not let a stopped member flag replace original native custody requirements', async () => {
+  it('imports retained member runtime identity next to a stopped member flag as it is', async () => {
     const f = await stoppedOpenCodeConfig({ stopped: true });
     for (const [key, value] of [['runtimePid', 12345], ['runtimeSessionId', 'TEST-native-session'],
       ['runId', 'TEST-native-run']] as const) {
@@ -333,7 +337,7 @@ describe('actual saved-draft product format', () => {
       writeFileSync(f.configPath, bytes);
       expect(classifyLegacySavedTeamNativeRecords(f.teamName, records)).toBe('retained');
       expect(isLegacySavedTeamProductRecords(f.teamName, records)).toBe(false);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({ reason: 'native-custody-unverified' });
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceTeamName: f.teamName });
       expect(readFileSync(f.configPath, 'utf8')).toBe(bytes);
     }
   });
@@ -473,7 +477,7 @@ describe('actual saved-draft product format', () => {
     }
   });
 
-  it('keeps nested native identities subject to the original custody requirement', async () => {
+  it('imports nested native identities of a saved draft as it is', async () => {
     const f = await savedDraft(1, launchIdentity('codex', 'explicit'));
     for (const [key, value] of [
       ['sessionId', 'TEST-native-session'],
@@ -489,8 +493,8 @@ describe('actual saved-draft product format', () => {
       writeFileSync(f.metaPath, bytes);
       expect(classifyLegacySavedTeamNativeRecords(f.teamName, records)).toBe('retained');
       expect(isLegacySavedTeamProductRecords(f.teamName, records)).toBe(false);
-      await expect(f.source.fenced(() => f.source.describe())).rejects.toMatchObject({
-        reason: 'native-custody-unverified',
+      await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({
+        sourceTeamName: f.teamName,
       });
       expect(readFileSync(f.metaPath, 'utf8')).toBe(bytes);
     }
@@ -518,3 +522,27 @@ function launchIdentity(
     fastResolutionReason: null,
   };
 }
+
+describe('saved draft created without a project', () => {
+  it('imports a draft whose saved cwd is empty, leaving the project to the launch', async () => {
+    const f = await savedDraft(1);
+    writeFileSync(f.metaPath, JSON.stringify({ ...f.meta, cwd: '' }));
+    await expect(f.source.fenced(() => f.source.describe())).resolves.toMatchObject({ sourceKind: 'saved-draft' });
+  });
+});
+
+describe('profile roots that are symlinks', () => {
+  it('exports a saved team whose app data root is a symlink to offloaded storage', async () => {
+    const f = await savedDraft(1);
+    const offloaded = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-offloaded-app-')));
+    roots.push(offloaded);
+    mkdirSync(join(offloaded, 'data'));
+    rmSync(join(paths.root, 'app'), { recursive: true, force: true });
+    symlinkSync(join(offloaded, 'data'), join(paths.root, 'app'));
+    const source = createLegacyStoppedTeamSource(
+      captureLegacyStoppedSource(f.teamName, 'TEST-context', () => true),
+      f.owners
+    );
+    await expect(exportStoppedTeam(source)).resolves.toMatchObject({ header: { sourceTeamName: f.teamName } });
+  });
+});

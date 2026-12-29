@@ -202,6 +202,11 @@ export async function waitForDesktopOpenCodePreflight(cdp: UiCdpPort, options: {
   await observationUi.waitRead(expression, 'original OpenCode preflight within its immutable cutoff',
     original.deadline - Date.now(), value => currentForm(value).ready === true, { deadline: original.deadline, beforeRead });
   await beforeRead(); // A late DOM result cannot outlive the original receipt or owner.
+  // Launch stays clickable while checks run: wait for the probe's own completed receipt (owner reads only).
+  for (; completedEnvelope === undefined; await beforeRead()) {
+    assert.ok(Date.now() < original.deadline, 'original OpenCode preflight did not complete within its cutoff');
+    await new Promise<void>(done => setTimeout(done, 250));
+  }
   assertWithin();
   const assertCurrent = (): void => {
     assertPinnedProfile();
@@ -586,7 +591,7 @@ export async function runDesktopLaunchUiSmoke(cdp: UiCdpPort, options: {
   await ui.waitRead(`document.querySelector('[role="dialog"] #dialog-prompt')?.value===${JSON.stringify(firstPrompt)}`, 'typed original prompt');
   if (opencode && await cdp.evaluate(`document.querySelector('[role="dialog"] #dialog-skip-permissions')?.getAttribute('data-state')`) !== 'checked')
     await ui.click('[role="dialog"] #dialog-skip-permissions', 'select original automatic tool permission mode');
-  assert.equal(await cdp.evaluate(`document.querySelector('[role="dialog"] #dialog-skip-permissions')?.getAttribute('data-state')`), 'checked');
+  await ui.waitRead(`document.querySelector('[role="dialog"] #dialog-skip-permissions')?.getAttribute('data-state')==='checked'`, 'automatic tool permission mode is selected');
   // Do not click the optional preflight bypass: readiness must settle first.
   const launchUi = opencode ? await waitForDesktopOpenCodePreflight(cdp, {
     fixture: { ...fixture, openCodeV2: opencode }, prompt: firstPrompt, proof, ownerState,
@@ -650,7 +655,7 @@ export async function runDesktopLaunchUiSmoke(cdp: UiCdpPort, options: {
     rows => rows.length === 1 && Array.isArray(rows[0]!.inputs) &&
       (rows[0]!.inputs as unknown[]).length === 1 &&
       (rows[0]!.inputs as unknown[]).map(record).every(input => input.phase === 'terminal' && input.terminal === 'succeeded'),
-    'one prompt reaches actual native terminal without duplicate input'
+    'one prompt reaches actual native terminal without duplicate input', opencode ? 180_000 : 60_000 // V2 cold open
   );
   proof.nativeSessionBeforeStop = sessions[0];
   let firstSession = sessions[0]!;

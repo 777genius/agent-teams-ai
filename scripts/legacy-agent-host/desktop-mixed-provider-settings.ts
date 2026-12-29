@@ -4,9 +4,13 @@ import { constants } from 'node:fs';
 import { lstat, open, opendir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseManagedPreferences } from '../../src/features/runtime-provider-management/core/domain/managedProviderPreferences.ts';
-import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import {
+  decodeRuntimeSourceIndex,
+  mixedRuntimeSourceIndexSchema,
+} from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
-import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
+import { protectedRuntimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
+import { storedManagementCommandSchema, storedModelProbeCancellationSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { validateLaunchRecord } from '../../packages/legacy-agent-host/dist/team-launch/validateLaunchRecord.js';
@@ -14,7 +18,9 @@ import { captureDesktopNativeExecutable, selectedDesktopRuntime } from './deskto
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { replace } from './desktop-mixed-dialog-settings.ts';
 import { mixedDesktopTeamName } from './desktop-mixed-native-fixture.ts';
+import { OPENCODE_SETTINGS_MODELS_TAB, waitOpenCodeProjectScopeReady, waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
 import { desktopJsLiteral } from './desktop-ui-controls.ts';
+import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 import type { StoredModelProbe } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import type { TeamLaunchRecord } from '../../packages/legacy-agent-host/dist/team-launch/contracts.js';
@@ -95,9 +101,14 @@ async function directorySnapshot(directory: string, settled: boolean) {
 
 async function journal(root: string, settled = false) {
   const rows = await directorySnapshot(join(root, 'hoststore/management-commands'), settled);
-  return rows.map(({ name, file }) => {
+  return rows.flatMap(({ name, file }) => {
     const { digest, ...body } = file.value;
     assert.equal(digest, managementDigest(body));
+    // Like the Host store, a probe cancellation marker is not a management command.
+    if (body.kind === 'model.probe.cancelled') {
+      assert.equal(name, managementDigest(storedModelProbeCancellationSchema.parse(body).commandId) + '.json');
+      return [];
+    }
     const command = storedManagementCommandSchema.parse(body);
     assert.equal(name, managementDigest(command.commandId) + '.json');
     if (settled) {
@@ -109,33 +120,24 @@ async function journal(root: string, settled = false) {
         command.kind === 'model.probe' && (command.phase === 'completed' && command.ok || command.phase === 'cancelled'),
       'only known original source publications and settled model checks');
     }
-    return { name, sha256: file.sha256, command };
+    return [{ name, sha256: file.sha256, command }];
   });
 }
 
 async function sourceIndex(root: string) {
   const file = (await snapshot(join(root, 'hoststore/runtime-sources/index.json'), 8 * 1024 * 1024))!;
-  const { digest, ...body } = file.value;
-  assert.deepEqual(Object.keys(body).sort(), ['current', 'records', 'schemaVersion']);
-  assert.equal(body.schemaVersion, 1);
-  assert.equal(digest, runtimeDigest(body));
-  assert.ok(Array.isArray(body.records) && body.records.length <= 1024);
-  assert.ok(Array.isArray(body.current) && body.current.length <= 256);
-  const records = body.records.map(value => runtimeSourceRecordSchema.parse(value));
-  assert.equal(new Set(records.map(row => row.revision)).size, records.length);
-  assert.equal(new Set(records.map(row => row.commandId)).size, records.length);
-  for (const { revision, ...selection } of records) assert.equal(revision, runtimeDigest(selection));
-  const current = body.current.map(object);
-  assert.equal(new Set(current.map(row => row.sourceId)).size, current.length);
-  for (const pointer of current) {
-    assert.deepEqual(Object.keys(pointer).sort(), ['commandId', 'revision', 'sourceId']);
-    const selected = records.filter(row => row.revision === pointer.revision);
-    assert.equal(selected.length, 1);
-    assert.equal(selected[0]!.grant.targetId, pointer.sourceId);
-    assert.equal(selected[0]!.commandId, pointer.commandId);
-  }
+  // The Host decoder owns digest, row schemas, revision graph and current pointers. Desktop
+  // OpenCode grants carry source authority, so the Host writes only its mixed generation here.
+  const { records, current } = mixedRuntimeSourceIndexSchema.parse(decodeRuntimeSourceIndex(file.value).value);
   return { sha256: file.sha256, records, current };
 }
+
+/** Desktop OpenCode Settings and Launch bind only the protected rows the Host publishes for them. */
+const protectedDesktopSource = (record: RuntimeSourceRecord, label: string) => {
+  const parsed = protectedRuntimeSourceRecordSchema.safeParse(record);
+  assert.ok(parsed.success, label + ' is a protected Host source');
+  assert.deepEqual(parsed.data.grant.sourceAuthority, { version: 1, kind: 'desktop' }, label + ' has Desktop authority');
+};
 
 /** Extends the original mixed journey. Settings queries never become business input allowance. */
 export async function createMixedProviderSettingsProof(options: {
@@ -186,8 +188,8 @@ export async function createMixedProviderSettingsProof(options: {
     options.assertCurrent();
     assertNoBusinessInputs();
   };
-  const wait = async <T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string) => {
-    const deadline = Date.now() + 30_000;
+  const wait = async <T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string, budgetMs = 30_000) => {
+    const deadline = Date.now() + budgetMs;
     do {
       options.assertCurrent();
       try {
@@ -232,24 +234,53 @@ export async function createMixedProviderSettingsProof(options: {
     const before = new Set((await wait(() => journal(root), () => true, 'pre-action receipts'))
       .map(row => row.command.commandId));
     models.settingsProbes.begin(step); // One intent, before the original physical click.
-    await ui.scrollTo(selector, label, text);
+    // The target may sit below the dialog's own clip; require the real hit point to reach it before the click.
+    await ui.scrollTo(selector, label, text, 12, { requireCenterHit: true });
+    const clickStartedAt = Date.now();
     await ui.click(selector, label, text);
-    const receipt = await wait(async () => {
-      const rows = await journal(root);
-      const selected = rows.filter(row => !before.has(row.command.commandId) &&
-        row.command.kind === 'model.probe' && row.command.providerId === models.openCodeProviderId);
-      assert.ok(selected.length <= 1, 'one original OpenCode verification command per Settings action');
-      return selected[0]?.command as StoredModelProbe | undefined;
-    }, row => row?.phase === 'completed' && row.ok && !row.resourceHeld, label + ' actual completion');
-    assert.ok(receipt);
+    // Names, phases and timings only (no environment, arguments or secrets); kept on timeout without changing the deadline.
+    const phases: Array<{ atMs: number; phase: string; resourceHeld: boolean }> = [];
+    let last = '';
+    let receipt: StoredModelProbe | undefined;
+    try {
+      const readProbe = async () => {
+        const rows = await journal(root);
+        const selected = rows.filter(row => !before.has(row.command.commandId) &&
+          row.command.kind === 'model.probe' && row.command.providerId === models.openCodeProviderId);
+        assert.ok(selected.length <= 1, 'one original OpenCode verification command per Settings action');
+        const command = selected[0]?.command as StoredModelProbe | undefined;
+        const signature = command ? command.phase + ':' + command.resourceHeld : 'absent';
+        if (signature !== last) {
+          last = signature;
+          phases.push({ atMs: Date.now() - clickStartedAt, phase: command?.phase ?? 'absent', resourceHeld: command?.resourceHeld ?? false });
+        }
+        return command;
+      };
+      // The Host creates the check only after the capture and two serialized catalog reads (the second may start a cold
+      // metadata child), so its start is bounded separately; the check itself keeps its 30s from that start.
+      await wait(readProbe, row => row !== undefined, label + ' check start', 60_000);
+      receipt = await wait(readProbe, row => row?.phase === 'completed' && !row.resourceHeld, label + ' actual completion',
+        60_000); // Measured probe runs: 11 s, 18 s, 29+ s on a loaded runner (Host progressing through every phase).
+    } catch (error) {
+      const group = options.capturedGroup();
+      proof.probeTimeoutSnapshot = { step, clickStartedAt, timedOutAfterMs: Date.now() - clickStartedAt, phases,
+        probeRequests: models.opencode.probes.map(row => row.settingsStep ?? null),
+        processes: processFacts().filter(row => row.groupId === group)
+          .map(row => ({ pid: row.pid, ppid: row.parentPid, pgid: row.groupId, birth: row.birth, command: row.command })) };
+      throw error;
+    }
+    assert.ok(receipt?.ok, label + ' original model verification succeeded');
     const source = await sourceIndex(root);
     const selected = source.records.filter(row =>
       receipt.profileId === 'runtime-source:' + row.revision &&
       receipt.configRevision === 'runtime-source:' + row.revision);
     assert.equal(selected.length, 1, 'probe belongs to its original retained source');
+    protectedDesktopSource(selected[0]!, label + ' source');
     assert.equal(selected[0]!.grant.runtimeId, 'opencode');
-    assert.equal(selected[0]!.grant.projectPath, step === 'global-default' ? null : join(root, 'workspace'),
-      'global defaults use the global binding; project checks retain the explicitly selected workspace');
+    // Settings checks, including the global default, run under the selected project's account scope;
+    // the global default is published only to the global preferences file (asserted by the prelude).
+    assert.equal(selected[0]!.grant.projectPath, join(root, 'workspace'),
+      'Settings checks retain the explicitly selected workspace account scope');
     assert.equal(receipt.modelId, step === 'project-default' || step === 'project-test' ? modelB : modelA);
     if (step === 'local-limits') assert.deepEqual(receipt.limits, { contextTokens: 65536, outputTokens: 1536 });
     else assert.equal(receipt.limits, undefined);
@@ -261,9 +292,8 @@ export async function createMixedProviderSettingsProof(options: {
       modelId: receipt.modelId, phase: receipt.phase, resourceHeld: receipt.resourceHeld });
   };
   const modelsTab = async (ui: Controls) => {
-    const selector = '[role="dialog"] [role="tab"][id$="-trigger-models"]';
-    await ui.scrollTo(selector, 'original Models tab');
-    await ui.click(selector, 'original Models tab');
+    await ui.scrollTo(OPENCODE_SETTINGS_MODELS_TAB, 'original Models tab');
+    await ui.click(OPENCODE_SETTINGS_MODELS_TAB, 'original Models tab');
     await ui.waitRead(`Boolean(document.querySelector('[role="dialog"] [data-testid="opencode-default-inheritance"]'))`,
       'original default inheritance card');
   };
@@ -274,11 +304,12 @@ export async function createMixedProviderSettingsProof(options: {
     await ui.click('[role="option"]', 'select original TEST project', name);
     await ui.waitRead(`document.querySelector(${desktopJsLiteral(selector)})?.textContent.trim()===${desktopJsLiteral(name)}`,
       'original project context retained');
+    await waitOpenCodeProjectScopeReady(ui, name);
   };
-  const defaultId = (ui: Controls, type: 'base' | 'project', model: string) => ui.waitRead(
+  const defaultId = (ui: Controls, type: 'base' | 'project', model: string, budgetMs = 30_000) => ui.waitRead(
     `(document.querySelector('[role="dialog"] [data-testid="opencode-default-${type}-model-id"]') ??
       document.querySelector('[role="dialog"] [data-testid="opencode-default-inheritance"] > .divide-y > :nth-child(${type === 'base' ? 1 : 2}) .min-w-0 > .break-all'))?.textContent.trim()===${desktopJsLiteral(model)}`,
-    'original ' + type + ' default model');
+    'original ' + type + ' default model', budgetMs);
   const choose = async (cdp: UiCdpPort, ui: Controls, scope: 'global' | 'project') => {
     const label = scope === 'global' ? 'Change: Default model' : 'Use another model: This project: workspace';
     const target = '[role="dialog"] button[aria-label=' + JSON.stringify(label) + ']';
@@ -308,7 +339,12 @@ export async function createMixedProviderSettingsProof(options: {
     await ui.click('button', 'original Providers page', 'Providers');
     const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-opencode"]';
     await ui.scrollTo(manage, 'original OpenCode Manage');
+    // Provider rows above Manage still resize while their statuses load; a press on the old point misses it.
+    await ui.waitRead(`(async()=>{const box=()=>{const r=document.querySelector(${desktopJsLiteral(manage)})?.getBoundingClientRect();
+      return r?[r.x,r.y,r.width,r.height].join():'';};const first=box();await new Promise(done=>setTimeout(done,750));
+      return first!==''&&first===box();})()`, 'original OpenCode Manage layout settled', 30_000);
     await ui.click(manage, 'original OpenCode Manage');
+    await waitOpenCodeSettingsReady(ui, OPENCODE_SETTINGS_MODELS_TAB, 'original OpenCode settings ready');
     await modelsTab(ui);
     await selectProject(ui, 'workspace');
     await choose(cdp, ui, 'global');
@@ -317,6 +353,9 @@ export async function createMixedProviderSettingsProof(options: {
     let stored = await assertPreferences(null);
     globalSha = stored[0]!.sha256!;
     await defaultId(ui, 'project', modelA);
+    // The view shows the new global default before the save settles: both default controls stay
+    // disabled while the save refreshes the OpenCode provider status. Wait for that explicitly.
+    await waitOpenCodeProjectScopeReady(ui, 'workspace');
     await choose(cdp, ui, 'project');
     await originalStep('project-test', ui,
       '[role="dialog"] [data-testid=' + JSON.stringify('runtime-provider-model-test-' + modelB) + ']',
@@ -337,7 +376,8 @@ export async function createMixedProviderSettingsProof(options: {
     const clear = '[role="dialog"] button[aria-label="Use default: This project: workspace"]';
     await ui.scrollTo(clear, 'original project clear override');
     await ui.click(clear, 'clear original project override once');
-    await defaultId(ui, 'project', modelA);
+    // The clear queues behind the serialized management RPCs and one cold directory catalog read (~17-20 s measured on Linux).
+    await defaultId(ui, 'project', modelA, 60_000);
     stored = await assertPreferences(null);
     proof.clearedProject = { globalSha256: globalSha, projectSha256: stored[1]!.sha256,
       otherProjectAbsent: true, visibleInheritedModel: modelA };
@@ -349,8 +389,18 @@ export async function createMixedProviderSettingsProof(options: {
   };
   const configureMember = async (cdp: UiCdpPort, ui: Controls) => {
     noBusiness();
-    const row = '[data-testid="create-team-page"] [data-role="member-row"]:has(input[aria-label="Member 2"])';
-    assert.equal(await cdp.evaluate(`document.querySelector(${desktopJsLiteral(row + ' input[aria-label="Member 2"]')})?.value`), 'carol');
+    const row = '[data-testid="create-team-page"] [data-role="member-row"]:has(input[aria-label="Member 2 name"])';
+    // The row can be re-rendered right after the JSON edit; wait on the same deadline as the other reads
+    // and keep proof of whether (and for how long) the value was absent, since a lost value would be a product defect.
+    const memberValue = `document.querySelector(${desktopJsLiteral(row + ' input[aria-label="Member 2 name"]')})?.value`;
+    const first = await cdp.evaluate(memberValue), missedAt = performance.now();
+    try {
+      await ui.waitRead(`${memberValue}==='carol'`, 'original Member 2 row holds carol');
+    } catch (error) {
+      const rows = await cdp.evaluate(`JSON.stringify([...document.querySelectorAll('[data-testid="create-team-page"] [data-role="member-row"] input')].map(input => [input.getAttribute('aria-label'), input.value]))`);
+      throw new Error(`Member 2 row never held carol (first read ${JSON.stringify(first)}); member-row inputs: ${rows}`, { cause: error });
+    }
+    proof.memberRowAbsentMs = first === 'carol' ? 0 : Math.round(performance.now() - missedAt);
     // Hide the original JSON editor before using the same visible member controls.
     if (await cdp.evaluate(`Boolean(document.querySelector('[data-testid="create-team-page"] .cm-editor'))`)) {
       await ui.scrollTo('[data-testid="create-team-page"] button', 'original member JSON close', 'Hide JSON');
@@ -482,6 +532,7 @@ export async function createMixedProviderSettingsProof(options: {
       row.grant.targetId === reference![0]!.sourceId);
     assert.equal(selected.length, 1);
     const original: RuntimeSourceRecord = selected[0]!;
+    protectedDesktopSource(original, 'Launch recipe source');
     assert.equal(original.grant.projectPath, join(root, 'workspace'));
     assert.equal(original.grant.runtimeId, 'opencode');
     assert.deepEqual(original.candidate.openCodePreferences, {

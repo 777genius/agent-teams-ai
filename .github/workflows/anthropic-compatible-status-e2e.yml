@@ -10,6 +10,9 @@ on:
       - scripts/e2e/opencode-diagnostics/**
       - scripts/electron-builder/afterPack.cjs
       - scripts/lib/runtime-payload-cache.mjs
+      - scripts/lib/runtime-archive-checksum.mjs
+      - test/scripts/runtimeArchiveChecksum.test.ts
+      - scripts/stage-runtime.mjs
       - scripts/stage-opencode-console-wrapper.mjs
       - tools/opencode-console-wrapper/**
       - src/main/services/runtime/ClaudeMultimodelBridgeService.ts
@@ -69,6 +72,8 @@ jobs:
         with:
           python-version: '3.11'
       - run: node ./scripts/ci/install-dependencies-with-retry.mjs
+      - name: Test pinned runtime archive admission
+        run: pnpm exec vitest run test/scripts/runtimeArchiveChecksum.test.ts --maxWorkers=1
       - name: Assert pinned Windows runtime archive SHA-256
         shell: pwsh
         run: |
@@ -85,7 +90,11 @@ jobs:
       - name: Stage pinned runtime from runtime.lock.json
         env:
           GH_TOKEN: ${{ secrets.RUNTIME_BUILD_DISPATCH_TOKEN }}
-        run: node scripts/stage-runtime.mjs --platform win32-x64
+        run: |
+          $lock = Get-Content runtime.lock.json | ConvertFrom-Json
+          $archive = Join-Path (Join-Path $env:RUNNER_TEMP 'issue684-runtime-archive') $lock.assets.'win32-x64'.file
+          node scripts/stage-runtime.mjs --platform win32-x64 --archive $archive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Stage pinned terminal runtime
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 import {
+  readAppLogCensus,
   readCreateCheckDiagnostics,
   retainRealRuntimeManagementDiagnostics,
 } from './real-runtime-diagnostics.mjs';
@@ -221,6 +222,52 @@ const nativeStage = {
   column: 10,
   hostPid: 23,
 };
+
+// A Windows catalog refused by Main keeps the guard that was running and, for a selected source
+// without one original profile, only counts, relations and schema field names.
+test('retained management evidence projects closed Windows qualification and selection misses', async (t) => {
+  const { root, logs } = await logFixture(t);
+  const qualification = {
+    stage: 'settled:fulfilled,rejected',
+    elapsedMs: 9123,
+    deadlineExpired: false,
+    frames: ['materialCurrent', 'preparing'],
+  };
+  const miss = {
+    stage: 'selection',
+    provider: 'opencode',
+    selectionKind: 'management-source',
+    providerProfiles: 1,
+    executableProfiles: 1,
+    matches: 0,
+    sourceMatches: true,
+    indexMatches: true,
+    contextMatches: true,
+    seedMatches: false,
+    seedFields: ['executable'],
+  };
+  const row = (namespace, message, value) =>
+    outcomeLog(value, { namespace, message: message + ' ' + JSON.stringify(value) });
+  const qualify = (value) =>
+    row('Host:WindowsAllocation', 'Windows launcher qualification refusal', value);
+  const select = (value) =>
+    row('Host:WindowsSourceSelection', 'Windows source selection refusal', value);
+  await writeFile(
+    path.join(logs, 'app-errors.ndjson'),
+    qualify(qualification) +
+      qualify({ ...qualification, stage: 'TEST-private' }) +
+      qualify({ ...qualification, path: 'TEST-private' }) +
+      qualify({ ...qualification, frames: ['TEST-private-frame'] }) +
+      select(miss) +
+      select({ ...miss, seedFields: ['TEST-private value'] }) +
+      select({ ...miss, matches: -1 })
+  );
+  const receipt = await retainRealRuntimeManagementDiagnostics(root);
+  assert.deepEqual(receipt.windowsQualificationRefusals, [qualification]);
+  assert.deepEqual(receipt.windowsSelectionMisses, [miss]);
+  assert.equal(receipt.windowsTruncated, false);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
 
 test('retained Host stages preserve finite producer facts and original outcomes without identities', async (t) => {
   const { root, logs } = await logFixture(t);
@@ -759,6 +806,10 @@ test('Create failure evidence keeps only closed stage/reason from both original 
     truncated: false,
     createCheckDetails: [],
     createCheckDetailsTruncated: false,
+    windowsLaunchRefusals: [],
+    windowsLaunchRefusalsTruncated: false,
+    runtimeOpenRefusals: [],
+    runtimeOpenRefusalsTruncated: false,
   });
   assert(!JSON.stringify(receipt).includes('TEST-private'));
   assert.equal(await readFile(path.join(logs, 'app-errors.1.ndjson'), 'utf8'), rotated);
@@ -995,6 +1046,10 @@ test('Claude evidence keeps the original file and line budgets plus a bounded st
     truncated: false,
     createCheckDetails: [],
     createCheckDetailsTruncated: false,
+    windowsLaunchRefusals: [],
+    windowsLaunchRefusalsTruncated: false,
+    runtimeOpenRefusals: [],
+    runtimeOpenRefusalsTruncated: false,
   });
 });
 
@@ -1120,6 +1175,7 @@ test('compatible profile projects bounded source refusal relations without priva
       checkSite: 'prepared-references',
       code: 'unknown',
       recipeCount: 1,
+      filterCounts: [6, 6, 6, 1, 0],
     };
     const relation = {
       stage: 'association',
@@ -1129,6 +1185,7 @@ test('compatible profile projects bounded source refusal relations without priva
       connectionMatches: false,
       transportMatches: true,
       inheritedTransportMatches: true,
+      mismatch: 'transport',
     };
     const record = (value) =>
       JSON.stringify({
@@ -1167,8 +1224,8 @@ test('compatible profile projects bounded source refusal relations without priva
 for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
   test(`Create details preserve authorization category and bound both log files: ${prefix}`, async (t) => {
     const { userData, logs } = await createCheckFixture(t, prefix);
-    const first = { stage: 'prepare', reason: 'forbidden', site: 'registry' };
-    const last = { ...first, site: 'source-refresh' };
+    const first = { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: null };
+    const last = { ...first, site: 'source-refresh', elapsedMs: 123_457 };
     const line = (value) =>
       createCheckLog(value, { message: 'Create check detail ' + JSON.stringify(value) });
     await writeFile(path.join(logs, 'app-errors.1.ndjson'), line(first).repeat(8));
@@ -1181,7 +1238,7 @@ for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
 
   test(`Create detail rejects private fields and foreign rows: ${prefix}`, async (t) => {
     const { userData, logs } = await createCheckFixture(t, prefix);
-    const valid = { stage: 'prepare', reason: 'forbidden', site: 'registry' };
+    const valid = { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: 0 };
     const row = (value, overrides = {}) =>
       createCheckLog(value, {
         message: 'Create check detail ' + JSON.stringify(value),
@@ -1191,6 +1248,8 @@ for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
       row({ ...valid, stage: 'TEST-private' }),
       row({ ...valid, reason: 'TEST-private' }),
       row({ ...valid, site: 'TEST-private-path' }),
+      row({ ...valid, elapsedMs: 'TEST-private' }),
+      row({ ...valid, elapsedMs: -1 }),
       row({ ...valid, source: 'TEST-private' }),
       row(valid, { namespace: 'TEST-private' }),
       row(valid, { process: 'renderer' }),
@@ -1205,9 +1264,60 @@ for (const prefix of ['anthropic-compatible-status-state-', 'TEST-oc-']) {
   });
 }
 
+test('Create action refusals before and after submit keep only closed codes', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const detail = (value) =>
+    createCheckLog(value, { message: 'Create check detail ' + JSON.stringify(value) });
+  const create = { stage: 'create', reason: 'invalid-binding', site: 'create-request', elapsedMs: null };
+  const submit = { stage: 'submit', reason: 'request-timeout', site: 'unknown', elapsedMs: null };
+  await writeFile(
+    path.join(logs, 'app-errors.ndjson'),
+    createCheckLog({ stage: 'create', reason: 'unavailable' }) +
+      detail(create) +
+      createCheckLog({ stage: 'submit', reason: 'unavailable' }) +
+      detail(submit) +
+      detail({ ...create, site: 'TEST-private-site' }) +
+      detail({ ...submit, reason: 'TEST-private-reason' }) +
+      createCheckLog({ stage: 'TEST-private-stage', reason: 'unavailable' })
+  );
+  const receipt = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(receipt.checks, [
+    { stage: 'create', reason: 'unavailable' },
+    { stage: 'submit', reason: 'unavailable' },
+  ]);
+  assert.deepEqual(receipt.createCheckDetails, [create, submit]);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
+
+test('app log census keeps only counts, names and leading plain words', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const row = (message, overrides = {}) =>
+    JSON.stringify({ v: 1, process: 'main', level: 'error', namespace: 'IPC:teams', message,
+      t: '2026-12-17T10:00:00.000Z', ...overrides }) + '\n';
+  await writeFile(
+    path.join(logs, 'app-errors.ndjson'),
+    row('Failed to create team C:\\Users\\TEST-private\\x TOKEN=TEST-private') +
+      row('Failed to create team /home/TEST-private', { t: '2026-12-17T10:00:07.400Z' }) +
+      row('TEST-private-0123 secret', { namespace: 'TEST private/path', level: 'diagnostic' }) +
+      row('ignored', { process: 'TEST-private' }) +
+      '{broken TEST-private\n'
+  );
+  const receipt = await readAppLogCensus(userData);
+  assert.deepEqual(receipt.rows, [
+    { process: 'main', level: 'error', namespace: 'IPC:teams', label: 'Failed to create team',
+      count: 2, firstS: 0, lastS: 7 },
+    { process: 'main', level: 'diagnostic', namespace: '<other>', label: '<other>',
+      count: 1, firstS: 0, lastS: 0 },
+  ]);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+  const other = await createCheckFixture(t, 'other-TEST-oc-');
+  await writeFile(path.join(other.logs, 'app-errors.ndjson'), row('Failed'));
+  assert.deepEqual((await readAppLogCensus(other.userData)).rows, []);
+});
+
 test('Create detail refuses unrelated profiles', async (t) => {
   const { userData, logs } = await createCheckFixture(t, 'other-TEST-oc-');
-  const value = { stage: 'prepare', reason: 'forbidden', site: 'registry' };
+  const value = { stage: 'prepare', reason: 'forbidden', site: 'registry', elapsedMs: 0 };
   await writeFile(
     path.join(logs, 'app-errors.ndjson'),
     createCheckLog(value, { message: 'Create check detail ' + JSON.stringify(value) })
@@ -1220,6 +1330,26 @@ test('Create detail refuses unrelated profiles', async (t) => {
   ]);
 });
 
+test('history failure keeps closed Host request and preparation timing rows', async (t) => {
+  const { userData, logs } = await createCheckFixture(t, 'project-team-desktop-');
+  const host = (value) => createCheckLog(value, { namespace: 'TEST:HostStartup',
+    message: 'Host startup observation ' + JSON.stringify(value) });
+  const startup = { phase: 'ready', kind: 'handshake', observation: 3, elapsedMs: 900 };
+  const admitted = { phase: 'request-admitted', kind: 'rpc', method: 'team.launch.probe.start',
+    observation: 1, elapsedMs: 300000 };
+  const prepared = { ordinal: 1, stage: 'prepared', edge: 'return', atMs: 40, elapsedMs: 30 };
+  await writeFile(path.join(logs, 'app-errors.ndjson'),
+    host(startup) + host(admitted) +
+      host({ ...admitted, method: 'TEST-private.method' }) +
+      host({ ...startup, path: 'TEST-private' }) +
+      createCheckLog({}, { namespace: 'Host:Preparation', message: 'Host preparation timing ' +
+        JSON.stringify({ ...prepared, authorityCount: 0, hostPid: 7 }) }));
+  const receipt = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(receipt.hostRequests, [startup, admitted]);
+  assert.deepEqual(receipt.hostPreparation, [prepared]);
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
+});
+
 // The history budget failure can stall before its original model checks return.
 // Only its exact disposable profile retains the existing closed stages and omits private join hashes.
 test('history budget failure admits only its exact TEST profile and projects private preflight logs', async (t) => {
@@ -1230,7 +1360,7 @@ test('history budget failure admits only its exact TEST profile and projects pri
       createCheckLog({ stage: 'prepare', reason: 'held' }) +
       createCheckLog({ stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation' },
         { message: 'Create check detail ' + JSON.stringify({
-          stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation',
+          stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation', elapsedMs: 9,
         }) });
     await writeFile(path.join(logs, 'app-errors.ndjson'), bytes);
     const receipt = await readCreateCheckDiagnostics(userData);
@@ -1239,7 +1369,8 @@ test('history budget failure admits only its exact TEST profile and projects pri
       ? [{ stage: 'host-probe-entry', code: 'claude.probe.started' }] : undefined);
     assert.deepEqual(receipt.checks, valid ? [{ stage: 'prepare', reason: 'held' }] : []);
     assert.deepEqual(receipt.createCheckDetails, valid
-      ? [{ stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation' }] : undefined);
+      ? [{ stage: 'prepare', reason: 'budget-blocked', site: 'model-preparation', elapsedMs: 9 }]
+      : undefined);
     assert.equal(receipt.observationOnly, true);
     assert(!JSON.stringify(receipt).includes(claudeStage.profileHash));
     assert(!JSON.stringify(receipt).includes(claudeStage.namespaceHash));
@@ -1279,5 +1410,144 @@ test('real native workflow fixture advertises the currently installed qualified 
   } finally {
     if (before === undefined) delete process.env.REAL_OPENCODE_TEST_BINARY;
     else process.env.REAL_OPENCODE_TEST_BINARY = before;
+  }
+});
+
+// TEST profile projection exports only closed refusal facts and bounds their history.
+test('synthetic TEST profile projects bounded launch and runtime open refusals', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const record = (namespace, prefix, value) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace, message: prefix + ' ' + JSON.stringify(value),
+  });
+  const launch = { phase: 'launch-chunk', reason: 'unknown', dispatched: true, staged: false,
+    rootCaptured: false, deadlineExpired: null, checkSite: null };
+  const open = { source: 'runtime', phase: 'driver-open', category: 'unknown', profileHash: 'a'.repeat(64),
+    configurationHash: 'b'.repeat(64), observedAtMs: 1, hostPid: 1 };
+  await writeFile(path.join(logs, 'app-errors.ndjson'), [
+    ...Array(65).fill(record('Host:WindowsLaunch', 'Windows launch refusal', launch)),
+    ...Array(65).fill(record('Host:RuntimeOpen', 'Runtime open refusal', open)),
+    record('Host:RuntimeOpen', 'Runtime open refusal', { ...open, phase: 'invalid-phase' }),
+    record('Host:RuntimeOpen', 'Runtime open refusal', { ...open, secret: 'TEST-private' }),
+  ].join('\n'));
+  const result = await readCreateCheckDiagnostics(userData);
+  assert.equal(result.windowsLaunchRefusals.length, 64);
+  assert.equal(result.windowsLaunchRefusalsTruncated, true);
+  assert.equal(result.runtimeOpenRefusals.length, 64);
+  assert.equal(result.runtimeOpenRefusalsTruncated, true);
+  assert.deepEqual(result.runtimeOpenRefusals[0], { source: 'runtime', phase: 'driver-open', category: 'unknown' });
+  assert(!JSON.stringify(result).includes('TEST-private'));
+});
+
+test('synthetic TEST profile rejects malformed runtime open metadata', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const value = { source: 'runtime', phase: 'driver-open', category: 'unknown',
+    profileHash: 'a'.repeat(64), configurationHash: 'b'.repeat(64), observedAtMs: 1, hostPid: 1 };
+  const invalid = [
+    { hostPid: 0 }, { hostPid: -1 }, { hostPid: 1.5 }, { hostPid: '1' },
+    { observedAtMs: -1 }, { observedAtMs: 1.5 }, { observedAtMs: '1' },
+    { profileHash: 'bad' }, { profileHash: 'A'.repeat(64) },
+    { configurationHash: 'bad' }, { configurationHash: 'B'.repeat(64) },
+    { source: 'runtime', phase: 'selection' }, { category: 'secret' }, { secret: 'private' },
+  ];
+  await writeFile(path.join(logs, 'app-errors.ndjson'), invalid.map((fields) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:RuntimeOpen',
+    message: 'Runtime open refusal ' + JSON.stringify({ ...value, ...fields }),
+  })).join('\n'));
+  const result = await readCreateCheckDiagnostics(userData);
+  assert.deepEqual(result.runtimeOpenRefusals, []);
+  assert.equal(result.runtimeOpenRefusalsTruncated, false);
+  assert(!JSON.stringify(result).includes('private'));
+});
+
+test('Windows synthetic custody projection retains only opted-in closed launch timings', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const at = '2026-12-27T10:11:12.345Z';
+  const resume = { operation: 'resume', budgetMs: 3618, executedMs: 2608,
+    lateForDeadline: false, status: 'completed', outcome: 'running' };
+  const overdue = { operation: 'prepare', executedMs: 4250, pendingPhases: [] };
+  const record = (label, value, time = at) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:MainTiming', t: time,
+    message: `Main custody operation ${label} ${JSON.stringify(value)}`,
+  });
+  await writeFile(path.join(logs, 'app-errors.ndjson'), [
+    record('timing', resume),
+    record('overdue', overdue),
+    record('timing', { ...resume, operation: 'stop' }),
+    record('timing', { ...resume, secret: 'TEST-private' }),
+    record('timing', resume, 'TEST-private'),
+  ].join('\n'));
+  assert.equal((await readCreateCheckDiagnostics(userData)).mainTiming, undefined);
+  const receipt = await readCreateCheckDiagnostics(userData, { includeWindowsCustody: true });
+  assert.deepEqual(receipt.mainTiming, [
+    { kind: 'custody', at, ...resume },
+    { kind: 'overdue', at, ...overdue },
+  ]);
+  assert.equal(receipt.mainTimingTruncated, false);
+});
+
+
+test('Windows custody evidence keeps closed staging timings between allocation and prepare', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const row = (namespace, message, value) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace, t: '2026-12-27T10:11:12.345Z',
+    message: message + JSON.stringify(value),
+  });
+  await writeFile(path.join(logs, 'app-errors.ndjson'), [
+    row('Host:WindowsLaunch', 'Windows preallocation timing ', { phase: 'remote-launch-chunk', elapsedMs: 612 }),
+    row('Host:WindowsLaunch', 'Windows preallocation timing ', { phase: 'remote-prepare', elapsedMs: 18_950 }),
+    row('Host:WindowsLaunch', 'Windows preallocation timing ', { phase: 'remote-prepare', elapsedMs: 7, secret: 'TEST-private' }),
+    row('Host:WindowsAllocation', 'Windows Main allocation timing ', { phase: 'retained', elapsedMs: 140 }),
+  ].join('\n'));
+  const plain = await readCreateCheckDiagnostics(userData);
+  assert.equal(plain.windowsPreallocationTimings, undefined);
+  const receipt = await readCreateCheckDiagnostics(userData, { includeWindowsCustody: true });
+  assert.deepEqual(receipt.windowsPreallocationTimings, [
+    { phase: 'remote-launch-chunk', elapsedMs: 612 },
+    { phase: 'remote-prepare', elapsedMs: 18_950 },
+  ]);
+  assert.deepEqual(receipt.windowsMainAllocationTimings, [{ phase: 'retained', elapsedMs: 140 }]);
+  assert.deepEqual(receipt.hostRequests, []);
+  assert(!JSON.stringify(receipt).includes('private'));
+});
+
+test('synthetic Windows evidence retains only ordered resume request-builder budgets', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const value = { phase: 'resume', reason: 'launch-deadline', dispatched: true, staged: true,
+    rootCaptured: true, deadlineExpired: true, checkSite: 'request-builder', resumeBudgetMs: [20, 8, -3] };
+  await writeFile(path.join(logs, 'app-errors.ndjson'), [
+    value,
+    { ...value, resumeBudgetMs: [8, 20, -3] },
+    { ...value, resumeBudgetMs: [20, 8, -3, 'private'] },
+    { ...value, checkSite: 'after-owner' },
+  ].map((row) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace: 'Host:WindowsLaunch',
+    message: 'Windows launch refusal ' + JSON.stringify(row),
+  })).join('\n'));
+  assert.deepEqual((await readCreateCheckDiagnostics(userData)).windowsLaunchRefusals, [value]);
+});
+
+test('Windows custody evidence retains only closed launch hold rows', async () => {
+  const { mkdir, mkdtemp, realpath, rm, writeFile } = await import('node:fs/promises');
+  const os = await import('node:os'), path = await import('node:path');
+  const { readCreateCheckDiagnostics } = await import('./real-runtime-diagnostics.mjs');
+  const base = await mkdtemp(path.join(await realpath(os.tmpdir()), 'TEST-holds-'));
+  const userData = path.join(base, 'TEST-oc-AbC123', 'user-data');
+  await mkdir(path.join(userData, 'logs'), { recursive: true });
+  const row = (message) => JSON.stringify({ v: 1, process: 'main', level: 'diagnostic',
+    namespace: 'Feature:AgentBackendLaunchHold', message, t: new Date().toISOString() });
+  const held = { operation: 'team.roster.read', source: 'main', name: 'Error', code: null, outcome: null,
+    message: 'Host saved configuration unavailable', frames: ['readConfiguration'] };
+  try {
+    await writeFile(path.join(userData, 'logs', 'app-errors.ndjson'), [
+      row('Launch operation held ' + JSON.stringify(held)),
+      row('Launch operation held ' + JSON.stringify({ ...held, message: 'TEST-private-secret' })),
+      row('Launch operation held {"operation":"team.roster.read","secret":1}'),
+    ].join('\n') + '\n');
+    const retained = await readCreateCheckDiagnostics(userData, { includeWindowsCustody: true });
+    assert.deepEqual(retained.launchHolds, [held]);
+    assert.equal(retained.launchHoldsTruncated, false);
+    assert.equal((await readCreateCheckDiagnostics(userData)).launchHolds, undefined);
+  } finally {
+    await rm(base, { recursive: true, force: true });
   }
 });

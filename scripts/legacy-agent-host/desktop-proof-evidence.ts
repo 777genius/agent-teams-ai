@@ -214,7 +214,7 @@ export async function desktopProofEvidence(options: {
                                 : mode === 'create-config-ui'
                                   ? 'Original CreateTeamDialog save-only controls through Main/Host registry, canonical Team navigation, product readback and real renderer reload; no native agent launch'
                                   : mode === 'native-resume-ui'
-                                    ? 'Original Launch/Stop/reload/explicit Resume checkpoint/Composer Send/Stop controls, same product launch with a new technical generation, exact retained native history and actual SDK localhost inference'
+                                    ? 'Original Launch/Stop/reload/Launch continuing the latest checkpoint/Composer Send/Stop controls, same product launch with a new technical generation, exact retained native history and actual SDK localhost inference'
                                     : mode === 'native-relaunch-ui'
                                       ? 'Two fresh runs of the same captured Host Team via original Launch/Stop/reload/Launch controls, distinct native conversations and retained product Task/replies; actual SDK localhost inference'
                                       : mode === 'native-launch-ui'
@@ -597,62 +597,6 @@ function retainedFailureReader(value: unknown) {
   return { evidence, row, own, optional, marker, closed, count, text, boolean, status, steps, startup };
 }
 
-/** Occurrences in the saved partial dialog sample are not the original modal state. */
-function projectDesktopRetainedOriginalFailure(value: unknown): Record<string, unknown> {
-  try {
-    const r = retainedFailureReader(value), { own, optional, marker } = r;
-    const proof = optional(own(r.evidence, 'retainedOriginalUiProof'));
-    const snapshot = optional(own(r.evidence, 'rendererFailureSnapshot'));
-    const dialogs = snapshot ? own(snapshot, 'dialogs') : undefined;
-    const dialogCount = dialogs === undefined ? null : r.count(dialogs, 3);
-    const items = [];
-    if (dialogCount !== null) for (let index = 0; index < dialogCount; index++) {
-      const dialog = r.row(own(dialogs, String(index))), text = r.text(own(dialog, 'text'), 8000);
-      const buttons = own(dialog, 'buttons'), buttonCount = r.count(buttons, 24);
-      const matches = {
-        useOriginal: { count: 0, enabled: 0, disabled: 0 },
-        stopOriginal: { count: 0, enabled: 0, disabled: 0 },
-        retryImport: { count: 0, enabled: 0, disabled: 0 },
-        close: { count: 0, enabled: 0, disabled: 0 },
-      };
-      let buttonTextAtCaptureLimit = false;
-      const labels = [
-        ['useOriginal', 'Use original runtime for this team'],
-        ['stopOriginal', 'Stop and configure original runtime'],
-        ['retryImport', 'Retry original import'], ['close', 'Close'],
-      ] as const;
-      for (let buttonIndex = 0; buttonIndex < buttonCount; buttonIndex++) {
-        const button = r.row(own(buttons, String(buttonIndex)));
-        const label = r.text(own(button, 'text'), 160), disabled = r.boolean(own(button, 'disabled'));
-        if (disabled === null) throw new Error();
-        buttonTextAtCaptureLimit ||= label.length === 160;
-        for (const [key, expected] of labels) if (label === expected) {
-          matches[key].count++; matches[key][disabled ? 'disabled' : 'enabled']++;
-        }
-      }
-      items.push({ textAtCaptureLimit: text.length === 8000,
-        textOccurrences: { useOriginalQuestion: text.includes('Use the original runtime?'),
-          stopOriginalQuestion: text.includes('Stop and use the original runtime?'),
-          importHeld: text.includes('Stopped Team import held'), launchUnavailable: text.includes('Team Launch unavailable') },
-        buttons: { count: buttonCount, atCaptureLimit: buttonCount === 24, buttonTextAtCaptureLimit, matches } });
-    }
-    const result = { schemaVersion: 1, status: 'available', source: 'retained-original-proof-markers',
-      atomicWithFailure: false, identifiesTimedOutCall: false, establishesCauseOrEffects: false,
-      original: { recorded: proof !== undefined, status: r.status(proof), stepCount: r.steps(proof),
-        choiceScreenshotRecorded: proof ? marker(own(proof, 'choiceScreenshot')) : false,
-        readyScreenshotRecorded: proof ? marker(own(proof, 'readyScreenshot')) : false,
-        replyScreenshotRecorded: proof ? marker(own(proof, 'replyScreenshot')) : false,
-        launchRecorded: proof ? marker(own(proof, 'originalLaunch')) : false,
-        stopRecorded: proof ? marker(own(proof, 'stop')) : false },
-      postFailureDialogs: { source: 'retained-post-failure-partial-dialog-sample',
-        snapshotRecorded: snapshot !== undefined, unavailable: snapshot ? r.boolean(own(snapshot, 'unavailable')) : null,
-        completeDom: false, actualTruncationKnown: false, count: dialogCount,
-        atCaptureLimit: dialogCount === null ? null : dialogCount === 3, items } };
-    if (JSON.stringify(result).length > 4096) throw new Error();
-    return result;
-  } catch { return { schemaVersion: 1, status: 'unavailable', reason: 'invalid-retained-markers' }; }
-}
-
 /** First and cold-successor startup markers stay in their original identity domains. */
 function projectDesktopNativeResumeFailure(value: unknown): Record<string, unknown> {
   try {
@@ -737,14 +681,12 @@ function projectDesktopNativeReadbackFailure(value: unknown): Record<string, unk
 }
 
 function retainedFlowFailureSummary(evidence: Record<string, unknown>, mode: string): Record<string, unknown> {
-  if (mode !== 'emulated-retained-original-ui' && mode !== 'native-resume-ui' && mode !== 'native-readback-ui') return {};
+  if (mode !== 'native-resume-ui' && mode !== 'native-readback-ui') return {};
   try {
     const status = Object.getOwnPropertyDescriptor(evidence, 'status');
     if (!status || !('value' in status) || status.value === 'PASS') return {};
     if (mode === 'native-readback-ui') return { nativeReadbackFailure: projectDesktopNativeReadbackFailure(evidence) };
-    return mode === 'emulated-retained-original-ui'
-      ? { retainedOriginalFailure: projectDesktopRetainedOriginalFailure(evidence) }
-      : { nativeResumeFailure: projectDesktopNativeResumeFailure(evidence) };
+    return { nativeResumeFailure: projectDesktopNativeResumeFailure(evidence) };
   } catch { return {}; }
 }
 

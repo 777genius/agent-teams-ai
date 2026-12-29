@@ -6,14 +6,22 @@ import {
   hostTeamSelectionKey,
   parseHostTeamRunId,
 } from '@features/agent-backend/contracts';
-import { isTeamReadUnavailable, normalizeTeamAggregateRead } from '@shared/utils/normalizeTeamAggregateRead';
+import {
+  isTeamReadUnavailable,
+  normalizeTeamAggregateRead,
+} from '@shared/utils/normalizeTeamAggregateRead';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 
 import { HostTeamOperationError } from '../../../src/features/agent-backend/contracts/taskSubmission';
-import { createHostMemberSpawnStatuses } from '../../../src/features/agent-backend/renderer/createHostMemberSpawnStatuses';
+import {
+  captureHostProvisioningMemberSnapshot,
+  createHostMemberSpawnStatuses,
+  projectHostMemberSpawnStatuses,
+} from '../../../src/features/agent-backend/renderer/createHostMemberSpawnStatuses';
 import { createHostTeamChanges } from '../../../src/features/agent-backend/renderer/createHostTeamChanges';
 import { createHostTeamProvisioning } from '../../../src/features/agent-backend/renderer/createHostTeamProvisioning';
+import { projectHostProjectProgress } from '../../../src/features/agent-backend/renderer/hostProjectProvisioningOwner';
 import { projectHostProvisioningProgress } from '../../../src/features/agent-backend/renderer/projectHostProvisioningProgress';
 import { TeamProductReadOrder } from '../../../src/features/agent-backend/renderer/TeamProductReadOrder';
 import {
@@ -24,6 +32,7 @@ import {
   runComposerSubmission,
 } from '../../../src/renderer/components/team/messages/composerSubmission';
 import { useComposerSubmissionFeedback } from '../../../src/renderer/components/team/messages/useComposerSubmissionFeedback';
+import { getLaunchJoinMilestonesFromMembers } from '../../../src/renderer/components/team/provisioningSteps';
 import { createTeamTaskDetailStoreSlices } from '../../../src/renderer/store/slices/taskDetailStoreSlices';
 import {
   __getTeamScopedTransientStateForTests,
@@ -40,6 +49,10 @@ import {
   selectTeamDataForName,
   selectTeamMessages,
 } from '../../../src/renderer/store/slices/teamSlice';
+import {
+  holdFailedResumeProgress,
+  stopHostResume,
+} from '../../../src/renderer/store/team/pendingProvisioningRun';
 import { invalidateTeamLocalStateEpoch } from '../../../src/renderer/store/team/teamLocalStateEpoch';
 import {
   __resetTeamRefreshFanoutDiagnosticsForTests,
@@ -49,7 +62,9 @@ import {
 import { invalidateContextScopedRequestEpoch } from '../../../src/renderer/store/utils/contextScopedRequestEpoch';
 import { getContextScopedTeamResetState } from '../../../src/renderer/store/utils/stateResetHelpers';
 import { composerDraftAddressKey } from '../../../src/renderer/utils/composerDraftIdentity';
+import { TEAM_LAUNCH_UNCONFIRMED_MESSAGE } from '../../../src/renderer/utils/memberLaunchFailureReasonText';
 
+import type { BackendConnectionSnapshot } from '../../../src/features/agent-backend/contracts/connections';
 import type { BackendLaunchConfigurationView } from '../../../src/features/agent-backend/contracts/launch';
 import type {
   AgentBackendApi,
@@ -148,6 +163,7 @@ vi.mock('@renderer/api', () => ({
       getMemberSpawnStatuses: hoisted.getMemberSpawnStatuses,
       getTeamAgentRuntime: hoisted.getTeamAgentRuntime,
       cancelProvisioning: hoisted.cancelProvisioning,
+      showMessageNotification: vi.fn(async () => undefined),
       deleteTeam: hoisted.deleteTeam,
       restoreTeam: hoisted.restoreTeam,
       permanentlyDeleteTeam: hoisted.permanentlyDeleteTeam,
@@ -372,10 +388,12 @@ function createSliceStore(aggregateReads = false) {
         getAllPaneTabs: vi.fn(() => []),
         warmTaskChangeSummaries: vi.fn(async () => undefined),
         invalidateTaskChangePresence: vi.fn(),
-        ...(aggregateReads ? {} : {
-          fetchTeams: vi.fn(async () => undefined),
-          fetchAllTasks: vi.fn(async () => undefined),
-        }),
+        ...(aggregateReads
+          ? {}
+          : {
+              fetchTeams: vi.fn(async () => undefined),
+              fetchAllTasks: vi.fn(async () => undefined),
+            }),
       }) satisfies TeamSliceHarnessState
   );
 }
@@ -770,46 +788,89 @@ describe('teamSlice actions', () => {
     vi.useRealTimers();
   });
 
-
   it('normalizes complete arrays and matches only the original unavailable Team or owner', () => {
     const items = [createGlobalTaskFixture({ id: 'TEST-task', teamName: 'TEST-team' })];
     expect(normalizeTeamAggregateRead(items)).toEqual({ items, unavailable: [] });
     expect(normalizeTeamAggregateRead(items).items).toBe(items);
     const unavailable: TeamReadUnavailable[] = [
       { kind: 'owner', ownerResourceRef: 'TEST-owner-a', code: 'unavailable', outcome: 'unknown' },
-      { kind: 'team', teamName: 'TEST-team-b', displayName: 'Team B', code: 'busy', outcome: 'rejected' },
+      {
+        kind: 'team',
+        teamName: 'TEST-team-b',
+        displayName: 'Team B',
+        code: 'busy',
+        outcome: 'rejected',
+      },
     ];
     const partial = { items, unavailable };
     expect(normalizeTeamAggregateRead(partial)).toBe(partial);
     expect(isTeamReadUnavailable(unavailable, { teamName: 'TEST-team-b' })).toBe(true);
-    expect(isTeamReadUnavailable(unavailable, { teamName: 'TEST-team-a', ownerResourceRef: 'TEST-owner-a' })).toBe(true);
+    expect(
+      isTeamReadUnavailable(unavailable, {
+        teamName: 'TEST-team-a',
+        ownerResourceRef: 'TEST-owner-a',
+      })
+    ).toBe(true);
     expect(isTeamReadUnavailable(unavailable, { teamName: 'TEST-team-a' })).toBe(false);
-    expect(isTeamReadUnavailable(unavailable, { teamName: 'TEST-team-a', ownerResourceRef: 'TEST-owner-b' })).toBe(false);
+    expect(
+      isTeamReadUnavailable(unavailable, {
+        teamName: 'TEST-team-a',
+        ownerResourceRef: 'TEST-owner-b',
+      })
+    ).toBe(false);
   });
 
   it('keeps healthy Teams and the original notice through repeated owner outages and a failed refresh', async () => {
     const store = createSliceStore(true);
-    const a: TeamSummary = { teamName: 'TEST-team-a', displayName: 'Team A', description: '',
-      memberCount: 1, taskCount: 1, lastActivity: null, ownerResourceRef: 'TEST-owner-a',
-      leadSessionId: 'TEST-session-a' };
-    const b: TeamSummary = { ...a, teamName: 'TEST-team-b', displayName: 'Team B',
-      ownerResourceRef: 'TEST-owner-b', leadSessionId: 'TEST-session-b' };
-    const sibling = { ...a, teamName: 'TEST-team-a-without-notice', leadSessionId: 'TEST-sibling-session' };
+    const a: TeamSummary = {
+      teamName: 'TEST-team-a',
+      displayName: 'Team A',
+      description: '',
+      memberCount: 1,
+      taskCount: 1,
+      lastActivity: null,
+      ownerResourceRef: 'TEST-owner-a',
+      leadSessionId: 'TEST-session-a',
+    };
+    const b: TeamSummary = {
+      ...a,
+      teamName: 'TEST-team-b',
+      displayName: 'Team B',
+      ownerResourceRef: 'TEST-owner-b',
+      leadSessionId: 'TEST-session-b',
+    };
+    const sibling = {
+      ...a,
+      teamName: 'TEST-team-a-without-notice',
+      leadSessionId: 'TEST-sibling-session',
+    };
     const notice: TeamSlice['teamManagementNoticeByTeam'][string] = {
-      operationId: 'TEST-original-edit', committedAt: '2026-11-15T00:00:00.000Z',
-      kind: 'edited', changedFields: ['description'],
-      context: { appInstanceId: 'TEST-app', dataRootFingerprint: 'TEST-root', connectionGeneration: 1 },
+      operationId: 'TEST-original-edit',
+      committedAt: '2026-11-15T00:00:00.000Z',
+      kind: 'edited',
+      changedFields: ['description'],
+      context: {
+        appInstanceId: 'TEST-app',
+        dataRootFingerprint: 'TEST-root',
+        connectionGeneration: 1,
+      },
     };
     const unavailable: TeamReadUnavailable[] = [
       { kind: 'owner', ownerResourceRef: 'TEST-owner-a', code: 'unavailable', outcome: 'unknown' },
     ];
     hoisted.list.mockResolvedValueOnce([a, b, sibling]);
     await store.getState().fetchTeams();
-    store.setState({ selectedTeamName: a.teamName, teamManagementNoticeByTeam: { [a.teamName]: notice } });
+    store.setState({
+      selectedTeamName: a.teamName,
+      teamManagementNoticeByTeam: { [a.teamName]: notice },
+    });
     const publications: { names: string[]; unavailable: TeamReadUnavailable[] }[] = [];
-    const unsubscribe = store.subscribe((state) => publications.push({
-      names: state.teams.map((team) => team.teamName), unavailable: state.teamsUnavailable,
-    }));
+    const unsubscribe = store.subscribe((state) =>
+      publications.push({
+        names: state.teams.map((team) => team.teamName),
+        unavailable: state.teamsUnavailable,
+      })
+    );
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       hoisted.list.mockResolvedValueOnce({ items: [b], unavailable });
@@ -823,7 +884,10 @@ describe('teamSlice actions', () => {
       expect(accepted.teamBySessionId[b.leadSessionId!]).toEqual(b);
       expect(accepted.teamManagementNoticeByTeam[a.teamName]).toBe(notice);
 
-      hoisted.list.mockResolvedValueOnce({ items: [{ ...b }], unavailable: structuredClone(unavailable) });
+      hoisted.list.mockResolvedValueOnce({
+        items: [{ ...b }],
+        unavailable: structuredClone(unavailable),
+      });
       await store.getState().fetchTeams();
       expect(store.getState().teams).toBe(accepted.teams);
       expect(store.getState().teamsUnavailable).toBe(accepted.teamsUnavailable);
@@ -834,9 +898,17 @@ describe('teamSlice actions', () => {
       await store.getState().fetchTeams();
       expect(store.getState().teams).toBe(accepted.teams);
       expect(store.getState().teamsUnavailable).toBe(accepted.teamsUnavailable);
+      // One failed refresh of a loaded list shows no error; a second in a row does.
+      expect(store.getState().teamsError).toBeNull();
+      hoisted.useOriginalTeamListUnwrapOnce = true;
+      hoisted.list.mockRejectedValueOnce(new Error('TEST original registry failed'));
+      await store.getState().fetchTeams();
       expect(store.getState().teamsError).toBe('TEST original registry failed');
-      expect(consoleError).toHaveBeenCalledTimes(1);
-      expect(consoleError).toHaveBeenCalledWith('[Renderer:unwrapIpc]', '[team:list] TEST original registry failed');
+      expect(consoleError).toHaveBeenCalledTimes(2);
+      expect(consoleError).toHaveBeenCalledWith(
+        '[Renderer:unwrapIpc]',
+        '[team:list] TEST original registry failed'
+      );
 
       hoisted.list.mockResolvedValueOnce([b]);
       await store.getState().fetchTeams();
@@ -845,12 +917,444 @@ describe('teamSlice actions', () => {
       expect(store.getState().teamByName[a.teamName]).toBeUndefined();
       expect(store.getState().teamManagementNoticeByTeam[a.teamName]).toBeUndefined();
       expect(store.getState().selectedTeamName).toBe(a.teamName);
-      expect(publications.filter((row) => row.unavailable.length > 0).length).toBeGreaterThanOrEqual(2);
+      expect(
+        publications.filter((row) => row.unavailable.length > 0).length
+      ).toBeGreaterThanOrEqual(2);
       for (const publication of publications.filter((row) => row.unavailable.length > 0)) {
         expect(publication.names).toEqual([b.teamName]);
       }
-      expect(hoisted.list).toHaveBeenCalledTimes(5);
-    } finally { hoisted.useOriginalTeamListUnwrapOnce = false; unsubscribe(); consoleError.mockRestore(); }
+      expect(hoisted.list).toHaveBeenCalledTimes(6);
+    } finally {
+      hoisted.useOriginalTeamListUnwrapOnce = false;
+      unsubscribe();
+      consoleError.mockRestore();
+    }
+  });
+
+  describe('a Host run retried after a member failure', () => {
+    const handleId = 'TEST-retry-team';
+    const team = hostTeamSelectionKey(handleId);
+    const runId = hostTeamRunId(handleId, 'TEST-launch', 'TEST-revision');
+    const at = (state: TeamProvisioningProgress['state'], second: number) =>
+      projectHostProjectProgress(
+        {
+          runId,
+          teamName: team,
+          state,
+          message: state,
+          startedAt: '2026-12-25T10:00:00.000Z',
+          updatedAt: `2026-12-25T10:00:0${second}.000Z`,
+          ...(state === 'failed' ? { error: 'TEST member failed' } : {}),
+        },
+        { state: 'ready', bindings: [{ handle: { handleId }, label: 'TEST team', members: [] }] },
+        () => undefined
+      );
+
+    it('turns ready on newer progress, and then ignores an older failure', () => {
+      const store = createSliceStore(true);
+      store.getState().onProvisioningProgress(at('failed', 1));
+      expect(store.getState().provisioningRuns[runId]?.state).toBe('failed');
+      store.getState().onProvisioningProgress(at('ready', 3));
+      expect(store.getState().provisioningRuns[runId]?.state).toBe('ready');
+      expect(store.getState().currentProvisioningRunIdByTeam[team]).toBe(runId);
+      expect(store.getState().provisioningErrorByTeam[team] ?? null).toBeNull();
+      store.getState().onProvisioningProgress(at('failed', 2));
+      expect(store.getState().provisioningRuns[runId]?.state).toBe('ready');
+    });
+  });
+
+  describe('a Host resume settling its launch card', () => {
+    const team = 'TEST-resume-team';
+    const run = (state: TeamProvisioningProgress['state']): TeamProvisioningProgress => ({
+      runId: 'TEST-run',
+      teamName: team,
+      state,
+      message: state,
+      startedAt: '2026-12-25T10:00:00.000Z',
+      updatedAt: '2026-12-25T10:00:01.000Z',
+    });
+    const start = (state: TeamProvisioningProgress['state']) => {
+      const store = createSliceStore(true);
+      store.setState({
+        provisioningRuns: { 'TEST-run': run(state) },
+        currentProvisioningRunIdByTeam: { [team]: 'TEST-run' },
+      });
+      return store;
+    };
+    const settled = async (store: ReturnType<typeof start>) => {
+      await vi.waitFor(() =>
+        expect(
+          Object.keys(store.getState().provisioningRuns).some((id) => id.startsWith('pending:'))
+        ).toBe(false)
+      );
+    };
+
+    it('accepts the resumed run again after a later launch attempt had retired it', async () => {
+      const store = createSliceStore(true);
+      store.setState({
+        ignoredProvisioningRunIds: { 'TEST-run': team, 'TEST-other': team },
+        ignoredRuntimeRunIds: { 'TEST-run': team },
+        provisioningStartedAtFloorByTeam: { [team]: '2026-12-25T11:00:00.000Z' },
+      });
+      const { settle } = store.getState().beginHostResume(team, 'TEST-run');
+      store.getState().onProvisioningProgress(run('assembling'));
+      expect(store.getState().currentProvisioningRunIdByTeam[team]).toBe('TEST-run');
+      expect(store.getState().ignoredProvisioningRunIds).toEqual({ 'TEST-other': team });
+      settle();
+      await settled(store);
+    });
+
+    it('reads the final state back after a failed run of the same id', async () => {
+      const store = start('failed');
+      const { settle } = store.getState().beginHostResume(team);
+      expect(store.getState().provisioningRuns['TEST-run']).toBeUndefined();
+      hoisted.getProvisioningStatus.mockResolvedValueOnce(run('ready'));
+      settle();
+      await settled(store);
+      expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('ready');
+      expect(store.getState().currentProvisioningRunIdByTeam[team]).toBe('TEST-run');
+    });
+
+    it('ends a resume whose members came back stopped as a failed launch, not an endless one', async () => {
+      const store = createSliceStore(true);
+      const { settle } = store.getState().beginHostResume(team, 'TEST-run');
+      store.getState().onProvisioningProgress(run('disconnected'));
+      settle(0, { error: 'TEST members failed', failed: true });
+      await settled(store);
+      expect(store.getState().provisioningRuns['TEST-run']).toMatchObject({
+        state: 'failed',
+        error: 'TEST members failed',
+      });
+      expect(store.getState().provisioningErrorByTeam[team]).toBe('TEST members failed');
+    });
+
+    it('gives the replaced run back when every read fails, whatever state it had', async () => {
+      for (const state of ['failed', 'ready'] as const) {
+        const store = start(state);
+        const { settle } = store.getState().beginHostResume(team);
+        hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+        settle();
+        await settled(store);
+        expect(store.getState().provisioningRuns['TEST-run']?.state).toBe(state);
+        expect(store.getState().currentProvisioningRunIdByTeam[team]).toBe('TEST-run');
+      }
+      hoisted.getProvisioningStatus.mockReset();
+    });
+
+    it('keeps the failure that stood through the resume when the read fails', async () => {
+      const store = start('ready');
+      const { settle } = store.getState().beginHostResume(team);
+      // Progress arrives while the resume runs: a failure is held, not shown.
+      store.getState().onProvisioningProgress(run('failed'));
+      hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+      settle();
+      await settled(store);
+      expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('failed');
+      hoisted.getProvisioningStatus.mockReset();
+    });
+
+    it('keeps a failure that arrived after the run moved on to assembling', async () => {
+      const store = start('failed');
+      const { settle } = store.getState().beginHostResume(team);
+      store.getState().onProvisioningProgress(run('assembling'));
+      // Host-owned progress is held by the resume; the store route for it needs a verified owner.
+      expect(holdFailedResumeProgress({ ...run('failed'), error: 'TEST member failed' })).toBe(
+        true
+      );
+      expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('assembling');
+      hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+      settle();
+      await vi.waitFor(() =>
+        expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('failed')
+      );
+      expect(store.getState().provisioningErrorByTeam[team]).toBe('TEST member failed');
+      hoisted.getProvisioningStatus.mockReset();
+    });
+
+    it('does not write a stale failure over a state that arrived while the card was kept', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      try {
+        const store = start('failed');
+        const { settle } = store.getState().beginHostResume(team);
+        expect(holdFailedResumeProgress({ ...run('failed'), error: 'TEST old failure' })).toBe(
+          true
+        );
+        hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+        settle(60_000);
+        await vi.advanceTimersByTimeAsync(0);
+        // Both reads failed and the card is kept; the run then moves on and retires the failure.
+        holdFailedResumeProgress(run('assembling'));
+        store.getState().onProvisioningProgress(run('assembling'));
+        store.getState().onProvisioningProgress(run('ready'));
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('ready');
+        expect(store.getState().provisioningErrorByTeam[team]).toBeUndefined();
+      } finally {
+        hoisted.getProvisioningStatus.mockReset();
+        vi.useRealTimers();
+      }
+    });
+
+    it('writes nothing about a resume into another app context', async () => {
+      const store = start('failed');
+      const card = store.getState().beginHostResume(team);
+      expect(card.isCurrent()).toBe(true);
+      store.setState({ activeContextId: 'TEST-other-context' });
+      expect(card.isCurrent()).toBe(false);
+      const before = store.getState();
+      hoisted.getProvisioningStatus.mockClear();
+      card.settle(0, { error: 'TEST still starting', failed: false });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(store.getState().provisioningErrorByTeam).toBe(before.provisioningErrorByTeam);
+      expect(store.getState().provisioningRuns).toBe(before.provisioningRuns);
+      expect(hoisted.getProvisioningStatus).not.toHaveBeenCalled();
+    });
+
+    it('stops the resume behind a cancelled card and cancels the run of the owner', async () => {
+      const store = start('failed');
+      const card = store.getState().beginHostResume(team, 'TEST-owner-run');
+      const shown = store.getState().currentProvisioningRunIdByTeam[team]!;
+      hoisted.cancelProvisioning.mockResolvedValueOnce(undefined);
+      await store.getState().cancelProvisioning(shown);
+      expect(card.isCurrent()).toBe(false);
+      expect(hoisted.cancelProvisioning).toHaveBeenLastCalledWith('TEST-owner-run');
+      card.settle();
+    });
+
+    describe('with progress carrying a verified Host owner', () => {
+      const handleId = 'TEST-owner-team';
+      const ownerTeam = hostTeamSelectionKey(handleId);
+      const ownerRun = hostTeamRunId(handleId, 'TEST-launch', 'TEST-revision');
+      const snapshot: BackendConnectionSnapshot = {
+        state: 'ready',
+        bindings: [{ handle: { handleId }, label: 'TEST team', members: [] }],
+      };
+      const owned = (state: TeamProvisioningProgress['state'], isCurrent: () => boolean) =>
+        projectHostProjectProgress(
+          {
+            runId: ownerRun,
+            teamName: ownerTeam,
+            state,
+            message: state,
+            startedAt: '2026-12-25T10:00:00.000Z',
+            updatedAt: '2026-12-25T10:00:01.000Z',
+          },
+          snapshot,
+          () => {
+            if (!isCurrent()) throw new Error('TEST context changed');
+          }
+        );
+      const begin = () => {
+        const store = createSliceStore(true);
+        const first = owned('failed', () => true);
+        store.setState({
+          provisioningRuns: { [ownerRun]: first },
+          currentProvisioningRunIdByTeam: { [ownerTeam]: ownerRun },
+        });
+        return { store, settle: store.getState().beginHostResume(ownerTeam).settle };
+      };
+
+      /** One owner observation: `lead` plus teammates, as the launch poll delivers it. */
+      const observe = (
+        teammates: Record<string, 'ready' | 'stopped' | 'starting'>,
+        options: { roster?: string; admitted?: boolean; at?: number } = {}
+      ): TeamProvisioningProgress => {
+        const rows = Object.entries<'ready' | 'stopped' | 'starting'>({
+          lead: 'ready',
+          ...teammates,
+        });
+        const roster = options.roster ?? 'TEST-revision';
+        const at = Date.parse('2026-12-25T10:00:05.000Z') + (options.at ?? 0);
+        const ready = rows.filter(([, status]) => status === 'ready').length;
+        const view: BackendLaunchConfigurationView = {
+          members: rows.map(([label]) => ({
+            memberId: `TEST-${label}`,
+            label,
+            role: label === 'lead' ? 'lead' : 'member',
+            selected: null,
+          })),
+          launch: {
+            launchId: 'TEST-launch',
+            rosterRevision: roster,
+            startedAtMs: Date.parse('2026-12-25T10:00:00.000Z'),
+            observedAtMs: at,
+            status: ready === rows.length ? 'ready' : 'partial',
+            ready,
+            expected: rows.length,
+            retryCapability: 'same-binding-no-allocation-only',
+            ...(options.admitted
+              ? { admission: { commandId: 'TEST-start', sourceRosterRevision: 'TEST-revision' } }
+              : {}),
+            members: rows.map(([label, status]) => ({
+              memberId: `TEST-${label}`,
+              generation: 'TEST-generation',
+              attemptId: `TEST-attempt-${label}`,
+              status:
+                status === 'ready'
+                  ? 'ready'
+                  : status === 'stopped'
+                    ? 'failed'
+                    : 'pending-bootstrap',
+              nativeReady: status === 'ready',
+              usable: status === 'ready',
+              controlAvailable: status === 'ready',
+              noAllocation: false,
+              reason: status === 'stopped' ? 'explicit-stop' : 'context-applied',
+            })),
+          },
+        };
+        const current = () => {};
+        return captureHostProvisioningMemberSnapshot(
+          projectHostProjectProgress(
+            projectHostProvisioningProgress(handleId, view),
+            snapshot,
+            current
+          ),
+          projectHostMemberSpawnStatuses(handleId, view),
+          current
+        );
+      };
+      const joined = (store: ReturnType<typeof createSliceStore>) =>
+        getLaunchJoinMilestonesFromMembers({
+          members: [],
+          memberSpawnStatuses: store.getState().memberSpawnStatusesByTeam[ownerTeam],
+          memberSpawnSnapshot: store.getState().memberSpawnSnapshotsByTeam[ownerTeam],
+        });
+
+      it.each([true, false])(
+        'counts a teammate added to the running launch (admitted: %s)',
+        (admitted) => {
+          const store = createSliceStore(true);
+          const report = (progress: TeamProvisioningProgress) =>
+            store.getState().onProvisioningProgress(progress);
+          report(observe({ alice: 'ready' }, { admitted }));
+          expect(joined(store)).toMatchObject({
+            expectedTeammateCount: 1,
+            heartbeatConfirmedCount: 1,
+          });
+          const after = { admitted, roster: 'TEST-revision-2' };
+          report(observe({ alice: 'ready', bob: 'starting' }, { ...after, at: 1_000 }));
+          report(observe({ alice: 'ready', bob: 'ready' }, { ...after, at: 2_000 }));
+          expect(joined(store)).toMatchObject({
+            expectedTeammateCount: 2,
+            heartbeatConfirmedCount: 2,
+          });
+          const run = store.getState().currentProvisioningRunIdByTeam[ownerTeam]!;
+          expect(store.getState().provisioningRuns[run]?.state).toBe('ready');
+        }
+      );
+
+      it('names the member the owner refused to restore, even when that shows only later', async () => {
+        const store = createSliceStore(true);
+        const { settle } = store.getState().beginHostResume(ownerTeam, ownerRun);
+        const error = 'TEST bob was refused';
+        // The lead is still starting when the resume ends at the refused teammate.
+        hoisted.getProvisioningStatus.mockResolvedValue(
+          observe({ alice: 'starting', bob: 'stopped' })
+        );
+        settle(0, { error, failed: true, memberName: 'bob' });
+        await vi.waitFor(() =>
+          expect(store.getState().currentProvisioningRunIdByTeam[ownerTeam]).toBe(ownerRun)
+        );
+        expect(store.getState().provisioningRuns[ownerRun]?.state).toBe('assembling');
+        expect(store.getState().memberSpawnStatusesByTeam[ownerTeam]?.bob).toMatchObject({
+          launchState: 'failed_to_start',
+          hardFailureReason: error,
+        });
+        store
+          .getState()
+          .onProvisioningProgress(observe({ alice: 'ready', bob: 'stopped' }, { at: 1_000 }));
+        expect(store.getState().provisioningRuns[ownerRun]).toMatchObject({
+          state: 'ready',
+          messageSeverity: 'warning',
+          message: error,
+        });
+        // A Stop ends the notice about the earlier resume.
+        stopHostResume(ownerTeam);
+        store
+          .getState()
+          .onProvisioningProgress(observe({ alice: 'stopped', bob: 'stopped' }, { at: 2_000 }));
+        expect(store.getState().provisioningRuns[ownerRun]).toMatchObject({
+          state: 'ready',
+          message: 'Some team members were stopped.',
+        });
+        hoisted.getProvisioningStatus.mockReset();
+      });
+
+      it('holds a verified failure and writes it back when the reads fail', async () => {
+        const { store, settle } = begin();
+        store.getState().onProvisioningProgress(owned('failed', () => true));
+        expect(store.getState().provisioningRuns[ownerRun]).toBeUndefined();
+        hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+        settle();
+        await vi.waitFor(() =>
+          expect(store.getState().provisioningRuns[ownerRun]?.state).toBe('failed')
+        );
+        hoisted.getProvisioningStatus.mockReset();
+      });
+
+      it('keeps the held failure when the context changes during the read', async () => {
+        const { store, settle } = begin();
+        store.getState().onProvisioningProgress(owned('failed', () => true));
+        let current = true;
+        hoisted.getProvisioningStatus.mockImplementation(async () => {
+          const progress = owned('ready', () => current);
+          current = false;
+          return progress;
+        });
+        settle();
+        await vi.waitFor(() =>
+          expect(store.getState().provisioningRuns[ownerRun]?.state).toBe('failed')
+        );
+        hoisted.getProvisioningStatus.mockReset();
+      });
+    });
+
+    it('lets a second click inherit the run of the first while its card is still up', async () => {
+      const store = start('failed');
+      const first = store.getState().beginHostResume(team);
+      hoisted.getProvisioningStatus.mockRejectedValue(new Error('TEST read failed'));
+      first.settle(60_000);
+      await vi.waitFor(() => expect(hoisted.getProvisioningStatus).toHaveBeenCalled());
+      const second = store.getState().beginHostResume(team);
+      hoisted.getProvisioningStatus.mockReset();
+      hoisted.getProvisioningStatus.mockResolvedValueOnce(run('ready'));
+      second.settle();
+      await vi.waitFor(() =>
+        expect(store.getState().provisioningRuns['TEST-run']?.state).toBe('ready')
+      );
+    });
+  });
+
+  it('shows a list refresh error only on consecutive failures and retries a single one itself', async () => {
+    vi.useFakeTimers();
+    try {
+      const store = createSliceStore(true);
+      const summary: TeamSummary = {
+        teamName: 'TEST-list-team',
+        displayName: 'Team',
+        description: '',
+        memberCount: 1,
+        taskCount: 0,
+        lastActivity: null,
+      };
+      hoisted.list.mockResolvedValueOnce([summary]);
+      await store.getState().fetchTeams();
+      const calls = hoisted.list.mock.calls.length;
+      hoisted.list.mockRejectedValueOnce(new Error('TEST list failed'));
+      await store.getState().fetchTeams();
+      expect(store.getState().teamsError).toBeNull();
+      // The silent failure schedules its own re-read, which recovers without any event.
+      hoisted.list.mockResolvedValueOnce([summary]);
+      await vi.advanceTimersByTimeAsync(3_100);
+      expect(hoisted.list.mock.calls.length).toBe(calls + 2);
+      // A success in between restarts the count: one more failure is silent again.
+      hoisted.list.mockRejectedValueOnce(new Error('TEST list failed'));
+      await store.getState().fetchTeams();
+      expect(store.getState().teamsError).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('retains only an unknown Host notice when owner membership cannot yet be observed', async () => {
@@ -859,24 +1363,43 @@ describe('teamSlice actions', () => {
     const foreign = hostTeamSelectionKey('TEST-known-foreign');
     const legacy = 'TEST-deleted-legacy-team';
     const foreignSummary: TeamSummary = {
-      teamName: foreign, displayName: 'Known foreign Team', description: '',
-      memberCount: 1, taskCount: 0, lastActivity: null, ownerResourceRef: 'TEST-owner-b',
+      teamName: foreign,
+      displayName: 'Known foreign Team',
+      description: '',
+      memberCount: 1,
+      taskCount: 0,
+      lastActivity: null,
+      ownerResourceRef: 'TEST-owner-b',
     };
     const legacySummary: TeamSummary = {
-      teamName: legacy, displayName: 'Legacy Team', description: '',
-      memberCount: 1, taskCount: 0, lastActivity: null,
+      teamName: legacy,
+      displayName: 'Legacy Team',
+      description: '',
+      memberCount: 1,
+      taskCount: 0,
+      lastActivity: null,
     };
     hoisted.list.mockResolvedValueOnce([foreignSummary, legacySummary]);
     await store.getState().fetchTeams();
     const notice = (name: string): TeamSlice['teamManagementNoticeByTeam'][string] => ({
-      operationId: 'TEST-edit-' + name, committedAt: '2026-11-15T00:00:00.000Z',
-      kind: 'edited', changedFields: ['description'],
-      context: { appInstanceId: 'TEST-app', dataRootFingerprint: 'TEST-root', connectionGeneration: 1 },
+      operationId: 'TEST-edit-' + name,
+      committedAt: '2026-11-15T00:00:00.000Z',
+      kind: 'edited',
+      changedFields: ['description'],
+      context: {
+        appInstanceId: 'TEST-app',
+        dataRootFingerprint: 'TEST-root',
+        connectionGeneration: 1,
+      },
     });
     const unknownNotice = notice(unknown);
-    store.setState({ teamManagementNoticeByTeam: {
-      [unknown]: unknownNotice, [foreign]: notice(foreign), [legacy]: notice(legacy),
-    } });
+    store.setState({
+      teamManagementNoticeByTeam: {
+        [unknown]: unknownNotice,
+        [foreign]: notice(foreign),
+        [legacy]: notice(legacy),
+      },
+    });
     const unavailable: TeamReadUnavailable[] = [
       { kind: 'owner', ownerResourceRef: 'TEST-owner-a', code: 'unavailable', outcome: 'unknown' },
     ];
@@ -901,7 +1424,12 @@ describe('teamSlice actions', () => {
   it('clears both unavailable collections through the original context reset', () => {
     const store = createSliceStore();
     const unavailable: TeamReadUnavailable[] = [
-      { kind: 'owner', ownerResourceRef: 'TEST-owner', code: 'shutting-down', outcome: 'not-dispatched' },
+      {
+        kind: 'owner',
+        ownerResourceRef: 'TEST-owner',
+        code: 'shutting-down',
+        outcome: 'not-dispatched',
+      },
     ];
     store.setState({ teamsUnavailable: unavailable, globalTasksUnavailable: unavailable });
     store.setState(getContextScopedTeamResetState());
@@ -1217,14 +1745,20 @@ describe('teamSlice actions', () => {
         rosterRevision: selected.rosterRevision,
         startedAtMs: Date.parse('2026-03-12T10:00:00.000Z'),
         observedAtMs: Date.parse('2026-03-12T10:00:01.000Z'),
-        status: 'ready', expected: 2, ready: 2,
+        status: 'ready',
+        expected: 2,
+        ready: 2,
         retryCapability: 'same-binding-no-allocation-only',
         members: members.map((member) => ({
           memberId: member.memberId,
           generation: 'TEST-' + member.memberId + '-generation',
           attemptId: 'TEST-' + member.memberId + '-attempt',
-          status: 'ready', nativeReady: true, usable: true,
-          controlAvailable: true, noAllocation: false, reason: 'TEST-current-context',
+          status: 'ready',
+          nativeReady: true,
+          usable: true,
+          controlAvailable: true,
+          noAllocation: false,
+          reason: 'TEST-current-context',
         })),
       },
     };
@@ -1256,9 +1790,10 @@ describe('teamSlice actions', () => {
       const teamName = hostTeamSelectionKey('TEST-collaboration-owner');
       const originalRun = hostTeamRunId('TEST-collaboration-owner', 'TEST-launch', 'initial');
       const latestRun = hostTeamRunId('TEST-collaboration-owner', 'TEST-launch', 'restored');
-      const requestedRun = lateRoster === 'original'
-        ? originalRun
-        : hostTeamRunId('TEST-collaboration-owner', 'TEST-launch', 'added');
+      const requestedRun =
+        lateRoster === 'original'
+          ? originalRun
+          : hostTeamRunId('TEST-collaboration-owner', 'TEST-launch', 'added');
       const ready = {
         runId: originalRun,
         teamName,
@@ -1292,10 +1827,14 @@ describe('teamSlice actions', () => {
       expect(Object.keys(store.getState().provisioningRuns)).toEqual([latestRun]);
 
       store.getState().onProvisioningProgress({
-        ...ready, runId: latestRun, state: 'disconnected', message: 'Team launch stopped.',
+        ...ready,
+        runId: latestRun,
+        state: 'disconnected',
+        message: 'Team launch stopped.',
       });
-      expect(getCurrentProvisioningProgressForTeam(store.getState(), teamName)?.state)
-        .toBe('disconnected');
+      expect(getCurrentProvisioningProgressForTeam(store.getState(), teamName)?.state).toBe(
+        'disconnected'
+      );
       expect(store.getState().memberSpawnStatusesByTeam[teamName]).toBeUndefined();
     }
   );
@@ -1307,7 +1846,10 @@ describe('teamSlice actions', () => {
     const intermediateRun = hostTeamRunId('TEST-runtime-owner', 'TEST-launch', 'intermediate');
     const latestRun = hostTeamRunId('TEST-runtime-owner', 'TEST-launch', 'latest');
     const ready = {
-      runId: originalRun, teamName, state: 'ready' as const, message: 'Ready',
+      runId: originalRun,
+      teamName,
+      state: 'ready' as const,
+      message: 'Ready',
       startedAt: '2026-03-12T10:00:00.000Z',
       updatedAt: '2026-03-12T10:00:01.000Z',
     };
@@ -1349,7 +1891,10 @@ describe('teamSlice actions', () => {
       const teamName = hostTeamSelectionKey('TEST-status-owner');
       const runId = hostTeamRunId('TEST-status-owner', 'TEST-launch', 'selected');
       const progress = {
-        runId, teamName, state: 'ready' as const, message: 'Ready',
+        runId,
+        teamName,
+        state: 'ready' as const,
+        message: 'Ready',
         startedAt: '2026-03-12T10:00:00.000Z',
         updatedAt: '2026-03-12T10:00:01.000Z',
       };
@@ -1368,8 +1913,9 @@ describe('teamSlice actions', () => {
       if (scenario === 'team reset') invalidateTeamLocalStateEpoch(teamName);
       deferred.resolve(progress);
       await pending;
-      expect(store.getState().currentProvisioningRunIdByTeam[teamName])
-        .toBe(scenario === 'team reset' ? undefined : runId);
+      expect(store.getState().currentProvisioningRunIdByTeam[teamName]).toBe(
+        scenario === 'team reset' ? undefined : runId
+      );
     }
   );
 
@@ -2680,6 +3226,32 @@ describe('teamSlice actions', () => {
 
     expect(updateTabLabel).toHaveBeenCalledWith('team-tab', 'Northstar');
     expect(updateTabLabel).toHaveBeenCalledWith('graph-tab', 'Northstar Graph');
+  });
+
+  it('labels a host team tab with the summary name, not the technical id', async () => {
+    const store = createSliceStore();
+    const hostId = 'host-team:4900dab8-9f1f-5000-8000-000000000000';
+    const updateTabLabel = vi.fn();
+    store.setState({
+      getAllPaneTabs: vi.fn(() => [
+        createTestTab({ id: 'team-tab', type: 'team', teamName: hostId, label: hostId }),
+      ]),
+      updateTabLabel,
+      teamByName: { [hostId]: { teamName: hostId, displayName: 'zz-a2' } },
+    } as never);
+    hoisted.getData.mockResolvedValue({
+      teamName: hostId,
+      config: { name: hostId, members: [], projectPath: '/repo' },
+      tasks: [],
+      members: [],
+      messages: [],
+      kanbanState: { teamName: hostId, reviewers: [], tasks: {} },
+      processes: [],
+    });
+
+    await store.getState().selectTeam(hostId);
+
+    expect(updateTabLabel).toHaveBeenCalledWith('team-tab', 'zz-a2');
   });
 
   it('clears stale selectedTeamData immediately when selecting an uncached team', async () => {
@@ -4066,17 +4638,31 @@ describe('teamSlice actions', () => {
 
   it('retains incomplete source history notices through paging and clears them on a complete fresh head', async () => {
     const store = createSliceStore();
-    const warning = 'Some agent replies are incomplete or unavailable. Showing the retained messages.';
+    const warning =
+      'Some agent replies are incomplete or unavailable. Showing the retained messages.';
     const message: InboxMessage = {
-      from: 'alice', to: 'user', text: 'Retained reply', read: true,
-      messageId: 'TEST-retained-reply', timestamp: '2026-11-14T00:00:00.000Z',
+      from: 'alice',
+      to: 'user',
+      text: 'Retained reply',
+      read: true,
+      messageId: 'TEST-retained-reply',
+      timestamp: '2026-11-14T00:00:00.000Z',
       source: 'lead_session',
     };
     const pages = [
-      { messages: [message], nextCursor: 'older', hasMore: true,
-        feedRevision: 'partial', historyWarning: warning },
-      { messages: [{ ...message, messageId: 'TEST-older-reply' }],
-        nextCursor: null, hasMore: false, feedRevision: 'partial' },
+      {
+        messages: [message],
+        nextCursor: 'older',
+        hasMore: true,
+        feedRevision: 'partial',
+        historyWarning: warning,
+      },
+      {
+        messages: [{ ...message, messageId: 'TEST-older-reply' }],
+        nextCursor: null,
+        hasMore: false,
+        feedRevision: 'partial',
+      },
       { messages: [message], nextCursor: null, hasMore: false, feedRevision: 'complete' },
       { messages: [message], nextCursor: null, hasMore: false, feedRevision: 'complete' },
     ];
@@ -4091,7 +4677,9 @@ describe('teamSlice actions', () => {
     expect(store.getState().teamMessagesByName['my-team'].messagesError).toBe(warning);
     expect(store.getState().teamMessagesByName['my-team'].canonicalMessages).toHaveLength(2);
     await store.getState().refreshTeamMessagesHead('my-team');
-    expect(store.getState().teamMessagesByName['my-team'].messagesError).toContain('Showing the current history');
+    expect(store.getState().teamMessagesByName['my-team'].messagesError).toContain(
+      'Showing the current history'
+    );
     await store.getState().refreshTeamMessagesHead('my-team');
     expect(store.getState().teamMessagesByName['my-team'].messagesError).toBeNull();
   });
@@ -7760,6 +8348,15 @@ describe('teamSlice actions', () => {
         expect(store.getState().selectedTeamError).toBeNull();
         expect(store.getState().selectedTeamData).toBe(hostData);
         expect(store.getState().teamDataCacheByName[hostKey]).toBe(hostData);
+
+        // A stopped Host service is retained on every platform, without a stale Running state.
+        const stopped = 'Host team operation host-unavailable (not-dispatched)';
+        store.setState({ selectedTeamData: { ...hostData, isAlive: true } });
+        hoisted.getData.mockRejectedValueOnce(new Error(stopped));
+        await store.getState().refreshTeamData(hostKey);
+        expect(store.getState().selectedTeamError).toBe(stopped);
+        expect(store.getState().selectedTeamData).toEqual(hostData);
+        expect(store.getState().selectedTeamData).not.toHaveProperty('isAlive');
       } finally {
         hoisted.isElectronMode.mockReturnValue(false);
         vi.unstubAllGlobals();
@@ -8045,6 +8642,33 @@ describe('teamSlice actions', () => {
 
       // No previous data — error should be shown
       expect(store.getState().selectedTeamError).toBe('Team not found');
+    });
+
+    it('keeps the team loading, not failed, while its reads cross the mutations of a launch', async () => {
+      vi.useFakeTimers();
+      try {
+        const store = createSliceStore();
+        const ready = createTeamSnapshot();
+        hoisted.getData
+          .mockReset()
+          .mockRejectedValueOnce(new Error('Host read crossed a mutation boundary'))
+          .mockRejectedValueOnce(new Error('Stale Host launch read'))
+          .mockResolvedValue(ready);
+
+        const load = store.getState().selectTeam('my-team');
+        await vi.advanceTimersByTimeAsync(500);
+        expect(hoisted.getData).toHaveBeenCalledTimes(2);
+        expect(store.getState().selectedTeamLoading).toBe(true);
+        expect(store.getState().selectedTeamError).toBeNull();
+
+        await vi.advanceTimersByTimeAsync(1_000);
+        await load;
+        expect(store.getState().selectedTeamLoading).toBe(false);
+        expect(store.getState().selectedTeamError).toBeNull();
+        expect(store.getState().selectedTeamData?.teamName).toBe('my-team');
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('invalidates changed task summaries without warming task availability on refresh', async () => {
@@ -8427,7 +9051,9 @@ describe('teamSlice actions', () => {
         projectPath: '/tmp/project-a',
       };
       const preflight = createDeferredPromise<typeof context>();
-      hoisted.getProjectContextView.mockReturnValueOnce(preflight.promise).mockResolvedValue(context);
+      hoisted.getProjectContextView
+        .mockReturnValueOnce(preflight.promise)
+        .mockResolvedValue(context);
       hoisted.getProvisioningStatus.mockResolvedValue({
         runId: 'run-1',
         teamName: 'builders',
@@ -8453,7 +9079,9 @@ describe('teamSlice actions', () => {
         'ptc-project-a',
         expect.objectContaining({ autoAllowAll: false })
       );
-      expect(store.getState().toolApprovalSettingsByTeam['ptc-project-a']?.autoAllowAll).toBe(false);
+      expect(store.getState().toolApprovalSettingsByTeam['ptc-project-a']?.autoAllowAll).toBe(
+        false
+      );
       expect(
         JSON.parse(window.localStorage.getItem('team:toolApprovalSettings:ptc-project-a') ?? '{}')
       ).toMatchObject({ autoAllowAll: false });
@@ -8865,9 +9493,7 @@ describe('teamSlice actions', () => {
           },
         });
         const message =
-          outcome === 'unconfirmed'
-            ? 'Team saved. Launch was not confirmed. Check this team before launching again.'
-            : 'launch failed';
+          outcome === 'unconfirmed' ? TEAM_LAUNCH_UNCONFIRMED_MESSAGE : 'launch failed';
         if (outcome === 'unconfirmed')
           hoisted.launchTeam.mockResolvedValueOnce({
             runId: 'run-unconfirmed',
@@ -9045,9 +9671,7 @@ describe('teamSlice actions', () => {
         );
 
         const after = store.getState();
-        expect(after.currentProvisioningRunIdByTeam).toEqual(
-          before.currentProvisioningRunIdByTeam
-        );
+        expect(after.currentProvisioningRunIdByTeam).toEqual(before.currentProvisioningRunIdByTeam);
         expect(after.currentRuntimeRunIdByTeam).toEqual(before.currentRuntimeRunIdByTeam);
         expect(after.provisioningRuns).toEqual(before.provisioningRuns);
         expect(after.launchParamsByTeam['my-team']?.model).toBe('haiku');
@@ -9112,7 +9736,11 @@ describe('teamSlice actions', () => {
         ).not.toHaveBeenCalled();
 
         // Admission has become available; changing the response alone must not retry.
-        const retryResponse = { runId: 'retry-run', teamName: 'my-team', launchStatus: 'started' as const };
+        const retryResponse = {
+          runId: 'retry-run',
+          teamName: 'my-team',
+          launchStatus: 'started' as const,
+        };
         hoisted[operation].mockResolvedValue(retryResponse);
         await vi.advanceTimersByTimeAsync(120_000);
         expect(hoisted[operation]).toHaveBeenCalledTimes(1);
@@ -10274,7 +10902,9 @@ describe('teamSlice actions', () => {
           expect(starting.currentRuntimeRunIdByTeam.builders).toBeUndefined();
           expect(store.getState().currentProvisioningRunIdByTeam.builders).toBe(successor.runId);
           expect(store.getState().currentRuntimeRunIdByTeam.builders).toBe(successor.runId);
-          expect(getCurrentProvisioningProgressForTeam(store.getState(), 'builders')).toEqual(successor);
+          expect(getCurrentProvisioningProgressForTeam(store.getState(), 'builders')).toEqual(
+            successor
+          );
           for (const state of [starting, store.getState()]) {
             expect(getCurrentProvisioningProgressForTeam(state, 'ptc-a')).toBe(old);
             expect(state.currentRuntimeRunIdByTeam['ptc-a']).toBe(old.runId);
@@ -10290,7 +10920,12 @@ describe('teamSlice actions', () => {
         const store = createSliceStore();
         const runtime = createRuntimeSnapshot({ teamName: 'ptc-a', runId: old.runId });
         const spawn = createMemberSpawnSnapshot({ runId: old.runId });
-        const successor = { ...old, runId: 'project-r2', state: 'ready' as const, error: undefined };
+        const successor = {
+          ...old,
+          runId: 'project-r2',
+          state: 'ready' as const,
+          error: undefined,
+        };
         store.setState({
           provisioningRuns: { [old.runId]: old },
           currentProvisioningRunIdByTeam: { builders: old.runId, 'ptc-a': old.runId },
@@ -10310,7 +10945,9 @@ describe('teamSlice actions', () => {
 
         await store.getState().restartMember('builders', 'alice');
 
-        expect(getCurrentProvisioningProgressForTeam(store.getState(), 'builders')).toEqual(successor);
+        expect(getCurrentProvisioningProgressForTeam(store.getState(), 'builders')).toEqual(
+          successor
+        );
         expect(store.getState().currentRuntimeRunIdByTeam.builders).toBe(successor.runId);
         expect(store.getState().provisioningErrorByTeam.builders).toBeUndefined();
         expect(getCurrentProvisioningProgressForTeam(store.getState(), 'ptc-a')).toBe(old);
@@ -10422,7 +11059,11 @@ describe('teamSlice actions', () => {
           expect(hoisted[operation]).toHaveBeenCalledOnce();
           store.setState({ activeContextId: 'remote' });
           invalidateContextScopedRequestEpoch();
-          const current = { ...old, runId: 'current-context-run', error: 'Current context failure' };
+          const current = {
+            ...old,
+            runId: 'current-context-run',
+            error: 'Current context failure',
+          };
           const params = { model: 'current-context-model' };
           store.setState({
             activeContextId: 'local',
@@ -10444,7 +11085,9 @@ describe('teamSlice actions', () => {
           expect(store.getState().currentRuntimeRunIdByTeam.builders).toBe(current.runId);
           expect(store.getState().provisioningErrorByTeam.builders).toBe(current.error);
           expect(store.getState().launchParamsByTeam.builders).toBe(params);
-          expect(store.getState().provisioningStartedAtFloorByTeam.builders).toBe(current.startedAt);
+          expect(store.getState().provisioningStartedAtFloorByTeam.builders).toBe(
+            current.startedAt
+          );
           expect(store.getState().ignoredProvisioningRunIds).toEqual({});
           expect(store.getState().ignoredRuntimeRunIds).toEqual({});
           expect(hoisted.getProvisioningStatus).not.toHaveBeenCalled();
@@ -10520,7 +11163,8 @@ describe('teamSlice actions', () => {
           });
 
           status.resolve(initial);
-          if (operation === 'createTeam') await expect(launching).resolves.toEqual({ runId: old.runId });
+          if (operation === 'createTeam')
+            await expect(launching).resolves.toEqual({ runId: old.runId });
           else await expect(launching).resolves.toBe(old.runId);
           await vi.advanceTimersByTimeAsync(2_000);
 
@@ -10595,7 +11239,9 @@ describe('teamSlice actions', () => {
         store.getState().onProvisioningProgress({ ...old, updatedAt: '2026-03-12T11:00:00.000Z' });
 
         expect(getCurrentProvisioningProgressForTeam(store.getState(), 'ptc-a')).toEqual(old);
-        expect(getCurrentProvisioningProgressForTeam(store.getState(), 'builders')).toEqual(current);
+        expect(getCurrentProvisioningProgressForTeam(store.getState(), 'builders')).toEqual(
+          current
+        );
         expect(store.getState().provisioningErrorByTeam).toEqual({ 'ptc-a': old.error });
       });
 
@@ -10610,7 +11256,9 @@ describe('teamSlice actions', () => {
             'ptc-shadow': old.runId,
             'ptc-b': next.runId,
           };
-          const statuses = { alice: createMemberSpawnStatus({ status: 'error', runtimeAlive: false }) };
+          const statuses = {
+            alice: createMemberSpawnStatus({ status: 'error', runtimeAlive: false }),
+          };
           const runtime = Object.fromEntries(
             Object.entries(owners).map(([teamName, runId]) => [
               teamName,
@@ -10658,7 +11306,10 @@ describe('teamSlice actions', () => {
             builders: next.runId,
             'ptc-b': next.runId,
           });
-          expect(state.provisioningErrorByTeam).toEqual({ builders: next.error, 'ptc-b': next.error });
+          expect(state.provisioningErrorByTeam).toEqual({
+            builders: next.error,
+            'ptc-b': next.error,
+          });
           for (const owner of ['ptc-a', 'ptc-shadow']) {
             expect(state.memberSpawnStatusesByTeam[owner]).toBeUndefined();
             expect(state.memberSpawnSnapshotsByTeam[owner]).toBeUndefined();
@@ -10689,7 +11340,9 @@ describe('teamSlice actions', () => {
             currentProvisioningRunIdByTeam: {
               'ptc-a': authority === 'provisioning' ? old.runId : 'project-r3',
             },
-            currentRuntimeRunIdByTeam: { 'ptc-a': authority === 'runtime' ? old.runId : 'project-r3' },
+            currentRuntimeRunIdByTeam: {
+              'ptc-a': authority === 'runtime' ? old.runId : 'project-r3',
+            },
             provisioningErrorByTeam: { 'ptc-a': 'Current error' },
             teamAgentRuntimeByTeam: { 'ptc-a': runtime },
             memberSpawnStatusesByTeam: { 'ptc-a': spawn.statuses },
@@ -10748,7 +11401,9 @@ describe('teamSlice actions', () => {
 
           expect(hoisted.getProvisioningStatus).not.toHaveBeenCalled();
           expect(onProgress).not.toHaveBeenCalled();
-          expect(getCurrentProvisioningProgressForTeam(store.getState(), 'ptc-a')).toEqual(successor);
+          expect(getCurrentProvisioningProgressForTeam(store.getState(), 'ptc-a')).toEqual(
+            successor
+          );
           expect(store.getState().provisioningErrorByTeam['ptc-a']).toBe(successor.error);
         }
       );
@@ -10829,8 +11484,10 @@ describe('teamSlice actions', () => {
           hoisted.getMemberSpawnStatuses.mockResolvedValue(
             createMemberSpawnSnapshot({ runId: successor.runId })
           );
-          const first = order === 'agent-first' ? 'fetchTeamAgentRuntime' : 'fetchMemberSpawnStatuses';
-          const second = order === 'agent-first' ? 'fetchMemberSpawnStatuses' : 'fetchTeamAgentRuntime';
+          const first =
+            order === 'agent-first' ? 'fetchTeamAgentRuntime' : 'fetchMemberSpawnStatuses';
+          const second =
+            order === 'agent-first' ? 'fetchMemberSpawnStatuses' : 'fetchTeamAgentRuntime';
 
           await store.getState()[first]('ptc-a');
           await store.getState()[second]('ptc-a');
@@ -10839,7 +11496,9 @@ describe('teamSlice actions', () => {
           await flushMicrotasks();
 
           expect(onProgress).toHaveBeenCalledExactlyOnceWith(successor);
-          expect(getCurrentProvisioningProgressForTeam(store.getState(), 'ptc-a')).toEqual(successor);
+          expect(getCurrentProvisioningProgressForTeam(store.getState(), 'ptc-a')).toEqual(
+            successor
+          );
           expect(store.getState().provisioningErrorByTeam['ptc-a']).toBe(successor.error);
           expect(store.getState().provisioningErrorByTeam.builders).toBe(successor.error);
         }
@@ -10907,7 +11566,12 @@ describe('teamSlice actions', () => {
           updatedAt: '2026-03-12T10:01:01.000Z',
         };
         hoisted.getProvisioningStatus.mockResolvedValue(successor);
-        store.setState({ currentRuntimeRunIdByTeam: { ...store.getState().currentRuntimeRunIdByTeam, builders: successor.runId } });
+        store.setState({
+          currentRuntimeRunIdByTeam: {
+            ...store.getState().currentRuntimeRunIdByTeam,
+            builders: successor.runId,
+          },
+        });
         store.getState().onProvisioningProgress(successor);
 
         await store.getState().fetchMemberSpawnStatuses('ptc-a');
@@ -10930,7 +11594,9 @@ describe('teamSlice actions', () => {
             updatedAt: '2026-03-12T11:00:00.000Z',
           });
           for (const owner of ['builders', 'ptc-a']) {
-            expect(getCurrentProvisioningProgressForTeam(store.getState(), owner)).toEqual(successor);
+            expect(getCurrentProvisioningProgressForTeam(store.getState(), owner)).toEqual(
+              successor
+            );
             expect(store.getState().provisioningErrorByTeam[owner]).toBe(successor.error);
           }
           expect(getCurrentProvisioningProgressForTeam(store.getState(), 'ptc-b')).toEqual(other);
@@ -10940,19 +11606,39 @@ describe('teamSlice actions', () => {
       }
     );
 
-    it.each(['assembling', 'unknown'] as const)('preserves an alias current %s attempt when unrelated canonical progress matches its old runtime', (previousState) => {
-      const store = createSliceStore();
-      const progress = { runId: 'runtime-r2', teamName: 'builders', state: 'ready' as const, message: 'Ready', startedAt: '2026-03-12T10:01:00.000Z', updatedAt: '2026-03-12T10:01:01.000Z' };
-      store.setState({
-        currentProvisioningRunIdByTeam: { builders: progress.runId, 'ptc-a': 'attempt-r3' },
-        currentRuntimeRunIdByTeam: { builders: progress.runId, 'ptc-a': progress.runId },
-        provisioningRuns: previousState === 'unknown' ? {} : { 'attempt-r3': { ...progress, runId: 'attempt-r3', teamName: 'ptc-a', state: previousState } },
-        provisioningErrorByTeam: { 'ptc-a': 'Keep this attempt' },
-      });
-      store.getState().onProvisioningProgress(progress);
-      expect(store.getState().currentProvisioningRunIdByTeam['ptc-a']).toBe('attempt-r3');
-      expect(store.getState().provisioningErrorByTeam['ptc-a']).toBe('Keep this attempt');
-    });
+    it.each(['assembling', 'unknown'] as const)(
+      'preserves an alias current %s attempt when unrelated canonical progress matches its old runtime',
+      (previousState) => {
+        const store = createSliceStore();
+        const progress = {
+          runId: 'runtime-r2',
+          teamName: 'builders',
+          state: 'ready' as const,
+          message: 'Ready',
+          startedAt: '2026-03-12T10:01:00.000Z',
+          updatedAt: '2026-03-12T10:01:01.000Z',
+        };
+        store.setState({
+          currentProvisioningRunIdByTeam: { builders: progress.runId, 'ptc-a': 'attempt-r3' },
+          currentRuntimeRunIdByTeam: { builders: progress.runId, 'ptc-a': progress.runId },
+          provisioningRuns:
+            previousState === 'unknown'
+              ? {}
+              : {
+                  'attempt-r3': {
+                    ...progress,
+                    runId: 'attempt-r3',
+                    teamName: 'ptc-a',
+                    state: previousState,
+                  },
+                },
+          provisioningErrorByTeam: { 'ptc-a': 'Keep this attempt' },
+        });
+        store.getState().onProvisioningProgress(progress);
+        expect(store.getState().currentProvisioningRunIdByTeam['ptc-a']).toBe('attempt-r3');
+        expect(store.getState().provisioningErrorByTeam['ptc-a']).toBe('Keep this attempt');
+      }
+    );
 
     it('does not use a stopped earlier project pointer to resurrect same-timestamp failure', () => {
       const store = createSliceStore();
@@ -10971,14 +11657,12 @@ describe('teamSlice actions', () => {
         provisioningRuns: { 'b-r2': current },
         provisioningStartedAtFloorByTeam: { builders: startedAt },
       });
-      store
-        .getState()
-        .onProvisioningProgress({
-          ...current,
-          runId: 'a-r1',
-          state: 'failed',
-          message: 'Late A failure',
-        });
+      store.getState().onProvisioningProgress({
+        ...current,
+        runId: 'a-r1',
+        state: 'failed',
+        message: 'Late A failure',
+      });
       expect(getCurrentProvisioningProgressForTeam(store.getState(), 'builders')).toEqual(current);
       expect(store.getState().provisioningErrorByTeam.builders).toBeUndefined();
       expect(store.getState().currentRuntimeRunIdByTeam.builders).toBe('b-r2');
@@ -11234,7 +11918,8 @@ describe('teamSlice actions', () => {
             memberId: member.memberId,
             generation: `TEST-${member.memberId}-generation`,
             attemptId: `TEST-${member.memberId}-attempt`,
-            status: phase === 'assembling' && member.role === 'lead' ? 'pending-bootstrap' : 'ready',
+            status:
+              phase === 'assembling' && member.role === 'lead' ? 'pending-bootstrap' : 'ready',
             nativeReady: true,
             usable: phase === 'ready' || member.role === 'member',
             controlAvailable: true,
@@ -11346,7 +12031,6 @@ describe('teamSlice actions', () => {
       };
     }
 
-
     it.each(['original', 'unseen-roster'] as const)(
       'keeps the latest captured Host roster after a deferred %s status result',
       async (lateRoster) => {
@@ -11361,7 +12045,9 @@ describe('teamSlice actions', () => {
         if (lateRoster === 'original') f.add();
         f.restorePending();
         Object.assign(f.view.launch.members[2]!, {
-          status: 'ready', nativeReady: true, usable: true,
+          status: 'ready',
+          nativeReady: true,
+          usable: true,
         });
         Object.assign(f.view.launch, { status: 'ready', ready: 3 });
         const latest = await f.control.getProvisioningStatus(f.runId());
@@ -11382,10 +12068,13 @@ describe('teamSlice actions', () => {
         expect(Object.keys(f.store.getState().provisioningRuns)).toEqual([latest.runId]);
 
         f.store.getState().onProvisioningProgress({
-          ...latest, state: 'disconnected', message: 'Team launch stopped.',
+          ...latest,
+          state: 'disconnected',
+          message: 'Team launch stopped.',
         });
-        expect(getCurrentProvisioningProgressForTeam(f.store.getState(), key)?.state)
-          .toBe('disconnected');
+        expect(getCurrentProvisioningProgressForTeam(f.store.getState(), key)?.state).toBe(
+          'disconnected'
+        );
         expect(f.store.getState().memberSpawnStatusesByTeam[key]).toBeUndefined();
       }
     );
@@ -11429,7 +12118,9 @@ describe('teamSlice actions', () => {
       const f = await fixture('assembling');
       Object.assign(f.view.launch.members[0]!, { status: 'ready', usable: true });
       Object.assign(f.view.launch.members[1]!, {
-        status: 'pending-bootstrap', nativeReady: false, usable: false,
+        status: 'pending-bootstrap',
+        nativeReady: false,
+        usable: false,
       });
       const original = await f.readMembers(key);
       f.store.setState({
@@ -11442,7 +12133,9 @@ describe('teamSlice actions', () => {
       f.add();
       for (const member of f.view.launch.members)
         Object.assign(member, {
-          status: 'ready', nativeReady: true, usable: true,
+          status: 'ready',
+          nativeReady: true,
+          usable: true,
         });
       await vi.advanceTimersByTimeAsync(2000);
       expect(f.store.getState().currentRuntimeRunIdByTeam[key]).toBe(f.runId());
@@ -11471,7 +12164,9 @@ describe('teamSlice actions', () => {
         f.view.launch.observedAtMs! += 2000;
         await vi.advanceTimersByTimeAsync(2000);
         expect(f.delivered.map((progress) => progress.runId)).toEqual([f.initial.runId, f.runId()]);
-        expect(vi.mocked(f.backend.invoke).mock.calls.map(([request]) => request.operation)).toEqual([
+        expect(
+          vi.mocked(f.backend.invoke).mock.calls.map(([request]) => request.operation)
+        ).toEqual([
           'team.launch.configuration.read',
           'team.launch.configuration.read',
           'team.launch.configuration.read',
@@ -11512,7 +12207,9 @@ describe('teamSlice actions', () => {
         await vi.advanceTimersByTimeAsync(2000);
         expect(f.store.getState().currentRuntimeRunIdByTeam[key]).toBe(f.runId());
         expect(f.store.getState().currentProvisioningRunIdByTeam[key]).toBe(f.runId());
-        expect(f.store.getState().memberSpawnStatusesByTeam[key].carol.bootstrapConfirmed).toBe(true);
+        expect(f.store.getState().memberSpawnStatusesByTeam[key].carol.bootstrapConfirmed).toBe(
+          true
+        );
         expect(f.delivered).toHaveLength(3);
         f.view.launch.observedAtMs! += 2000;
         await vi.advanceTimersByTimeAsync(2000);
@@ -11588,7 +12285,9 @@ describe('teamSlice actions', () => {
         f.offline();
         f.store.getState().onProvisioningProgress(progress);
         expect(f.store.getState().currentRuntimeRunIdByTeam).toEqual({ [key]: f.initial.runId });
-        expect(f.store.getState().currentProvisioningRunIdByTeam).toEqual({ [key]: f.initial.runId });
+        expect(f.store.getState().currentProvisioningRunIdByTeam).toEqual({
+          [key]: f.initial.runId,
+        });
         expect(Object.keys(f.store.getState().provisioningRuns)).toEqual([f.initial.runId]);
       }
     );

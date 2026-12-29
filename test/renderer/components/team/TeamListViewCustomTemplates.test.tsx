@@ -158,6 +158,13 @@ vi.mock('@renderer/components/ui/dialog', () => ({
     React.createElement('h2', null, children),
 }));
 
+vi.mock('@renderer/components/team/dialogs/CreateTeamDialog', () => ({
+  CreateTeamDialog: ({ existingTeamNames }: { existingTeamNames: string[] }) => (
+    <output data-testid="team-list-create-names">{existingTeamNames.join('|')}</output>
+  ),
+}));
+
+import { useOrganizationCreateTeamDialog } from '@features/organizations/renderer/hooks/useOrganizationCreateTeamDialog';
 import { TeamListView } from '@renderer/components/team/TeamListView';
 
 let host: HTMLDivElement;
@@ -264,6 +271,45 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   vi.restoreAllMocks();
+});
+
+it('reserves the original name after an imported team acquires a Host selection key', async () => {
+  const originalTeams = storeState.teams;
+  const pane = storeState.paneLayout.panes[0]!;
+  const originalTabs = pane.tabs;
+  const legacy = originalTeams[0]!;
+  const imported = {
+    ...legacy,
+    teamName: 'host-team:imported-alpha',
+    budgetTeamName: 'alpha',
+    displayName: 'Alpha renamed',
+  };
+  storeState.teams = [imported, originalTeams[1]!];
+  pane.tabs = [Object.assign({}, originalTabs[0], { teamsCreationPage: true })];
+  function OrganizationCreateNames() {
+    const { existingTeamNames } = useOrganizationCreateTeamDialog();
+    return <output data-testid="organization-create-names">{existingTeamNames.join('|')}</output>;
+  }
+  try {
+    await act(async () => {
+      root.render(
+        <>
+          <TeamListView tabId="templates-integration-test" isActive />
+          <OrganizationCreateNames />
+        </>
+      );
+    });
+    await flush();
+    expect(host.querySelector('[data-testid="team-list-create-names"]')?.textContent).toBe(
+      'alpha|draft'
+    );
+    expect(host.querySelector('[data-testid="organization-create-names"]')?.textContent).toBe(
+      'alpha|draft'
+    );
+  } finally {
+    storeState.teams = originalTeams;
+    pane.tabs = originalTabs;
+  }
 });
 
 describe('TeamListView custom team template actions', () => {

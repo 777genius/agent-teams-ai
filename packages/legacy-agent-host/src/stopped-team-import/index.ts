@@ -16,7 +16,7 @@ export {
   stoppedImportReceiptSchema,
 } from './contracts.js';
 export { exportStoppedTeam, readImportBytes, validateStoppedSnapshot, STOPPED_IMPORT_LIMITS } from './snapshot.js';
-export { FileStoppedTeamImport } from './FileStoppedTeamImport.js';
+export { FileStoppedTeamImport, hasStoppedImportRecord } from './FileStoppedTeamImport.js';
 export type { StoppedImportReceipt, StoppedImportOptions } from './FileStoppedTeamImport.js';
 export { FileStoppedSnapshotResolver } from './FileStoppedSnapshotResolver.js';
 export type { StoppedSnapshotAuthority } from './FileStoppedSnapshotResolver.js';

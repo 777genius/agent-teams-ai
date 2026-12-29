@@ -29,6 +29,36 @@ const row = (value: unknown): Row => {
   return value as Row;
 };
 
+/** Only the selected provider's visible model grid can delay this model choice. */
+export function windowsModelStabilityExpression(choice: string, provider?: string, pickerGrid?: string): string {
+  return `(() => {
+    const visible = e => { const r=e.getBoundingClientRect(); return r.width>0&&r.height>0; };
+    const targets = [...document.querySelectorAll(${desktopJsLiteral(choice)})].filter(visible);
+    ${provider && pickerGrid ? `const providers=[...document.querySelectorAll(${desktopJsLiteral(provider)})].filter(visible);
+    const grids=[...document.querySelectorAll(${desktopJsLiteral(pickerGrid)})].filter(visible);
+    if(providers.length!==1||providers[0].getAttribute('data-state')!=='active'||grids.length!==1) { window.__sonnetListStable=undefined; return false; }` : ''}
+    const grid = targets.length === 1 ? targets[0].closest('[data-testid="team-model-selector-model-grid"]') : null;
+    const cards = grid ? [...grid.querySelectorAll('[data-testid="team-model-selector-model-option"]')] : [];
+    const busySelector = '[aria-busy="true"],[data-loading],[role="progressbar"],.animate-spin';
+    const busy = grid && (grid.matches(busySelector) || grid.querySelector(busySelector));
+    const signature = cards.map((card) => {
+      const r = card.getBoundingClientRect();
+      return [card.getAttribute('data-model-id'), Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(':');
+    }).join('|');
+    const previous = window.__sonnetListStable;
+    const now = Date.now();
+    if (busy || !signature) { window.__sonnetListStable = undefined; return false; }
+    if (!previous || previous.signature !== signature) { window.__sonnetListStable = { signature, since: now }; return false; }
+    return now - previous.since >= 300;
+  })()`;
+}
+
+/** Retry transient snapshot observations within the caller's existing read deadline. */
+export function isRetryableWindowsHostRead(error: unknown): boolean {
+  const message = String(error).split('\n', 1)[0];
+  return /^(?:Error: )*(?:HostTeamOperationError: (?:Host team operation runtime-unavailable|Host runtime state unavailable) \(not-dispatched\)|Stale Host product snapshot|Stale Host launch read)$/u.test(message);
+}
+
 export function readWindowsHostMemberGeneration(value: unknown): string {
   const member = row(value), generation = member.runtimeGeneration;
   assert.equal(member.alive, true, 'Original addressed Host member must be alive');
@@ -59,11 +89,17 @@ export async function readWindowsHostTeam(
   const value = row(await cdp.evaluate(`(async()=>{
     const {api}=await import('/api/index.ts');
     const key=${desktopJsLiteral(selection.key)};
-    const [data,runtime,alive,aliveTeams]=await Promise.all([
-      api.teams.getData(key),api.teams.getTeamAgentRuntime(key),
-      api.teams.processAlive(key),api.teams.aliveList()
-    ]);
-    return {data,runtime,alive,aliveTeams};
+    const reads=[
+      api.teams.getData(key),api.teams.getTeamAgentRuntime(key),api.teams.processAlive(key),api.teams.aliveList()
+    ];
+    try {
+      const [data,runtime,alive,aliveTeams]=await Promise.all(reads);
+      return {data,runtime,alive,aliveTeams};
+    } catch (error) {
+      // Drain already-dispatched reads before allowing the next poll.
+      await Promise.allSettled(reads);
+      throw error;
+    }
   })()`));
   const data = row(value.data), runtime = row(value.runtime);
   assert.equal(row(data.config).name, selection.name, 'Read must retain the exact UI-created Team');
@@ -89,7 +125,7 @@ export async function retainWindowsCreateFailure(
       if(pages.length!==1)return {pageCount:pages.length};
       const page=pages[0],buttons=[...page.querySelectorAll('button')];
       if(buttons.length>256)throw Error('TEST button observation exceeds its bound');
-      const labels={create:'Create',skipPreflight:'Skip preflight and create',queued:'Creating when checks pass...',creating:'Creating...',finishSetup:'Finish team setup'};
+      const labels={create:'Create',skipPreflight:'Skip preflight and create',queued:'Checking the setup, then creating...',creating:'Creating...',finishSetup:'Finish team setup'};
       const actions=Object.fromEntries(Object.entries(labels).map(([key,label])=>{
         const matches=buttons.filter(button=>button.textContent?.trim()===label);
         return [key,{count:matches.length,visible:matches.filter(button=>{const r=button.getBoundingClientRect();return r.width>0&&r.height>0;}).length,
@@ -107,10 +143,12 @@ export async function retainWindowsCreateFailure(
           if(typeof marker==='string'&&marker.length<=${PROVIDER_LAUNCH_AUTHORITY_MARKER_LIMIT})authorityMarker=marker;
         } catch {}
       }
+      const gate=page.querySelectorAll('button[data-submit-state]');
+      const submit=gate.length===1?{state:gate[0].getAttribute('data-submit-state'),prepare:gate[0].getAttribute('data-prepare-state'),gates:gate[0].getAttribute('data-submit-gates')}:undefined;
       const launch=page.querySelector('#launch-team')?.getAttribute('data-state');
       return {pageCount:1,buttonCount:buttons.length,actions,launch:launch===undefined?'missing':launch==='checked'||launch==='unchecked'?launch:'other',
         alerts:page.querySelectorAll('[role="alert"]').length,invalid:page.querySelectorAll('[aria-invalid="true"]').length,
-        authorityNotices:notices.length,authorityRole,authorityMarker,
+        authorityNotices:notices.length,authorityRole,authorityMarker,submit,
         spinners:page.querySelectorAll('svg.animate-spin,svg[class~="motion-safe:animate-spin"]').length};
     })()`));
     options.assertOwnedRenderer();
@@ -136,7 +174,15 @@ export async function retainWindowsCreateFailure(
         ? Object.getOwnPropertyDescriptor(value, 'authorityMarker')?.value : undefined;
       const authority = { role: role === 'status' || role === 'alert' ? role : 'unknown',
         ...row(JSON.parse(readProviderLaunchAuthorityMarker(marker))) };
+      const gates = (input: unknown): string | undefined => typeof input === 'string' && /^[a-z-]+(,[a-z-]+)*$/.test(input) && input.length <= 200 ? input : undefined;
+      const oneOf = (input: unknown, allowed: string[]): string | undefined => typeof input === 'string' && allowed.includes(input) ? input : undefined;
+      const rawSubmit = value.submit === undefined || value.submit === null ? undefined : row(value.submit);
+      const submit = rawSubmit === undefined ? undefined : {
+        state: oneOf(rawSubmit.state, ['ready', 'pending', 'blocked']),
+        prepare: oneOf(rawSubmit.prepare, ['idle', 'loading', 'ready', 'failed']),
+        gates: rawSubmit.gates === '' ? '' : gates(rawSubmit.gates) };
       facts = { status: 'observed', pageCount, buttonCount, actions, launch: value.launch,
+        ...(submit === undefined ? {} : { submit }),
         alerts: count(value.alerts), invalid: count(value.invalid),
         authorityNotices, spinners: count(value.spinners), authority };
     }
@@ -199,20 +245,21 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     const provider = scope + ' [data-testid="team-model-selector-provider-nav-anthropic"]';
     await ui.scrollTo(provider, 'original Claude provider');
     await ui.click(provider, 'select original Claude provider');
-    const selector = scope + ' [data-testid="team-model-selector-model-option"]';
-    const model = await cdp.evaluate(`(() => {
-      const ids=[...document.querySelectorAll(${desktopJsLiteral(selector)})].map(e=>e.getAttribute('data-model-id'));
-      return ids.includes('claude-sonnet-4-6')?'claude-sonnet-4-6':ids.includes('sonnet')?'sonnet':null;
-    })()`);
-    assert.ok(model === 'claude-sonnet-4-6' || model === 'sonnet', 'Original Sonnet 4.6 choice is required');
-    const choice = selector + '[data-model-id=' + desktopJsLiteral(model) + ']';
-    await ui.scrollTo(choice, 'original Sonnet 4.6 model');
+    const picker = scope + ' [data-testid="team-model-selector-provider-tabs"]:has([data-testid="team-model-selector-provider-nav-anthropic"][data-state="active"]) + div';
+    const selector = picker + ' [data-testid="team-model-selector-model-grid"] [data-testid="team-model-selector-model-option"]';
+    const choice = selector + ':is([data-model-id="claude-sonnet-4-6"],[data-model-id="sonnet"])';
+    // Provider readiness and grid stability share the original read deadline.
+    await cdp.evaluate('delete window.__sonnetListStable');
+    await ui.waitRead(windowsModelStabilityExpression(choice, provider,
+      picker + ' [data-testid="team-model-selector-model-grid"]'), 'original Claude model list stable');
+    await ui.scrollTo(choice, 'original Sonnet 4.6 model', undefined, 12, { visibleOnly: true });
     await ui.click(choice, 'select original Sonnet 4.6 model');
-    await ui.waitRead(`document.querySelector(${desktopJsLiteral(choice)})?.getAttribute('aria-pressed')==='true'`,
+    const selectedModel = await ui.waitRead(`(() => {const rows=[...document.querySelectorAll(${desktopJsLiteral(choice)})].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;});return rows.length===1&&rows[0].getAttribute('aria-pressed')==='true'?rows[0].getAttribute('data-model-id'):null;})()`,
       'original Sonnet 4.6 retained');
+    assert.ok(selectedModel === 'claude-sonnet-4-6' || selectedModel === 'sonnet');
     await ui.scrollTo(toggle, 'original configured Claude selector');
     await ui.click(toggle, 'collapse original configured Claude selector');
-    return model;
+    return selectedModel;
   };
   const selectTeam = async (team: WindowsHostTeam) => {
     own(team);
@@ -243,6 +290,7 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     memberName?: 'alice' | 'worker';
     prompt?: string;
     createTimeoutMs?: 180_000 | 240_000;
+    deferAliveRead?: true;
   } = {}): Promise<WindowsHostTeam> => {
     assert.match(name, /^test-opencode-[a-z0-9-]+$/);
     const memberName = initial.memberName ?? 'alice';
@@ -285,26 +333,28 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     await ui.click(create + ' button', 'create original Host Team once', createActionText);
     try { await ui.waitRead(`!document.querySelector(${desktopJsLiteral(create + ' #team-name')})`, 'original Create completed', createTimeoutMs); }
     catch (error) { await retainWindowsCreateFailure(cdp, options, error, 'create-completion-unavailable'); }
-    const key = await ui.waitRead("(() => {const key=window.__agentTeamsDevStore?.getState().selectedTeamName;return typeof key==='string'&&key.startsWith('host-team:')?key:null;})()",
+    // Selection moves to the created Team after the dialog closes; until then it still names an earlier Team.
+    const key = await ui.waitRead(`(() => {const known=new Set(${desktopJsLiteral([...known.keys()])});const key=window.__agentTeamsDevStore?.getState().selectedTeamName;return typeof key==='string'&&key.startsWith('host-team:')&&!known.has(key)?key:null;})()`,
       'normal Host-created Team selected');
     assert.equal(typeof key, 'string');
     parseHostTeamSelectionKey(key as string);
-    let state: WindowsHostTeamRead | undefined;
-    await options.wait('original Host launch becomes observable', async () => {
-      const observed = await readWindowsHostTeam(cdp, { key: key as string, name });
-      if (typeof observed.runtime.runId !== 'string' || !observed.alive) return false;
-      state = observed;
-      return true;
+    const runId = await options.wait('original Host launch becomes observable', async () => {
+      const runtime = row(await cdp.evaluate(`(async()=>{
+        const {api}=await import('/api/index.ts');
+        return api.teams.getTeamAgentRuntime(${desktopJsLiteral(key)});
+      })()`));
+      assert.equal(runtime.teamName, key, 'Runtime read must retain the Host handle');
+      return typeof runtime.runId === 'string' ? runtime.runId : false;
     }, createTimeoutMs);
-    assert.ok(state);
-    assert.equal(typeof state.runtime.runId, 'string');
-    const run = parseHostTeamRunId(state.runtime.runId as string);
+    assert.equal(typeof runId, 'string');
+    const run = parseHostTeamRunId(runId as string);
     assert.equal(run.handleId, parseHostTeamSelectionKey(key as string));
-    const team = Object.freeze({ key: key as string, name, runId: state.runtime.runId as string,
+    const team = Object.freeze({ key: key as string, name, runId: runId as string,
       launchId: run.launchId });
     assert.ok(!known.has(team.key), 'Create must return a fresh ordinary Host owner');
     known.set(team.key, team);
-    await options.wait('ordinary Host Team becomes alive', async () => (await readTeam(team)).alive, 180_000);
+    if (!initial.deferAliveRead)
+      await options.wait('ordinary Host Team becomes alive', async () => (await readTeam(team)).alive, 180_000);
     return team;
   };
   const addMember = async (team: WindowsHostTeam, name: string) => {
@@ -319,8 +369,15 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     await ui.scrollTo('[role="dialog"] > div:last-child > button', 'original Add submit', 'Add member');
     await selected(team);
     await ui.click('[role="dialog"] > div:last-child > button', 'add original member once', 'Add member');
-    await ui.waitRead('!document.querySelector(\'[role="dialog"] input[aria-label="Member 1 name"]\')',
-      'original Add completed', 180_000);
+    try {
+      await ui.waitRead('!document.querySelector(\'[role="dialog"] input[aria-label="Member 1 name"]\')',
+        'original Add completed', 180_000);
+    } catch (error) {
+      // TEST-only evidence: the still-open Add dialog shows whether Add is pending, refused or never submitted.
+      const visible = await cdp.evaluate('document.querySelector(\'[role="dialog"]\')?.innerText?.slice(-800) ?? null')
+        .catch(() => null);
+      throw new Error(`${String(error)}; Add dialog: ${JSON.stringify(typeof visible === 'string' ? visible : null)}`);
+    }
     await options.wait('original added Host member ready', async () => {
       const member = row((await readTeam(team)).runtime.members)[name];
       return member && row(member).alive === true;

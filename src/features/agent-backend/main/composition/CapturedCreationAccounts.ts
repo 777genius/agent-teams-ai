@@ -50,6 +50,7 @@ export class CapturedCreationAccounts {
     return {
       ...target,
       prepare: (action, input, readiness) => target.prepare(action, selected(input), readiness),
+      status: (probeCommandId, input) => target.status(probeCommandId, selected(input)),
       submit: (commandId, input) => target.submit(commandId, selected(input)),
     };
   }

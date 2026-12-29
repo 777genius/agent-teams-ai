@@ -19,7 +19,7 @@ import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts'
 import { revealDesktopReply } from './desktop-reply-visibility.ts';
 import type { DesktopMixedModels } from './desktop-mixed-native-fixture.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
-import type { ProcessFact } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
+import type { DesktopNativeHostSnapshot } from './desktop-opencode-metadata-lineage.ts';
 
 type Row = Record<string, unknown>;
 const row = (value: unknown): Row => {
@@ -45,7 +45,7 @@ export async function runDesktopMixedMemberRestartUiSmoke(
     node: string;
     hostEntry: string;
     models: DesktopMixedModels;
-    capturedMetadataChild?: ProcessFact;
+    originalMetadata?: DesktopNativeHostSnapshot;
     assertOwnedRenderer(): void;
     step(value: Row): void;
   }
@@ -75,19 +75,24 @@ export async function runDesktopMixedMemberRestartUiSmoke(
   const source = one(before, (value) => row(value.binding).memberId === bob.memberId);
   const principalId = options.models.principalId('codex');
   const profile = await read(join(options.root, 'host-profile.json'));
+  const templates = rows(row(profile.runtime).providerTemplates);
+  const openCodeTemplate = one(templates, (value) => value.provider === 'opencode');
+  assert.equal(typeof openCodeTemplate.accountBinding, 'string');
   const executablePaths = Object.fromEntries(
     ['claude', 'codex', 'opencode'].map((provider) => [
       provider,
       String(
         row(
-          one(rows(row(profile.runtime).providerTemplates), (value) => value.provider === provider)
-            .executable
+          one(templates, (value) => value.provider === provider).executable
         ).path
       ),
     ])
   ) as { claude: string; codex: string; opencode: string };
   const codexPath = executablePaths.codex;
-  const managementProfile = one(rows(profile.management), (value) => value.provider === 'opencode');
+  const managementProfile = one(
+    rows(profile.management),
+    (value) => value.provider === 'opencode' && value.accountBinding === openCodeTemplate.accountBinding
+  );
   assert.equal(row(managementProfile.executable).path, executablePaths.opencode);
   const managementEndpoint = new URL(String(managementProfile.endpoint));
   assert.equal(managementEndpoint.protocol, 'http:');
@@ -95,8 +100,8 @@ export async function runDesktopMixedMemberRestartUiSmoke(
   assert.equal(managementEndpoint.origin, managementProfile.endpoint);
   assert.ok(managementEndpoint.port);
   const managementCommand = `${executablePaths.opencode} serve --hostname 127.0.0.1 --port ${managementEndpoint.port}`;
-  if (managementProfile.nativeGeneration === 'v2') assert.ok(options.capturedMetadataChild);
-  else assert.equal(options.capturedMetadataChild, undefined);
+  if (managementProfile.nativeGeneration === 'v2') assert.ok(options.originalMetadata);
+  else assert.equal(options.originalMetadata, undefined);
   const tableBefore = processFacts();
   const hosts = tableBefore.filter(
     (value) =>
@@ -106,6 +111,7 @@ export async function runDesktopMixedMemberRestartUiSmoke(
   assert.equal(hosts.length, 1);
   const originalHost = hosts[0]!,
     hostPid = originalHost.pid;
+  if (options.originalMetadata) assert.deepEqual(originalHost, options.originalMetadata.host);
   const childrenBefore = tableBefore.filter((value) => value.parentPid === hostPid);
   const childCommandsBefore = new Map(
     childrenBefore.map((value) => [value.pid, command(value.pid)])
@@ -118,10 +124,10 @@ export async function runDesktopMixedMemberRestartUiSmoke(
       arguments: childCommandsBefore.get(value.pid)!,
     })),
   });
-  const { managementChild, runtimeChildren } = selectMixedProcessChildren(
+  const { managementChildren, runtimeChildren } = selectMixedProcessChildren(
     childrenBefore,
     executablePaths,
-    options.capturedMetadataChild ?? managementCommand,
+    options.originalMetadata?.children ?? managementCommand,
     childCommandsBefore
   );
   const oldBobChild = runtimeChildren.find((value) => value.command === codexPath)!;
@@ -393,7 +399,7 @@ export async function runDesktopMixedMemberRestartUiSmoke(
       hostPid,
       originalHost,
       currentHost,
-      managementChild,
+      managementChildren,
       managementCommand,
       childrenBefore,
       oldBobChild,

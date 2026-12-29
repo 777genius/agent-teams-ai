@@ -321,7 +321,11 @@ export function retainedNativePressurePrimitive(options: { services?: OwnedServi
   return { calls, port, workFull, controlFull, releaseWork, releaseControl };
 }
 
-export function retainedNativePressureHostSource(serverUrl: string): string {
+/**
+ * Every Host bound that waits behind the member queue (queued custody admission, each Stop and
+ * the graceful disposal of all members) takes the caller's per-scenario budget.
+ */
+export function retainedNativePressureHostSource(serverUrl: string, budgetMs: number): string {
   const launch = new URL('owned-process/HostWindowsLaunch.js', serverUrl).href;
   return `
     import assert from 'node:assert/strict';
@@ -338,7 +342,7 @@ export function retainedNativePressureHostSource(serverUrl: string): string {
       if (closingMembers.has(pending)) return closingMembers.get(pending);
       const closing = (async () => {
       const outcome = await pending.stop({expectedOwner:pending.owner,attemptId:'TEST-pressure-close',
-        mode:'force',deadlineMs:performance.now()+1500});
+        mode:'force',deadlineMs:performance.now()+${budgetMs}});
       assert.equal(outcome.kind,'confirmed');
       await pending.drain(performance.now()+500);
       await pending.release(outcome.receipt,'job-membership');
@@ -346,7 +350,7 @@ export function retainedNativePressureHostSource(serverUrl: string): string {
     };
     const stop = () => close ??= Promise.all(members.map(stopOne)).then(() => members.length);
     const server = createHostServer({input:process.stdin,output:process.stdout,buildId:'TEST-host-v1',
-      nativeCustody:{timeoutMs:2000},limits:{disposeTimeoutMs:2000},
+      nativeCustody:{timeoutMs:${budgetMs}},limits:{disposeTimeoutMs:${budgetMs}},
       onSeal(){ sealed = true; }, onDispose:stop,
       methods:{
         launch:{lane:'work',async handle(){

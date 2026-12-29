@@ -254,6 +254,23 @@ test('captured V2 status qualifies only the ready original source beside unchang
   assert.throws(() => assertV2InstalledSelection(installation, status, changed));
 });
 
+test('a support-only repair before its restart may report only the explicit restart instruction', () => {
+  const installation = retainV2ColdInstallation(coldInstallationEvidence());
+  const pending = { installed: true, source: 'app-managed', state: 'failed', version: '2.1.4',
+    compatibleV2Version: '2.1.4', v2Support: 'ready',
+    error: 'OpenCode support is installed. Restart the app to make it available for teams.' };
+  assertV2InstalledSelection(installation, pending, installation.v2Support, { restartPending: true });
+  assert.throws(() => assertV2InstalledSelection(installation, pending, installation.v2Support));
+  for (const patch of [
+    { error: 'TEST other failure' }, { v2Support: 'missing' }, { source: 'captured-host' },
+    { version: '2.1.5' }, { compatibleV2Version: '2.1.5' }, { installed: false },
+  ]) assert.throws(() => assertV2InstalledSelection(installation, { ...pending, ...patch },
+    installation.v2Support, { restartPending: true }));
+  const changed = structuredClone(installation.v2Support);
+  changed.native.sha256 = 'e'.repeat(64);
+  assert.throws(() => assertV2InstalledSelection(installation, pending, changed, { restartPending: true }));
+});
+
 test('actual packaged runner drains setup before cold qualification and never passes setup alone', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'packaged-install-restart-test-'));
   const runner = new URL('./run-packaged.mjs', import.meta.url);
@@ -1533,6 +1550,29 @@ test('measured UI requires all actual fresh pages, matching sources and complete
     qualifyUIRefresh(records, { ...completed, models: ['opencode/one'] }),
     /Rendered UI/
   );
+});
+
+test('the passive Dashboard connected-count read is not measured refresh evidence', async () => {
+  const records = [
+    uiDirectory([{ providerId: 'opencode' }]),
+    uiRecord('loadModels', modelPage(['one'], null, null, 1)),
+  ];
+  const completed = { state: 'ready', models: ['opencode/one'] };
+  const passive = uiRecord('loadProviderDirectory', records[0].response, {
+    filter: 'connected',
+    refresh: false,
+    limit: 100,
+    query: null,
+  });
+  assert.deepEqual(
+    (await qualifyUIRefresh([records[0], passive, records[1]], completed)).modelIds,
+    completed.models
+  );
+  for (const patch of [{ refresh: true }, { filter: 'all', refresh: false }, { cursor: '100' }]) {
+    await assert.rejects(
+      qualifyUIRefresh([records[0], { ...passive, input: { ...passive.input, ...patch } }, records[1]], completed)
+    );
+  }
 });
 
 test('empty successful inventory is transport evidence; freshness and source checks still apply', async () => {

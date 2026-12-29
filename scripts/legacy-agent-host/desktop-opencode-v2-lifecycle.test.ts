@@ -206,41 +206,46 @@ test('cold metadata retains a child retired during the original read and proves 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('mixed Quit proves its original detached metadata child absent without adopting an orphan or reused PID', () => {
+test('mixed Quit proves both original metadata owners released without adopting an orphan or reused PID', () => {
   const host = { pid: 10, parentPid: 1, groupId: 9, birth: 'TEST-host-birth', command: '/TEST/node' };
   const child = { pid: 11, parentPid: 10, groupId: 11, birth: 'TEST-metadata-birth', command: '/TEST/bun' };
+  const children = [child, { ...child, pid: 12, groupId: 12, birth: 'TEST-project-metadata' }];
+  const captured = tracedMetadata({ host, children });
   const original = {
     hostChild: { pid: 10, ppid: 1, pgid: 9 },
     mixedCreateLaunchProof: {
-      status: 'PASS', openCodeGeneration: 'v2', originalMetadataChildBeforeLaunch: child,
-      managementChildBeforeStop: child, managementChildAfterStop: child,
-      isolatedMemberRestart: { physical: { originalHost: host, currentHost: host, managementChild: child } },
+      status: 'PASS', openCodeGeneration: 'v2', originalMetadataBeforeLaunch: captured,
+      managementChildrenBeforeStop: children, managementChildrenAfterStop: children,
+      metadataAfterStop: captured, metadataSources: metadataSources(captured),
+      metadataAtHostClose: closedMetadata(captured),
+      isolatedMemberRestart: { physical: { originalHost: host, currentHost: host, managementChildren: children } },
     },
   };
-  for (const current of [
-    { pid: 11, ppid: 10, pgid: 11 },
-    { pid: 11, ppid: 1, pgid: 11 },
-    { pid: 11, ppid: 99, pgid: 99 },
-  ]) {
-    const evidence = structuredClone(original);
-    assert.throws(() => assertCapturedDesktopMetadataAbsent(evidence, [current]), /mixed metadata child/);
-    assert.equal('managementChildAbsentBeforeHarnessCleanup' in evidence.mixedCreateLaunchProof, false);
+  for (const pid of [11, 12]) {
+    for (const current of [{ pid, ppid: 10, pgid: pid }, { pid, ppid: 1, pgid: pid }, { pid, ppid: 99, pgid: 99 }]) {
+      const evidence = structuredClone(original);
+      assert.throws(() => assertCapturedDesktopMetadataAbsent(evidence, [current]), /mixed metadata child/);
+      assert.equal('managementChildrenAbsentBeforeHarnessCleanup' in evidence.mixedCreateLaunchProof, false);
+    }
   }
-  for (const field of ['managementChildBeforeStop', 'managementChildAfterStop']) {
+  for (const field of ['managementChildrenBeforeStop', 'managementChildrenAfterStop']) {
     const evidence = structuredClone(original);
-    (evidence.mixedCreateLaunchProof as Record<string, unknown>)[field] = { ...child, birth: 'TEST-replaced' };
+    (evidence.mixedCreateLaunchProof as Record<string, unknown>)[field] = [child, { ...children[1], birth: 'TEST-replaced' }];
     assert.throws(() => assertCapturedDesktopMetadataAbsent(evidence, []));
   }
   const wrongHost = structuredClone(original);
   wrongHost.hostChild.pid = 99;
   assert.throws(() => assertCapturedDesktopMetadataAbsent(wrongHost, []));
   const wrongBinding = structuredClone(original);
-  wrongBinding.mixedCreateLaunchProof.originalMetadataChildBeforeLaunch.parentPid = 99;
+  wrongBinding.mixedCreateLaunchProof.originalMetadataBeforeLaunch.children[1]!.parentPid = 99;
   assert.throws(() => assertCapturedDesktopMetadataAbsent(wrongBinding, []));
+  const unconfirmed = structuredClone(original);
+  unconfirmed.mixedCreateLaunchProof.metadataAtHostClose.events.pop();
+  assert.throws(() => assertCapturedDesktopMetadataAbsent(unconfirmed, []), /confirmed close/);
   const evidence = structuredClone(original);
   assertCapturedDesktopMetadataAbsent(evidence, [{ pid: 42, ppid: 1, pgid: 42 }]);
   assert.deepEqual(evidence.mixedCreateLaunchProof,
-    { ...original.mixedCreateLaunchProof, managementChildAbsentBeforeHarnessCleanup: true });
+    { ...original.mixedCreateLaunchProof, managementChildrenAbsentBeforeHarnessCleanup: true });
   assert.equal('coldOpenCodeMetadata' in evidence, false, 'mixed proof is not a synthetic cold receipt');
 });
 
@@ -251,7 +256,7 @@ test('V2 mixed cleanup requires its pre-Launch observation while V1 proof stays 
   for (const changed of [
     { status: 'PASS', openCodeGeneration: 'v2' },
     { status: 'PASS' },
-    { status: 'PASS', openCodeGeneration: 'v1', originalMetadataChildBeforeLaunch: {} },
+    { status: 'PASS', openCodeGeneration: 'v1', originalMetadataBeforeLaunch: {} },
   ]) assert.throws(() => assertCapturedDesktopMetadataAbsent({ mixedCreateLaunchProof: changed }, []));
 });
 
@@ -381,6 +386,13 @@ test('cold metadata preserves only the exact pending-open UNKNOWN witnessed by o
       { ...session, phase: 'closed', custody: 'released' },
     ])
   );
+  // The next Host may release it with the custody marker of a confirmed Quit: one step, open-refused.
+  const base = { ...session, activitySequence: 4 };
+  const sourceAt = { ...source, nativeQuitUiProof: { ...proof, afterQuit: { ...proof.afterQuit, session: base } } };
+  const released = { ...base, phase: 'closed', custody: 'released', diagnostic: 'open-refused', activitySequence: 5 };
+  assert.doesNotThrow(() => assertColdOpenCodeRuntimeRecords(sourceAt, {}, [released]));
+  for (const other of [{ ...released, activitySequence: 6 }, { ...released, inputs: [{ phase: 'claimed' }] }])
+    assert.throws(() => assertColdOpenCodeRuntimeRecords(sourceAt, {}, [other]));
   for (const changed of [
     { ...proof, scenario: 'active' },
     { ...proof, afterQuit: { ...proof.afterQuit, debtRetained: false } },
@@ -476,6 +488,7 @@ test('V2 checkpoint evidence reads only its exact captured SQLite session and re
         version: 1,
         checkpoint: { version: 1, engine: 'opencode-v2', nativeSessionId, compatibility: 'a'.repeat(64) },
         credential: { digest: 'b'.repeat(64), fingerprintKdf: { version: 1, salt: 'c'.repeat(32) } },
+        selectionBinding: { version: 1, fingerprint: 'd'.repeat(64), fingerprintKdf: { version: 1, salt: 'e'.repeat(32) } },
       } };
     const payload = { ...body, digest: jsonDigest(body) };
     await mkdir(join(root, 'hoststore/runtime-checkpoints'), { recursive: true });

@@ -30,7 +30,7 @@ export function UsageSourceFilter({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">{t('tokenUsage.sourceFilter.all')}</SelectItem>
-          <SelectItem value="gettok">GetTok</SelectItem>
+          <SelectItem value="gettok">Agent Teams AI</SelectItem>
           <SelectItem value="other">{t('tokenUsage.sourceFilter.other')}</SelectItem>
         </SelectContent>
       </Select>

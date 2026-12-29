@@ -1,4 +1,7 @@
-import { captureCodexMcpPolicy } from '@agent-teams/provider-implementations/codex';
+import {
+  captureCodexMcpPolicy,
+  codexMcpPolicyArgs,
+} from '@agent-teams/provider-implementations/codex';
 import { capturedMcpServersSchema } from '../../mcp-catalog/capturedServer.js';
 import type {
   CodexMcpPolicy,
@@ -25,6 +28,16 @@ export function codexMcpPolicy(
     tools: Object.fromEntries(required.map(name => [name, { approval_mode: 'approve' as const }])),
   };
   return captureCodexMcpPolicy({ catalog: policy.catalog, selected });
+}
+
+/**
+ * Native launch flags for an exact captured MCP policy. Pinned Codex 0.162 also starts MCP
+ * servers bundled by installed plugins (outside `mcp_servers` and `features.apps`), which the
+ * exact readiness census rightly rejects; the captured policy owns the whole MCP surface, so
+ * plugins stay off, as on main where Codex agents run without the user's Codex config.
+ */
+export function codexIsolatedMcpPolicyArgs(policy: CodexMcpPolicy): string[] {
+  return [...codexMcpPolicyArgs(policy), '-c', 'features.plugins=false'];
 }
 
 /** The same selected external configuration without granting a standalone run Team tools. */

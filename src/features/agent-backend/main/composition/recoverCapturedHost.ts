@@ -37,7 +37,11 @@ interface CapturedHostRecoveryComposition {
   clientOptions(owner: BackendOwnerRef): CapturedHostClientOptions;
 }
 
-/** No initialization or automatic start: only the original explicit recovery conversation. */
+/**
+ * No initialization or automatic start: only the original explicit recovery conversation.
+ * One rule on every platform: a `host-unavailable` owner gets a new client for the same profile,
+ * exactly as an app start would create it. Windows additionally keeps its original Main custody.
+ */
 export async function recoverCapturedHost(
   request: BackendHostRecoveryRequest,
   guard: BackendRequestGuard | undefined,
@@ -48,21 +52,14 @@ export async function recoverCapturedHost(
     descriptor = options.descriptor(),
     retainedDescriptor = options.retainedDescriptor(),
     router = options.router();
-  if (
-    process.platform !== 'win32' ||
-    !guard ||
-    !selection ||
-    !descriptor ||
-    !router ||
-    !options.isCurrent()
-  )
+  if (!guard || !selection || !descriptor || !router || !options.isCurrent())
     throw new BackendRoutingError('unavailable');
   const matches = options.definitions().filter((row) => row.handleId === request.handle.handleId);
   if (matches.length !== 1) throw new BackendRoutingError('hold');
   const definition = matches[0];
   const key = ownerKey(definition.owner),
     original = options.clients.get(key);
-  if (!original?.nativeCustody) throw new BackendRoutingError('hold');
+  if (!original) throw new BackendRoutingError('hold');
   const nativeCustody = original.nativeCustody,
     profile = original.client.profile;
   const capturedDefinition = JSON.stringify(definition);
@@ -101,7 +98,7 @@ export async function recoverCapturedHost(
     {
       owner: definition.owner,
       scope: definition.scope,
-      nativeCustody,
+      ...(nativeCustody ? { nativeCustody } : {}),
       isCurrent,
       async verify(assertCurrent) {
         assertCurrent();
@@ -110,7 +107,10 @@ export async function recoverCapturedHost(
           throw new BackendRoutingError('hold');
         const fresh = await loadDesktopBackendDescriptor(selection);
         assertCurrent();
-        if (JSON.stringify(fresh) !== capturedDescriptor || !readMainWindowsCustodySource(profile))
+        if (
+          JSON.stringify(fresh) !== capturedDescriptor ||
+          (nativeCustody && !readMainWindowsCustodySource(profile))
+        )
           throw new BackendRoutingError('hold');
         assertRetainedDesktopBackendDescriptor(retainedDescriptor);
         if (readRetainedDesktopOwnerOriginal(retainedDescriptor, owner) !== originalInput)

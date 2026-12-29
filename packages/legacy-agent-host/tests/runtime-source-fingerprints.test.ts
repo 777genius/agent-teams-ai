@@ -29,7 +29,7 @@ import {
   createStoredRuntimeSourcePublicationValidator,
 } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
-import { passGuard, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
+import { checkBracketResets, passGuard, withVerificationPass } from '../dist/adapters/fs/verificationPass.js';
 import { createStoredRuntimeSourcePublicationChecks } from '../dist/adapters/profile/runtimeSourcePublicationReads.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import {
@@ -39,6 +39,7 @@ import {
   captureOriginalRuntimeSourceMaterial,
 } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { runtimeSourceSeedMaterial } from '../dist/composition/runtimeSourceProcessOrigin.js';
 import { captureManagementRuntimeSourceLauncherSelection } from '../dist/composition/captureRuntimeProcessOrigin.js';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
 import { createRuntimeSourceMethods } from '../dist/composition/createRuntimeSourceMethods.js';
@@ -2505,13 +2506,25 @@ async function independentMaterial(value: unknown, salt: string): Promise<string
   return bytes.toString('hex');
 }
 
+test('a repaired V2 support directory keeps the seed selection; its manifest and engine still count', async (t) => {
+  const f = await candidateMaterialFixture(t);
+  assert(f.seed.provider === 'opencode' && f.seed.embedded);
+  const moved = { ...f.seed, embedded: { ...f.seed.embedded, directory: f.seed.embedded.directory + '-repaired' } };
+  assert.deepEqual(runtimeSourceSeedMaterial(moved), runtimeSourceSeedMaterial(f.seed));
+  const changed = { ...f.seed, embedded: { ...f.seed.embedded, manifestSha256: 'f'.repeat(64) } };
+  assert.notDeepEqual(runtimeSourceSeedMaterial(changed), runtimeSourceSeedMaterial(f.seed));
+});
+
 test('protected candidate uses complete raw C and the unchanged D under one actual Header', async (t) => {
   const f = await candidateMaterialFixture(t),
     descriptor = f.identity.value.fingerprintKdf;
   const proof = await f.prepared.prepareCandidate(f.grant, f.candidate, f.current, () => {});
   const identity = f.prepared.candidateIdentity(proof, f.grant, f.candidate);
+  // A repaired V2 support instance changes only its directory; the selection excludes it.
+  assert(f.seed.provider === 'opencode' && f.seed.embedded);
+  const { directory: _directory, ...embedded } = f.seed.embedded;
   const expectedSeed = await independentMaterial(
-    { domain: 'agent-teams/runtime-source-seed/v2', seed: f.seed },
+    { domain: 'agent-teams/runtime-source-seed/v2', seed: { ...f.seed, embedded } },
     descriptor.salt
   );
   assert.equal(
@@ -3357,8 +3370,12 @@ async function fencedMaterialFixture(t: TestContext) {
 test('fenced material read checks one exact original before and after without nested history fanout', async t => {
   const f = await fencedMaterialFixture(t), a = f.make();
   await a.material.prepare(() => {}); a.reset();
+  const resets = checkBracketResets();
   a.material.assertCurrent();
   assert.equal(a.count(), 4, '20 repeated parent callbacks collapse to the same-owner pre/post fence');
+  // The seed read's closing interval surrounds a Host proof read only ('host-read'): resetting the
+  // bracket there adds one reset to the 4 this read takes.
+  assert.ok(checkBracketResets() - resets <= 4, `${checkBracketResets() - resets} bracket resets`);
   a.reset(); await Promise.resolve(); a.material.assertCurrent();
   assert.equal(a.count(), 4, 'no successful observation is cached across reads or await');
   assert.equal(f.nativeChecks(), 0);
@@ -4266,6 +4283,9 @@ test(`runtime legacy material ${protectedSeed ? 'seed-KDF' : 'markerless'} prese
     reads++;
     return list.call(this);
   });
+  // Every observation takes the full read, as for any unprovable file state, however long ago the
+  // receipt was written; the unchanged-state shortcut is covered by runtime-source-history-memo.
+  t.mock.method(FileManagementCommandStore.prototype, 'stateSignature', () => undefined);
   try {
     for (let observation = 0; observation < 2; observation++) {
       reads = 0;
@@ -4736,4 +4756,24 @@ test('protected publication decoding shares the two-entry UTF-8 budget across le
   });
   checks.validatePublication(protectedRow);
   assert.equal(decodes(protectedRow.publicationJson!), before + 1);
+});
+
+test('management source track guard observes its originals again after the foreign operation inside a pass', async t => {
+  const f = await managementObservationFixture(t), parked = join(f.root, 'TEST-management-Header');
+  let guard: (() => void) | undefined, armed = false, substituted = false;
+  const original = captureManagementRuntimeSourceLauncherSelection({ ...f.ports,
+    track: (run, current) => { guard = current; return f.ports.track(run, current); } }, f.coordinates);
+  const flight = original.prepare(() => {
+    if (!armed) return;
+    // The foreign operation callback physically replaces the Header with identical bytes.
+    armed = false; substituted = true;
+    const bytes = readFileSync(f.headerPath);
+    renameSync(f.headerPath, parked);
+    writeFileSync(f.headerPath, bytes, { mode: 0o600 });
+  });
+  await flight.result; await flight.settlement;
+  armed = true;
+  try { assert.throws(() => withVerificationPass(() => guard!())); }
+  finally { if (existsSync(parked)) { rmSync(f.headerPath); renameSync(parked, f.headerPath); } }
+  assert.equal(substituted, true);
 });

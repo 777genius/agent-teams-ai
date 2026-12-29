@@ -66,6 +66,16 @@ describe('captured Team readiness in the original launch guard', () => {
     f.input.teamName = 'host-team:TEST-handle'; f.input.preparationId = 'other'; f.render();
     expect(guard().blocked(true)).toBe(true);
   });
+  it('requires the Host proof, and so forbids skipping the check, only for an OpenCode model', () => {
+    const f = mount();
+    expect(f.output().allowsSkip(true)).toBe(true);
+    f.input.selectedModelChecks = [{ providerId: 'opencode', model: 'opencode/TEST' } as never];
+    f.render();
+    expect(f.output().allowsSkip(true)).toBe(false);
+    expect(f.output().allowsSkip(false)).toBe(false);
+    f.input.teamName = 'TEST-plain-team'; f.render();
+    expect(f.output().allowsSkip(true)).toBe(true);
+  });
   it('rejects a late successful response after draft/context edits and clears authority on progress/failure', async () => {
     const f = mount(); f.run.mockReturnValueOnce(f.pending);
     const result = f.output().runPreflight({ cacheKey: 'TEST', requestSignature: 'TEST' }, {} as never);
@@ -89,6 +99,24 @@ describe('captured Team readiness in the original launch guard', () => {
   });
 });
 
+describe('captured Team proof renewal', () => {
+  it('renews an expired proof under a new preparation the Host can admit', async () => {
+    vi.useFakeTimers(); const f = mount(); await f.settle();
+    expect(f.output().preparationId).toBe(proof.preparationId);
+    // The Host answers "previous check expired" for a renewal under the same preparation.
+    act(() => { vi.advanceTimersByTime(60_002); });
+    f.render();
+    const renewed = f.output().preparationId;
+    expect(renewed).not.toBe(proof.preparationId);
+    f.render();
+    expect(f.output().preparationId).toBe(renewed);
+    const renewedProof = { ...proof, preparationId: renewed, expiresAt: Date.now() + 60_000 };
+    f.input.checks = [{ providerId: 'anthropic', status: 'ready', details: [], capturedTeamReadiness: renewedProof, capturedTeamDraftSignature: f.output().draftSignature }];
+    f.render();
+    expect(f.output().permits('anthropic', Date.now())).toBe(true);
+  });
+});
+
 describe('diagnostics scope survives only actual current Host evidence', () => {
   const input = { cwd: '/TEST', providerId: 'anthropic' as const, selectedModelIds: ['opus'], selectedModelChecks: [check], limitContext: true };
   it('passes typed successful evidence, never synthesizes it from ready text or cached model results', async () => {
@@ -98,9 +126,13 @@ describe('diagnostics scope survives only actual current Host evidence', () => {
     const result = await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: prepare, cachedModelResultsById: { opus: { status: 'ready', line: 'verified' } } });
     expect(result.status).toBe('ready'); expect(result.capturedTeamReadiness).toBeUndefined();
   });
-  it('does not retain compatibility proof when a later deep read fails', async () => {
-    const prepare = vi.fn().mockResolvedValueOnce({ ready: true, message: 'OK', capturedTeamReadiness: proof }).mockResolvedValueOnce({ ready: false, message: 'revoked' });
+  it('ends with a final compatibility proof and drops a proof that a later deep read revokes', async () => {
+    const final = vi.fn().mockResolvedValue({ ready: true, message: 'OK', capturedTeamReadiness: proof });
+    expect((await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: final })).capturedTeamReadiness).toEqual(proof);
+    expect(final).toHaveBeenCalledTimes(1);
+    const prepare = vi.fn().mockResolvedValueOnce({ ready: true, message: 'ready text only' }).mockResolvedValueOnce({ ready: false, message: 'revoked', capturedTeamReadiness: proof });
     expect((await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: prepare })).capturedTeamReadiness).toBeUndefined();
+    expect(prepare).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -363,7 +395,8 @@ it.each([false, true])(
       });
       expect(f.output()).not.toBe(initial);
       expect(f.output().permits('anthropic', Date.now())).toBe(false);
-      expect(f.output().permits('codex', Date.now())).toBe(true);
+      // The first expiry renews every check under a new preparation; older proofs no longer apply.
+      expect(f.output().permits('codex', Date.now())).toBe(false);
     }
     const beforeLastExpiry = f.output();
     await act(async () => {

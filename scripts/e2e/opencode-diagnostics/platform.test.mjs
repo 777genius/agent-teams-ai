@@ -650,6 +650,20 @@ test('packaged Anthropic failure preserves unknown and bounded inputs without co
   for (const value of [null, [], secret]) assert.equal(projectPackagedStatusFailure(value), null);
 });
 
+test('packaged Anthropic failure line carries only closed Host probe launch codes', () => {
+  const secret = 'C:\\Users\\DO_NOT_COPY';
+  const projected = projectPackagedStatusFailure({ steps: [{ step: 'create-team-model-selected' }],
+    error: 'AssertionError [ERR_ASSERTION]: The existing direct-credential diagnostic did not finish',
+    createCheckDiagnostics: { claudeStages: [
+      { stage: 'host-probe-launch', code: 'claude.launch.error-ENOENT' },
+      { stage: 'host-probe-launch', code: secret },
+      { stage: 'host-probe', code: 'claude.launch.refused' },
+      { stage: 'host-probe-launch', code: 'claude.launch.exit-ntstatus-c0000135' }] } });
+  assert.deepEqual(projected.claudeLaunch, ['claude.launch.error-ENOENT', 'claude.launch.exit-ntstatus-c0000135']);
+  assert(!JSON.stringify(projected).includes('DO_NOT_COPY'));
+  assert(!('claudeLaunch' in projectPackagedStatusFailure({ steps: [], error: 'x', createCheckDiagnostics: 5 })));
+});
+
 async function packagedAnthropicModelEndpoint(t) {
   const source = readFileSync(new URL('../anthropic-compatible-status/run-packaged.mjs', import.meta.url), 'utf8');
   const begin = '  mock = createServer((req, res) => {';

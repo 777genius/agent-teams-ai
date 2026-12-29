@@ -11,7 +11,10 @@ import { fileURLToPath } from 'node:url';
 
 import { formatGitHubReleaseDownloadError } from './lib/github-release-download-error.mjs';
 import { ensureMinimumNodeOldSpaceEnv } from './lib/node-options.mjs';
-import { desktopFiniteHostBuildResources, normalizeDesktopDevNodeOptions } from './lib/desktop-finite-node-options.ts';
+import {
+  desktopFiniteHostBuildResources,
+  normalizeDesktopDevNodeOptions,
+} from './lib/desktop-finite-node-options.ts';
 import {
   extractArchive,
   findExtractedBinary,
@@ -684,7 +687,8 @@ async function main() {
   }
 
   // The fork is an explicit diagnostic lane; ordinary desktop dev uses the Host.
-  const legacy = !candidate && (shouldPrintRuntimePath || process.env.AGENT_TEAMS_BACKEND === 'legacy');
+  const legacy =
+    !candidate && (shouldPrintRuntimePath || process.env.AGENT_TEAMS_BACKEND === 'legacy');
   const resolvedRuntime = legacy ? await resolveRuntimeCli() : null;
 
   if (shouldPrintRuntimePath) {
@@ -706,11 +710,19 @@ async function main() {
   const uiPackageManager = readPackageManagerCommand(uiRepoRoot);
   if (!candidate && !legacy) {
     // Development uses the workspace Host; packaged closure staging belongs to the product build.
-    runOrExit(uiPackageManager, ['--filter', '@agent-teams/legacy-agent-host', 'build',
-      ...(hostResources?.hostBuildArguments ?? [])], {
-      cwd: uiRepoRoot,
-      env: process.env,
-    });
+    runOrExit(
+      uiPackageManager,
+      [
+        '--filter',
+        '@agent-teams/legacy-agent-host',
+        'build',
+        ...(hostResources?.hostBuildArguments ?? []),
+      ],
+      {
+        cwd: uiRepoRoot,
+        env: process.env,
+      }
+    );
     try {
       await stageNode();
       await stageWindowsBroker();

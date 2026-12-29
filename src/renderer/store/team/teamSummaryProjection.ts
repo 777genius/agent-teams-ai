@@ -7,8 +7,18 @@ interface SummaryIndexes {
 }
 
 /**
- * Applies only the summary fields one Team's own detail read states unambiguously. A row that
- * folds verified project histories keeps its aggregate counts until the next list reconciliation.
+ * Applies only the summary fields one Team's own detail read states unambiguously: display name,
+ * description, color and task count. A row that folds verified project histories keeps its
+ * aggregate counts until the next list reconciliation.
+ *
+ * After a Host change, the other fields of a visible Host Team's row wait for the deferred list
+ * read (`HOST_AGGREGATE_RECONCILE_MS`). Projecting some of them here would not close that gap:
+ * - `lastActivity` is the latest message time, and the detail snapshot carries no messages.
+ * - `memberCount`, `members` and `leadName` come from the Host roster roles in the list read. The
+ *   detail holds presentation members, so a count from it would be a second roster projection that
+ *   can disagree with the members and lead on the same row.
+ * - `deletedAt`: Trash moves made in this app refresh the list themselves; others wait.
+ * The open Team view shows the current detail, so only its list row lags.
  */
 export function projectTeamSnapshotOntoTeamSummary(
   summary: TeamSummary,

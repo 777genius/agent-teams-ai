@@ -952,8 +952,8 @@ test('TEST CPU source owner details partition source samples and retain overlapp
 
 test('TEST CPU scanner attribution follows the current scan ancestor and keeps unrelated visits residual', async () => {
   const source = readFileSync(new URL('../src/adapters/team/TeamOwnerStore.ts', import.meta.url), 'utf8');
-  assert.match(source, /function scanDirectoryTree\(target: string, required: boolean\)/);
-  assert.match(source, /const visit = \(directory: string, mustExist: boolean\)/);
+  assert.match(source, /function scanDirectoryTree\(target: string, required: boolean, contended: string\)/);
+  assert.match(source, /const visit = \(directory: string, mustExist: boolean, parent\?: string\)/);
   assert.match(source, /productFingerprint\(teamName: string\)[\s\S]*const visit = \(directory: string\)/);
   const frame = controlledCpuFrame;
   const owner = (name: string) => frame('adapters/team/TeamOwnerStore.ts', name);
@@ -1158,7 +1158,7 @@ test('original model probe phases reuse the existing passive consumer without re
   const known = { phase: 'startup-timer-aborted', sequence: 3, elapsedMs: 4 };
   for (const fields of [
     { ...known, commandHash: 'b'.repeat(64) }, { ...known, phase: secret },
-    { ...known, sequence: 0 }, { ...known, sequence: 73 }, { ...known, sequence: 1.5 },
+    { ...known, sequence: 0 }, { ...known, sequence: 76 }, { ...known, sequence: 1.5 },
     { ...known, elapsedMs: -1 }, { ...known, elapsedMs: 3_600_001 },
     { ...known, sequence: 1 }, { ...known, elapsedMs: 1 },
     { ...known, phase: 'identity-currentness-summary' },

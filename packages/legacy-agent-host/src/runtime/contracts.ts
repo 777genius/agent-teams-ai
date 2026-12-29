@@ -85,6 +85,8 @@ export interface RuntimeSessionRecord {
   sessionRef?: string;
   control?: { inputId: string; operationRef: string; phase: 'pending' | 'unknown' };
   closeClaimed?: boolean;
+  /** Written only by a graceful dispose after the provider confirmed its end; never a release. */
+  cleanupConfirmed?: { hostIncarnation: string; bindingDigest: string };
   /** Explicit control intent observed while this exact member was healthy; never cleanup provenance. */
   explicitStop?: { commandId: string; bindingDigest: string };
   checkpoints?: CheckpointAttempt[];
@@ -93,11 +95,13 @@ export interface RuntimeSessionRecord {
   conversation?: RuntimeConversationMarker;
   /** Persisted technical context boundaries, independent of derived event retention. */
   contextEpochs?: RuntimeContextEpoch[];
-  restoredFrom?: { reference: string; sourceBinding: RuntimeBinding };
+  /** The revision is recorded only when this Restore selected another one than its source. */
+  restoredFrom?: { reference: string; sourceBinding: RuntimeBinding; sourceConfigRevision?: string };
   inputs: RuntimeInput[];
   interactions: RuntimeInteraction[];
   diagnostic?:
     | 'open-unknown'
+    | 'open-refused'
     | 'observe-ended'
     | 'observe-failed'
     | 'readiness-unavailable'
@@ -137,6 +141,12 @@ export interface RuntimeOpenPreparationContext {
   readonly binding: RuntimeBinding;
   /** Checks this same original admission while preparation is pending; never retain as a lifetime guard. */
   assertCurrent(): void;
+  /**
+   * Once, while preparation runs: a synchronous wrapper each member-fenced check of this pending
+   * admission runs in, inside the member fence (member -> Team lock order). Claim, opening and
+   * closing checks after preparation run without it.
+   */
+  wrapMemberCheck?(wrap: <T>(check: () => T) => T): void;
   /** Actual dependent callback/finalizer; caller refusal does not settle this work. */
   retainSettlement(settlement: Promise<RuntimePreparationSettlement>): void;
   readonly launch?: RuntimeLaunchPreparationEvidence;
@@ -216,5 +226,16 @@ export interface RuntimeOwnerOptions {
 export class RuntimeOwnerError extends Error {
   constructor(readonly code: 'invalid' | 'conflict' | 'forbidden' | 'hold' | 'busy') {
     super(`Runtime operation ${code}`);
+  }
+}
+
+/**
+ * A provider open failure that is proved to precede every native allocation: the original
+ * captured custody was sealed without ever attempting a launch. Only such proof may settle
+ * an opening intent as released; any other open failure keeps custody unknown.
+ */
+export class RuntimeOpenNotDispatchedError extends Error {
+  constructor(cause: unknown) {
+    super('Runtime open refused before native allocation', { cause });
   }
 }

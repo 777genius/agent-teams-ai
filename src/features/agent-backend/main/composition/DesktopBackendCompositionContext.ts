@@ -46,6 +46,7 @@ export function projectDesktopRegistryHandle(
           },
         }
       : {}),
+    ...(record.importedFrom ? { importedFrom: record.importedFrom } : {}),
     members: record.members,
     scope: record.binding.scope,
   };

@@ -2093,16 +2093,8 @@ export function initializeNotificationListeners(): () => void {
           visible: isTeamVisibleInAnyPane(event.teamName),
           activeTab: getFocusedVisibleTeamName() === event.teamName,
         });
-        const previous = selectTeamDataForName(current, event.teamName);
-        void Promise.resolve(current.refreshTeamData(event.teamName, { withDedup: true })).then(
-          () => {
-            if (!hostDetailOwnsSummary) return;
-            aggregateRefresh.afterHostDetailRefresh(event.teamName, {
-              previous,
-              duringLaunch: shouldDeferAutomaticTeamDataRefreshDuringLaunch(event.teamName),
-            });
-          }
-        );
+        // The aggregate refresh reconciles whichever refresh publishes a deferred Host change.
+        void current.refreshTeamData(event.teamName, { withDedup: true });
       }, TEAM_REFRESH_THROTTLE_MS);
       teamRefreshTimers.set(event.teamName, timer);
     });

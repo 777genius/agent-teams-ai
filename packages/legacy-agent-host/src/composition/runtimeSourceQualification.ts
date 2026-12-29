@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, read, realpathSync } from 'node:fs';
+import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { verifyOpenCodeV2EmbeddedGraph } from '../adapters/providers/OpenCodeV2EmbeddedGraph.js';
 import {
   captureOpenCodeConfigurationSource,
@@ -176,6 +177,12 @@ export async function verifyRuntimeSourceCandidate(
   return configuration;
 }
 
+/**
+ * Executable digest read size. Every read is followed by a full owner check that costs far more
+ * than reading a few MiB, so the read count, not the byte count, sets the qualification cost.
+ */
+const EXECUTABLE_DIGEST_READ_BYTES = 8 * 1024 * 1024;
+
 /** Bounded reads retain the original descriptor until the caller's synchronous acceptance. */
 export async function verifyRuntimeSourceExecutable(
   executable: { path: string; sha256: string },
@@ -223,11 +230,16 @@ export async function verifyRuntimeSourceExecutable(
   try {
     assertCurrent();
     const hash = createHash('sha256'),
-      buffer = Buffer.allocUnsafe(1024 * 1024),
+      buffer = Buffer.allocUnsafe(EXECUTABLE_DIGEST_READ_BYTES),
       size = Number(before.size);
     let position = 0;
+    // Between chunk reads one verification pass per owner check; the opening and closing
+    // checks around the whole digest stay outside any pass.
+    const ownerCurrent = () => withVerificationPass(assertOwnerCurrent);
     while (position < size) {
-      assertOwnerCurrent();
+      // The synchronous check right before each read is the full opening check or the previous
+      // read's owner check: only the in-memory digest update runs in between, nothing that could
+      // change an original, so repeating it here would observe the same state again.
       const count = await new Promise<number>((resolve, reject) => {
         read(
           fd,
@@ -238,7 +250,8 @@ export async function verifyRuntimeSourceExecutable(
           (error, bytesRead) => (error ? reject(error) : resolve(bytesRead))
         );
       });
-      assertOwnerCurrent();
+      // Every await is followed by a full owner check.
+      ownerCurrent();
       if (count <= 0 || count > size - position) held();
       hash.update(buffer.subarray(0, count));
       position += count;

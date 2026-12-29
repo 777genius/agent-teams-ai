@@ -500,8 +500,8 @@ describe('MemberDraftRow', () => {
         refresh: async () => undefined,
       },
     });
-    const trigger = host.querySelector('button[aria-label^="GetTok · "]');
-    expect(trigger?.textContent).toContain('GetTok · fixture-model');
+    const trigger = host.querySelector('button[aria-label^="Agent Teams AI · "]');
+    expect(trigger?.textContent).toContain('Agent Teams AI · fixture-model');
     expect(trigger?.getAttribute('aria-label')).toContain('fixture-model');
     expect(host.querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe('lead');
     expect(host.textContent).not.toContain('team-lead');
@@ -555,7 +555,7 @@ describe('MemberDraftRow', () => {
           refresh: async () => undefined,
         },
       });
-      expect(Boolean(host.querySelector('button[aria-label^="GetTok · "]'))).toBe(expected);
+      expect(Boolean(host.querySelector('button[aria-label^="Agent Teams AI · "]'))).toBe(expected);
       act(() => root.unmount());
     }
   );

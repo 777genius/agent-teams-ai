@@ -19,6 +19,7 @@ import { captureOpenCodeManagementCoordinates } from '../../packages/legacy-agen
 import { deriveProtectedMaterialFingerprint } from '../../packages/legacy-agent-host/dist/management/deriveProtectedMaterialFingerprint.js';
 import { teamHostProfileSchema } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
 import { selectRuntimeSourceSeed } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceGrantAuthority.js';
+import { runtimeSourceSeedMaterial } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceProcessOrigin.js';
 import { PreparedRuntimeSourceSeeds } from '../../packages/legacy-agent-host/dist/composition/PreparedRuntimeSourceSeed.js';
 import {
   emptyRuntimeSourceRevision,
@@ -37,10 +38,12 @@ import {
   assertDesktopV2ManagementSourceHistory,
   bindDesktopV2ManagementReceipt,
   captureDesktopV2ManagementAuthority,
+  desktopV2ManagementStepSelection,
   prepareDesktopV2ManagementSourceProofs,
   readDesktopV2ManagementPublication,
   readDesktopV2ManagementProbePrefix,
 } from './desktop-opencode-v2-management-records.ts';
+import { waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
 import { desktopJsLiteral } from './desktop-ui-controls.ts';
 import {
   captureDesktopSourceMetadataLineage,
@@ -128,6 +131,18 @@ async function retained(assertions: (fixture: ReturnType<typeof decodeRetained>)
   withTuple('linux', 'x64', () => assertions(decodeRetained(evidence)));
   assert.deepEqual(evidence, original, 'all retained checks preserve the immutable archive');
 }
+
+test('Settings effects after project selection, including the global default, bind the selected workspace', () => {
+  const root = '/TEST/root';
+  const workspace = join(root, 'workspace');
+  assert.deepEqual(desktopV2ManagementStepSelection(root, 'reject-key'), { projectPath: null, defaultModelId: null });
+  assert.deepEqual(desktopV2ManagementStepSelection(root, 'connect-key'), { projectPath: null, defaultModelId: null });
+  assert.deepEqual(desktopV2ManagementStepSelection(root, 'global-default'), { projectPath: workspace, defaultModelId: null });
+  assert.deepEqual(desktopV2ManagementStepSelection(root, 'project-default'),
+    { projectPath: workspace, defaultModelId: 'test-local/TEST-model' });
+  assert.deepEqual(desktopV2ManagementStepSelection(root, 'project-test'),
+    { projectPath: workspace, defaultModelId: 'test-local/TEST-project-model' });
+});
 
 test('retained c226 records remain inspectable without authorizing markerless material', () =>
   retained(({ evidence, profile, commands, publication, command, authority }) => {
@@ -347,7 +362,7 @@ test('protected V2 Settings publication and native probe namespace require the e
     const proof = await deriveProtectedMaterialFingerprint(
       {
         domain: 'agent-teams/runtime-source-seed/v2',
-        seed,
+        seed: runtimeSourceSeedMaterial(seed),
       },
       { ...identity.value.fingerprintKdf },
       identity.assertCurrent
@@ -1317,8 +1332,7 @@ test('original V2 default intent joins its selected saving row within the same r
           settings.onCommands?.(state);
           return state.commands === 1 ? [] : [receipt, publication];
         },
-        prepareDesktopV2ManagementSourceProofs: async (owner: unknown, rows: unknown[]) => {
-          assert.equal(owner, authority);
+        sourceProofsFor: async (rows: unknown[]) => {
           assert.equal(rows.length, 1);
           assert.equal(rows[0], publication);
         },
@@ -1886,6 +1900,21 @@ test('an unobserved retired metadata birth remains sticky debt even after a late
     assert.throws(
       () => captureDesktopSourceMetadataLineage({ ...options, observed, witness }),
       (error) => error === refusal
+    );
+  });
+});
+
+test('polled source selection may accept a profile born and closed between censuses only by its journal', async () => {
+  await withEarlyMetadata(async ({ root, host, child, ready, write }) => {
+    const options = { root, host, profileHashes: [ready.profileHash], executable: child.command };
+    await write([ready, { ...ready, stage: 'released' }]);
+    assert.throws(() => captureDesktopSourceMetadataLineage({ ...options, observed: [] }), /retired profile/);
+    const accepted = captureDesktopSourceMetadataLineage({ ...options, observed: [], allowUnobservedRetirement: true });
+    assert.deepEqual(accepted.live, []);
+    assert.deepEqual(accepted.partitions[0]?.births, []);
+    assert.throws(
+      () => captureDesktopSourceMetadataLineage({ ...options, observed: [child], allowUnobservedRetirement: true }),
+      /unobserved retired metadata PID is absent/
     );
   });
 });
@@ -2821,7 +2850,7 @@ test('original V2 Settings readiness does not mistake account navigation for a s
     },
   };
   const openSettings = runInNewContext(block + '\nopenSettings', {
-    ui, dialog: '[role="dialog"]',
+    ui, dialog: '[role="dialog"]', waitOpenCodeSettingsReady,
   }) as () => Promise<void>;
   await openSettings();
   assert.deepEqual(observations, [false, false, false, true, true]);

@@ -1,3 +1,5 @@
+import { HostTeamOperationError } from './taskSubmission';
+
 import type { BackendHandle } from './index';
 import type { TeamReadUnavailable } from '@shared/types/team';
 
@@ -34,6 +36,11 @@ export interface BackendConnectionSnapshot {
   unavailableReason?: HostUnavailableReason;
   /** Incomplete original owner enumeration; opaque display metadata, never dispatch authority. */
   unavailableOwners?: Extract<TeamReadUnavailable, { kind: 'owner' }>[];
+  /**
+   * Legacy Teams already copied to Host, including ones deleted there since. Their original files
+   * stay in place, so lists show the Host Team instead of the legacy one with this name.
+   */
+  importedTeams?: { teamName: string; handleId: string }[];
   bindings: {
     handle: BackendHandle;
     label: string;
@@ -42,8 +49,48 @@ export interface BackendConnectionSnapshot {
     ownerResourceRef?: string;
     projectContextMode?: 'shared' | 'per_project';
     projectContext?: { logicalHandleId: string; projectPath: string; workContextId: string };
+    /**
+     * The owner's Host process closed unexpectedly. Its runtime state is unknown until the user
+     * explicitly restarts it; this is display state only and grants no dispatch authority.
+     */
+    hostState?: 'host-unavailable';
     members: { memberId: string; label: string }[];
   }[];
+}
+
+const HOST_UNAVAILABLE = 'host-unavailable';
+/** Stable marker kept by every renderer error wrapper that preserves the original message. */
+const HOST_UNAVAILABLE_MESSAGE = 'Host team operation host-unavailable (not-dispatched)';
+
+export function isHostUnavailableBinding(binding: { hostState?: string }): boolean {
+  return binding.hostState === HOST_UNAVAILABLE;
+}
+
+/** Pre-dispatch refusal: nothing was sent to the stopped Host. */
+export function hostUnavailableError(): HostTeamOperationError {
+  return new HostTeamOperationError(
+    HOST_UNAVAILABLE,
+    'not-dispatched',
+    undefined,
+    HOST_UNAVAILABLE_MESSAGE
+  );
+}
+
+const HOST_LAUNCH_STARTING = 'launch-starting';
+
+/** A user Stop could not prove release because a member is still starting; Stop again. */
+export function isHostLaunchStartingError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === HOST_LAUNCH_STARTING
+  );
+}
+
+export function isHostUnavailableError(error: unknown): boolean {
+  const message =
+    typeof error === 'string' ? error : error instanceof Error ? error.message : undefined;
+  return message?.includes(HOST_UNAVAILABLE_MESSAGE) === true;
 }
 
 /**

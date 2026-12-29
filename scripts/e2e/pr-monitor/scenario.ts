@@ -167,9 +167,11 @@ export async function readBoardWithAudit(
       requestId: `TEST-${label}`,
       windowStart: new Date(requestedAt - 30 * 60 * 60_000).toISOString(),
     };
-    const result = await scenario.client().evaluate(
-      `window.electronAPI.prMonitor.board(JSON.parse(${javascriptStringLiteral(JSON.stringify(request))}))`
-    );
+    const result = await scenario
+      .client()
+      .evaluate(
+        `window.electronAPI.prMonitor.board(JSON.parse(${javascriptStringLiteral(JSON.stringify(request))}))`
+      );
     const calls = (await scenario.audit()).slice(before).filter(isRecord);
     assert(
       isRecord(result) &&

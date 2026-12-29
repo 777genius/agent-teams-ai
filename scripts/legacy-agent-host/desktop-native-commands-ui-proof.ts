@@ -440,13 +440,15 @@ export async function runDesktopNativeCommandsUiProof(
     mode: 0o600,
   });
   const compact = await send('compact', COMPACT_AUTHORIZATION);
-  const boundary = (await events()).filter(
-    (event) =>
-      event.inputId === compact.inputId &&
-      event.operationRef === compact.operationRef &&
-      record(event.data).kind === 'compaction'
-  );
+  // The Host publishes the native compaction boundary as a session-level event unless the
+  // provider attributes it to the input; either way exactly one boundary exists, and an
+  // attributed one belongs to this /compact.
+  const boundary = (await events()).filter((event) => record(event.data).kind === 'compaction');
   assert.equal(boundary.length, 1);
+  if (boundary[0]!.inputId !== undefined || boundary[0]!.operationRef !== undefined) {
+    assert.equal(boundary[0]!.inputId, compact.inputId);
+    assert.equal(boundary[0]!.operationRef, compact.operationRef);
+  }
   assert.equal(record(boundary[0]!.data).reason, 'manual');
   const epochs = rows((await owner()).contextEpochs);
   assert.equal(epochs.length, 1);

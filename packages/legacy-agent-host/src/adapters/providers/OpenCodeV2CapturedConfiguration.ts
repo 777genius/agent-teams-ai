@@ -6,6 +6,7 @@ import {
 import { bindOpenCodeV2ConfigurationKey, OpenCodeV2CredentialScope, RetainedOpenCodeProbeOriginal } from './OpenCodeV2CredentialScope.js';
 import { managementDigest } from '../../management/identity.js';
 import { DeferredOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
+import { passCurrent } from '../fs/verificationPass.js';
 
 import type { OpenCodeV2EmbeddedProfile } from '../../composition/openCodeV2EmbeddedProfile.js';
 import type { OpenCodeMemberProfile } from '../../composition/runtimeProfile.js';
@@ -60,12 +61,14 @@ export function captureOpenCodeV2Configuration(
     }
   }
   let bound = false;
-  const isCurrent = () => {
+  // One verdict per verification pass until bindRunningSession() changes what it checks.
+  let owner = {};
+  const isCurrent = (): boolean => passCurrent(owner, () => {
     if (key && !key.isCurrent()) return false;
     if (selectedFile && !selectedFile.isCurrent()) return false;
     if (!bound && source) return source.isCurrent();
     return key !== undefined || selectedFile !== undefined || ownerCurrent();
-  };
+  });
   const check = () => {
     if (!isCurrent()) throw new OpenCodeConfigurationError('configuration-changed');
   };
@@ -80,6 +83,7 @@ export function captureOpenCodeV2Configuration(
     bindRunningSession() {
       check();
       bound = true;
+      owner = {};
     },
   });
 }

@@ -7,6 +7,12 @@ const id = z
   .min(1)
   .max(256)
   .refine((value) => !!value.trim() && !value.includes('\0'));
+/**
+ * Teams one Host owns: registry creations, static profile teams and published imports together.
+ * A finite bound on the per-read census, sized well above existing legacy installations
+ * (621 Teams observed), not a per-user product quota.
+ */
+export const MAX_HOST_TEAMS = 4096;
 const segment = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
 
 /** Only Host project-context composition can issue this relation. It is never accepted in a Create DTO. */
@@ -75,6 +81,8 @@ export const teamRegistryRecordSchema = z
       .max(64 * 1024)
       .optional(),
     color: z.string().max(256).optional(),
+    /** The legacy Team this record was copied from; its original files stay in place. */
+    importedFrom: z.object({ sourceOwnerId: id, teamName: segment }).strict().optional(),
     members: z.array(z.object({ memberId: segment, label: segment }).strict()).max(256),
     binding: z
       .object({
@@ -96,8 +104,8 @@ export const teamRegistryReceiptSchema = z
 
 export const teamRegistryListSchema = z
   .object({
-    teams: z.array(teamRegistryRecordSchema).max(256),
-    held: z.array(teamRegistryReceiptSchema).max(256),
+    teams: z.array(teamRegistryRecordSchema).max(MAX_HOST_TEAMS),
+    held: z.array(teamRegistryReceiptSchema).max(MAX_HOST_TEAMS),
   })
   .strict();
 
@@ -108,10 +116,10 @@ export const teamRegistryCursorSchema = z
 export const teamRegistryPageSchema = z
   .object({
     kind: z.literal('team-registry-page'),
-    teams: z.array(teamRegistryRecordSchema).max(256),
-    held: z.array(teamRegistryReceiptSchema).max(256),
-    totalTeams: z.number().int().min(0).max(256),
-    totalHeld: z.number().int().min(0).max(256),
+    teams: z.array(teamRegistryRecordSchema).max(MAX_HOST_TEAMS),
+    held: z.array(teamRegistryReceiptSchema).max(MAX_HOST_TEAMS),
+    totalTeams: z.number().int().min(0).max(MAX_HOST_TEAMS),
+    totalHeld: z.number().int().min(0).max(MAX_HOST_TEAMS),
     revision: z
       .string()
       .length(64)
@@ -122,7 +130,7 @@ export const teamRegistryPageSchema = z
   .refine(
     (value) =>
       value.totalTeams + value.totalHeld > 0 &&
-      value.totalTeams + value.totalHeld <= 256 &&
+      value.totalTeams + value.totalHeld <= MAX_HOST_TEAMS &&
       value.teams.length + value.held.length > 0 &&
       value.teams.length <= value.totalTeams &&
       value.held.length <= value.totalHeld

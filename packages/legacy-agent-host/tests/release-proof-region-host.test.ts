@@ -193,12 +193,12 @@ async function retainedHost(t: TestContext, cleanup?: 'failed') {
 
 // A restarted Host retains its capture guards through roster replacement and relaunch.
 // Every release proof must check inside its fence and close physically afterward.
-test('a restarted Host brackets each release proof with original checks and checks fully elsewhere', async (t) => {
+test('a restarted Host brackets each release proof with physical original checks', async (t) => {
   const r = await retainedHost(t);
-  // A public read is no release proof: its three launch loads each check before and after.
+  // A public read owns its own Team fence and cannot reuse a later release proof's verdict.
   const restorations = await r.checked('team.launch.restorations.read', { launchId: r.launchId });
   assert.equal(restorations.result.ok, true, JSON.stringify(restorations.result));
-  assert.equal(restorations.checks, 6, 'a launch read outside a release proof checks every load');
+  assert.equal(restorations.checks, 1, 'the read checks the retained launch in its own fence');
 
   const roster = success<{ revision: string }>(await r.f.rpc('team.roster.read', {}));
   const saved = await r.checked(

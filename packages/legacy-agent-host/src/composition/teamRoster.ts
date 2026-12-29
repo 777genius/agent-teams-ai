@@ -1,5 +1,5 @@
 import { teamRosterRevision } from '../team/rosterSchema.js';
-import { settledRuntimeInput } from '../runtime/settledRuntimeInput.js';
+import { settledRuntimeWork } from '../runtime/settledRuntimeInput.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import { memberBinding } from '../team/DeliveryRecovery.js';
 import { runtimeDigest } from '../runtime/identity.js';
@@ -20,7 +20,9 @@ export interface RetainedLaunchInspection {
 function capturedRosterExpectation(team: HostedTeam, principalId?: string) {
   const capturePrincipal = principalId ?? team.operatorPrincipalId;
   const actor = team.definition.grants.find(row => row.principalId === capturePrincipal)?.memberName;
-  const member = team.definition.members.find(row => row.name === actor) ?? team.definition.members.find(row => row.role === 'lead');
+  const member = team.definition.members.find(row => row.name === actor) ?? team.definition.members.find(row => row.role === 'lead') ??
+    // A live-published target's private definition holds only that member; its own lineage is the proof.
+    (team.definition.members.length === 1 ? team.definition.members[0] : undefined);
   return {
     principalId: capturePrincipal,
     revision: team.configurationRevision ?? teamRosterRevision(team.definition.members, 0, team.definition.savedSettings),
@@ -86,11 +88,7 @@ export function assertRosterEditable(options: {
       if (attempt.claimed) throw new TeamOwnerError('hold');
       continue;
     }
-    if (
-      record.custody !== 'released' ||
-      record.inputs.some((input) => !settledRuntimeInput(input)) ||
-      record.interactions.some((item) => item.phase !== 'resolved')
-    )
+    if (record.custody !== 'released' || !settledRuntimeWork(record))
       throw new TeamOwnerError('hold');
     if (record.phase === 'closed') continue;
     if (

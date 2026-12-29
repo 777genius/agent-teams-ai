@@ -5,6 +5,7 @@ import {
 } from './prepareSessionOpen.js';
 import { normalizeRuntimeDelivery, findRuntimeInput, runtimeAdmission } from './runtimeDelivery.js';
 import { commitRuntimeInput } from './commitRuntimeInput.js';
+import { StoppedOpenRelease } from './StoppedOpenRelease.js';
 import { hasRuntimeMemberHandle, RuntimeOpenPreparation } from './RuntimeOpenPreparation.js';
 import { preparedInputProof, prepareRuntimeInput } from './inputPreparation.js';
 import { randomUUID } from 'node:crypto';
@@ -24,7 +25,9 @@ import {
   assertExplicitStopCommandId,
   createRuntimeSessionReads,
   emptySession,
+  endObservation,
   normalizeOpenConfig,
+  observationEnded,
   persistExplicitStop,
   requireSessionRecord,
 } from './sessionState.js';
@@ -57,6 +60,7 @@ export class RuntimeOwner {
   private readonly controls = new Map<string, Set<Promise<unknown>>>();
   private readonly checkpoints: CheckpointCoordinator;
   private readonly opening: RuntimeOpenPreparation;
+  readonly stoppedOpens: StoppedOpenRelease;
 
   sealPreparations(): void {
     this.opening.sealPreparations();
@@ -107,6 +111,7 @@ export class RuntimeOwner {
       this.authorize.bind(this),
       (binding) => this.drivers.has(this.key(binding))
     );
+    this.stoppedOpens = new StoppedOpenRelease(this.activity, this.drivers, options);
     this.opening = new RuntimeOpenPreparation(
       { ...options, store: this.activity },
       this.checkpoints,
@@ -123,7 +128,7 @@ export class RuntimeOwner {
             ...[...this.controls].filter(([, pending]) => pending.size > 0).map(([key]) => key),
           ]),
         allocate: (binding, config, authority, prepared) =>
-          this.allocate(binding, config, authority, prepared),
+          this.stoppedOpens.track(binding, this.allocate(binding, config, authority, prepared)),
       }
     );
   }
@@ -185,6 +190,10 @@ export class RuntimeOwner {
   /** Private DriverHost callback; never expose opaque checkpoint bytes through RPC. */
   readCheckpoint(reference: string, request: OpenConfig): Promise<unknown> {
     return this.checkpoints.readCheckpoint(reference, request);
+  }
+  /** Trusted composition read of a released restore ancestor; never expose over RPC. */
+  readLineageCheckpoint(sourceBinding: RuntimeBinding, reference: string): unknown {
+    return this.checkpoints.readLineageCheckpoint(sourceBinding, reference);
   }
   validateRestoreSource(request: RestoreSessionRequest): void {
     this.checkpoints.validateRestoreSource(request);
@@ -304,7 +313,8 @@ export class RuntimeOwner {
         intent,
         fingerprint: deliveryFingerprint(intent),
         operationRef: randomUUID(),
-        phase: 'admitted',
+        // A gone native process never submits it.
+        phase: observationEnded(record, this.options.hostIncarnation) ? 'not-sent' : 'admitted',
       };
       record.inputs.push(input);
       tx.put(record, 'growth');
@@ -639,10 +649,7 @@ export class RuntimeOwner {
         record.hostIncarnation === this.options.hostIncarnation
           ? this.drivers.get(this.key(binding))
           : undefined;
-      if (!driver) {
-        record.phase = 'held';
-        record.custody = 'unknown';
-      }
+      if (!driver) this.stoppedOpens.holdWithoutDriver(record, binding);
       const controls = this.controls.get(this.key(binding));
       if (!record.closeClaimed && controls?.size) {
         persistStop();
@@ -735,9 +742,7 @@ export class RuntimeOwner {
         const record = requireSessionRecord(tx);
         if (record.hostIncarnation !== this.options.hostIncarnation || record.phase === 'closed')
           return;
-        record.diagnostic = diagnostic;
-        record.nativeReady = false;
-        for (const input of record.inputs) if (active(input)) input.phase = 'unknown';
+        endObservation(record, diagnostic);
         tx.put(record);
       });
     } catch {

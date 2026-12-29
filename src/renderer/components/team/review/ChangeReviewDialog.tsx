@@ -5159,7 +5159,11 @@ export const ChangeReviewDialog = ({
         (activeChangeSet.warnings?.length ?? 0) > 0 && (
           <ScopeWarningBanner
             warnings={activeChangeSet.warnings ?? []}
-            confidence={{ tier: 3, label: 'low', reason: 'Captured agent evidence is partial.' }}
+            confidence={{
+              tier: 3,
+              label: 'low',
+              reason: t('review.scope.changesMayBeIncomplete'),
+            }}
             sourceKind="ledger"
           />
         )}

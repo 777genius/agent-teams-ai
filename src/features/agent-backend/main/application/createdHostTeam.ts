@@ -2,8 +2,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
+import { createLogger } from '@shared/utils/logger';
 
 import { hostTeamSelectionKey } from '../../contracts';
+import { TeamCreationWorkspaceRefused } from '../../contracts/creation';
 import { hostLaunchRunId } from '../../contracts/teamRunSelection';
 
 import { assertBackendRequestGuard, BackendRoutingError } from './backendBinding';
@@ -28,10 +30,24 @@ export interface CapturedTeamCreationPort {
     input: CreateTeamLaunchPreparationInput,
     readiness?: LocalModelReadinessContext
   ): Promise<CreateTeamLaunchPreparationSnapshot>;
+  /**
+   * Waiting observation of one running model group, never its outcome: `true` only means "still
+   * running, read again later"; any other answer or failure requires the full `probe.read`.
+   */
+  status(probeCommandId: string, input: CreateTeamLaunchPreparationInput): Promise<boolean>;
   submit(
     commandId: string,
     input: CreateTeamLaunchPreparationInput
   ): Promise<CreateTeamLaunchSubmitResult>;
+}
+
+const preflightLog = createLogger('Preflight');
+
+/** One line per probe phase change: counts and elapsed time only, no ids, paths or model names. */
+function phaseSummary(probes: readonly { phase: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const { phase } of probes) counts.set(phase, (counts.get(phase) ?? 0) + 1);
+  return [...counts].map(([phase, count]) => `${phase}:${count}`).join(',');
 }
 
 function preparation(
@@ -92,13 +108,25 @@ export async function prepareCreatedHostTeam(options: {
       ? options.target.prepare('prepare', input, readiness)
       : options.target.prepare('prepare', input);
   };
+  const stillRunning = async (probeCommandId: string): Promise<boolean> => {
+    const running = await options.target.status(probeCommandId, input).catch(() => false);
+    current();
+    return running === true;
+  };
   let active = false;
+  let lastPhases = '';
+  const ms = () => Math.round(performance.now() - startedAt);
   try {
     current();
     active = true;
     let snapshot = await prepare();
     while (true) {
       current();
+      const phases = phaseSummary(snapshot.probes);
+      if (phases !== lastPhases) {
+        lastPhases = phases;
+        preflightLog.diagnostic(`[Preflight] phase=${phases} ready=${snapshot.ready} ms=${ms()}`);
+      }
       if (snapshot.preparationId !== input.preparationId)
         throw new BackendRoutingError('hold', 'unknown');
       if (snapshot.ready) {
@@ -127,19 +155,41 @@ export async function prepareCreatedHostTeam(options: {
             probe.phase === 'cancelled' ||
             (probe.phase === 'completed' && (!probe.ok || probe.expiresAt <= Date.now()))
         )
-      )
+      ) {
+        preflightLog.diagnostic(
+          `[Preflight] code=host-verification-incomplete phase=${phases} ms=${ms()}`
+        );
         return {
           ready: false,
           message:
             'Captured Host model verification did not complete successfully. Refresh the unchanged form.',
         };
-      if (performance.now() >= groupDeadline || performance.now() - startedAt >= OVERALL_BUDGET_MS)
+      }
+      if (
+        performance.now() >= groupDeadline ||
+        performance.now() - startedAt >= OVERALL_BUDGET_MS
+      ) {
+        preflightLog.diagnostic(
+          `[Preflight] code=host-verification-timed-out phase=${phases} ms=${ms()}`
+        );
         return {
           ready: false,
           message: 'Captured Host model verification timed out. Refresh status before retrying.',
         };
-      await (options.wait?.() ?? delay(200));
-      current();
+      }
+      // While the last full read shows a running group, only its light status is polled on the same
+      // interval. Its end, a failure, an unknown answer or the unchanged deadline returns to the full
+      // verified read, which alone yields a phase, readiness, the draft digest or the timeout above.
+      const running = snapshot.probes.find((probe) => probe.phase === 'running')?.commandId;
+      do {
+        await (options.wait?.() ?? delay(200));
+        current();
+      } while (
+        running !== undefined &&
+        performance.now() < groupDeadline &&
+        performance.now() - startedAt < OVERALL_BUDGET_MS &&
+        (await stillRunning(running))
+      );
       snapshot = await options.target.prepare('probe.read', input);
       current();
       if (
@@ -149,6 +199,10 @@ export async function prepareCreatedHostTeam(options: {
       )
         snapshot = await prepare();
     }
+  } catch (error) {
+    if (error instanceof TeamCreationWorkspaceRefused)
+      return { ready: false, message: error.message };
+    throw error;
   } finally {
     // Cancels only original private probe IDs; never reads a new foreground owner.
     if (active) await options.target.prepare('probe.cancel', input).catch(() => undefined);

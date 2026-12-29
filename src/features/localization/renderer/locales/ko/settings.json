@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "Agent Teams AI 구독 사용",
+    "connected": "Agent Teams AI에 연결됨",
     "remainingAllowance": "{{remaining}} {{unit}} 남음",
+    "signIn": "로그인",
     "unlimitedAllowance": "{{unit}} 무제한"
   },
   "tabs": {

@@ -347,6 +347,8 @@ export async function prepareCapturedRuntimeMcpRecipes(options: {
   captureRuntimeTransport?(reference: import('../management/runtimeTransport.js').RuntimeTransportReference | undefined):
     import('../management/runtimeTransport.js').PreparedRuntimeTransport | undefined;
   readCatalog?: typeof readCodexMcpCatalog;
+  /** Immediately before the first durable artifact write of a recipe. */
+  beforeArtifact?(): void;
   signal?: AbortSignal;
 }): Promise<CapturedRuntimeMcpReference[]> {
   id.parse(options.commandId);
@@ -476,6 +478,7 @@ export async function prepareCapturedRuntimeMcpRecipes(options: {
         if (runtimeDigest(existing.artifact) !== runtimeDigest(artifact)) return held();
         return existing.reference;
       }
+      options.beforeArtifact?.();
       options.store.write(locator(options.commandId, base.memberId), artifact);
       const published = read(
         options.store,

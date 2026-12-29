@@ -169,34 +169,6 @@ export const heroMessages: readonly HeroMessage[] = [
   },
 ] as const;
 
-export const heroFeatureRail = [
-  {
-    id: "autonomous",
-    title: "Give the Team a Goal",
-    text: "Agents break it into tasks and start moving without babysitting.",
-  },
-  {
-    id: "kanban",
-    title: "Kanban That Updates Itself",
-    text: "Cards shift as agents build, test, review, and unblock each other.",
-  },
-  {
-    id: "developers",
-    title: "Bring Your AI Stack",
-    text: "Mix Claude Code, Codex, OpenCode, Cursor, SuperGrok, Copilot, Z.AI, MiniMax, and Kiro teammates.",
-  },
-  {
-    id: "secure",
-    title: "Stay in the Loop",
-    text: "Jump in with comments, approvals, direct messages, or quick actions.",
-  },
-  {
-    id: "local",
-    title: "Your Machine, Your Code",
-    text: "Run commands in the built-in terminal and track logs, file changes, and every agent's work.",
-  },
-] as const;
-
 const ruHeroAgentCopy: Record<HeroAgentRole, Pick<HeroAgent, "label" | "status" | "tasks"> & { compactLabel?: string }> = {
   planner: {
     label: "Планировщик",
@@ -234,29 +206,6 @@ const ruHeroMessages: Record<string, Pick<HeroMessage, "text" | "response">> = {
   "build-ready": { text: "Скоуп задан.", response: "Кодинг начат." },
   "review-build": { text: "Проверь сборку.", response: "Проверяю качество." },
   "review-pass": { text: "Ревью пройдено.", response: "Готово к релизу." },
-};
-
-const ruHeroFeatureRail: Record<string, { title: string; text: string }> = {
-  autonomous: {
-    title: "Дайте команде цель",
-    text: "Агенты сами разобьют её на задачи и начнут двигаться без микроменеджмента.",
-  },
-  kanban: {
-    title: "Канбан обновляется сам",
-    text: "Карточки двигаются, пока агенты пишут, тестируют, ревьюят и разблокируют друг друга.",
-  },
-  developers: {
-    title: "Подключайте свой AI-стек",
-    text: "Объединяйте Claude Code, Codex, OpenCode, Cursor, SuperGrok, Copilot, Z.AI, MiniMax и Kiro.",
-  },
-  secure: {
-    title: "Оставайтесь в контуре",
-    text: "Подключайтесь через комментарии, подтверждения, прямые сообщения и быстрые действия.",
-  },
-  local: {
-    title: "Ваша машина, ваш код",
-    text: "Запускайте команды во встроенном терминале и отслеживайте логи, изменения файлов и работу агентов.",
-  },
 };
 
 const isRuLocale = (locale: string) => locale.toLowerCase().startsWith("ru");
@@ -297,13 +246,4 @@ export function getLocalizedHeroMessages(locale: string): readonly HeroMessage[]
     ...message,
     ...(ruHeroMessages[message.id] ?? {}),
   }));
-}
-
-export function getLocalizedHeroFeatureRail(locale: string): typeof heroFeatureRail {
-  if (!isRuLocale(locale)) return heroFeatureRail;
-
-  return heroFeatureRail.map((feature) => ({
-    ...feature,
-    ...(ruHeroFeatureRail[feature.id] ?? {}),
-  })) as typeof heroFeatureRail;
 }

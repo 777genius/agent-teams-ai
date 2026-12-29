@@ -135,6 +135,7 @@ import {
 import { resolveExperimentalLocalModelOverride } from './experimentalLocalModelOverrideState';
 import { LaunchAfterCreateControl } from './LaunchAfterCreateControl';
 import { getProviderLabel } from './launchTeamDialogHelpers';
+import { localizeCapturedHostMessage } from './localizeCapturedHostMessage';
 import {
   clearInheritedMemberModelsUnavailableForProvider,
   getDialogMemberModelIssues,
@@ -145,7 +146,6 @@ import { OpenCodeProviderScopedDialogCatalogLoaders as ScopedCatalogLoaders } fr
 import { OpenCodeSourceDirectoryProvider } from './OpenCodeSourceDirectoryProvider';
 import * as optionalPreflight from './optionalProviderPreflight';
 import { OptionalSettingsSection } from './OptionalSettingsSection';
-import { resolvePersistedTeamModel } from './persistedTeamModel';
 import {
   isDeletedProjectPathSelection,
   isLaunchPreflightProjectSelectionReady,
@@ -170,7 +170,10 @@ import {
   storeShortLivedProviderPrepareModelResults,
 } from './providerPrepareShortLivedCache';
 import { getProvisioningModelIssue } from './provisioningModelIssues';
-import { alignProvisioningChecks } from './provisioningProviderChecks';
+import {
+  alignProvisioningChecks,
+  isProviderAuthorityRefreshing,
+} from './provisioningProviderChecks';
 import { ProvisioningProviderRuntimeSettingsDialog } from './ProvisioningProviderRuntimeSettingsDialog';
 import {
   deriveEffectiveProvisioningPrepareState,
@@ -196,6 +199,7 @@ import { getNextSuggestedTeamName } from './teamNameSets';
 import { useCreateConfigSubmission } from './useCreateConfigSubmission';
 import { useCreatedTeamLaunchReadiness } from './useCreatedTeamLaunchReadiness';
 import { useCreateTeamLaunchModel } from './useCreateTeamLaunchModel';
+import { useCreateTeamPersistedModel } from './useCreateTeamPersistedModel';
 import { useCreateTeamSubmission } from './useCreateTeamSubmission';
 import { useCreateTeamTemplateSelection } from './useCreateTeamTemplateSelection';
 import { useCustomProjectFolder } from './useCustomProjectFolder';
@@ -958,6 +962,8 @@ export const CreateTeamDialog = ({
     limitContext: effectiveAnthropicRuntimeLimitContext,
     providerId: selectedProviderId,
     providerStatus: runtimeProviderStatusById.get(selectedProviderId),
+    managedLeadRoute: hasManagedLeadBinding,
+    inheritLeadDefault: setSelectedModel,
   });
   const selectedModelChecksByProvider = useMemo(() => {
     const leadEffort = (selectedEffortForCurrentSelection as EffortLevel | '') || undefined;
@@ -1538,12 +1544,23 @@ export const CreateTeamDialog = ({
       customArgs,
     ]
   );
+  const hostBackendSelected = useHostBackendSelected(open);
+  const persistedModel = useCreateTeamPersistedModel({
+    request,
+    selectedModel: effectiveSelectedModel,
+    projectSelectionReady: launchPreflightSelectionReady,
+    cwd: effectiveCwd,
+    limitContext: effectiveAnthropicRuntimeLimitContext,
+    globalStatus: globalRuntimeProviderStatusById.get('anthropic'),
+    scopedStatus: runtimeProviderStatusById.get(selectedProviderId),
+  });
   const createdReadiness = useCreatedTeamLaunchReadiness({
     connectionContextToken: openCodeAccounts.connectionContextToken,
     open: open && launchTeam,
-    request,
+    request: persistedModel.preflightRequest,
     checks: prepareChecks,
     fence: submissionFence,
+    hostSelected: hostBackendSelected,
   });
   const createContext = createdReadiness.context;
   const qualifyCreatePlan = createdReadiness.qualifyPlan;
@@ -1785,6 +1802,8 @@ export const CreateTeamDialog = ({
                     plan.providerId,
                     {
                       status,
+                      // Verified models still wait for the final result and its Host proof.
+                      refreshing: status === 'ready',
                       backendSummary: plan.backendSummary,
                       details,
                       supportDiagnostics: undefined,
@@ -1933,7 +1952,6 @@ export const CreateTeamDialog = ({
   // On the Host path the captured Host checks every selected model itself (pending or proven), and the
   // launch guard stays blocked until that proof exists. The status-based availability check cannot know
   // model availability there, so it must not be shown or enforced.
-  const hostBackendSelected = useHostBackendSelected(open);
   const hostVerifiedSelection = launchTeam && hostBackendSelected;
   const hasCreateFormErrors =
     (launchTeam && createdReadiness.blocksSubmission) ||
@@ -1948,7 +1966,7 @@ export const CreateTeamDialog = ({
       !hostVerifiedSelection) ||
     (launchTeam && runtimeSelectionUnresolved) ||
     (launchAuthorityBlocked && !launchPreflightCanResolveBlockers && !canSkipPreflight()) ||
-    (launchTeam && teammateRuntimeCompatibility.blocksSubmission) ||
+    teammateRuntimeCompatibility.blocksSubmission ||
     (launchTeam && worktreeGitBlocksSubmission) ||
     (launchTeam && customProjectFolder.blocksSubmit);
   const internalArgs = useMemo(() => {
@@ -2069,7 +2087,7 @@ export const CreateTeamDialog = ({
     () =>
       deriveEffectiveProvisioningPrepareState({
         state: prepareState,
-        message: prepareMessage,
+        message: localizeCapturedHostMessage(prepareMessage, t),
         warnings: prepareWarnings,
         checks: prepareChecks,
         t,
@@ -2199,7 +2217,7 @@ export const CreateTeamDialog = ({
       setLocalError(effectivePrepare.message ?? t('launch.prepare.failed'));
       return;
     }
-    if (launchTeam && teammateRuntimeCompatibility.blocksSubmission) {
+    if (teammateRuntimeCompatibility.blocksSubmission) {
       setLocalError(teammateRuntimeCompatibility.message);
       return;
     }
@@ -2233,7 +2251,7 @@ export const CreateTeamDialog = ({
         try {
           const epoch = captureContextScopedRequestEpoch();
           if (useStore.getState().isContextSwitching)
-            throw new Error('Team context changed before Create.');
+            throw new Error(t('create.errors.contextChanged'));
           if (!syncModelsWithLead) {
             persistCurrentMemberRuntimePreferences(members);
           }
@@ -2243,31 +2261,17 @@ export const CreateTeamDialog = ({
             projectFolder: api.projectFolder,
           });
           if (!isContextScopedRequestEpochCurrent(epoch) || useStore.getState().isContextSwitching)
-            throw new Error('Team context changed before Create.');
+            throw new Error(t('create.errors.contextChanged'));
           const assertCompletionCurrent = (): void => {
             if (
               !isContextScopedRequestEpochCurrent(epoch) ||
               useStore.getState().isContextSwitching
             )
-              throw new Error('Team context changed before finishing Create.');
+              throw new Error(t('create.errors.contextChanged'));
           };
           await gatewayBindings.run(async () => {
             const created = await createConfig(
-              toConfigOnlyTeamRequest(
-                request,
-                configOnlyCwd,
-                resolvePersistedTeamModel({
-                  model: request.model,
-                  selectedModel: effectiveSelectedModel,
-                  providerId: request.providerId,
-                  globalStatus: globalRuntimeProviderStatusById.get('anthropic'),
-                  scopedStatus: runtimeProviderStatusById.get(selectedProviderId),
-                  projectSelectionReady: launchPreflightSelectionReady,
-                  probedCwd: effectiveCwd,
-                  persistedCwd: configOnlyCwd,
-                  limitContext: effectiveAnthropicRuntimeLimitContext,
-                })
-              )
+              toConfigOnlyTeamRequest(request, configOnlyCwd, persistedModel.resolve(configOnlyCwd))
             );
             let handingOff = false;
             const complete = createTeamSetupCompletion({
@@ -2336,7 +2340,11 @@ export const CreateTeamDialog = ({
         }
         const createdName = await gatewayBindings.run(() =>
           submitCreate(
-            { ...request, createdTeamReadiness: createdReadiness.readiness },
+            // The created-Team proof covers the request it checked, Default resolved like a save.
+            {
+              ...persistedModel.preflightRequest,
+              createdTeamReadiness: createdReadiness.readiness,
+            },
             (captured) => onCreate(captured, selectedOrganizationPlacement ?? undefined),
             selectedMemberProviders.includes('opencode')
               ? (openCodeAccounts.connectionContextToken ?? 'opencode-account-unselected')
@@ -2448,6 +2456,20 @@ export const CreateTeamDialog = ({
     (launchTeam && prepareState === 'loading' && !canSkipPreflight()) ||
     hasCreateFormErrors ||
     prepareBlocksCreate;
+  // Passive E2E diagnostics only: which gates currently hold the Create button (no behavior depends on it).
+  const createSubmitGates = [
+    ['no-create', !canCreate],
+    ['draft-loading', !draftLoaded],
+    ['gateway-pending', launchTeam && gatewayBindings.pending],
+    ['submitting', isSubmitting],
+    ['selection-not-ready', launchTeam && !launchPreflightSelectionReady],
+    ['prepare-loading', launchTeam && prepareState === 'loading' && !canSkipPreflight()],
+    ['form-errors', hasCreateFormErrors],
+    ['prepare-blocks', prepareBlocksCreate],
+  ]
+    .filter(([, held]) => held)
+    .map(([name]) => name)
+    .join(',');
   const createSubmitDefinitelyBlocked =
     !canCreate ||
     !draftLoaded ||
@@ -2461,7 +2483,7 @@ export const CreateTeamDialog = ({
       !runtimeSelectionUnresolved &&
       !!modelValidationError &&
       !hostVerifiedSelection) ||
-    (launchTeam && teammateRuntimeCompatibility.blocksSubmission) ||
+    teammateRuntimeCompatibility.blocksSubmission ||
     (launchTeam && worktreeGitBlocksSubmission) ||
     (launchTeam && customProjectFolder.blocksSubmit) ||
     prepareBlocksCreate;
@@ -2510,6 +2532,7 @@ export const CreateTeamDialog = ({
       setPrepareMessage(t('create.prepare.checkingProviders'));
     }
     setLocalError(null);
+    createdReadiness.renewIfExhausted();
     queuedCreate.request();
   };
   const createActionLabel = isSubmitting
@@ -2590,7 +2613,11 @@ export const CreateTeamDialog = ({
                 <CreateTeamPreparationStatus
                   canCreate={canCreate}
                   launchTeam={launchTeam}
-                  presentedPrepareState={presentedPrepareState}
+                  presentedPrepareState={
+                    isProviderAuthorityRefreshing(launchAuthorityBlockers, prepareChecks)
+                      ? 'loading'
+                      : presentedPrepareState
+                  }
                   effectivePrepare={effectivePrepare}
                   prepareChecks={prepareChecks}
                   prepareWarnings={prepareWarnings}
@@ -2626,6 +2653,9 @@ export const CreateTeamDialog = ({
                   <Button
                     size="lg"
                     className="min-w-32 text-sm"
+                    data-submit-state={createSubmitState}
+                    data-prepare-state={prepareState}
+                    data-submit-gates={createSubmitGates}
                     aria-describedby={
                       launchAuthorityBlocked &&
                       presentedPrepareState !== 'idle' &&

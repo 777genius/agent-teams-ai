@@ -12,9 +12,8 @@ import {
   RetainedOpenCodeProbeOriginal,
 } from '../adapters/providers/OpenCodeV2CredentialScope.js';
 import { AcceptedOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
-import { OpenCodeV2ManagementHost } from '../adapters/providers/OpenCodeV2ManagementHost.js';
-import { readOpenCodeCatalog } from '../adapters/providers/readOpenCodeCatalog.js';
-import { createOpenCodeCatalogDiagnostic } from '../adapters/providers/createClaudeCloseDiagnostic.js';
+import { readOpenCodeCatalog, readOpenCodeRuntimeCatalog } from '../adapters/providers/readOpenCodeCatalog.js';
+import { readOpenCodeV2CatalogLane } from './readOpenCodeV2CatalogLane.js';
 import { createCatalogFailureDiagnostic, type CatalogFailurePhase } from '../diagnostics/catalogFailure.js';
 import { captureOpenCodeManagementCoordinates } from './captureOpenCodeManagementCoordinates.js';
 import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
@@ -43,6 +42,7 @@ import type { PreparedOpenCodeV2Credential } from '../adapters/providers/Prepare
 import type { ProviderManagementCatalog } from '../management/contracts.js';
 import type { ProviderProbeProcessSelection as ProcessSelection } from './ProviderModelProbePreparation.js';
 import type { PreparedRuntimeSourceManagement } from './runtimeSourceContracts.js';
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 
 function providerAccountHeld(): never {
   throw new ManagementCommandError('held');
@@ -447,8 +447,10 @@ export async function readProviderCatalog(
       configRevision: z.string().min(1).max(256),
       providerId: z.string().min(1).max(256).optional(),
       includeModels: z.boolean().optional(),
+      runtimeOnly: z.literal(true).optional(),
     })
     .strict()
+    .refine((value) => !value.runtimeOnly || (value.providerId === undefined && value.includeModels === undefined))
     .parse(raw);
   const admittedAt = Date.now();
   const observeFailure = createCatalogFailureDiagnostic(requestId, input);
@@ -475,30 +477,7 @@ export async function readProviderCatalog(
     if (Date.now() >= deadline) throw new ManagementCommandError('held');
     if (profile.nativeGeneration === 'v2') {
       failurePhase = undefined;
-      const target = ports.credentialTarget(profile);
-      const observe = createOpenCodeCatalogDiagnostic(requestId, input);
-      // Status, directory and provider reads share this original metadata owner.
-      // Complete the whole previous read before another mode can close its child.
-      const previous = ports.v2CatalogReads.get(profile.profileId) ?? Promise.resolve();
-      const pending = previous
-        .catch(() => {})
-        .then(async () => {
-          observe('started');
-          const current = ports.select(input.profileId, input.configRevision);
-          assertManagementTarget(target, ports.credentialTarget(current));
-          if (Date.now() >= deadline) throw new OpenCodeManagementError('held');
-          return ports.readV2Catalog(current, input, deadline);
-        });
-      ports.v2CatalogReads.set(profile.profileId, pending);
-      observe('queued');
-      try {
-        const result = await pending;
-        observe('returned');
-        return result;
-      } finally {
-        if (ports.v2CatalogReads.get(profile.profileId) === pending)
-          ports.v2CatalogReads.delete(profile.profileId);
-      }
+      return await readOpenCodeV2CatalogLane(ports, input, profile, deadline, requestId);
     }
     failurePhase = 'v1-read-failed';
     const result = await ports.withV1Host(
@@ -507,12 +486,10 @@ export async function readProviderCatalog(
       (host, options) =>
         host.run(
           (client) =>
-            readOpenCodeCatalog(
-              client,
-              { profileId: input.profileId, configRevision: input.configRevision },
-              input.providerId,
-              input.includeModels
-            ),
+            input.runtimeOnly
+              ? readOpenCodeRuntimeCatalog(client, { profileId: input.profileId, configRevision: input.configRevision })
+              : readOpenCodeCatalog(client, { profileId: input.profileId, configRevision: input.configRevision },
+                input.providerId, input.includeModels),
           options
         )
     );
@@ -520,82 +497,10 @@ export async function readProviderCatalog(
     ports.assertWriter();
     if (ports.sealed) throw new OpenCodeManagementError('unavailable');
     return { ...result, runtime: { generation: 'v1' } };
-  } catch (error) { observeFailure(failurePhase); throw error; }
-}
-
-export async function readProviderV2Catalog(
-  ports: ProviderManagementOperationPorts,
-  profile: OpenCodeManagementProfile,
-  input: {
-    profileId: string;
-    configRevision: string;
-    providerId?: string | undefined;
-    includeModels?: boolean | undefined;
-  },
-  deadline: number
-): Promise<ProviderManagementCatalog> {
-  if (ports.replacing.has(profile.profileId)) throw new OpenCodeManagementError('held');
-  const target = ports.credentialTarget(profile);
-  const selectedProvider =
-    input.providerId ?? (input.includeModels ? profile.nativeModel?.providerId : undefined);
-  let host = ports.v2Hosts.get(profile.profileId);
-  if (host && !host.matchesCatalog(selectedProvider)) {
-    ports.replacing.add(profile.profileId);
-    const clean = await host.close().catch(() => false);
-    if (!clean) throw new OpenCodeManagementError('held');
-    if (ports.v2Hosts.get(profile.profileId) === host) ports.v2Hosts.delete(profile.profileId);
-    ports.replacing.delete(profile.profileId);
-    host = undefined;
-  }
-  if (!host) {
-    assertManagementTarget(
-      target,
-      ports.credentialTarget(ports.select(input.profileId, input.configRevision))
-    );
-    if (Date.now() >= deadline) throw new OpenCodeManagementError('held');
-    const preparedTarget = ports.targets.current(profile);
-    const current = () => {
-      try {
-        ports.assertCurrent();
-        preparedTarget.assertMatches(ports.select(input.profileId, input.configRevision));
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    const account = await ports.prepareAccount({
-      profile,
-      input: {
-        providerId: selectedProvider ?? profile.nativeModel!.providerId,
-        modelId: profile.nativeModel!.modelId,
-      },
-      target: preparedTarget,
-      isCurrent: current,
-      configurationPurpose: 'catalog',
-      assertOperationOriginal: () => {
-        if (!current() || Date.now() >= deadline) throw new ManagementCommandError('held');
-      },
-    });
-    if (!current() || Date.now() >= deadline) throw new ManagementCommandError('held');
-    host = new OpenCodeV2ManagementHost(profile, current, ports.processCustody, {
-      target: preparedTarget,
-      account,
-      ...(selectedProvider ? { catalogProviderId: selectedProvider } : {}),
-      connected: (providerId, source) =>
-        ports.credentialHistory.connection(profile, providerId, source),
-    });
-    ports.v2Hosts.set(profile.profileId, host);
-  }
-  try {
-    const result = await host.catalog(input.providerId, input.includeModels, deadline);
-    ports.assertCurrent();
-    return result;
   } catch (error) {
-    // Failed catalog reads seal their original child. Retire that exact
-    // owner only after cleanup; an unknown child keeps the profile held.
-    const clean = await host.close().catch(() => false);
-    if (clean && ports.v2Hosts.get(profile.profileId) === host)
-      ports.v2Hosts.delete(profile.profileId);
+    observeFailure(failurePhase);
+    // Name the refused catalog step, so a held read after a restart is not silent.
+    reportUnexpectedHostHold(`catalog.${(failurePhase ?? 'lane').replace(/[0-9]/g, '').replace(/-/g, '.')}`, error);
     throw error;
   }
 }

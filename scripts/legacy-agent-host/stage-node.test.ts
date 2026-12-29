@@ -170,15 +170,17 @@ test('Windows Host staging retains explicit CMake qualification without rediscov
   await mkdir(directory, { recursive: true });
   const repository = await realpath(new URL('../../', import.meta.url));
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
-  const systemRoot = process.env.SystemRoot;
-  const discovery = t.mock.method(childProcess, 'execFileSync', () => `${selected}\r\n`);
+  const path = process.env.PATH;
+  const discovery = t.mock.method(childProcess, 'execFileSync', () => { throw new Error('TEST no discovery process'); });
   const diagnostic = t.mock.method(console, 'error', () => {});
   const configure = t.mock.method(childProcess, 'spawnSync', (): ReturnType<typeof childProcess.spawnSync> => ({
     pid: 0, status: 1, signal: null, output: [null, Buffer.alloc(0), Buffer.alloc(0)],
     stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
   }));
   Object.defineProperty(process, 'platform', { value: 'win32' });
-  process.env.SystemRoot = 'C:\\TEST-Windows';
+  // Relative, missing and directory-only entries never select a cmake.exe; the first file in PATH order does.
+  process.env.PATH = ['TEST-relative', join(root, 'missing'), join(root, 'directory'), `"${root}"`,
+    join(root, 'later')].join(win32.delimiter);
   syncBuiltinESMExports();
   try {
     for (const value of ['', 'cmake.exe'])
@@ -201,12 +203,9 @@ test('Windows Host staging retains explicit CMake qualification without rediscov
     ], { stdio: 'inherit', timeout: 120000 }]);
 
     await assert.rejects(stageWindowsBroker('win32-x64'), /^Error: Native build failed$/);
-    assert.equal(discovery.mock.callCount(), 1);
+    assert.equal(discovery.mock.callCount(), 0);
     assert.equal(configure.mock.callCount(), 2);
-    assert.deepEqual(discovery.mock.calls[0]!.arguments, [
-      win32.join(process.env.SystemRoot, 'System32', 'where.exe'), ['cmake.exe'],
-      { encoding: 'utf8', timeout: 10_000, maxBuffer: 8192, windowsHide: true },
-    ]);
+    assert.deepEqual(configure.mock.calls[1]!.arguments, configure.mock.calls[0]!.arguments);
     assert.equal(diagnostic.mock.callCount(), 2);
     assert.deepEqual(diagnostic.mock.calls.map(call => JSON.parse(String(call.arguments[0])
       .slice('HOST_NATIVE_BROKER_BUILD_FAILURE '.length))), [0, 1].map(() => ({
@@ -235,8 +234,8 @@ test('Windows Host staging retains explicit CMake qualification without rediscov
   } finally {
     discovery.mock.restore(); configure.mock.restore(); diagnostic.mock.restore();
     Object.defineProperty(process, 'platform', platform);
-    if (systemRoot === undefined) delete process.env.SystemRoot;
-    else process.env.SystemRoot = systemRoot;
+    if (path === undefined) delete process.env.PATH;
+    else process.env.PATH = path;
     syncBuiltinESMExports();
   }
 });

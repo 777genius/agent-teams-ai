@@ -50,7 +50,8 @@ export const RUNTIME_LOCAL_PROVIDER_PRESETS: readonly RuntimeLocalProviderPreset
     providerId: 'opendesign-go',
     displayName: 'OpenDesign Go',
     defaultBaseUrl: 'https://amr-link.open-design.ai/v1',
-    description: 'Connect to OpenDesign Go (https://go.open-design.ai/) with an API key.',
+    description:
+      'Connect to OpenDesign Go (https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_041&ref=865fd99429754d27b1721c91236ded6d) with an API key.',
     scannable: false,
   },
   {

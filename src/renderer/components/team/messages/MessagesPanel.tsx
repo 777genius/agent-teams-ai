@@ -34,6 +34,7 @@ import {
   setTeamMessagesSidebarUiState,
 } from '../sidebar/teamSidebarUiState';
 
+import { ChatOpenCodeDeliveryErrors } from './ChatOpenCodeDeliveryErrors';
 import { MessageHistoryNotice } from './MessageHistoryNotice';
 import { MessagesConversationList } from './MessagesConversationList';
 import {
@@ -198,15 +199,11 @@ export const MessagesPanel = memo(function MessagesPanel({
 
   const handleQueuedDiscarded = useCallback(
     (memberName: string, result: DiscardQueuedUserMessagesResult) => {
-      // Only drop the pending entry when the member's queue is empty and this
-      // discard is what emptied it. A discard that removed nothing means the
-      // runtime took the message first, so the entry has to stay and become
-      // "delivered" on the next head refresh. A discard that removed rows while
-      // others were still queued has to keep it too: nothing recreates the
-      // entry - reconcilePendingRepliesByMember only ever removes, and the head
-      // refresh below reloads messages, not this map - so dropping it would
-      // hide the rows that survived until the user sends the member something
-      // new.
+      // Drop the pending entry only when this discard emptied the queue.
+      // If the runtime took the message first, keep its entry so the next head
+      // refresh can show delivery. If other rows survived, keep those visible:
+      // reconcilePendingRepliesByMember only removes entries, and the head
+      // refresh reloads messages without recreating missing pending entries.
       if (result.discarded > 0 && result.remainingQueued === 0) {
         onPendingReplyChange((prev) => {
           if (!(memberName in prev)) return prev;
@@ -1069,6 +1066,7 @@ export const MessagesPanel = memo(function MessagesPanel({
         </p>
       ) : null}
       <MessageHistoryNotice error={messagesError} />
+      <ChatOpenCodeDeliveryErrors scope={scope} members={members} />
       <MessagesTimelineSection
         messages={activityTimelineMessages}
         loading={loadingInitialMessages}

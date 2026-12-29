@@ -25,12 +25,16 @@ function boundedFile(path: string, limit: number): Buffer {
     closeSync(fd);
   }
 }
-/** Bounded staged-artifact verification; not a guarantee against a malicious filesystem/OS race. */
+/**
+ * Bounded staged-artifact verification; not a guarantee against a malicious filesystem/OS race.
+ * Returns the sha256 of the exact bytes it verified, so a caller comparing them to its own captured
+ * digest does not read and hash the same image again within one check.
+ */
 export function verifyStagedBroker(
   path: string,
   arch: string,
   capability: 'whole-job-v1' | 'service-scopes-v1' = 'whole-job-v1'
-): void {
+): string {
   if (capability !== 'whole-job-v1' && capability !== 'service-scopes-v1')
     throw new Error('Unsupported staged broker capability');
   if (basename(path) !== 'owned-process-broker.exe' || (arch !== 'x64' && arch !== 'arm64')) {
@@ -61,11 +65,13 @@ export function verifyStagedBroker(
   if (bytes.length < 64 || bytes.toString('ascii', 0, 2) !== 'MZ')
     throw new Error('Invalid broker PE');
   const offset = bytes.readUInt32LE(60);
+  const digest = createHash('sha256').update(bytes).digest('hex');
   if (
     offset > bytes.length - 24 ||
     bytes.toString('ascii', offset, offset + 4) !== 'PE\0\0' ||
     bytes.readUInt16LE(offset + 4) !== (arch === 'x64' ? 0x8664 : 0xaa64) ||
-    createHash('sha256').update(bytes).digest('hex') !== m.sha256
+    digest !== m.sha256
   )
     throw new Error('Broker architecture or digest mismatch');
+  return digest;
 }

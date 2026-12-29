@@ -1,4 +1,5 @@
 import { publishNativeCommandOutput } from './publishNativeCommandOutput.js';
+import { settleLeadRestart } from './executeLeadSettingsRestart.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import type { TeamRuntimeDeliveryPort } from '../team/contracts.js';
@@ -9,7 +10,7 @@ import type { HostInteractionControls } from './HostInteractionControls.js';
 
 /** One existing coordinator pump pass. Every physical effect remains with its original owner. */
 export async function settleRuntimeTeamWork(options: {
-  launches: Iterable<TeamLaunchOwner>;
+  launches: ReadonlyMap<string, TeamLaunchOwner>;
   teams: Iterable<HostedTeam>;
   entries: Iterable<MemberEntry>;
   runtime: RuntimeOwner;
@@ -21,12 +22,14 @@ export async function settleRuntimeTeamWork(options: {
   available(teamId: string): boolean;
   settleGoal(team: HostedTeam): Promise<void>;
 }): Promise<void> {
-  for (const launch of options.launches) {
+  for (const launch of options.launches.values()) {
     try { launch.refresh(); } catch { /* Original roster/custody debt remains held. */ }
   }
   for (const team of options.teams) {
     if (options.isSealed()) break;
-    if (!options.available(team.definition.binding.teamId)) continue;
+    const { teamId } = team.definition.binding;
+    if (!options.available(teamId)) continue;
+    try { settleLeadRestart(options.runtime, team, options.launches.get(teamId)); } catch { /* The restart stays pending. */ }
     try {
       await team.owner.resumeTaskCommands(options.delivery);
       if (options.isSealed()) break;

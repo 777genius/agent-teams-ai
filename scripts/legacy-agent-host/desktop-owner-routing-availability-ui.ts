@@ -112,8 +112,8 @@ export async function assertDesktopOwnerRoutingAvailability(options: {
       'return {contextId:s.activeContextId,loaded:items.length,unavailable,healthy:healthy[0],targets:targets.length,' +
       'notice:{state:n.getAttribute("data-state"),teams:Number(n.getAttribute("data-team-count")),owners:Number(n.getAttribute("data-owner-count")),' +
       'loaded:Number(n.getAttribute("data-loaded-count")),visible:r.width>0&&r.height>0&&r.top>=0&&r.bottom<=innerHeight,' +
-      'loadedLabel:[...n.querySelectorAll("*")].some(e=>e.textContent?.trim()===items.length+" loaded"),' +
-      'unknownCount:n.textContent.toLowerCase().includes("team count unknown"),refresh:[...n.querySelectorAll("button")].some(e=>e.textContent.trim()==="Refresh"&&!e.disabled)}};})()',
+      'title:n.getAttribute("aria-label")==="Not everything loaded",' +
+      'incompleteHint:n.textContent.toLowerCase().includes("may be incomplete"),refresh:[...n.querySelectorAll("button")].some(e=>e.textContent.trim()==="Refresh"&&!e.disabled)}};})()',
       'original ' + surface + ' partial availability'));
     const rows = value.unavailable as Row[], noticeValue = row(value.notice), healthy = row(value.healthy);
     assert.ok(rows.length > 0 && rows.length <= 16);
@@ -128,7 +128,7 @@ export async function assertDesktopOwnerRoutingAvailability(options: {
     assert.equal(value.targets, filtered ? 0 : 1);
     assert.deepEqual(noticeValue, { state: 'partial', teams: rows.filter(entry => entry.kind === 'team').length,
       owners: rows.filter(entry => entry.kind === 'owner').length, loaded: value.loaded,
-      visible: true, loadedLabel: true, unknownCount: true, refresh: true });
+      visible: true, title: true, incompleteHint: true, refresh: true });
     const observation = { surface, filtered, contextId: value.contextId, loaded: value.loaded,
       unavailable: rows, healthy, notice: noticeValue, screenshot: await screenshot(surface + (filtered ? '-filtered' : '')) };
     observations.push(observation);

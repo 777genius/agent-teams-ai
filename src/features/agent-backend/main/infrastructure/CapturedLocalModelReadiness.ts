@@ -597,7 +597,11 @@ export async function requestWithLocalModelReadiness(
 export function captureCreatedTeamConversation(options: {
   client: Pick<
     CapturedTeamRegistry,
-    'prepareCreation' | 'captureCreation' | 'lookupCreation' | 'submitCreation'
+    | 'prepareCreation'
+    | 'creationProbeStatus'
+    | 'captureCreation'
+    | 'lookupCreation'
+    | 'submitCreation'
   >;
   router: BackendOwnerRouter;
   owner: BackendOwnerRef;
@@ -687,6 +691,8 @@ export function captureCreatedTeamConversation(options: {
         origin
       );
     },
+    status: (probeCommandId: string, input: CreateTeamLaunchPreparationInput) =>
+      options.client.creationProbeStatus(probeCommandId, selected(input), options.guard),
     submit: async (commandId: string, input: CreateTeamLaunchPreparationInput) => {
       const captured = selected(input);
       if (!hasOpenCode(captured))

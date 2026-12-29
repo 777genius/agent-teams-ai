@@ -9,6 +9,8 @@ import { readGoalProgressEvidence } from './readGoalProgressEvidence.js';
 import { captureGoalCompletionEvidence } from './captureGoalCompletionEvidence.js';
 import { assertGoalWorkspaceIsolation } from './assertGoalWorkspaceIsolation.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
+import type { TeamGoals } from '../team/TeamGoals.js';
+import { settledRuntimeInput } from '../runtime/settledRuntimeInput.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { RuntimeBinding, RuntimeInput, RuntimeSessionRecord } from '../runtime/contracts.js';
 import type { ImmutableDelivery, TeamRuntimeDeliveryPort } from '../team/contracts.js';
@@ -84,6 +86,30 @@ export function createGoalWorkSync(options: {
     const entries = teamEntries(teamId), goal = entries[0]?.team.owner.goals.snapshot();
     return !!goal && entries.every(entry => entry.binding.runId === goal.rootBinding.runId) &&
       entries.some(entry => entry.binding.memberId === goal.rootBinding.memberId && originalGoalLead(entry, goal));
+  }
+
+  /**
+   * Resume needs the original lead. Close needs the original human request to be past any further
+   * Runtime decision, otherwise a successor goal would refuse its still-queued delivery.
+   * Runtime inputs are append-only and admission writes the input before Team marks the intent
+   * admitted, so an admitted intent without its input is damaged state and stays on hold.
+   * `unknown` is final for Runtime's decision only: it never re-dispatches or replays that input,
+   * so a successor cannot strand it. It also covers a submit that threw while the session lived and
+   * a close without confirmed cleanup (custody unknown), so the native side may still be working.
+   * Runtime then holds further delivery to that member until the team restarts.
+   * `admitted`, `claimed` and `consumed` can still progress (a stopped team cancels its queue),
+   * and a pending Team admission or an unreadable store resolves when the team runs again.
+   */
+  function readyFor(teamId: string, action: string, goals: Pick<TeamGoals, 'rootIntake'>): boolean {
+    if (action === 'resume') return readyForResume(teamId);
+    if (action !== 'close') return false;
+    try {
+      const root = goals.rootIntake();
+      if (!root?.admitted) return true;
+      const input = options.readRuntime(root.binding).record?.inputs
+        .find(row => row.intent.inputId === root.inputId);
+      return !!input && (settledRuntimeInput(input) || input.phase === 'unknown');
+    } catch { return false; } // An unreadable original keeps Close on hold, never drops it.
   }
 
   function originalGoalLead(entry: MemberEntry, goal: GoalRecord,
@@ -340,7 +366,7 @@ export function createGoalWorkSync(options: {
     goals.markAttention(attention ?? waiting);
   }
 
-  return { available, intake, readyForResume, authorizeWorkspace,
+  return { available, intake, readyForResume, readyFor, authorizeWorkspace,
     settle(team: HostedTeam): Promise<void> {
       const key = team.definition.binding.teamId, current = running.get(key);
       if (current) return current;

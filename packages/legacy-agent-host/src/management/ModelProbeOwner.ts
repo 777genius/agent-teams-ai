@@ -1,3 +1,5 @@
+import { withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
+import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 import {
   assertReadinessOriginAdmission,
   preparedReadinessOrigin,
@@ -12,6 +14,7 @@ import {
   readModelProbeCancellation,
   retainModelProbeCancellation,
   createProbeReader,
+  createRunningProbeObserver,
   ManagementCommandError,
   modelProbeIdentitySchema as identity,
   modelProbeCoordinationIdentitySchema as coordinationIdentity,
@@ -77,6 +80,12 @@ export class ModelProbeOwner {
   private sealed = false;
   private readonly reads: ReturnType<typeof createModelProbeReads>;
   readonly captureReadCurrent = createProbeReader(
+    this.active,
+    this.assertAdmission.bind(this),
+    (id) => this.debt.has(id)
+  );
+  /** Waiting observation only; an outcome always comes from the complete current read. */
+  readonly isRunningOriginal = createRunningProbeObserver(
     this.active,
     this.assertAdmission.bind(this),
     (id) => this.debt.has(id)
@@ -345,9 +354,10 @@ export class ModelProbeOwner {
     )
       throw new ManagementCommandError('conflict');
     const privateScope = scope ? modelReadinessProbeScopeSchema.parse(scope) : undefined;
+    // One check bracket per currentness check; a refusal, also one its closing check sees, is false.
     const isCurrent = () => {
       try {
-        return (
+        return withCheckBracket(() =>
           guard() &&
           (!prepared?.origin || Date.now() < prepared.anchor.expiresAt) &&
           (!privateScope || Date.now() < privateScope.cutoff)
@@ -356,7 +366,8 @@ export class ModelProbeOwner {
         return false;
       }
     };
-    if (!isCurrent()) throw new ManagementCommandError('held');
+    // Entry and the closing check before the durable claim are physical (ownerBoundaryCheck.ts).
+    if (!withPhysicalChecks(isCurrent)) throw new ManagementCommandError('held');
     const previous = this.options.store.read(input.commandId);
     const target = this.options.select(input.profileId, input.configRevision, previous);
     const originProof = preparedReadinessOrigin(prepare);
@@ -435,7 +446,7 @@ export class ModelProbeOwner {
               )
             : (purpose ? admittedAt : Date.now()) + native.timeoutMs,
       };
-      if (!isCurrent()) throw new ManagementCommandError('held');
+      if (!withPhysicalChecks(isCurrent)) throw new ManagementCommandError('held');
       claimWriteAttempted = true;
       this.options.store.write(saved);
       if (pending) pending.claimed = true;
@@ -637,7 +648,7 @@ export class ModelProbeOwner {
     try {
       this.assertAdmission();
       if (
-        !entry.isCurrent() ||
+        !withPhysicalChecks(entry.isCurrent) ||
         ((entry.saved.purpose || entry.saved.readinessScope) && Date.now() >= entry.saved.expiresAt)
       ) {
         await this.finish(entry, 'cancelled', false);
@@ -683,7 +694,7 @@ export class ModelProbeOwner {
         this.assertOriginal(entry);
         if (
           phase === 'completed' &&
-          (!entry.isCurrent() ||
+          (!withPhysicalChecks(entry.isCurrent) ||
             !this.originCurrent(entry.saved) ||
             ((entry.saved.purpose || entry.saved.readinessScope) &&
               Date.now() >= entry.saved.expiresAt))

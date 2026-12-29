@@ -102,35 +102,43 @@ describe('transient OpenCode account selection', () => {
     expect(observed.connectionContextToken).toBeUndefined();
     expect(mocks.loadView).toHaveBeenCalledTimes(1);
   });
-  it('does not fall back to another source when a selected account becomes unavailable', async () => {
+  it('uses the Agent Teams account Main prefers when both sources are connected', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    serve();
+    serve([{ ...choices[0], preferred: true }, choices[1]]);
     await mount();
+    expect(observed.connectionContextToken).toBe('TEST-managed');
+    expect(observed.requiresSelection).toBe(false);
+    expect(mocks.loadView).toHaveBeenLastCalledWith({
+      runtimeId: 'opencode',
+      projectPath: '/TEST/accounts',
+      connectionContextToken: 'TEST-managed',
+    });
+    expect(observed.view?.defaultModel).toBe('managed/model');
+  });
+  it('falls back to the remaining usable source when the selected account becomes unavailable', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    serve([{ ...choices[0], preferred: true }, choices[1]]);
+    await mount();
+    expect(observed.connectionContextToken).toBe('TEST-managed');
     serve([{ ...choices[0], unavailable: true }, choices[1]]);
+    await act(async () => observed.refresh());
+    expect(observed.connectionContextToken).toBe('TEST-native');
+    expect(observed.requiresSelection).toBe(false);
     await act(async () => observed.select('TEST-managed'));
-    expect(observed.requiresSelection).toBe(true);
-    expect(observed.connectionContextToken).toBeUndefined();
-    await act(async () => observed.select('TEST-managed'));
-    expect(observed.connectionContextToken).toBeUndefined();
-    await act(async () => observed.select('TEST-native'));
     expect(observed.connectionContextToken).toBe('TEST-native');
   });
-  it('requires explicit selection when the original account disappears from the catalog', async () => {
+  it('still requires a selection when an account disappears and no default remains', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     serve();
     await mount();
     await act(async () => observed.select('TEST-managed'));
 
-    serve([choices[1]]);
+    serve([choices[1], { ...choices[1], connectionContextToken: 'TEST-other' }]);
     await act(async () => observed.refresh());
     expect(observed.requiresSelection).toBe(true);
     expect(observed.connectionContextToken).toBeUndefined();
 
     mocks.loadView.mockRejectedValueOnce(new Error('Temporary account catalog failure'));
-    await act(async () => observed.refresh());
-    expect(observed.requiresSelection).toBe(true);
-    expect(observed.connectionContextToken).toBeUndefined();
-
     await act(async () => observed.refresh());
     expect(observed.requiresSelection).toBe(true);
     expect(observed.connectionContextToken).toBeUndefined();

@@ -7,7 +7,9 @@ import {
   isOpenCodeCatalogPhase,
 } from './claudeManagementDiagnosticValues';
 import { createHostPreparationTimingDecoder } from './decodeHostPreparationTiming';
+import { createUnexpectedHostHoldDecoder } from './decodeUnexpectedHostHold';
 import { createWindowsLaunchRefusalDecoder } from './decodeWindowsLaunchRefusal';
+import { probePhases } from './openCodeProbePhases';
 
 const prefix = 'legacy-agent-host: claude-close ';
 const stages = new Set([
@@ -57,6 +59,17 @@ const runtimeOpenCategories = new Set([
   'deadline',
   'unknown',
 ]);
+const readinessRefusalPhases = new Set([
+  'initial-authority',
+  'read-consumer',
+  'identity',
+  'continuation',
+  'requirements',
+  'cutoff',
+  'reference',
+  'equality',
+  'final-authority',
+]);
 export interface RuntimeOpenDiagnostic {
   readonly profileHash: string;
   readonly configurationHash: string;
@@ -64,10 +77,13 @@ export interface RuntimeOpenDiagnostic {
   readonly phase: string;
   readonly category: string;
   readonly observedAtMs: number;
+  /** The model-readiness consumer refusal seen just before a model-readiness open refusal. */
+  readonly readinessPhase?: string;
+  readonly readinessReason?: 'held' | 'threw';
 }
 const metadataPrefix = 'legacy-agent-host: opencode-metadata ';
 const catalogPrefix = 'legacy-agent-host: opencode-catalog ';
-const catalogInputKinds = new Set(['explicit-provider', 'include-models', 'directory']);
+const catalogInputKinds = new Set(['explicit-provider', 'include-models', 'directory', 'runtime']);
 export interface OpenCodeCatalogDiagnostic {
   readonly requestIdHash: string;
   readonly inputKind: string;
@@ -117,80 +133,6 @@ export interface OpenCodeProbeCloseDiagnostic {
   readonly runErrorCode?: string | null;
   readonly runCauseCode?: string | null;
 }
-const probePhases = new Set([
-  'run',
-  'graph-start',
-  'graph-done',
-  'native-launch',
-  'native-ready',
-  'graph-manifest-verified',
-  'graph-inventory-indexed',
-  'graph-census-returned',
-  'graph-files-quarter',
-  'graph-files-half',
-  'graph-files-three-quarters',
-  'graph-files-returned',
-  'native-launch-returned',
-  'native-endpoint-resolved',
-  'startup-timer-aborted',
-  'startup-parent-aborted',
-  'startup-lifecycle-aborted',
-  'startup-failed',
-  'identity-start',
-  'identity-request-start',
-  'identity-custody-start',
-  'identity-custody-returned',
-  'identity-request-admitted',
-  'catalog-1-request-start',
-  'catalog-1-custody-start',
-  'catalog-1-custody-returned',
-  'catalog-1-request-admitted',
-  'catalog-1-lease-released',
-  'catalog-2-request-start',
-  'catalog-2-custody-start',
-  'catalog-2-custody-returned',
-  'catalog-2-request-admitted',
-  'catalog-2-lease-released',
-  'catalog-3-request-start',
-  'catalog-3-custody-start',
-  'catalog-3-custody-returned',
-  'catalog-3-request-admitted',
-  'catalog-3-lease-released',
-  'credential-catalog-start',
-  'credential-catalog-returned',
-  'credential-directory-start',
-  'credential-directory-returned',
-  'credential-connect-start',
-  'credential-connect-returned',
-  'credential-restore-start',
-  'credential-restore-returned',
-  'credential-dispose-start',
-  'credential-dispose-returned',
-  'credential-returned',
-  'driver-readiness-session-start',
-  'driver-readiness-session-settled',
-  'driver-readiness-permissions-start',
-  'driver-readiness-permissions-settled',
-  'driver-readiness-plugins-start',
-  'driver-readiness-plugins-settled',
-  'driver-readiness-mcp-start',
-  'driver-readiness-mcp-settled',
-  'catalog-read-returned',
-  'catalog-current-returned',
-  'catalog-repeat',
-  'attestation-observe-returned',
-  'session-current-returned',
-  'session-create-returned',
-  'credential',
-  'attestation',
-  'attestation-returned',
-  'session-create',
-  'driver-open',
-  'first-submit',
-  'driver-open-returned',
-  'first-submit-current-returned',
-  'first-submit-returned',
-]);
 const submitFailureCodes = new Set([
   'invalid-config',
   'unavailable',
@@ -297,6 +239,7 @@ const nativeFailureCodes = new Set([
   'body_byte_limit',
   'json_depth_token_limit',
   'json_list_limit',
+  'catalog_model_limit',
 ]);
 const metadataReadStages = new Set([
   'admission',
@@ -350,16 +293,18 @@ export function decodeClaudeCloseDiagnostics(
   retainProbeClose?: (value: OpenCodeProbeCloseDiagnostic) => void | Promise<void>,
   retainCatalog?: (value: OpenCodeCatalogDiagnostic) => void | Promise<void>,
   retainPreparation?: Parameters<typeof createHostPreparationTimingDecoder>[0],
-  retainWindowsLaunch?: Parameters<typeof createWindowsLaunchRefusalDecoder>[0]
+  retainWindowsLaunch?: Parameters<typeof createWindowsLaunchRefusalDecoder>[0],
+  retainUnexpectedHold?: Parameters<typeof createUnexpectedHostHoldDecoder>[0]
 ): (chunk: Buffer) => void {
   const preparation = createHostPreparationTimingDecoder(retainPreparation);
   const windowsLaunch = createWindowsLaunchRefusalDecoder(retainWindowsLaunch);
+  const unexpectedHold = createUnexpectedHostHoldDecoder(retainUnexpectedHold);
   let pending = Buffer.alloc(0);
   let discard = false;
   const emit = (line: Buffer): void => {
     try {
       const text = new TextDecoder('utf-8', { fatal: true }).decode(line);
-      if (preparation(text) || windowsLaunch(text)) return;
+      if (preparation(text) || windowsLaunch(text) || unexpectedHold(text)) return;
       if (text.startsWith(catalogPrefix)) {
         if (!retainCatalog || line.length + 1 > 256) return;
         const value: unknown = JSON.parse(text.slice(catalogPrefix.length));
@@ -385,15 +330,29 @@ export function decodeClaudeCloseDiagnostics(
       if (text.startsWith(runtimeOpenPrefix)) {
         if (!retainRuntimeOpen) return;
         const value: unknown = JSON.parse(text.slice(runtimeOpenPrefix.length));
+        const base = [
+          'profileHash',
+          'configurationHash',
+          'source',
+          'phase',
+          'category',
+          'observedAtMs',
+        ];
+        const rawReason: unknown =
+          value !== null && typeof value === 'object'
+            ? Object.getOwnPropertyDescriptor(value, 'readinessReason')?.value
+            : undefined;
+        const readinessReason: 'held' | 'threw' | undefined =
+          rawReason === 'held' ? 'held' : rawReason === 'threw' ? 'threw' : undefined;
+        const readiness =
+          readinessReason !== undefined &&
+          exact(value, [...base, 'readinessPhase', 'readinessReason']) &&
+          typeof value.readinessPhase === 'string' &&
+          readinessRefusalPhases.has(value.readinessPhase)
+            ? { readinessPhase: value.readinessPhase, readinessReason }
+            : undefined;
         if (
-          !exact(value, [
-            'profileHash',
-            'configurationHash',
-            'source',
-            'phase',
-            'category',
-            'observedAtMs',
-          ]) ||
+          !exact(value, readiness ? [...base, 'readinessPhase', 'readinessReason'] : base) ||
           !hash(value.profileHash) ||
           !hash(value.configurationHash) ||
           !(value.source === 'factory' || value.source === 'runtime') ||
@@ -413,6 +372,7 @@ export function decodeClaudeCloseDiagnostics(
           phase: value.phase,
           category: value.category,
           observedAtMs: value.observedAtMs,
+          ...readiness,
         });
         void Promise.resolve(retainRuntimeOpen(diagnostic)).catch(() => {
           /* Diagnostic loss cannot settle an original Runtime open or cleanup. */

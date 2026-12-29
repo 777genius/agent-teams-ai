@@ -71,7 +71,8 @@ test('receipt reads reject foreign staging names, directories and symbolic links
 const nativeSessionId = 'ses_' + 'a'.repeat(40);
 const native = { engine: 'opencode-v2', version: 1, nativeSessionId, compatibility: 'b'.repeat(64) };
 const credential = { digest: 'c'.repeat(64), fingerprintKdf: { version: 1, salt: 'd'.repeat(32) } };
-const original = { kind: 'opencode-v2-credential-checkpoint', version: 1, checkpoint: native, credential };
+const selectionBinding = { version: 1, fingerprint: 'e'.repeat(64), fingerprintKdf: { version: 1, salt: 'f'.repeat(32) } };
+const original = { kind: 'opencode-v2-credential-checkpoint', version: 1, checkpoint: native, credential, selectionBinding };
 test('fresh protected checkpoint retains original native identity without mutation', () => {
   const before = JSON.stringify(original);
   assert.equal(readDesktopOpenCodeCheckpointSession(original), nativeSessionId);
@@ -93,6 +94,11 @@ for (const [name, value] of Object.entries({
   wrongNativeSession: { ...original, checkpoint: { ...native, nativeSessionId: 'ses_foreign' } },
   wrongCompatibility: { ...original, checkpoint: { ...native, compatibility: 'bad' } },
   extraNative: { ...original, checkpoint: { ...native, extra: true } },
+  missingSelectionBinding: { ...original, selectionBinding: undefined },
+  wrongSelectionVersion: { ...original, selectionBinding: { ...selectionBinding, version: 2 } },
+  wrongSelectionFingerprint: { ...original, selectionBinding: { ...selectionBinding, fingerprint: 'bad' } },
+  wrongSelectionKdf: { ...original, selectionBinding: { ...selectionBinding, fingerprintKdf: { version: 1, salt: 'bad' } } },
+  extraSelection: { ...original, selectionBinding: { ...selectionBinding, extra: true } },
 })) test('fresh protected checkpoint refuses ' + name, () => assert.throws(() => readDesktopOpenCodeCheckpointSession(value)));
 
 

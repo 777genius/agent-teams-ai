@@ -2,6 +2,7 @@ import {
   importRequestSchema,
   stoppedImportReceiptSchema,
 } from '@agent-teams/legacy-agent-host/stopped-team-import';
+import { MAX_HOST_TEAMS } from '@agent-teams/legacy-agent-host/team-registry/contracts';
 
 import {
   assertBackendRequestGuard,
@@ -95,14 +96,20 @@ export class CapturedStoppedTeamImport {
       throw new BackendRoutingError('hold', 'unknown');
     return receipt;
   }
-  async list(queryId: string, contextId: string, guard?: BackendRequestGuard) {
-    const result = await this.request('list', queryId, { contextId }, guard);
+  /** With `teamName` the Host returns only that Team's receipts, so a Launch reply stays small. */
+  async list(queryId: string, contextId: string, guard?: BackendRequestGuard, teamName?: string) {
+    const result = await this.request(
+      'list',
+      queryId,
+      { contextId, ...(teamName === undefined ? {} : { teamName }) },
+      guard
+    );
     if (
       !result ||
       typeof result !== 'object' ||
       Array.isArray(result) ||
       !Array.isArray(result.entries) ||
-      result.entries.length > 256
+      result.entries.length > MAX_HOST_TEAMS
     )
       throw new BackendRoutingError('hold');
     const entries = result.entries.map((entry) => stoppedImportReceiptSchema.parse(entry));

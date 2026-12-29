@@ -7,6 +7,7 @@ import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHo
 import type { JsonValue } from '../contracts.js';
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
+import { withCheckBracket } from '../adapters/fs/verificationPass.js';
 
 type Purpose =
   | 'team-model-profile-v2'
@@ -85,9 +86,8 @@ export class PreparedTeamModelIdentity {
   }): Promise<PreparedTeamModelIdentity> {
     const { identity, purpose, profiles, context, assertCurrent, assertPreparationCurrent } =
       options;
-    identity.assertCurrent();
-    assertCurrent();
-    assertPreparationCurrent?.();
+    // The first check is the KDF's own opening preparationCurrent(); only this pure projection
+    // runs before it, and that check re-derives and compares it.
     const material = teamModelIdentityMaterial([context, ...profiles]);
     let lost = false;
     const current = () => {
@@ -102,11 +102,12 @@ export class PreparedTeamModelIdentity {
         throw error;
       }
     };
-    const preparationCurrent = () => {
-      current();
-      assertPreparationCurrent?.();
-    };
-    preparationCurrent();
+    // One check bracket for the identity and the caller's preparation guards.
+    const preparationCurrent = () =>
+      withCheckBracket(() => {
+        current();
+        assertPreparationCurrent?.();
+      });
     const proof = await deriveProtectedMaterialFingerprint(
       {
         domain: 'agent-teams/' + purpose,
@@ -118,15 +119,13 @@ export class PreparedTeamModelIdentity {
       preparationCurrent
     );
     preparationCurrent();
-    const prepared = new PreparedTeamModelIdentity(
+    return new PreparedTeamModelIdentity(
       purpose,
       material,
       proof.fingerprint,
       proof.fingerprintKdf,
       current
     );
-    preparationCurrent();
-    return prepared;
   }
 
   assertCurrent(): void {
@@ -262,7 +261,7 @@ export async function prepareTeamModelProbeProfile(
     assertCurrent();
     if (!managementValuesEqual(base, original)) throw new TeamLaunchError('hold', 'probe-profile');
   };
-  check();
+  // The proof's first check (its KDF opening) runs check() synchronously after this pure projection.
   const proof = await PreparedTeamModelIdentity.prepare({
     purpose: 'team-model-profile-v2',
     profiles: [original],
@@ -277,8 +276,8 @@ export async function prepareTeamModelProbeProfile(
     original.model.startsWith(original.nativeOptions.providerId + '/')
       ? V1_NATIVE_MODEL_PROBE_PREFIX
       : 'team-probe-';
+  // token() runs the proof's current check, which includes check().
   const key = proof.token(prefix);
-  check();
   assertPreparationCurrent?.();
   return { profile: { ...mechanism, profileId: key, configRevision: key }, proof };
 }

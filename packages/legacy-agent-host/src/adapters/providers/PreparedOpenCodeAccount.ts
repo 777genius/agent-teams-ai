@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { ManagementCommandError } from '../../management/commandRecords.js';
 import { managementValuesEqual } from '../../management/identity.js';
+import { withVerificationPass } from '../fs/verificationPass.js';
 import { PreparedManagementTarget } from '../../management/PreparedManagementTarget.js';
 import {
   deriveSecretFingerprint, secretFingerprintKdfSchema, secretFingerprintsEqual,
@@ -112,7 +113,7 @@ export class PreparedOpenCodeAccount {
     const configuredKey = typeof source.configuredKey === 'string' ? source.configuredKey : null;
     const snapshot = { selection: structuredClone(source.selection),
       configuration: structuredClone(source.configuration?.configuration ?? null) };
-    const check = () => {
+    const check = () => withVerificationPass(() => {
       assertOperationOriginal();
       retainedCurrent();
       if (!(target instanceof PreparedManagementTarget)) held();
@@ -134,7 +135,7 @@ export class PreparedOpenCodeAccount {
         : source.configuration?.selectedFile;
       if (fileCheckpoint && !source.fileProof || source.fileProof && (!source.fileProof.filesCurrent() ||
           !fileSource || !AcceptedOpenCodeV2FileKey.matches(source.fileProof, fileSource))) held();
-    };
+    });
     check();
     if (source.configuration?.selectedFile && !source.fileProof) {
       if (expectedDigest !== undefined || !credentials.auth) held();
@@ -175,6 +176,10 @@ export class PreparedOpenCodeAccount {
   }
 
   isCurrent(): boolean {
+    return withVerificationPass(() => this.#isCurrent());
+  }
+
+  #isCurrent(): boolean {
     try {
       this.#retainedCurrent();
       this.#target.assertCurrent();
@@ -264,8 +269,10 @@ export class PreparedOpenCodeAccount {
   }
 
   assertMatches(profile: Readonly<OpenCodeManagementProfile>, source: CapturedOpenCodeAccount): void {
-    if (!this.isCurrent() || !source.isCurrent()) held();
-    this.assertCapturedIdentity(profile, source);
+    withVerificationPass(() => {
+      if (!this.isCurrent() || !source.isCurrent()) held();
+      this.assertCapturedIdentity(profile, source);
+    });
   }
 
   /** Join a just-observed raw capture without making a second source observation. */

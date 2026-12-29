@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "Sử dụng gói đăng ký Agent Teams AI của bạn",
+    "connected": "Đã kết nối với Agent Teams AI",
     "remainingAllowance": "Còn {{remaining}} {{unit}}",
+    "signIn": "Đăng nhập",
     "unlimitedAllowance": "{{unit}} không giới hạn"
   },
   "tabs": {

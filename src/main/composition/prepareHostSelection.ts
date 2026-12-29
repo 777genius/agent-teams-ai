@@ -17,12 +17,14 @@ import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/o
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 import { staticCodexDefaultLaunchModel } from '@features/codex-model-catalog/main';
+import { selectDefaultOpenCodeAccount } from '@features/runtime-provider-management';
 import { resolveClaudeMultimodelDataHomePath } from '@features/token-usage/main';
 import { getAutoDetectedClaudeBasePath, getClaudeBasePath } from '@main/utils/pathDecoder';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
 import { hostOpenCodeArtifactPaths } from './hostOpenCodeArtifactPaths';
 import { hostProcessEnvironment, hostProcessPath } from './hostProcessEnvironment';
+import { hostRootDirectory, rebaseAliasedHostSelection } from './hostRootDirectory';
 import { loadPreviousHostSelection, writeCurrentHostSelection } from './loadPreviousHostSelection';
 import { discoverOpenCodeHostAccounts } from './openCodeHostAccounts';
 import { preserveHostProfileSeedsWithAccountSettings } from './preserveHostProfileSeeds';
@@ -322,12 +324,15 @@ function withHostSelectionLock<T>(root: string, work: () => T): T {
  * Integrity pins are computed from the exact files the Host will run; nothing is taken from PATH.
  */
 export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSelection {
-  const root = join(input.userDataPath, 'agent-backend', 'host');
+  const root = hostRootDirectory(input.userDataPath);
   mkdirSync(root, { recursive: true, mode: 0o700 });
-  return withHostSelectionLock(root, () => prepareHostSelectionLocked(input));
+  return withHostSelectionLock(root, () => prepareHostSelectionLocked(input, root));
 }
 
-function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSelection {
+function prepareHostSelectionLocked(
+  input: HostSelectionInputs,
+  root: string
+): PreparedHostSelection {
   if ((input.opencodeProtocolRevision === '2.1.4') !== (input.opencodeV2 !== undefined))
     throw new Error('OpenCode V2 requires its verified support delivery');
   if (!input.claudePath && !input.codexPath && !input.opencodePath)
@@ -339,10 +344,9 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
       !isCanonicalOpenCodeV1Version(input.opencodeProtocolRevision))
   )
     throw new Error('A measured supported OpenCode V1 version is required');
-  const root = join(input.userDataPath, 'agent-backend', 'host');
   mkdirSync(join(root, 'store'), { recursive: true, mode: 0o700 });
   mkdirSync(join(root, 'tmp'), { recursive: true, mode: 0o700 });
-  const previous = loadPreviousHostSelection(root);
+  const previous = rebaseAliasedHostSelection(loadPreviousHostSelection(root), root);
   const home = realpathSync(input.homeDir ?? homedir());
   const configuredCodexHome = hostCodexHome(home);
   if (input.codexPath) mkdirSync(configuredCodexHome, { recursive: true, mode: 0o700 });
@@ -403,7 +407,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
                 providers: account.settings.providers,
                 configHome:
                   account.kind === 'native'
-                    ? hostOpenCodeArtifactPaths(input.userDataPath).configHome
+                    ? hostOpenCodeArtifactPaths(root).configHome
                     : join(accountRoot, 'opencode-config'),
                 npmCache: join(accountRoot, 'opencode-npm-cache'),
                 dataHome: account.dataHome,
@@ -463,7 +467,14 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
               };
             }
           );
-          return { opencode: accounts[0], opencodeAccounts: accounts };
+          // New Host profiles default to the same account as every unbound path. A retained
+          // profile keeps its captured default template (seed preservation), so saved teams stay.
+          const preferred =
+            selectDefaultOpenCodeAccount(accounts, (account) => ({
+              connected: account.connected,
+              savedInAgentTeams: account.credentialSource === 'app-managed',
+            })) ?? accounts[0];
+          return { opencode: preferred, opencodeAccounts: accounts };
         })()
       : {}),
     ...(input.codexPath
@@ -552,7 +563,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
   previous?.assertCurrent();
   const profileBytes = JSON.stringify(profile);
   const profileFile =
-    previous && isDeepStrictEqual(profile, previous.profile)
+    previous && !previous.aliasRebased && isDeepStrictEqual(profile, previous.profile)
       ? previous.profileSelection
       : writeImmutableHostSnapshot(root, 'profile', profileBytes);
   const descriptor = buildHostDescriptor(facts, profileFile);
@@ -638,6 +649,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
   const nextDescriptor = { ...descriptor, management };
   if (
     previous &&
+    !previous.aliasRebased &&
     isDeepStrictEqual(profile, previous.profile) &&
     isDeepStrictEqual(nextDescriptor, previous.descriptor)
   ) {

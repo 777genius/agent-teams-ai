@@ -154,7 +154,7 @@ function readImportedAttachmentBytes(
   const prefix = `teams/${team}/.host-owner/import/blobs/`;
   if (
     !path.startsWith(prefix) ||
-    !/^(attachments|task-attachments)\//.test(path.slice(prefix.length))
+    !/^(attachments|task-attachments|team\/task-attachments)\//.test(path.slice(prefix.length))
   )
     return hold();
   const file = originalFile(authority.files, path);

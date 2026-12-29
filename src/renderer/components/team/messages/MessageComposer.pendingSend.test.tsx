@@ -685,7 +685,7 @@ describe('MessageComposer pending send lifecycle', () => {
         members: teammates ? [lead, members[1]] : [lead],
       });
       try {
-        expect(host.textContent).toContain('Continue until done');
+        expect(host.textContent).toContain('Goal');
         await act(async () => getSendButton(host).click());
         expect(onSend).toHaveBeenCalledTimes(1);
         expect(onSend.mock.calls[0]?.[4]).toBe(actionMode);
@@ -778,7 +778,7 @@ describe('MessageComposer pending send lifecycle', () => {
       members: [lead],
     });
     try {
-      expect(host.textContent).toContain('Continue until done');
+      expect(host.textContent).toContain('Goal');
       expect(host.textContent).toContain('Restore the unchanged original objective');
       expect(getSendButton(host).disabled).toBe(true);
       await act(async () => getSendButton(host).click());

@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
+import { createHostCrossTeamComposition } from '../../../packages/legacy-agent-host/src/composition/createHostCrossTeamComposition';
+import { createHostGroupComposition } from '../../../packages/legacy-agent-host/src/composition/createHostGroupComposition';
 import { createRuntimeHostMethods } from '../../../packages/legacy-agent-host/src/composition/createRuntimeHostMethods';
 import { createTeamLaunchMethods } from '../../../packages/legacy-agent-host/src/composition/createTeamLaunchMethods';
 import { createTeamLifecycleMethods } from '../../../packages/legacy-agent-host/src/composition/createTeamLifecycleMethods';
@@ -104,10 +106,22 @@ const everyOperationClassified: [Unclassified] extends [never] ? true : Unclassi
 const reads = [...BACKEND_READ_OPERATIONS];
 const effects: readonly BackendOperation[] = EFFECT_OPERATIONS;
 
-/** Host method records as composed by the Host; handlers are never called here. */
+/**
+ * Host method records as composed by the Host; handlers are never called here. Two sources stay
+ * outside this lane check and rely on the reviewed list above: TeamHost builds its `team.*` product
+ * methods inline around a live writer lease, and `team.execute` carries many operations in its
+ * payload; the process factory serves every method, including terminate, on the control lane.
+ */
 function hostMethods(): Record<string, HostMethod> {
   const inert = {} as never;
+  const ports = {
+    profile: { owner: { storageRoot: 'TEST-unused-root' } as never, principalId: 'TEST-principal' },
+    teams: new Map(),
+    assertCurrent: () => undefined,
+  };
   return {
+    ...createHostGroupComposition({ ...ports, getRun: inert, kick: inert }).methods,
+    ...createHostCrossTeamComposition({ ...ports, activeInputs: inert }).methods,
     ...createTeamLaunchMethods({
       profile: { owner: inert, principalId: 'TEST-principal' },
       teams: new Map(),

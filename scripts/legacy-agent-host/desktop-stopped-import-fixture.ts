@@ -133,7 +133,7 @@ export async function stoppedImportSourceBytes(root: string, roots: readonly str
   return files.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-/** The current checkout's ordinary runtime payload, separate from donor4a and the Host SDK. */
+/** The pinned native donor's ordinary runtime payload, separate from donor4a and the Host SDK. */
 export async function captureCurrentStoppedSourceInputs(directory: string, node: string) {
   const row = (value: unknown): Record<string, unknown> => {
     assert.ok(value && typeof value === 'object' && !Array.isArray(value));
@@ -154,7 +154,7 @@ export async function captureCurrentStoppedSourceInputs(directory: string, node:
   assert.equal(
     git('status', '--porcelain=v1', '--untracked-files=no'),
     '',
-    'current source is frozen'
+    'native Stop donor is frozen'
   );
   const fileDigest = async (path: string) => digest(await readFile(path));
   const lock = await read(join(root, 'runtime.lock.json'));

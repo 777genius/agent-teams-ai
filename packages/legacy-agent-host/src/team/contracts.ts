@@ -5,6 +5,7 @@ import type { JsonValue } from '../contracts.js';
 export { modelSelectionSchema } from '../modelSelection.js';
 export { taskInventorySchema } from './readContracts.js';
 export type { AutonomousGoalOptions, GoalControl, GoalStatus } from './goalContracts.js';
+export { AUTONOMOUS_GOAL_MAX_ATTEMPTS, AUTONOMOUS_GOAL_MAX_HOURS } from './goalContracts.js';
 export type {
   ReplaceTeamRoster,
   TeamRosterConfiguration,
@@ -32,6 +33,11 @@ export interface TeamMember {
   /** Supplied by trusted composition, never inferred from a display name. */
   delivery?: DeliveryBinding;
   settings?: import('./rosterContracts.js').TeamMemberSettings | undefined;
+}
+
+export interface LeadRosterContext {
+  teamName: string;
+  teammates: { name: string; role?: string }[];
 }
 
 export interface TeamGrant {
@@ -202,6 +208,8 @@ export interface CommandReceipt {
   deliveryBinding?: DeliveryBinding;
   /** Captured for immutable rich native content; renderer cannot select or change this role. */
   messageRecipientRole?: 'lead' | 'member';
+  /** Teammate roster captured for a user message to the lead; part of its immutable native content. */
+  leadRoster?: LeadRosterContext;
   authorityRevision?: number;
   /** New Task publication never changes product bytes before its durable file plan exists. */
   taskPlanVersion?: 1;
@@ -225,6 +233,8 @@ export interface ImmutableDelivery {
 export interface DeliveryIntent {
   schemaVersion: 1;
   binding: DeliveryBinding;
+  /** Binding captured by the command receipt, kept once this unsent input follows its member to a newer generation. */
+  transferredFrom?: DeliveryBinding;
   commandId: string;
   principalId: string;
   messageId: string;
@@ -249,6 +259,8 @@ export interface TeamRuntimeDeliveryPort {
   lookupDelivery(intent: DeliveryIntent): Promise<DeliveryAdmission>;
   /** Official Runtime proof fingerprint, shared by its persisted input and admission receipt. */
   fingerprintDelivery(intent: ImmutableDelivery): string;
+  /** True only while this exact generation is ready for input; without it nothing is transferred. */
+  acceptsDelivery?(binding: RuntimeMemberBinding): boolean;
   /** Optional existing Runtime cancellation capability, used for Task notification retraction. */
   cancelDelivery?(intent: DeliveryIntent, withAuthority?: (commit: () => void) => void): Promise<DeliveryAdmission>;
 }
@@ -261,7 +273,11 @@ export interface DeliveryResumeResult {
 export type TeamOwnerErrorCode = 'invalid' | 'conflict' | 'forbidden' | 'hold';
 
 export class TeamOwnerError extends Error {
-  constructor(readonly code: TeamOwnerErrorCode) {
+  /** `reason` is a closed, path-free diagnostic token; it never changes the refusal. */
+  constructor(
+    readonly code: TeamOwnerErrorCode,
+    readonly reason?: string
+  ) {
     super(`Team operation ${code}`);
   }
 }

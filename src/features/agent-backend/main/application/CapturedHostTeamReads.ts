@@ -27,7 +27,7 @@ export interface CapturedHostReadScope {
   isCurrent(): boolean;
 }
 
-const fingerprint = (snapshot: BackendConnectionSnapshot): string =>
+const fingerprint = (snapshot: Pick<BackendConnectionSnapshot, 'state' | 'bindings'>): string =>
   JSON.stringify({
     state: snapshot.state,
     bindings: snapshot.bindings,
@@ -38,7 +38,10 @@ export class CapturedHostTeamReads {
   readonly contextId: string;
   readonly bindings: readonly Connection[];
   readonly unavailableOwners: NonNullable<BackendConnectionSnapshot['unavailableOwners']>;
+  /** Legacy Team name to the selection of its Host copy, which represents it in every list. */
+  readonly importedSelections: ReadonlyMap<string, string>;
   private readonly signature: string;
+  private readonly state: BackendConnectionSnapshot['state'];
   private readonly order = new TeamProductReadOrder();
   /** Immutable binding identities are shared only inside this original catalog capture. */
   private readonly identities = new Map<
@@ -61,16 +64,32 @@ export class CapturedHostTeamReads {
     this.contextId = scope.contextId;
     this.bindings = structuredClone(snapshot.bindings);
     this.unavailableOwners = structuredClone(snapshot.unavailableOwners ?? []);
+    this.importedSelections = new Map(
+      snapshot.importedTeams?.map((team) => [team.teamName, hostTeamSelectionKey(team.handleId)])
+    );
     this.signature = fingerprint(snapshot);
+    this.state = snapshot.state;
     if (new Set(this.bindings.map((row) => row.handle.handleId)).size !== this.bindings.length)
       throw new Error('Ambiguous Host catalog');
     this.assertCurrent();
   }
 
-  assertCurrent(): void {
+  /**
+   * `created` names only the bindings the original Create itself published (its logical and
+   * project execution handles from the Host creation result). Those are left out on both sides,
+   * so they may appear (or already be present after a lost reply); every other binding must still
+   * equal the original capture.
+   */
+  assertCurrent(created: readonly string[] = []): void {
+    if (!this.scope.isCurrent()) throw new Error('Host source context changed');
+    const current = this.scope.feature.listBindings(this.contextId);
+    const others = (rows: readonly Connection[]) =>
+      rows.filter((row) => !created.includes(row.handle.handleId));
     if (
-      !this.scope.isCurrent() ||
-      fingerprint(this.scope.feature.listBindings(this.contextId)) !== this.signature
+      created.length
+        ? fingerprint({ state: current.state, bindings: others(current.bindings) }) !==
+          fingerprint({ state: this.state, bindings: others(this.bindings) })
+        : fingerprint(current) !== this.signature
     )
       throw new Error('Host source context changed');
     for (const binding of this.bindings)
@@ -123,27 +142,25 @@ export class CapturedHostTeamReads {
    */
   async teamIdentity(selection: string) {
     const binding = this.connection(selection);
-    let pending = this.identities.get(selection);
-    if (!pending) {
-      pending = (async () => {
-        const result = await this.invoke({
-          handle: binding.handle,
-          commandId: randomUUID(),
-          operation: 'team.identity.read',
-          payload: {},
-        });
-        this.assertCurrent();
-        if (
-          !result.ok ||
-          !result.value ||
-          !('kind' in result.value) ||
-          result.value.kind !== 'team_identity'
-        )
-          throw new Error('Host team identity unavailable');
-        return Object.freeze({ ...result.value });
-      })();
-      this.identities.set(selection, pending);
-    }
+    const pending = this.shared(this.identities, selection, async () => {
+      const result = await this.invoke({
+        handle: binding.handle,
+        commandId: randomUUID(),
+        operation: 'team.identity.read',
+        payload: {},
+      });
+      this.assertCurrent();
+      if (
+        !result.ok ||
+        !result.value ||
+        !('kind' in result.value) ||
+        result.value.kind !== 'team_identity'
+      )
+        throw new Error(
+          `Host team identity unavailable${result.ok ? '' : ` (${result.code}/${result.outcome})`}`
+        );
+      return Object.freeze({ ...result.value });
+    });
     const value = await pending;
     this.assertCurrent();
     return { data: value, assertCurrent: () => this.assertCurrent() };
@@ -151,12 +168,11 @@ export class CapturedHostTeamReads {
 
   product(selection: string): ReturnType<typeof readHostPagedSnapshot> {
     const binding = this.connection(selection);
-    let promise = this.products.get(selection);
-    if (!promise) {
-      const backend: Pick<AgentBackendApi, 'invoke'> = {
-        invoke: (request) => this.invoke(request),
-      };
-      promise = readHostPagedSnapshot(
+    const backend: Pick<AgentBackendApi, 'invoke'> = {
+      invoke: (request) => this.invoke(request),
+    };
+    const promise = this.shared(this.products, selection, () =>
+      readHostPagedSnapshot(
         backend,
         binding,
         () => {
@@ -164,9 +180,8 @@ export class CapturedHostTeamReads {
           return true;
         },
         this.order
-      );
-      this.products.set(selection, promise);
-    }
+      )
+    );
     return promise.then((value) => {
       this.assertCurrent();
       value.assertCurrent();
@@ -176,11 +191,9 @@ export class CapturedHostTeamReads {
 
   savedConfiguration(selection: string): ReturnType<CapturedHostTeamReads['readConfiguration']> {
     this.connection(selection);
-    let promise = this.configurations.get(selection);
-    if (!promise) {
-      promise = this.readConfiguration(selection);
-      this.configurations.set(selection, promise);
-    }
+    const promise = this.shared(this.configurations, selection, () =>
+      this.readConfiguration(selection)
+    );
     return promise.then((value) => {
       value.assertCurrent();
       return value;
@@ -200,6 +213,20 @@ export class CapturedHostTeamReads {
     selection: string
   ): ReturnType<CapturedHostTeamReads['readConfiguration']> {
     return this.readConfiguration(selection, true);
+  }
+
+  /** A Host profile Team has no Desktop saved settings, so it has no Gateway-managed member. */
+  async hasSavedSettings(selection: string): Promise<boolean> {
+    const connection = this.connection(selection);
+    const result = await this.scope.feature.facade.observeRoster(connection.handle, randomUUID(), {
+      isCurrent: () => {
+        this.assertCurrent();
+        return true;
+      },
+    });
+    this.assertCurrent();
+    if (!result.ok) throw new Error('Host saved configuration unavailable');
+    return Boolean((result.value as BackendRosterConfiguration).savedSettings);
   }
 
   private async readConfiguration(selection: string, observeOnly = false) {
@@ -254,30 +281,42 @@ export class CapturedHostTeamReads {
 
   groupNames(selection: string): Promise<Record<string, string>> {
     const connection = this.connection(selection);
-    let promise = this.groups.get(selection);
-    if (!promise) {
-      promise = (async () => {
-        const rows = await readHostGroupCatalog(
-          async (cursor) => {
-            const result = await this.invoke({
-              handle: connection.handle,
-              commandId: randomUUID(),
-              operation: 'group.list',
-              payload: cursor === undefined ? {} : { cursor },
-            });
-            if (!result.ok) throw new Error('Host groups unavailable');
-            return result.value;
-          },
-          () => this.assertCurrent()
-        );
-        return Object.fromEntries(rows.map((group) => [group.id, group.name]));
-      })();
-      this.groups.set(selection, promise);
-    }
+    const promise = this.shared(this.groups, selection, async () => {
+      const rows = await readHostGroupCatalog(
+        async (cursor) => {
+          const result = await this.invoke({
+            handle: connection.handle,
+            commandId: randomUUID(),
+            operation: 'group.list',
+            payload: cursor === undefined ? {} : { cursor },
+          });
+          if (!result.ok) throw new Error('Host groups unavailable');
+          return result.value;
+        },
+        () => this.assertCurrent()
+      );
+      return Object.fromEntries(rows.map((group) => [group.id, group.name]));
+    });
     return promise.then((value) => {
       this.assertCurrent();
       return value;
     });
+  }
+
+  /** One in-flight read per key is shared; a refusal is never cached, so the next call reads again. */
+  private shared<T>(
+    cache: Map<string, Promise<T>>,
+    key: string,
+    start: () => Promise<T>
+  ): Promise<T> {
+    const existing = cache.get(key);
+    if (existing) return existing;
+    const pending = start();
+    cache.set(key, pending);
+    pending.catch(() => {
+      if (cache.get(key) === pending) cache.delete(key);
+    });
+    return pending;
   }
 
   private async invoke(request: BackendOperationRequest) {

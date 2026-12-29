@@ -270,7 +270,7 @@ test('captured no-provider Processes fixture rejects mixed inputs before allocat
 test('Windows outage membership requires both original process owners in one renderer sample', async () => {
   const source = (await readFile(new URL('../../tools/owned-process-broker/nativeWindowsAppGate.mjs', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
   const start = "  'genuine closed Host read marker with separate controls', remaining());\n";
-  const end = "\n\n  assertHostBirths();\n  begin('one-explicit-same-Main-Retry', 10000);";
+  const end = "\n\n  assertHostBirths();\n  begin('one-explicit-same-Main-Retry', 30000);";
   assert.equal(source.split(start).length, 2); assert.equal(source.split(end).length, 2);
   const from = source.indexOf(start) + start.length, to = source.indexOf(end, from);
   assert(to > from);
@@ -359,7 +359,7 @@ test('Windows outage membership requires both original process owners in one ren
 
 test('Windows Retry retains same-evaluation operands without changing the original wait', async () => {
   const source = (await readFile(new URL('../../tools/owned-process-broker/nativeWindowsAppGate.mjs', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
-  const start = "  begin('one-explicit-same-Main-Retry', 10000);";
+  const start = "  begin('one-explicit-same-Main-Retry', 30000);";
   const end = '  await originalBinding();\n  await within(() => fixture.afterRetry(activeDeadline));';
   assert.equal(source.split(start).length, 2); assert.equal(source.split(end).length, 2);
   const from = source.indexOf(start), to = source.indexOf(end, from);
@@ -371,12 +371,12 @@ test('Windows Retry retains same-evaluation operands without changing the origin
   const surface = '[data-testid="host-backend-recovery"]';
   const label = 'original refreshed Team after positive product recovery';
   const button = (text: string, disabled: boolean | Error = false, busy: unknown = 'false', trace?: string[]) => {
-    const calls = { text: 0, disabled: 0, busy: 0 }, kind = text === 'Retry' ? 'retry' : 'refresh';
+    const calls = { text: 0, disabled: 0, busy: 0 }, kind = text === 'Restart' ? 'retry' : 'refresh';
     return { calls, node: {
       get textContent() { calls.text++; trace?.push(kind + ':text'); return text; },
       get disabled() {
         calls.disabled++; trace?.push(kind + ':disabled');
-        if (text === 'Retry') return assert.fail('Retry disabled is not read by the original predicate');
+        if (text === 'Restart') return assert.fail('Retry disabled is not read by the original predicate');
         if (disabled instanceof Error) throw disabled; return disabled;
       },
       getAttribute(name: string) {
@@ -424,7 +424,7 @@ test('Windows Retry retains same-evaluation operands without changing the origin
     const ui = {
       async click(selector: string, actualLabel: string, text: string) {
         events.push('click'); setup.clicks++; assert.equal(selector, surface + ' button');
-        assert.equal(actualLabel, 'explicit product Retry once'); assert.equal(text, 'Retry');
+        assert.equal(actualLabel, 'explicit product Retry once'); assert.equal(text, 'Restart');
       },
       waitRead(expression: string, actualLabel: string, budget: number, isReady?: (value: unknown) => boolean) {
         events.push('waitRead'); counts.waits++; assert.equal(actualLabel, label);
@@ -436,7 +436,7 @@ test('Windows Retry retains same-evaluation operands without changing the origin
     const done = execute({ assert, proof, ui, surface, desktopJsLiteral, startedAt: 1000,
       begin(phase: string, budgetMs: number) {
         events.push('begin'); setup.begins++; assert.equal(phase, 'one-explicit-same-Main-Retry');
-        assert.equal(budgetMs, 10000); phases.push({ phase, atMs: 0, budgetMs });
+        assert.equal(budgetMs, 30000); phases.push({ phase, atMs: 0, budgetMs });
         if (options.originFault) Object.defineProperty(phases.at(-1)!, 'atMs', {
           get() { return assert.fail('TEST diagnostic phase origin failed'); },
         });
@@ -498,7 +498,7 @@ test('Windows Retry retains same-evaluation operands without changing the origin
       firstRefreshBusy: null, retryPresent: null, alertPresent: null, ready: false } },
     { dom: frame([button('Refresh', true, 'true')]), facts: { ...ready, refresh: 'disabled',
       firstRefreshBusy: true, retryPresent: null, alertPresent: null, ready: false } },
-    { dom: frame([button('Refresh'), button('Retry')]), facts: { ...ready,
+    { dom: frame([button('Refresh'), button('Restart')]), facts: { ...ready,
       retryPresent: true, alertPresent: null, ready: false } },
     { dom: frame([button('Refresh')], true, true), facts: { ...ready, alertPresent: true, ready: false } },
   ];
@@ -552,7 +552,7 @@ test('Windows Retry retains same-evaluation operands without changing the origin
   assert.equal(noValue.scripts(), 0);
   assert.deepEqual(noValue.proof.retryUiObservation, expected(null, 0));
   const siblingTrace: string[] = [], disabled = button('Refresh', true, 'true', siblingTrace);
-  const sibling = button('Retry', false, 'false', siblingTrace);
+  const sibling = button('Restart', false, 'false', siblingTrace);
   const disabledFrame = frame([disabled, sibling], true, false, siblingTrace);
   const refreshBlocked = observe([disabledFrame, stop]);
   await assert.rejects(refreshBlocked.done, error => error === stop);
@@ -566,7 +566,7 @@ test('Windows Retry retains same-evaluation operands without changing the origin
   const orderedFrames = [0, 1, 2, 3, 4].map(mode => {
     const trace: string[] = []; orderedTraces.push(trace);
     const buttons = [button('Refresh', mode === 1, 'false', trace)];
-    if (mode === 2) buttons.push(button('Retry', false, 'false', trace));
+    if (mode === 2) buttons.push(button('Restart', false, 'false', trace));
     return frame(buttons, mode !== 0, mode === 3, trace);
   });
   const ordered = observe(orderedFrames); await ordered.done;

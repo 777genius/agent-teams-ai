@@ -15,9 +15,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { performance } from 'node:perf_hooks';
 import { PassThrough } from 'node:stream';
+import { bracketedCheck } from '../dist/adapters/fs/verificationPass.js';
 import { DEFAULT_HOST_LIMITS } from '../dist/contracts.js';
 import {
   HostCustodyClient,
+  HOST_CUSTODY_LAUNCH_MS,
   HOST_CUSTODY_MAX_ALLOCATIONS,
   HOST_CUSTODY_READY_METHOD,
   hostCustodyRequestSchema,
@@ -996,14 +998,27 @@ test('incomplete native drain replies before the original queued Host deadline a
   }
 });
 
-async function resumeGuardFixture() {
+async function resumeGuardFixture(
+  preparation: {
+    failAt?: number;
+    holdCommit?: () => void;
+    closingFailAt?: number;
+    canSend?: () => boolean;
+    observeResumeGuard?: (ordinal: number) => void;
+    deliverResume?: (expiresAtNs: bigint, deliver: () => void) => void;
+  } = {}
+) {
   const launcher = launcherFixture();
   let guard = 0,
     failAt = 0,
     throwing = false,
     refusalReply = false,
     ownerInstalls = 0,
-    nativeResumes = 0;
+    nativeResumes = 0,
+    launchChecks = 0,
+    commitHeld = false;
+  const sent: string[] = [];
+  const closingOwner = {};
   const failure = new Error('TEST original currentness error'),
     order: string[] = [],
     wire: string[] = [];
@@ -1082,9 +1097,20 @@ async function resumeGuardFixture() {
     hostIncarnation: binding.hostIncarnation,
     timeoutMs: 1000,
     limits: DEFAULT_HOST_LIMITS,
+    // Optionally hold the launch-commit request in the admission queue after the last chunk.
+    canSend: () => !commitHeld && (preparation.canSend?.() ?? true),
     send(frame) {
       const request = hostCustodyRequestSchema.parse(frame),
         call = request.params.call;
+      sent.push(call.operation);
+      if (call.operation === 'launch-chunk' && preparation.holdCommit) {
+        commitHeld = true;
+        setTimeout(() => {
+          preparation.holdCommit!();
+          commitHeld = false;
+          transport.resumeAdmission();
+        }, 20);
+      }
       if (call.operation === 'allocate') capability = call.capability;
       if (call.operation === 'resume') {
         wire.push(call.capability);
@@ -1115,7 +1141,10 @@ async function resumeGuardFixture() {
             reply: value === undefined ? { status: 'refused' } : { status: 'completed', value },
           },
         };
-        transport.receive(reply, Buffer.byteLength(JSON.stringify(reply)));
+        const deliver = () => transport.receive(reply, Buffer.byteLength(JSON.stringify(reply)));
+        if (call.operation === 'resume' && value?.operation === 'resume' && preparation.deliverResume)
+          preparation.deliverResume(BigInt(request.params.expiresAtNs), deliver);
+        else deliver();
       });
       return true;
     },
@@ -1133,9 +1162,20 @@ async function resumeGuardFixture() {
   const port = bridge.port(
     profile,
     () => {
+      launchChecks++;
+      if (launchChecks === preparation.failAt) return false;
+      if (launchChecks === preparation.closingFailAt) {
+        // A nested guard check that passes when first run in the launch guard's bracket and is
+        // refused by that bracket's closing check.
+        let runs = 0;
+        bracketedCheck(closingOwner, () => {
+          if (++runs > 1) throw new Error('TEST lost in the closing check');
+        });
+      }
       if (!failAt) return true;
       guard++;
       order.push('current-' + guard);
+      preparation.observeResumeGuard?.(guard);
       if (guard === failAt) {
         if (throwing) throw failure;
         return false;
@@ -1146,32 +1186,48 @@ async function resumeGuardFixture() {
     undefined,
     preparedLauncher
   );
+  // Only frames of this launch preparation, after the launcher qualification above.
+  sent.length = 0;
+  if (preparation.holdCommit) {
+    const hold = preparation.holdCommit;
+    preparation.holdCommit = () => {
+      hold();
+      preparation.failAt = launchChecks + 1;
+    };
+  }
   const pending = port.allocate({
     teamIncarnation: 'TEST-team',
     runId: 'TEST-run',
     laneId: 'TEST-member',
     processGeneration: '00112233-4455-6677-8899-aabbccddeeff',
   });
-  assert.equal(
-    (
-      await port.prepare(pending, {
-        executable: profile.executable.path,
-        commandLine: 'finite.exe',
-        cwd: profile.cwd,
-        environment: [],
-      })
-    ).kind,
-    'prepared'
-  );
-  assert.ok(capability);
-  assert.equal(wire.length, 0);
-  assert.equal(nativeResumes, 0);
+  const prepared = await port.prepare(pending, {
+    executable: profile.executable.path,
+    commandLine: 'finite.exe',
+    cwd: profile.cwd,
+    environment: [],
+  });
+  const refusing =
+    preparation.failAt !== undefined ||
+    preparation.holdCommit !== undefined ||
+    preparation.closingFailAt !== undefined;
+  if (!refusing) {
+    assert.equal(prepared.kind, 'prepared');
+    assert.ok(capability);
+    assert.equal(wire.length, 0);
+    assert.equal(nativeResumes, 0);
+  }
+  const preparationChecks = launchChecks;
   return {
+    refused: prepared.kind,
+    sent,
+    preparationChecks,
     failure,
     order,
     wire,
     capability,
     counts: () => ({ guard, ownerInstalls, nativeResumes }),
+    resumeAdmission: () => transport.resumeAdmission(),
     resume(index: number, throwCurrent = false, refuse = false) {
       failAt = index;
       throwing = throwCurrent;
@@ -1204,6 +1260,61 @@ async function resumeGuardFixture() {
     },
   };
 }
+
+test('one Windows launch preparation runs one full currentness check per launch step', async () => {
+  const f = await resumeGuardFixture();
+  try {
+    // capture, allocate (before its send), one launch chunk, launch-commit (its closing check),
+    // post-commit, prepare (before its send) and post-prepare: a check just before a request is
+    // run by that request's own builder or send check, not twice.
+    assert.equal(f.preparationChecks, 7);
+  } finally {
+    await f.close();
+  }
+});
+
+// Sequence of full checks in one launch preparation (see the count above): capture, allocate,
+// launch-chunk, launch-commit, post-commit, prepare, post-prepare.
+for (const [failAt, lastSent] of [
+  [2, undefined],
+  [3, 'allocate'],
+  [4, 'launch-chunk'],
+  [6, 'launch-commit'],
+] as const)
+  test(`lost currentness at launch check ${failAt} sends no later launch frame`, async () => {
+    const f = await resumeGuardFixture({ failAt });
+    assert.equal(f.refused, 'failed');
+    assert.equal(f.sent.at(-1), lastSent);
+    if (failAt <= 4) assert.ok(!f.sent.includes('launch-commit'), 'no commit after a refused check');
+    assert.ok(!f.sent.includes('prepare'));
+  });
+
+test('a nested guard refused by the launch guard closing check refuses the launch', async () => {
+  const diagnostic = channel('agent-teams.legacy-host.first-refusal'),
+    observed: Record<string, unknown>[] = [];
+  const receive = (value: unknown) => {
+    observed.push(value as Record<string, unknown>);
+  };
+  diagnostic.subscribe(receive);
+  try {
+    // Check 2 is the allocate check right before its send.
+    const f = await resumeGuardFixture({ closingFailAt: 2 });
+    assert.equal(f.refused, 'failed');
+    assert.deepEqual(f.sent, [], 'no allocate or launch frame after the closing refusal');
+    // The closing refusal throws from the launch guard rather than returning false.
+    assert.equal(observed[0]?.reason, 'current-threw');
+  } finally {
+    diagnostic.unsubscribe(receive);
+  }
+});
+
+test('a launch-commit waiting for capacity checks currentness again before its send', async () => {
+  let held = 0;
+  const f = await resumeGuardFixture({ holdCommit: () => held++ });
+  assert.equal(held, 1);
+  assert.equal(f.refused, 'failed');
+  assert.deepEqual(f.sent, ['allocate', 'launch-chunk'], 'currentness lost in the queue sends no commit');
+});
 
 for (const [index, site] of [
   'before-owner',
@@ -1287,6 +1398,79 @@ test('a refused original resume reply has no guard-site attribution and performs
   }
 });
 
+test('a native resume completed before the deadline remains unknown when Host receives it after the cutoff', async (t) => {
+  let lateResumeDelivered = false;
+  const f = await resumeGuardFixture({
+    deliverResume(expiresAtNs, deliver) {
+      assert.ok(process.hrtime.bigint() < expiresAtNs, 'Main completed within the original budget');
+      const lateClock = t.mock.method(process.hrtime, 'bigint', () => expiresAtNs + 1n);
+      try {
+        deliver();
+        lateResumeDelivered = true;
+      } finally {
+        lateClock.mock.restore();
+      }
+    },
+  });
+  try {
+    await assert.rejects(f.resume(5), /Original Main custody unavailable/);
+    assert.equal(lateResumeDelivered, true);
+    assert.deepEqual(f.counts(), { guard: 3, ownerInstalls: 1, nativeResumes: 1 });
+    assert.deepEqual(f.wire, [f.capability]);
+  } finally {
+    await f.close();
+  }
+});
+
+test('Windows resume cutoff retains the original queue and builder budgets without sending resume', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let clock = 1000;
+  t.mock.method(performance, 'now', () => clock);
+  t.mock.method(process.hrtime, 'bigint', () => BigInt(clock) * 1_000_000n);
+  const stderr = t.mock.method(process.stderr, 'write');
+  const held = Promise.withResolvers<void>();
+  let blocked = false;
+  const f = await resumeGuardFixture({
+    canSend() {
+      if (blocked) held.resolve();
+      return !blocked;
+    },
+    observeResumeGuard(ordinal) {
+      if (ordinal === 3) clock += 11;
+    },
+  });
+  try {
+    clock += HOST_CUSTODY_LAUNCH_MS - 20;
+    blocked = true;
+    const refused = assert.rejects(f.resume(5), /Original Main custody unavailable/);
+    await held.promise;
+    assert.deepEqual(f.counts(), { guard: 2, ownerInstalls: 1, nativeResumes: 0 });
+    clock += 12;
+    blocked = false;
+    f.resumeAdmission();
+    await refused;
+    assert.deepEqual(f.counts(), { guard: 3, ownerInstalls: 1, nativeResumes: 0 });
+    assert.deepEqual(f.wire, []);
+    const prefix = 'legacy-agent-host: windows-launch-refusal ';
+    const rows = stderr.mock.calls.map((call) => String(call.arguments[0]))
+      .filter((line) => line.startsWith(prefix))
+      .map((line) => JSON.parse(line.slice(prefix.length)));
+    assert.deepEqual(rows, [{
+      phase: 'resume',
+      dispatched: true,
+      staged: true,
+      rootCaptured: true,
+      reason: 'launch-deadline',
+      deadlineExpired: true,
+      checkSite: 'request-builder',
+      resumeBudgetMs: [20, 8, -3],
+    }]);
+  } finally {
+    blocked = false;
+    await f.close();
+  }
+});
+
 test('failure of the original refusal publisher cannot replace a currentness throw or add resume work', async (t) => {
   const diagnostic = channel('agent-teams.legacy-host.first-refusal'),
     receive = () => {};
@@ -1366,4 +1550,43 @@ test('allocation checkpoints identify original owner refusal before any native p
     assert.equal(await owner.close(), true);
     launcher.close();
   }
+});
+
+test('a refused qualification reports only the guard that was running and its request deadline', async (t) => {
+  const f = launcherFixture();
+  t.after(() => f.close());
+  const observed: [string, number, number | undefined, unknown][] = [];
+  const owner = new RetainedWindowsCustody({
+    ...f.options,
+    observeQualification: (stage, startedAt, deadline, failure) =>
+      observed.push([stage, startedAt, deadline, failure]),
+    selectBroker: () => assert.fail('Qualification cannot select a native broker'),
+    verifyLaunch: async () => assert.fail('Qualification cannot prepare a native process'),
+  });
+  const attached = owner.attach({
+    profileId: 'TEST-profile',
+    originalLauncherSource: f.originalLauncherSource,
+    binding: { ...binding, mainEpoch: owner.mainEpoch },
+    signal: new AbortController().signal,
+    hostExited: new Promise<void>(() => {}),
+  });
+  const call = { operation: 'qualify-launcher' as const, capability: 'TEST-q', header: f.identity.value };
+  const refused = { operation: call.operation, outcome: { state: 'unavailable' } };
+  const context = f.context();
+  assert.deepEqual(await attached.handle(call), refused);
+  assert.deepEqual(
+    await attached.handle({ ...call, header: { ...call.header, ownerId: 'TEST-foreign' } }, context),
+    refused
+  );
+  assert.deepEqual(
+    observed.map(([stage, , deadline]) => [stage, deadline]),
+    [
+      ['admission', undefined],
+      ['header', context.deadline],
+    ]
+  );
+  assert.ok(observed.every(([, startedAt]) => startedAt <= performance.now()));
+  // The original failure reaches the observer, so Main can name its closed stack frames.
+  assert.ok(observed.every(([, , , failure]) => failure instanceof Error));
+  assert.equal(await owner.close(), true);
 });

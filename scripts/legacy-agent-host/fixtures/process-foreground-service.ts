@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { appendFile, readFile, realpath, rename, writeFile } from 'node:fs/promises';
+import { appendFileSync } from 'node:fs';
+import { readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 const startedAt = Date.now(),
   ttlMs = 300_000;
@@ -20,8 +21,9 @@ const role = selectedRole,
   nonce = seed.roles[role]!.nonce;
 assert.match(nonce, /^TEST-[a-f0-9-]{36}$/);
 const lifecycle = join(root, `workspace/process-${role}-lifecycle.ndjson`);
+// Synchronous so a record made on signal receipt lands before any later kill of this process.
 const record = (value: Record<string, unknown>) =>
-  appendFile(
+  appendFileSync(
     lifecycle,
     JSON.stringify({
       at: new Date().toISOString(),
@@ -78,10 +80,12 @@ const timer = setTimeout(
   },
   Math.max(0, startedAt + ttlMs - Date.now())
 );
-process.once('SIGTERM', () => {
-  clearTimeout(timer);
-  void close('SIGTERM');
-});
+for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT', 'SIGQUIT'] as const) {
+  process.once(signal, () => {
+    clearTimeout(timer);
+    void close(signal);
+  });
+}
 // Publish readiness only after the close handler/timer and original lifecycle record exist.
 await record({ event: 'listening', port: address.port, ttlMs, startedAt });
 await rename(publication + '.pending', publication);

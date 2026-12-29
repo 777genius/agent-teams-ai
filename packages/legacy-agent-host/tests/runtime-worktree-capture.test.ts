@@ -29,6 +29,7 @@ import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFi
 import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
 import { prepareRuntimeCaptureProfiles } from '../dist/composition/createRuntimeTeamLaunch.js';
 import { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
+import { TeamLiveRosterMembership } from '../dist/team/liveRosterMembership.js';
 import {
   capturedTeam,
   runtimeCaptureRecipeCandidates,
@@ -72,12 +73,14 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 async function fixture(t: TestContext) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-worktree-composition-')));
+  // Git reports long canonical paths; the Windows tmpdir may be an 8.3 alias such as RUNNER~1.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'TEST-worktree-composition-')));
   const repo = join(root, 'project'),
     storageRoot = join(root, 'storage');
   mkdirSync(repo);
   mkdirSync(storageRoot);
   git(repo, 'init', '-b', 'main');
+  git(repo, 'config', 'core.autocrlf', 'false');
   git(repo, 'config', 'user.name', 'iliya');
   git(repo, 'config', 'user.email', 'iliyazelenkog@gmail.com');
   writeFileSync(join(repo, 'progress.txt'), 'original\n');
@@ -162,7 +165,7 @@ async function fixture(t: TestContext) {
           model: 'TEST-model',
           accountBinding: 'TEST-private-account',
           cwd: repo,
-          executable: { path: '/TEST/never-native', sha256: 'a'.repeat(64) },
+          executable: { path: join(root, 'TEST-never-native'), sha256: 'a'.repeat(64) },
           environment: { HOME: root, CLAUDE_CONFIG_DIR: root },
           nativeTools: [],
           autoAllowedTools: [],
@@ -482,12 +485,12 @@ test('actual capture persists worktree intent before Git, then captures real tar
   const wrong = await invoke({ phase: 'continue', captureDigest: 'f'.repeat(64), remainingMs: 100_000 });
   assert.deepEqual(wrong, pending);
   assert.equal(live.observed.length, 1);
-  const retainedWorkspace = { inode: lstatSync(capture.workspace).ino, head: git(capture.workspace, 'rev-parse', 'HEAD') };
+  const retainedWorkspace = { inode: lstatSync(capture.workspace, { bigint: true }).ino.toString(), head: git(capture.workspace, 'rev-parse', 'HEAD') };
   await live.restart();
   assert.deepEqual(await invoke({ phase: 'read' }), pending);
   assert.deepEqual(await invoke({ phase: 'continue', captureDigest: view.captureDigest, remainingMs: 100_000 }), pending);
   assert.equal(live.observed.length, 1, 'cold lookup cannot recreate the first continuation');
-  assert.equal(lstatSync(capture.workspace).ino, retainedWorkspace.inode);
+  assert.equal(lstatSync(capture.workspace, { bigint: true }).ino.toString(), retainedWorkspace.inode);
   assert.equal(git(capture.workspace, 'rev-parse', 'HEAD'), retainedWorkspace.head);
   assert.deepEqual(live.record(baseCommand).liveMembership, captured.liveMembership);
 });
@@ -600,6 +603,48 @@ test(`actual qualified live member keeps selected profile choices and rejects a 
   assert.equal(f.observed.length, opens, 'original resource verification allocates no provider');
 });
 
+// An original replaced on disk (no own write) after the qualification await is seen only by the
+// physical closing check before publication, never by the operation's earlier in-memory verdict.
+for (const loss of ['Team', 'recipe'] as const)
+test(`live Add refuses a ${loss} original replaced before its publication closing check`, async t => {
+  const f = await fixture(t);
+  await f.capture('TEST-closing-base');
+  await f.runtime().execute(f.team.definition.binding.teamId, 'open', { memberId: 'lead' });
+  const roster = f.connection.readRoster(), commandId = 'TEST-closing-add';
+  const payload = { expectedRevision: roster.revision, members: [
+    ...roster.members.filter(member => member.role !== 'lead').map(member => ({ name: member.name, ...member.settings })),
+    { name: 'charlie', isolation: 'worktree' as const }] };
+  const invoke = (conversation: LiveRosterPrivateInput) => f.runtime().executeLiveRoster({
+    teamId: f.team.definition.binding.teamId, commandId, payload, conversation, method: 'team.roster.replace',
+    binding: { schemaVersion: 1, handleId: 'TEST-closing-handle', owner: f.profile.owner, scope: f.team.definition.scope } });
+  const captured = await invoke({ phase: 'capture', remainingMs: 100_000 });
+  assert.ok(captured.ok && 'liveRosterCapture' in captured, JSON.stringify(captured));
+  const path = loss === 'Team' ? join(f.store.directory, 'state.json') : join(f.store.directory,
+    'launches/mcp-recipes', `${runtimeDigest([commandId, captured.liveRosterCapture.target.memberId])}.json`);
+  let original: Buffer | undefined;
+  for (const name of ['prepare', 'prepareDerived'] as const) {
+    const prepare = PreparedRuntimeProfileIdentity[name] as (...args: unknown[]) => Promise<unknown>;
+    t.mock.method(PreparedRuntimeProfileIdentity, name, async (...args: unknown[]) => {
+      const value = await prepare.apply(PreparedRuntimeProfileIdentity, args);
+      if (!original) {
+        original = readFileSync(path);
+        const replaced = JSON.parse(original.toString('utf8'));
+        if (loss === 'Team') replaced.savedSettings = { ...replaced.savedSettings, prompt: 'TEST foreign' };
+        else replaced.baseRecipeDigest = '0'.repeat(64);
+        writeFileSync(path, JSON.stringify(replaced));
+      }
+      return value;
+    });
+  }
+  const publish = t.mock.method(TeamLiveRosterMembership.prototype, 'publishTarget');
+  const completed = await invoke({ phase: 'continue', captureDigest: captured.liveRosterCapture.captureDigest,
+    remainingMs: 100_000 });
+  assert.ok(original, 'the original was replaced after the qualification await');
+  writeFileSync(path, original); // Only the original Team releases the refused Add.
+  assert.equal(completed.ok, false, JSON.stringify(completed));
+  assert.equal(publish.mock.callCount(), 0, 'nothing is published after the replacement');
+});
+
 test('fresh capture after cold relaunch reuses exact owned named/member paths and keeps progress bytes', async (t) => {
   const f = await fixture(t);
   await f.capture('TEST-original');
@@ -612,7 +657,7 @@ test('fresh capture after cold relaunch reuses exact owned named/member paths an
   }
   const before = first.worktrees!.map((row) => ({
     path: row.target.path,
-    inode: lstatSync(row.target.path).ino,
+    inode: lstatSync(row.target.path, { bigint: true }).ino.toString(),
     head: git(row.target.path, 'rev-parse', 'HEAD'),
     status: git(row.target.path, 'status', '--porcelain=v1'),
   }));
@@ -624,7 +669,7 @@ test('fresh capture after cold relaunch reuses exact owned named/member paths an
     before.map((row) => row.path)
   );
   for (const expected of before) {
-    assert.equal(lstatSync(expected.path).ino, expected.inode);
+    assert.equal(lstatSync(expected.path, { bigint: true }).ino.toString(), expected.inode);
     assert.equal(git(expected.path, 'rev-parse', 'HEAD'), expected.head);
     assert.equal(git(expected.path, 'status', '--porcelain=v1'), expected.status);
     assert.deepEqual(readFileSync(join(expected.path, 'scratch.bin')), Buffer.from([0, 1, 2, 255]));
@@ -751,7 +796,7 @@ test('cold replay after completed-receipt ACK loss keeps original plans when bas
   for (const row of completed.worktrees!) {
     const original = originalPlans.find((plan) => plan.plan.slotId === row.binding!.slotId)!;
     assert.equal(git(row.target.path, 'rev-parse', 'HEAD'), original.plan.capturedCommit);
-    assert.equal(row.target.inode, lstatSync(row.target.path).ino);
+    assert.equal(row.target.inode, lstatSync(row.target.path, { bigint: true }).ino.toString());
   }
   assert.equal(f.owner.runtimeCaptures('human').length, 1);
 });
@@ -1110,9 +1155,14 @@ test('close drains its actual in-flight Git capture and sealed authority prevent
   const release = join(f.root, 'TEST-checkout-release');
   const hook = join(f.repo, '.git', 'hooks', 'post-checkout');
   git(f.repo, 'config', 'core.hooksPath', join(f.repo, '.git', 'hooks'));
+  const script = join(f.root, 'TEST-checkout-hold.cjs');
+  // Git for Windows runs hooks through sh; a `#!C:\...\node.exe` shebang never executes there.
+  writeFileSync(hook, `#!/bin/sh\nexec '${process.execPath.replaceAll("'", "'\\''")}' '${script.replaceAll("'", "'\\''")}'\n`, {
+    mode: 0o700,
+  });
   writeFileSync(
-    hook,
-    `#!${process.execPath}\nconst fs = require('node:fs');
+    script,
+    `const fs = require('node:fs');
 fs.writeFileSync(${JSON.stringify(marker)}, 'TEST-entered');
 const deadline = Date.now() + 10000;
 while (!fs.existsSync(${JSON.stringify(release)}) && Date.now() < deadline)

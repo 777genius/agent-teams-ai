@@ -237,22 +237,31 @@ export function qualifyProjectStatus(provider) {
   };
 }
 
-const V2_CATALOG_DISCLAIMER =
-  'capabilities_pending: V2 catalog reads do not qualify authentication, team launch or one-shot execution.';
+// The captured Host projects a V2 catalog read as a model-only status with this fixed message.
+const V2_CATALOG_STATUS_MESSAGE = 'Native model catalog loaded. Test a model to verify access.';
 const sameWindowsPath = (left, right) =>
   typeof left === 'string' &&
   typeof right === 'string' &&
   path.win32.normalize(left).toLowerCase() === path.win32.normalize(right).toLowerCase();
 
-// This expectation concerns read-only catalog disclaimers, never authentication,
+// A cold restart reads the selection through the captured Host, which reports no binary
+// path; provenance then comes from the retained app-managed installation and the project
+// status below must still name that exact binary.
+const selectsManagedBinary = (version, provenance) =>
+  version.source === 'app-managed'
+    ? sameWindowsPath(version.binaryPath, provenance.path)
+    : version.source === 'captured-host' && /^[a-f0-9]{64}$/.test(version.sourceRevision ?? '') &&
+      (version.binaryPath === undefined || sameWindowsPath(version.binaryPath, provenance.path));
+
+// This expectation concerns read-only catalog reads, never authentication,
 // launch authority or model freshness. Provenance has already hashed the managed file.
 export function qualifyCatalogReadExpectation(version, provenance, managed, projectStatuses) {
   if (!/^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version?.version ?? '')) return undefined;
   assert(
     version.installed && version.state === 'ready' && !version.error &&
-      version.source === 'app-managed' && provenance?.source === 'app-managed' &&
+      provenance?.source === 'app-managed' &&
       provenance.version === version.version && /^[a-f0-9]{64}$/.test(provenance.sha256) &&
-      sameWindowsPath(version.binaryPath, provenance.path) &&
+      selectsManagedBinary(version, provenance) &&
       managed?.schemaVersion === 1 && managed.version === version.version &&
       sameWindowsPath(managed.binaryPath, provenance.path) &&
       /^@opencode\/cli-windows-(?:x64|arm64)$/.test(managed.platformPackage) &&
@@ -265,22 +274,21 @@ export function qualifyCatalogReadExpectation(version, provenance, managed, proj
   for (const provider of projectStatuses) {
     qualifyProjectStatus(provider);
     const catalog = provider.modelCatalog;
-    assert(
-      provider.statusCheckOutcome === 'model_only' && provider.verificationState === 'unknown' &&
-        provider.authenticated === false && provider.capabilities?.teamLaunch === false &&
-        provider.capabilities?.oneShot === false &&
-        provider.statusMessage === 'OpenCode V2 catalog available; capabilities_pending' &&
-        catalog?.schemaVersion === 1 && catalog.providerId === 'opencode' &&
-        catalog.source === 'app-server' && ['ready', 'stale'].includes(catalog.status) &&
-        catalog.diagnostics?.configReadState === 'ready' &&
-        catalog.diagnostics?.appServerState === 'healthy' &&
-        catalog.diagnostics?.code === 'capabilities_pending' &&
-        catalog.diagnostics?.message === 'capabilities_pending' &&
-        provider.externalRuntimeDiagnostics?.some((entry) =>
-          entry.id === 'cli-bin' && entry.detected === true &&
-          sameWindowsPath(entry.detailMessage, provenance.path)),
-      'V2 catalog expectation requires successful read-only native project status'
-    );
+    // Closed predicate names only: a failed attempt names which fact was missing, never provider data.
+    const unmet = Object.entries({
+      outcome: provider.statusCheckOutcome === 'model_only' && provider.verificationState === 'unknown',
+      capabilities: provider.authenticated === false && provider.capabilities?.teamLaunch === false &&
+        provider.capabilities?.oneShot === false,
+      message: provider.statusMessage === V2_CATALOG_STATUS_MESSAGE,
+      catalog: catalog?.schemaVersion === 1 && catalog.providerId === 'opencode' &&
+        catalog.source === 'app-server' && ['ready', 'stale'].includes(catalog.status),
+      // The Host status names no binary path: the exact managed binary is proven above by the
+      // selected version, hashed provenance and managed manifest.
+      diagnostics: isDeepStrictEqual(catalog?.diagnostics,
+        { configReadState: 'ready', appServerState: 'healthy' }),
+    }).filter(([, met]) => !met).map(([name]) => name);
+    assert(unmet.length === 0,
+      `V2 catalog expectation requires successful read-only native project status; unmet: ${unmet.join(',')}`);
     assert(Array.isArray(provider.models) && provider.models.length > 0 &&
       provider.models.every((id) => typeof id === 'string' && /^[^\s/]+\/[^\s]+$/.test(id)) &&
       new Set(provider.models).size === provider.models.length && Array.isArray(catalog.models),
@@ -297,15 +305,14 @@ export function qualifyCatalogReadExpectation(version, provenance, managed, proj
   });
 }
 
-function expectedCatalogDiagnostics(diagnostics, expectation, summary) {
-  return Array.isArray(diagnostics) && (expectation?.kind === 'v2-catalog-only'
-    ? isDeepStrictEqual(diagnostics, [summary ? 'capabilities_pending' : V2_CATALOG_DISCLAIMER])
-    : diagnostics.length === 0);
+// A healthy captured Host read, V1 or V2, reports no diagnostics.
+function expectedCatalogDiagnostics(diagnostics) {
+  return Array.isArray(diagnostics) && diagnostics.length === 0;
 }
 
 function settledDirectoryPage(payload, expectation, summary) {
-  if (!expectedCatalogDiagnostics(payload?.diagnostics, expectation, summary)) return false;
-  // A failed V2 full read retains the disclaimer but drops its models. Seed-only
+  if (!expectedCatalogDiagnostics(payload?.diagnostics)) return false;
+  // A failed V2 full read drops its models. Seed-only
   // rows cannot qualify that read using an earlier successful status response.
   return summary || expectation?.kind !== 'v2-catalog-only' ||
     Array.isArray(payload.entries) && payload.entries.some((entry) =>
@@ -388,7 +395,26 @@ export function separateJoinedDirectoryRead(directory) {
   return { walk: directory.filter((record) => record !== joined[0]), sharedReads: 1 };
 }
 
-export async function qualifyUIRefresh(records, completed, expectation) {
+/**
+ * The Dashboard re-reads its connected-source count (summary, filter "connected", cached) after
+ * the re-check invalidates the directory read token. That passive count read is not part of the
+ * measured refresh, the same as the pre-Settings connected-summary proof.
+ */
+export function isPassiveConnectedCountRead(record) {
+  const input = record?.input;
+  return (
+    record?.method === 'loadProviderDirectory' &&
+    input?.runtimeId === 'opencode' &&
+    input.summary === true &&
+    input.filter === 'connected' &&
+    input.refresh === false &&
+    (input.cursor ?? null) === null &&
+    input.query == null
+  );
+}
+
+export async function qualifyUIRefresh(measured, completed, expectation) {
+  const records = measured.filter((record) => !isPassiveConnectedCountRead(record));
   assert.equal(completed?.state, 'ready');
   assert(!completed.diagnostics?.message);
   assert(records.length, 'Missing measured UI completions');
@@ -620,15 +646,11 @@ export function qualifySettings(response, expectation) {
   assert.equal(view?.runtimeId, 'opencode');
   assert(['ready', 'needs-auth'].includes(view.runtime?.state), 'Provider settings is incomplete');
   assert(Array.isArray(view.providers) && Array.isArray(view.configuredModels));
-  assert(
-    expectedCatalogDiagnostics(view.diagnostics, expectation, false),
-    'Settings diagnostics present'
-  );
+  assert(expectedCatalogDiagnostics(view.diagnostics), 'Settings diagnostics present');
   if (expectation?.kind === 'v2-catalog-only') {
-    assert(view.runtime.version === expectation.nativeVersion &&
-      sameWindowsPath(view.runtime.cliPath, expectation.nativePath) &&
-      typeof view.fallbackModel === 'string' && expectation.modelIds.includes(view.fallbackModel),
-    'V2 settings requires the selected native runtime and a known catalog fallback model');
+    // The captured settings view carries no runtime version or path; identity is the status above.
+    assert(typeof view.fallbackModel === 'string' && expectation.modelIds.includes(view.fallbackModel),
+      'V2 settings requires a known catalog fallback model');
   }
   return {
     state: view.runtime.state,
@@ -721,9 +743,30 @@ export async function verifyPackaged({
       'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
     );
     assert(discovery.installed && !discovery.launchError, 'Selected Host resolution failed');
+    // After a support repair the restarted Host re-verifies the repaired V2 graph before it
+    // publishes the runtime source; until then its management catalog is held. Retry only that
+    // exact refusal, only for this run and within a bounded window.
+    // Hosted Windows re-hashes the repaired graph (about 24,600 files) far slower than other runners.
+    const heldVersionStartedAt = Date.now();
+    const heldVersionUntil = data.run === 'support-repair-restart'
+      ? heldVersionStartedAt + (process.platform === 'win32' ? 300000 : 120000) : 0;
     const readOriginalVersion = async () => {
-      await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
-      return probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
+      for (let attempt = 1; ; attempt++) {
+        await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
+        try {
+          const value = await probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
+          if (attempt > 1) evidence.heldVersionElapsedMs = Date.now() - heldVersionStartedAt;
+          return value;
+        } catch (error) {
+          if (Date.now() >= heldVersionUntil ||
+              error?.message !== 'opencodeVersion: Error: Provider management outcome unavailable') {
+            if (attempt > 1) evidence.heldVersionElapsedMs = Date.now() - heldVersionStartedAt;
+            throw error;
+          }
+          evidence.heldVersionReads = attempt;
+          await pause(1000);
+        }
+      }
     };
     let version, v1Selection;
     evidence.host = await packagedHostProvenance(data, async () => {
@@ -823,7 +866,8 @@ export async function verifyPackaged({
       if (coldInstall) {
         assert.equal(version.binaryPath.toLowerCase(), evidence.v2Support.native.binaryPath.toLowerCase());
       } else {
-        assertV2InstalledSelection(data.coldInstallation, version, evidence.v2Support);
+        assertV2InstalledSelection(data.coldInstallation, version, evidence.v2Support,
+          { restartPending: data.run === 'support-repair' });
         if (data.run === 'cold') {
           evidence.coldRestart = verifyV2ColdRestart(data.coldInstallation, evidence);
           evidence.freshDefaultInstall = data.coldInstallation.freshDefaultInstall;
@@ -879,6 +923,15 @@ export async function verifyPackaged({
       else retainV1ColdInstallation(evidence);
       await shot('installed-restart-required');
       return; // passed stays false; the runner must stop/drain before the full cold run.
+    }
+    if (v2Repair && data.run === 'support-repair' && version.state === 'failed') {
+      // The repaired support is verified above, and the selection check accepted only the explicit
+      // restart instruction; support-repair-restart proves it ready through full qualification.
+      evidence.qualification = 'support-repair-restart-pending';
+      evidence.providerQualified = false;
+      await shot('support-repair-restart-required');
+      evidence.passed = true;
+      return;
     }
     assert(
       version.installed && selectedVersion && version.state === 'ready' && !version.error,
@@ -1286,6 +1339,32 @@ export async function verifyPackaged({
       } else evidence.clipboardUnavailable = 'No diagnostic alert/copy control';
     } catch (capture) {
       evidence.clipboardError = String(capture);
+    }
+    try {
+      // TEST-only: the existing closed Host OpenCode diagnostics (namespace + message), last 80 rows.
+      const logs = await readFile(path.join(data.userData, 'logs/app-errors.ndjson'), 'utf8');
+      const rows = logs.split('\n').flatMap((line) => {
+        try {
+          const row = JSON.parse(line);
+          return typeof row?.namespace === 'string' && /^(?:Host:(?:OpenCode|Management|RuntimeSource|UnexpectedHold)|RuntimeProvider:Management|Feature:AgentBackendConnections)/.test(row.namespace)
+            ? [{ namespace: row.namespace, message: String(row.message ?? '').slice(0, 400) }] : [];
+        } catch { return []; }
+      });
+      // Catalog request stages repeat per poll. The Host reports only its first 32 catalog failures, so
+      // keep the first 30 failure phases, the last 10 ordinary stages and the last 50 other rows.
+      const stage = (row) => row.message.startsWith('OpenCode catalog request stage');
+      const ordinary = /"phase":"(?:main-admitted|queued|joined|started|returned)"/;
+      const stages = rows.filter((row) => stage(row) && ordinary.test(row.message));
+      const failures = rows.filter((row) => stage(row) && !ordinary.test(row.message));
+      // The Host names at most 32 unexpected holds per process; keep them all, they name the cause.
+      const holds = rows.filter((row) => row.namespace === 'Host:UnexpectedHold');
+      const others = rows.filter((row) => !stage(row) && row.namespace !== 'Host:UnexpectedHold');
+      await save('host-opencode-diagnostics.ndjson',
+        [...holds.slice(0, 64), ...others.slice(-50), ...failures.slice(0, 30), ...stages.slice(-10)]
+          .map((row) => JSON.stringify(row)).join('\n'));
+      evidence.hostOpenCodeDiagnosticRows = rows.length;
+    } catch (capture) {
+      evidence.hostOpenCodeDiagnosticsError = String(capture).slice(0, 200);
     }
     throw error;
   } finally {

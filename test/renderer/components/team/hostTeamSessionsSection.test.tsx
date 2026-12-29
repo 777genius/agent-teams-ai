@@ -12,6 +12,7 @@ vi.mock('@renderer/components/chat/viewers/MarkdownViewer', () => ({
 }));
 
 import { HostTeamSessionsSection } from '@renderer/components/team/HostTeamSessionsSection';
+import { TooltipProvider } from '@renderer/components/ui/tooltip';
 
 import type { BackendTeamSessionPage, HostTeamSessionSummary, HostTeamSessionStream } from '@features/agent-backend/contracts';
 
@@ -34,51 +35,43 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); });
 function button(text: string): HTMLButtonElement {
-  const value = [...node.querySelectorAll('button')].find(item => item.textContent === text);
+  const value = [...node.querySelectorAll('button')].find(item =>
+    item.textContent === text || item.getAttribute('aria-label') === text);
   expect(value).toBeDefined(); return value!;
 }
 async function click(text: string) { await act(async () => button(text).click()); }
-async function tab(text: string) {
-  await act(async () => button(text).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
+async function openHistory() {
+  await act(async () => node.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
 }
 async function render(teamName: string, session: HostTeamSessionSummary) {
-  await act(async () => root.render(<HostTeamSessionsSection teamName={teamName} sessions={[session]}
-    sessionsLoading={false} sessionsError={null} selectedSessionId={null} onSelectSession={() => undefined} />));
+  await act(async () => root.render(<TooltipProvider><HostTeamSessionsSection teamName={teamName} sessions={[session]}
+    sessionsLoading={false} sessionsError={null} selectedSessionId={null} onSelectSession={() => undefined} /></TooltipProvider>));
 }
-it('history remains usable without qualified task clocks and opens all original streams and continuations', async () => {
+it('history remains usable without qualified task clocks and pages through the conversation', async () => {
   const session = { ...row('a'), clock: 'unqualified' as const, window: null, startedAt: null };
-  mocks.page.mockImplementation(async (_team: string, id: string, stream: HostTeamSessionStream, cursor?: string) => {
-    if (stream === 'activity') return { ...page(id, stream, ''), messages: [], log: {
-      kind: 'host_activity', sessionId: 'host-activity-' + 'c'.repeat(64), memberId: 'lead-id',
-      memberName: 'lead', generation: 'original', description: 'Original usage', startTime: null,
-      durationMs: null, messageCount: 0, isOngoing: false, gaps: [], events: [
-        { eventId: 'original-usage', sequence: 3, data: { kind: 'usage', inputTokens: 37, outputTokens: 11 } },
-      ],
-    } };
-    return stream === 'inputs' ? page(id, stream, 'Original admitted prompt')
-      : page(id, stream, cursor ? 'Older retained response' : 'First retained response', cursor ? null : 'signed-next');
-  });
+  mocks.page.mockImplementation(async (_team: string, id: string, stream: HostTeamSessionStream, cursor?: string) =>
+    page(id, stream, cursor ? 'Older retained response' : 'First retained response', cursor ? null : 'signed-next'));
   await render('host-team:original', session);
-  expect(button('Filter tasks').disabled).toBe(true);
-  await click('View history');
+  expect(button('sessions.filterBySession').disabled).toBe(true);
+  await openHistory();
   expect(node.textContent).toContain('First retained response');
-  await click('Next page');
+  await click('sessions.next');
   expect(node.textContent).toContain('Older retained response');
   expect(node.textContent).not.toContain('First retained response');
   expect(mocks.page).toHaveBeenCalledWith('host-team:original', session.id, 'conversation', 'signed-next');
-  await click('Previous page');
+  expect(mocks.page.mock.calls.every(call => call[2] === 'conversation')).toBe(true);
+  await click('sessions.previous');
   expect(node.textContent).toContain('First retained response');
-  await tab('Inputs');
-  expect(node.textContent).toContain('Original admitted prompt');
-  expect(node.textContent).toContain('Input to lead');
-  expect(node.textContent).toContain('Time not recorded');
-  expect(node.textContent).toContain('delivery terminal');
-  await tab('Activity and usage');
-  const usage = node.querySelector('[data-host-log-event-id="original-usage"]');
-  expect(usage?.getAttribute('data-host-log-kind')).toBe('usage');
-  expect(usage?.textContent).toContain('"inputTokens":37');
-  await act(async () => usage!.querySelector<HTMLElement>('[role="button"]')!.click());
-  expect(usage?.querySelector('[data-host-log-content]')?.textContent).toContain('"outputTokens":11');
+});
+it('a partial page still signals missing history without exposing internal gap reasons', async () => {
+  const session = row('a');
+  mocks.page.mockResolvedValue({ ...page(session.id, 'conversation', 'Visible response'), gaps: ['retention'] });
+  await render('host-team:a', session); await openHistory();
+  const status = node.querySelector<HTMLElement>('[role="status"][data-host-gaps]');
+  expect(status?.textContent).toBe('hostActivity.partial');
+  expect(status?.dataset.hostGaps).toBe('retention');
+  expect(node.textContent).not.toContain('retention');
+  expect(node.textContent).toContain('Visible response');
 });
 it('an in-flight Next page cannot paint into a different Team or connection', async () => {
   const a = row('a'), b = row('b');
@@ -89,13 +82,13 @@ it('an in-flight Next page cannot paint into a different Team or connection', as
     });
     return Promise.resolve(page(id, stream, team + '/' + mocks.state.activeContextId, 'next'));
   });
-  await render('host-team:a', a); await click('View history'); await click('Next page');
-  await render('host-team:b', b); await click('View history');
+  await render('host-team:a', a); await openHistory(); await click('sessions.next');
+  await render('host-team:b', b); await openHistory();
   await act(async () => finishA(page(a.id, 'conversation', 'STALE Team A page')));
   expect(node.textContent).toContain('host-team:b/local'); expect(node.textContent).not.toContain('STALE');
-  await click('Next page');
+  await click('sessions.next');
   mocks.state.activeContextId = 'remote';
-  await render('host-team:b', b); await click('View history');
+  await render('host-team:b', b); await openHistory();
   await act(async () => finishB(page(b.id, 'conversation', 'STALE local connection page')));
   expect(node.textContent).toContain('host-team:b/remote'); expect(node.textContent).not.toContain('STALE');
 });
@@ -104,10 +97,10 @@ it('a changed page revision requires refresh and cannot mix old and new response
   mocks.page.mockResolvedValueOnce(page(session.id, 'conversation', 'Original response', 'next'))
     .mockResolvedValueOnce({ ...page(session.id, 'conversation', 'CHANGED response'), revision: 'b'.repeat(64) })
     .mockResolvedValueOnce({ ...page(session.id, 'conversation', 'Fresh response'), revision: 'b'.repeat(64) });
-  await render('host-team:a', session); await click('View history'); await click('Next page');
-  expect(node.querySelector('[role="alert"]')?.textContent).toContain('Session history changed');
+  await render('host-team:a', session); await openHistory(); await click('sessions.next');
+  expect(node.querySelector('[role="alert"]')?.textContent).toBe('hostActivity.changed');
   expect(node.textContent).not.toContain('CHANGED response');
-  await click('Refresh history');
+  await click('actions.refresh');
   expect(node.textContent).toContain('Fresh response');
-  expect(button('Previous page').disabled).toBe(true);
+  expect(node.textContent).not.toContain('sessions.previous');
 });

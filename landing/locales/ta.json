@@ -1,4 +1,5 @@
 {
+  "sponsorsTitle": "ஆதரவாளர்கள் மற்றும் கூட்டாளர்கள்",
   "nav": {
     "features": "அம்சங்கள்",
     "screenshots": "ஸ்கிரீன்ஷாட்கள்",
@@ -19,6 +20,7 @@
     }
   },
   "hero": {
+    "exitFullscreen": "முழுத்திரையிலிருந்து வெளியேறு",
     "badge": "Agent Teams",
     "downloadNow": "இப்போது பதிவிறக்கு",
     "ctaPrimary": "{platform} க்காக பதிவிறக்கு",

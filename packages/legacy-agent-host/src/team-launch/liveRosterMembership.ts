@@ -4,6 +4,7 @@ import { profileDigestIdentitySchema, sameProfileDigestPair, validProfileDigestP
 import { TeamLaunchError } from './contracts.js';
 import { validateLaunchPreparation } from './launchPreparation.js';
 import { launchWorktreePlanSchema, launchWorktreeReceiptSchema } from './worktreeSchema.js';
+import { restoreChangesRecipe, restorePredecessor } from './restoreRecipe.js';
 import type { JsonValue } from '../contracts.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { ExpectedLaunchMember, LaunchAttempt, TeamLaunchDefinition, TeamLaunchRecord } from './contracts.js';
@@ -25,7 +26,7 @@ export const liveExpectedMemberSchema = z.object({
 const intentSchema = z.object({
   commandId: id, requestDigest: hash, originalFingerprint: hash, authorityRevision: z.number().int().positive(),
   principalId: id, launchId: id, sourceCaptureDigest: hash, expectedRevision: hash,
-  hostIncarnation: id, cutoff: z.number().int().positive(), kind: z.enum(['add', 'remove', 'restore']),
+  hostIncarnation: id, cutoff: z.number().int().positive(), kind: z.enum(['add', 'remove', 'restore', 'update']),
   memberId: id, source: liveExpectedMemberSchema.nullable(),
   previous: liveExpectedMemberSchema.nullable(),
 }).strict();
@@ -102,7 +103,7 @@ export function liveRosterSegment(record: LiveLaunchRecord, initial: RuntimeBind
   const edges = [
     ...(record.memberActions ?? []).filter(row => row.phase === 'selected' && row.input.action === 'restart')
       .map(row => ({ source: row.source.binding, member: row.selected })),
-    ...(record.restorations ?? []).map(row => ({ source: row.member.restore?.sourceBinding, member: row.member })),
+    ...(record.restorations ?? []).map(row => ({ source: restorePredecessor(row), member: row.member })),
   ];
   let value = normalizeBinding(initial);
   const visited = new Set<string>();
@@ -161,8 +162,12 @@ export function validateLiveRosterLaunch(record: LiveLaunchRecord): void {
         fail('live-roster-restore-source');
       if (intent.kind === 'remove' && removed.get(intent.memberId) === true)
         fail('live-roster-remove-source');
+      if (intent.kind === 'update' && removed.get(intent.memberId) === true)
+        fail('live-roster-update-source');
     }
     if (intent.kind === 'remove' && !intent.previous) fail('live-roster-remove-source');
+    if (intent.kind === 'update' && (!intent.source || !intent.previous || row.phase === 'compensated'))
+      fail('live-roster-update-source');
     if ((row.seed === undefined) !== (row.seedDigest === undefined) || row.seed !== undefined &&
         (Buffer.byteLength(JSON.stringify(row.seed)) > 512 * 1024 || digest(row.seed) !== row.seedDigest))
       fail('live-roster-seed');
@@ -214,8 +219,9 @@ export function validateLiveRosterLaunch(record: LiveLaunchRecord): void {
 function segmentSuccessor(record: LiveLaunchRecord, from: ExpectedLaunchMember, to: ExpectedLaunchMember): boolean {
   const edges = [
     ...(record.memberActions ?? []).filter(row => row.phase === 'selected')
-      .map(row => ({ source: row.source, selected: row.selected })),
-    ...(record.restorations ?? []).map(row => ({ source: { binding: row.member.restore?.sourceBinding }, selected: row.member })),
+      .map(row => ({ source: row.source, selected: row.selected, recipe: false })),
+    ...(record.restorations ?? []).map(row => ({ source: { binding: restorePredecessor(row) }, selected: row.member,
+      recipe: restoreChangesRecipe(row) })),
   ];
   let value = from;
   const used = new Set<object>();
@@ -230,7 +236,8 @@ function segmentSuccessor(record: LiveLaunchRecord, from: ExpectedLaunchMember, 
     if (!validProfileDigestPairs(edge.selected) ||
         !sameProfileDigestPair(edge.selected.baseConfigurationDigest, edge.selected.baseConfigurationIdentity,
           value.baseConfigurationDigest, value.baseConfigurationIdentity) ||
-        edge.selected.contextDigest !== value.contextDigest || edge.selected.configRevision !== value.configRevision ||
+        edge.selected.contextDigest !== value.contextDigest ||
+        !edge.recipe && edge.selected.configRevision !== value.configRevision ||
         edge.selected.timeoutMs !== value.timeoutMs) return false;
     used.add(edge); value = edge.selected;
   }
@@ -272,6 +279,21 @@ export function liveRosterOriginalDefinition(record: LiveLaunchRecord): TeamLaun
   return definition;
 }
 
+type LiveLaunchAdmission = Pick<LiveLaunchIntent, 'launchId' | 'cutoff' | 'kind' | 'memberId'> & { transitions?: number };
+/** Everything a new membership row needs from this launch, checked before either journal is written. */
+function assertAdmission(record: LiveLaunchRecord, intent: LiveLaunchAdmission): void {
+  // A full history never frees while the team runs; every other refusal below passes with time.
+  if (transitionCount(record) + (intent.transitions ?? 1) > 64) fail('live-roster-launch-history-full');
+  if (intent.launchId !== record.definition.launchId || transitionCount(record) >= 64 ||
+      intent.cutoff <= Date.now() || intent.cutoff - Date.now() > 170000 ||
+      (record.liveMembership ?? []).some(row => ['pending', 'captured', 'held'].includes(row.phase)) ||
+      record.memberActions?.some(row => !['selected', 'refused'].includes(row.phase)))
+    fail('live-roster-launch-admission');
+  if (intent.kind !== 'remove' && record.definition.members.length >= 256 &&
+      !record.definition.members.some(member => member.memberId === intent.memberId))
+    fail('live-roster-member-budget');
+}
+
 /** Same launch file and caller's original Team fence. This helper never observes or opens Runtime. */
 export function createLiveRosterLaunch(journal: LiveLaunchJournal) {
   const read = (commandId: string) => {
@@ -311,6 +333,10 @@ export function createLiveRosterLaunch(journal: LiveLaunchJournal) {
       });
     }),
     read: (commandId: string) => journal.authorized(() => structuredClone(read(commandId).row)),
+    assertAdmission: (intent: LiveLaunchAdmission) => journal.authorized(() => {
+      const record = journal.read(); validateLiveRosterLaunch(record);
+      assertAdmission(record, intent);
+    }),
     begin(raw: LiveLaunchIntent): boolean {
       intentSchema.parse(raw);
       const intent = structuredClone(raw);
@@ -321,14 +347,9 @@ export function createLiveRosterLaunch(journal: LiveLaunchJournal) {
           if (previous.fingerprint !== digest(intent)) fail('live-roster-launch-conflict');
           return false;
         }
-        if (intent.launchId !== record.definition.launchId || transitionCount(record) >= 64 ||
-            intent.cutoff <= Date.now() || intent.cutoff - Date.now() > 170000 ||
-            (record.liveMembership ?? []).some(row => ['pending', 'captured', 'held'].includes(row.phase)) ||
-            record.memberActions?.some(row => !['selected', 'refused'].includes(row.phase)) ||
-            !same(record.definition.members.find(member => member.memberId === intent.memberId), intent.source))
+        assertAdmission(record, intent);
+        if (!same(record.definition.members.find(member => member.memberId === intent.memberId), intent.source))
           fail('live-roster-launch-admission');
-        if (intent.kind !== 'remove' && !intent.source && record.definition.members.length >= 256)
-          fail('live-roster-member-budget');
         record.liveMembership = [...(record.liveMembership ?? []), { intent: structuredClone(intent),
           fingerprint: digest(intent), phase: 'pending' }];
         write(record); return true;
@@ -411,6 +432,19 @@ export function createLiveRosterLaunch(journal: LiveLaunchJournal) {
         }
         row.phase = 'selected'; row.rosterRevision = rosterRevision; recalculate(record); write(record);
         return structuredClone(member);
+      });
+    },
+    /** A selected target that never claimed an allocation stays failed, so Restart may retry it. */
+    failUnclaimed(commandId: string): void {
+      journal.authorized(() => {
+        const { record, row } = read(commandId);
+        const member = record.members.find(value => value.memberId === row.intent.memberId);
+        const attempt = member?.attempts.at(-1);
+        if (row.phase !== 'selected' || !attempt) fail('live-roster-failed-attempt');
+        // A later Restart already replaced this attempt, or its claim keeps its own outcome.
+        if (attempt.attemptId !== `live-${digest(commandId)}` || attempt.claimed) return;
+        attempt.status = 'failed'; attempt.reason = 'preparation-unavailable'; attempt.noAllocation = true;
+        write(record);
       });
     },
     rejectReleased(commandId: string, rosterRevision?: string): void {

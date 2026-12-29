@@ -45,7 +45,7 @@ export async function authorizeDesktop(
   await page
     .locator('[data-testid="gettok-subscription-card"]:visible')
     .first()
-    .getByRole('button', { name: 'Sign in to GetTok', exact: true })
+    .getByRole('button', { name: 'Sign in', exact: true })
     .click();
   const authUrl = await poll('actual system-browser authorization URL', async () => {
     const snapshot = await nativeSnapshot(page);
@@ -229,7 +229,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
     );
     const [label, detail] = await Promise.all([
       indicator.getAttribute('aria-label'),
-      card.locator('p').first().textContent(),
+      card.locator('[data-testid="gettok-subscription-detail"]').textContent(),
     ]);
     return evidenceFor(snapshot, label, detail);
   };
@@ -241,7 +241,9 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
       () => nativeSnapshot(page),
       5_000
     );
-    await card.getByRole('button', { name: 'Refresh GetTok subscription', exact: true }).click();
+    await card
+      .getByRole('button', { name: 'Refresh Agent Teams AI subscription', exact: true })
+      .click();
     await poll('requested native subscription refresh completes', async () => {
       const snapshot = await nativeSnapshot(page);
       return (
@@ -270,7 +272,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
           return false;
         const [label, detail, paidUntil, heading] = await Promise.all([
           indicator.getAttribute('aria-label'),
-          card.locator('p').first().textContent(),
+          card.locator('[data-testid="gettok-subscription-detail"]').textContent(),
           page.evaluate(
             (endsAt) =>
               new Intl.DateTimeFormat(undefined, {
@@ -279,7 +281,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
               }).format(new Date(endsAt)),
             period.endsAt
           ),
-          card.locator('h3').textContent(),
+          card.locator('[data-testid="gettok-subscription-headline"]').textContent(),
         ]);
         const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
         const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
@@ -312,7 +314,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
           return false;
         const [label, detail, paidUntil, tooltip, heading] = await Promise.all([
           indicator.getAttribute('aria-label'),
-          card.locator('p').first().textContent(),
+          card.locator('[data-testid="gettok-subscription-detail"]').textContent(),
           page.evaluate(
             (endsAt) =>
               new Intl.DateTimeFormat(undefined, {
@@ -322,7 +324,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
             period.endsAt
           ),
           page.getByRole('tooltip').textContent(),
-          card.locator('h3').textContent(),
+          card.locator('[data-testid="gettok-subscription-headline"]').textContent(),
         ]);
         const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
         const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));

@@ -151,6 +151,7 @@ function fixture(options: { controllable?: boolean } = {}) {
     ).length;
   return {
     approvals,
+    backend,
     events,
     launched,
     failing,
@@ -164,6 +165,16 @@ function fixture(options: { controllable?: boolean } = {}) {
 const visible = (events: ToolApprovalEvent[]) => events.filter((event) => 'toolName' in event);
 
 describe('Host approval observation cadence', () => {
+  it('uses an observable connection read for the background poll', async () => {
+    const f = fixture();
+    const observe = vi.fn(() => f.backend.getConnections());
+    f.backend.observeConnections = observe;
+    f.subscribe();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(observe).toHaveBeenCalledTimes(1);
+    expect(f.reads('team.launch.read')).toBe(2);
+  });
+
   it('does not re-read Teams without a launch every second', async () => {
     const f = fixture();
     f.subscribe();

@@ -2,6 +2,10 @@ import { TextDecoder } from 'node:util';
 
 import { HOST_CUSTODY_METHOD } from '@agent-teams/legacy-agent-host/owned-process';
 
+import {
+  observeCapturedHostRpcFrame,
+  observeCapturedHostRpcRefused,
+} from './createCapturedHostDiagnostics';
 import { HostClientError } from './selectedHostProfile';
 
 import type { PendingRequest } from './CapturedHostClientState';
@@ -46,6 +50,7 @@ export function acceptCapturedHostFrame(
       const pending = options.pending.get(message.id);
       if (!pending) return true; // Late response to a timed-out original request cannot create a new intent.
       if (frame.length > pending.maxFrameBytes) throw new Error('method response frame');
+      observeCapturedHostRpcFrame(message.id, frame.length);
       options.pending.delete(message.id);
       clearTimeout(pending.timer);
       if ('error' in message) {
@@ -53,6 +58,7 @@ export function acceptCapturedHostFrame(
         // A handler exception may follow a partial effect and must remain unknown.
         const code = (message.error as { code: number }).code;
         const rejected = [-32001, -32002, -32601, -32602].includes(code);
+        if (rejected) observeCapturedHostRpcRefused(code, options.pending.size, message.id);
         pending.reject(
           new HostClientError(
             rejected ? 'remote-rejected' : 'remote-error',

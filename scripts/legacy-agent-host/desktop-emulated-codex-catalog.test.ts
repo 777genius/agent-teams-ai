@@ -17,6 +17,7 @@ import { teamModelProbeProfile } from '../../packages/legacy-agent-host/dist/com
 import { ManagementResourceFence } from '../../packages/legacy-agent-host/dist/management/ManagementResourceFence.js';
 import { PreparedManagementTargets } from '../../packages/legacy-agent-host/dist/management/PreparedManagementTargets.js';
 import { ModelProbeOwner } from '../../packages/legacy-agent-host/dist/management/ModelProbeOwner.js';
+import { codexIsolatedMcpPolicyArgs } from '../../packages/legacy-agent-host/dist/adapters/providers/codexMcpPolicy.js';
 import { codexMcpPolicyArgs } from '../../packages/legacy-agent-host/node_modules/@agent-teams/provider-implementations/dist/codex.js';
 import { desktopNodeScriptHeader, digest, fileDigest } from './desktop-backend-fixture.ts';
 import type { TestContext } from 'node:test';
@@ -131,7 +132,7 @@ test('finite Codex answers the original D managed config before connecting its s
   const address = server.address(); assert.ok(address && typeof address === 'object');
   const team = { url: `http://127.0.0.1:${address.port}/TEST-team`, bearer_token_env_var: 'LEGACY_AGENT_HOST_TEAM_MCP_TOKEN',
     enabled_tools: [], tools: {}, startup_timeout_sec: 5 };
-  const args: string[] = ['app-server', '--listen', 'stdio://', ...codexMcpPolicyArgs({ catalog, selected: { team } })];
+  const args: string[] = ['app-server', '--listen', 'stdio://', ...codexIsolatedMcpPolicyArgs({ catalog, selected: { team } })];
   const { rpc } = startPeer(f, args, { LEGACY_AGENT_HOST_TEAM_MCP_TOKEN: 'TEST-metadata-only' });
   await rpc(1, 'initialize'); assert.deepEqual(methods, []);
   const config = await rpc(2, 'config/read');
@@ -144,13 +145,13 @@ test('finite Codex answers the original D managed config before connecting its s
   assert.deepEqual((await f.effects()).map(row => row.event), ['launch', 'managed-configuration-read', 'connected']);
 });
 
-test('finite managed Codex policy refuses alternate syntax, extra servers and enabled apps before connection', async t => {
+test('finite managed Codex policy refuses alternate syntax, extra servers, enabled apps or plugins before connection', async t => {
   const f = await fixture(t), team = { url: 'http://127.0.0.1:9/TEST-never-connect',
     bearer_token_env_var: 'LEGACY_AGENT_HOST_TEAM_MCP_TOKEN', enabled_tools: [], tools: {} };
   const policy = [...codexMcpPolicyArgs({ catalog, selected: { team } })];
   const variants = [policy.map(row => row === 'features.apps=false' ? 'features.apps=true' : row),
     policy.map(row => row.startsWith('mcp_servers=') ? row.replace('"team"=', '"team":') : row),
-    codexMcpPolicyArgs({ catalog, selected: { team, foreign: { url: team.url } } })];
+    codexMcpPolicyArgs({ catalog, selected: { team, foreign: { url: team.url } } }), [...policy, '-c', 'features.plugins=true']];
   for (const args of variants) {
     const result = f.invoke(['app-server', '--listen', 'stdio://', ...args], { LEGACY_AGENT_HOST_TEAM_MCP_TOKEN: 'TEST-no-runtime-authority' });
     assert.equal(result.status, 1); assert.equal(result.error, undefined); assert.equal(result.stdout, '');

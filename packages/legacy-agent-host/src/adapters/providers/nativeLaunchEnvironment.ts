@@ -1,5 +1,6 @@
 import { canonicalOpenCodeAgentPermission } from './openCodeAgentPolicy.js';
 import { coordinationNames, coordinationServer } from './OpenCodeCoordinationEndpoint.js';
+import { OPENCODE_LOCAL_PROVIDER_SDK } from './localProviderEndpoint.js';
 import { PURPOSE_PROBE_MAX_MS } from '../../management/readinessEpoch.js';
 import { ManagementCommandError } from '../../management/commandRecords.js';
 
@@ -156,7 +157,7 @@ export function selectOpenCodeCoordinationProvider(selected: RecordValue,
   const provider = structuredClone(selected), options = row(provider.options ?? {});
   const modelId = input.modelId.startsWith(input.providerId + '/')
     ? input.modelId.slice(input.providerId.length + 1) : input.modelId;
-  if (provider.npm !== '@ai-sdk/openai-compatible' || !provider.models ||
+  if (provider.npm !== OPENCODE_LOCAL_PROVIDER_SDK || !provider.models ||
       !Object.hasOwn(row(provider.models), modelId)) return undefined;
   if (key !== undefined && options.apiKey === undefined) options.apiKey = key;
   provider.options = options;

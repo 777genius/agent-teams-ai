@@ -9,6 +9,7 @@ import { CLI_PROVIDER_STATUS_DEFERRED_MESSAGE } from '@shared/types/cliInstaller
 import { isTeamEffortLevelForProvider } from '@shared/utils/effortLevels';
 
 import { readCapturedClaudeStatus } from './capturedClaudeMetadata';
+import { observeCapturedClaudeStatusFailure } from './capturedClaudeStatusFailure';
 import { projectCapturedCodexCatalog } from './capturedCodexCatalog';
 import { readCapturedCodexMetadata } from './capturedCodexMetadata';
 import {
@@ -17,6 +18,7 @@ import {
   parseManagementRuntime,
 } from './capturedManagementCatalog';
 import { nativeDefaultModel, selectedPreferences } from './capturedManagementPreferences';
+import { readPendingCatalog } from './capturedPendingCatalogReads';
 import { createCapturedRuntimeProviderManagementClient } from './CapturedRuntimeProviderManagementClient';
 
 import type { RuntimeProviderStatusPort } from '../../../core/application';
@@ -164,7 +166,7 @@ export function createCapturedRuntimeProviderStatusClient(
     createHmac('sha256', presentationKey).update(target.targetId).digest('hex');
   const readOpenCode = async (projectPath: string | null) => {
     const target = await deps.capture(projectPath);
-    const raw = await target.request('catalog', { includeModels: true });
+    const raw = await readPendingCatalog(target, { includeModels: true });
     const rows = parseManagementCatalog(raw, target);
     const preferences = await selectedPreferences(target, nativeDefaultModel(raw));
     if (!target.isCurrent()) throw new Error('Native status context changed');
@@ -190,7 +192,11 @@ export function createCapturedRuntimeProviderStatusClient(
         : deps.capture(projectPath));
       // The original capture may publish its first configuration before selecting the target.
       const selection = await sources?.current();
-      const runtime = parseManagementRuntime(await target.request('catalog', {}), target);
+      // Runtime identity only: the full provider directory is read once, by the model status.
+      const runtime = parseManagementRuntime(
+        await readPendingCatalog(target, { runtimeOnly: true }),
+        target
+      );
       if (!target.isCurrent() || !current()) throw new Error('Native status context changed');
       if (
         selection &&
@@ -261,8 +267,10 @@ export function createCapturedRuntimeProviderStatusClient(
           );
           if (!current()) throw new Error('Native status context changed');
           return { ...status, catalogScope: scopeFor(target) };
-        } catch {
-          return failure(providerId);
+        } catch (error) {
+          observeCapturedClaudeStatusFailure(error, options.projectPath != null);
+          // An unavailable read keeps the runtime-default contract with an unknown value.
+          return { ...failure(providerId), effectiveDefaultModel: null };
         }
       }
       if (providerId === 'codex' && deps.captureCodex) {
@@ -350,6 +358,9 @@ export function createCapturedRuntimeProviderStatusClient(
         options.providerStatusMode === 'defer'
           ? providers.map((id) => ({
               ...createDefaultProviderStatus(id),
+              // The captured Claude adapter reports a runtime default per launch cwd. Announce that
+              // contract (value unknown) so Create reads the project-scoped default before choosing.
+              ...(id === 'anthropic' && deps.captureClaude ? { effectiveDefaultModel: null } : {}),
               statusMessage: CLI_PROVIDER_STATUS_DEFERRED_MESSAGE,
             }))
           : await Promise.all(providers.map((id) => port.getProviderStatus(id)));

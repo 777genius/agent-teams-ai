@@ -307,18 +307,13 @@ export async function prepareDesktopBackendFixture(
         throw new Error('Only a captured local TEST model server is permitted');
     }
     const team = profile.teams[0]!;
-    if (nativeNextPromptUi && process.env.LEGACY_DESKTOP_NATIVE_NEXT_PROMPT_UI_EDIT_GUARDS === '1') {
-      // Match the original configured Launch selection in prepareDesktopNativeStop.
-      team.savedSettings = {
-        cwd: join(root, 'workspace'),
-        providerId: 'anthropic',
-        model: 'claude-opus-4-6',
-        effort: 'medium',
-      };
-    }
-    if (options.nativeChatAttachments) {
-      // Ordinary Launch saves this intent; this TEST uses explicit prelaunch setup instead.
-      // Match that setup's selected Claude model/effort before any SDK allocation.
+    if (
+      (options.configuredLaunchSetup && !options.nativeOpenCodeV2) ||
+      options.nativeChatAttachments ||
+      (nativeNextPromptUi && process.env.LEGACY_DESKTOP_NATIVE_NEXT_PROMPT_UI_EDIT_GUARDS === '1')
+    ) {
+      // Match the original configured Launch selection in prepareDesktopNativeStop (and the
+      // explicit prelaunch setup of native chat attachments) before any SDK allocation.
       team.savedSettings = {
         cwd: join(root, 'workspace'),
         providerId: 'anthropic',

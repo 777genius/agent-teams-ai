@@ -8,6 +8,7 @@ import { TeamOwnerError } from '../team/contracts.js';
 import { projectMemberInput } from './projectMemberInput.js';
 import type { MemberProviderContext } from '../adapters/providers/MemberProvider.js';
 import type { MemberEntry } from './MemberEntry.js';
+import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 
 const fingerprint = (input: Input) =>
@@ -25,6 +26,54 @@ const fingerprint = (input: Input) =>
     )
     .digest('hex');
 
+type AttachmentPort = NonNullable<MemberProviderContext['attachments']>;
+
+/** Attachment policy of one selected model; compared exactly when a checkpoint is restored. */
+export function memberAttachmentPolicy(
+  profile: RuntimeMemberProfile
+): Pick<AttachmentPort, 'model' | 'revision' | 'mimeTypes'> {
+  const capability = resolveAgentAttachmentCapability({
+    providerId: profile.provider === 'claude' ? 'anthropic' : profile.provider,
+    model: profile.model,
+  });
+  const model =
+    profile.provider === 'opencode'
+      ? `${profile.nativeOptions.providerId}/${profile.model}`
+      : profile.model;
+  // Transport ceiling only; the captured OpenCode adapter independently admits its current model declaration.
+  const mimeTypes =
+    profile.provider === 'opencode'
+      ? profile.nativeGeneration === 'v2'
+        ? [...AGENT_IMAGE_MIME_TYPES, 'application/pdf']
+        : [...NATIVE_IMAGE_MIME_TYPES, ...NATIVE_VIDEO_MIME_TYPES]
+      : [
+          ...(capability.supportsImages ? capability.supportedImageMimeTypes : []),
+          ...(capability.supportsFiles ? capability.supportedFileMimeTypes : []),
+          ...(capability.supportsVideo ? capability.supportedVideoMimeTypes : []),
+        ];
+  return {
+    model,
+    revision: createHash('sha256')
+      .update(
+        JSON.stringify({
+          version: 1,
+          provider: profile.provider,
+          model,
+          mimeTypes,
+          maxImages: capability.maxImages,
+          maxFiles: capability.maxFiles,
+          maxVideos: capability.maxVideos,
+          maxBytesPerImage: capability.maxBytesPerImage,
+          maxBytesPerFile: capability.maxBytesPerFile,
+          maxBytesPerVideo: capability.maxBytesPerVideo,
+          maxBytesTotal: capability.maxBytesTotal,
+        })
+      )
+      .digest('hex'),
+    mimeTypes,
+  };
+}
+
 /** D owns native formatting; this private port resolves only the exact claimed selected-Team input. */
 export function createMemberAttachmentPort(options: {
   entry: MemberEntry;
@@ -36,25 +85,6 @@ export function createMemberAttachmentPort(options: {
   const target = entry.team.definition.members.find(
     (member) => member.memberId === entry.binding.memberId
   );
-  const capability = resolveAgentAttachmentCapability({
-    providerId: entry.profile.provider === 'claude' ? 'anthropic' : entry.profile.provider,
-    model: entry.profile.model,
-  });
-  const model =
-    entry.profile.provider === 'opencode'
-      ? `${entry.profile.nativeOptions.providerId}/${entry.profile.model}`
-      : entry.profile.model;
-  // Transport ceiling only; the captured OpenCode adapter independently admits its current model declaration.
-  const mimeTypes =
-    entry.profile.provider === 'opencode'
-      ? entry.profile.nativeGeneration === 'v2'
-        ? [...AGENT_IMAGE_MIME_TYPES, 'application/pdf']
-        : [...NATIVE_IMAGE_MIME_TYPES, ...NATIVE_VIDEO_MIME_TYPES]
-      : [
-          ...(capability.supportsImages ? capability.supportedImageMimeTypes : []),
-          ...(capability.supportsFiles ? capability.supportedFileMimeTypes : []),
-          ...(capability.supportsVideo ? capability.supportedVideoMimeTypes : []),
-        ];
   const store = new AttachmentArtifactStore(
     options.storageRoot,
     entry.team.definition.binding,
@@ -88,25 +118,7 @@ export function createMemberAttachmentPort(options: {
     };
   }
   const port: NonNullable<MemberProviderContext['attachments']> = {
-    model,
-    revision: createHash('sha256')
-      .update(
-        JSON.stringify({
-          version: 1,
-          provider: entry.profile.provider,
-          model,
-          mimeTypes,
-          maxImages: capability.maxImages,
-          maxFiles: capability.maxFiles,
-          maxVideos: capability.maxVideos,
-          maxBytesPerImage: capability.maxBytesPerImage,
-          maxBytesPerFile: capability.maxBytesPerFile,
-          maxBytesPerVideo: capability.maxBytesPerVideo,
-          maxBytesTotal: capability.maxBytesTotal,
-        })
-      )
-      .digest('hex'),
-    mimeTypes,
+    ...memberAttachmentPolicy(entry.profile),
     async resolve(request, signal) {
       signal.throwIfAborted();
       options.assertCurrent();

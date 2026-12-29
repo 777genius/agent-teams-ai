@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { command, groupMembers, processTable } from './desktop-backend-observations.ts';
+import { assertColdPendingOpenSession } from './desktop-cold-pending-open.ts';
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
 import type { ProcessIdentity } from './desktop-backend-observations.ts';
@@ -222,9 +223,9 @@ export async function runDesktopNativeQuitMode(
     const source = record(await json(join(options.root, 'desktop-backend-receipt.json')));
     const prior = record(source.nativeQuitUiProof);
     const after = record(prior.afterQuit);
-    assert.deepEqual(
+    assertColdPendingOpenSession(
       await originalSession(options.root),
-      after.session,
+      record(after.session),
       'cold startup preserves original sealed input outcomes'
     );
     if (prior.scenario === 'pending-open') assert.deepEqual(inputs(await originalSession(options.root)), []);
@@ -240,10 +241,21 @@ export async function runDesktopNativeQuitMode(
     if (options.coldMetadata) await options.coldMetadata.assertNoRuntimeChildren();
     else {
       const table = processTable(), paths = record(options.evidence.paths);
+      // The dev wrapper starts Electron in its own process group, so the Host is matched by its
+      // ancestry to the recorded app process, not by the wrapper's group.
+      const appPid = Number(record(options.evidence.app).pid), parents = new Map(table.map(row => [row.pid, row.ppid]));
+      const underApp = (pid: number) => {
+        for (let hop = 0, at = pid; hop < 16 && at > 1; hop += 1, at = parents.get(at) ?? 0) if (at === appPid) return true;
+        return false;
+      };
       const hosts = table.filter(row =>
-        row.pgid === Number(record(options.evidence.app).processGroup) &&
-        command(row.pid) === `${String(paths.node)} ${String(paths.hostEntry)}`);
-      assert.equal(hosts.length, 1, 'same-profile original Host transport present');
+        underApp(row.pid) && command(row.pid) === `${String(paths.node)} ${String(paths.hostEntry)}`);
+      if (hosts.length !== 1) {
+        // Passive diagnostic: every Host launcher candidate (argv only, no environment) and the app group.
+        const rows = table.map(row => ({ pid: row.pid, ppid: row.ppid, pgid: row.pgid, text: command(row.pid).slice(0, 200) }))
+          .filter(row => row.pgid === Number(record(options.evidence.app).processGroup) || row.text.includes('cli.js'));
+        assert.fail(`same-profile original Host transport present: found ${hosts.length}; app pgid ${String(record(options.evidence.app).processGroup)}; census ${JSON.stringify(rows.slice(0, 40))}`);
+      }
       assert.equal(table.filter(row => row.ppid === hosts[0]!.pid).length, 0,
         'no native child allocated during cold readback');
     }
@@ -392,7 +404,7 @@ export async function verifyDesktopNativeQuitAfterShutdown(
     );
     const source = record(await json(join(root, 'desktop-backend-receipt.json')));
     const after = record(record(source.nativeQuitUiProof).afterQuit);
-    assert.deepEqual(await originalSession(root), after.session);
+    assertColdPendingOpenSession(await originalSession(root), record(after.session), 'cold startup keeps the original Runtime record');
     assert.deepEqual(await productSnapshot(root), after.product);
     assert.equal(await absent(join(root, 'hoststore/.legacy-agent-host-writer.lock')), true);
     Object.assign(record(evidence.nativeQuitReadback), {

@@ -159,6 +159,30 @@ test('cold read lists exact published refs without native access/writes and keep
   assert.equal(f.reads(), 1);
 });
 
+test('lists published checkpoints in capture order, oldest first, so the app can continue the newest', () => {
+  const f = fixture();
+  const [original] = f.record.checkpoints!;
+  const row = (checkpointId: string) => ({
+    ...original!,
+    checkpointId,
+    reference: `cp1-${runtimeDigest({ binding: f.binding, checkpointId })}`,
+  });
+  f.record.checkpoints = [
+    row('TEST-older'),
+    { ...row('TEST-unpublished'), status: 'unsupported' as const },
+    original!,
+    row('TEST-newer'),
+  ];
+  const result = f.read();
+  assert.deepEqual(
+    result.checkpoints.map((checkpoint) => checkpoint.checkpointId),
+    ['TEST-older', 'TEST-checkpoint', 'TEST-newer']
+  );
+  // The newest entry keeps its own reason; the app must not silently resume an older one.
+  assert.equal(result.checkpoints.at(-1)!.status, 'unavailable');
+  assert.equal(result.checkpoints.at(-1)!.reason, 'payload-unavailable');
+});
+
 test('authorized Runtime read preserves a complete Host envelope and requires one original opening target', async () => {
   const checkpoint = {
     version: 1,

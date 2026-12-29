@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 /** Diagnostics only: no raw message, values, environment, causes or outside-source stack. */
 export function projectDesktopHarnessFailure(value: unknown, repository: string, sources: readonly string[]): {
   kind: 'assertion' | 'error' | 'unclassified'; frames: string[];
@@ -532,6 +534,19 @@ export function projectDesktopSelectionTargetFailure(value: unknown) {
   } catch { return unavailable; }
 }
 
+interface StoppedImportCopy {
+  liveProcess: Record<'generic' | 'teamProcess' | 'appInstance' | 'processTable', string>;
+  retryMessage: string; outcomeUnknown: string;
+  held: Record<'unsupported' | 'invalid' | 'sourceChanged' | 'ownerActive' | 'commandUnknown' |
+    'sourceUnreadable' | 'paused' | 'unknown', string>;
+}
+/** The English UI copy the Desktop harness runs with; read from the catalog so it cannot drift. */
+function stoppedImportCopy(): StoppedImportCopy {
+  const catalog = JSON.parse(readFileSync(
+    new URL('../../src/features/localization/renderer/locales/en/team.json', import.meta.url), 'utf8'));
+  return catalog.stoppedImport as StoppedImportCopy;
+}
+
 /** Only exact existing UI text from the body already retained after failure; never execution proof. */
 export function projectHistoryScheduleImportFailure(body: unknown) {
   const bounded = typeof body === 'string' && body.length <= 64 * 1024 &&
@@ -543,23 +558,27 @@ export function projectHistoryScheduleImportFailure(body: unknown) {
     message: 'unknown' };
   if (!bounded) return result;
   const matches = new Set<string>();
-  for (const reason of ['unsupported', 'invalid', 'source-changed', 'owner-active',
-    'command-unknown', 'source-unreadable', 'delivery-unknown', 'held', 'unknown'] as const) {
-    if (body.includes(`Stopped Team import held: ${reason}. Reopen Launch to recover the original import.`))
-      matches.add('import:' + reason);
+  const copy = stoppedImportCopy();
+  for (const [reason, key] of [['unsupported', 'unsupported'], ['invalid', 'invalid'],
+    ['source-changed', 'sourceChanged'], ['owner-active', 'ownerActive'], ['command-unknown', 'commandUnknown'],
+    // Pending notifications ('delivery-unknown') share the paused text and project as held.
+    ['source-unreadable', 'sourceUnreadable'], ['held', 'paused'],
+    ['unknown', 'unknown']] as const) {
+    if (body.includes(copy.held[key])) matches.add('import:' + reason);
   }
   for (const [text, message] of [
-    ['Legacy native ownership is not proven released. This Team cannot be imported yet.', 'import:native-custody-unverified'],
-    ['Retry the original detached import? The legacy Team will remain unchanged.', 'retry-original-import'],
+    ...Object.values(copy.liveProcess).map((text) => [text, 'import:native-custody-unverified'] as const),
+    [copy.retryMessage, 'retry-original-import'],
     ['Team context changed. Reopen Schedule.', 'context-changed'],
     ['Team context changed. Reopen Launch.', 'context-changed'],
     ['Team context changed. Reopen Launch to recover the original import.', 'context-changed'],
     ['Stopped team state is unavailable. Reopen Schedule.', 'state-unavailable'],
     ['Captured Host context is unavailable. Reopen Launch to query the original import.', 'host-context-unavailable'],
     ['Stopped Team import is unavailable in this context.', 'import-unavailable'],
-    ['Import outcome unknown. Reopen Launch to query the original import; no launch was sent.', 'import-outcome-unknown'],
+    [copy.outcomeUnknown, 'import-outcome-unknown'],
     ['Imported Team selection is unavailable.', 'selection-unavailable'],
-    ['Team is already running. Reopen its Relaunch action.', 'owner-already-running'],
+    ['This team is still running in the legacy runtime.', 'owner-already-running'],
+    ["Member settings of a legacy team can't be changed before it is moved to Host.", 'legacy-member-settings'],
   ] as const) if (body.includes(text)) matches.add(message);
   return { ...result, message: matches.size === 1 ? [...matches][0] : 'unknown' };
 }

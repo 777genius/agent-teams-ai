@@ -268,7 +268,7 @@ it('keeps a later ordinary lead choice when the earlier GetTok enrollment return
     expect(pending.ensureRecipient).toHaveBeenCalledOnce();
     await act(async () => click('Choose Claude'));
     expect(onProviderChange).toHaveBeenCalledExactlyOnceWith('anthropic');
-    expect(host.textContent).not.toContain('Enroll GetTok model');
+    expect(host.textContent).not.toContain('Enroll Agent Teams AI subscription model');
     await act(async () => {
       release(receipt);
       await pending.choosing;

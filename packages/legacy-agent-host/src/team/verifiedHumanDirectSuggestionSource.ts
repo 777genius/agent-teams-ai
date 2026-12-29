@@ -1,5 +1,5 @@
 import { digest } from './identity.js';
-import { memberBinding } from './DeliveryRecovery.js';
+import { capturedBinding, memberBinding } from './DeliveryRecovery.js';
 
 import type { JsonValue } from '../contracts.js';
 import type {
@@ -39,7 +39,7 @@ export function verifiedRetainedHumanDirectSource(
     receipt.effects.messageId !== intent.messageId ||
     receipt.deliveryBinding === undefined ||
     digest(memberBinding(receipt.deliveryBinding)) !==
-      digest(memberBinding(intent.binding)) ||
+      digest(memberBinding(capturedBinding(intent))) ||
     grant.principalId !== intent.principalId ||
     grant.memberName !== 'user'
   ) return null;

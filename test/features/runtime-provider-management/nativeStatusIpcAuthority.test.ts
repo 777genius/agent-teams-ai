@@ -144,8 +144,10 @@ it('Native status refuses forged/iframe senders before invoking any source, with
     {
       windowAvailable: true,
       mainSender: false,
+      inFlight: false,
       frameAvailable: false,
       mainFrame: false,
+      frameIds: false,
       frameUrl: false,
       contentsUrl: true,
     }
@@ -179,8 +181,10 @@ it('Native reads bypass the legacy TTL/snapshot cache and discard a reply after 
     {
       windowAvailable: true,
       mainSender: true,
+      inFlight: true,
       frameAvailable: true,
       mainFrame: true,
+      frameIds: true,
       frameUrl: true,
       contentsUrl: true,
     }
@@ -261,8 +265,10 @@ it('CONNECT refuses forged OpenCode senders before feature admission and preserv
     {
       windowAvailable: true,
       mainSender: false,
+      inFlight: false,
       frameAvailable: false,
       mainFrame: false,
+      frameIds: false,
       frameUrl: false,
       contentsUrl: true,
     }

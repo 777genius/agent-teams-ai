@@ -440,7 +440,12 @@ describe('TeamMemberRuntimeAdvisoryService', () => {
     expect(advisory?.reasonCode).toBe('auth_error');
   });
 
-  it('surfaces recent OpenCode prompt delivery provider failures as member advisories', async () => {
+  it.each([
+    { replyRecipient: 'team-lead', groupChatId: undefined, chatDiagnostics: false },
+    { replyRecipient: 'user', groupChatId: undefined, chatDiagnostics: true },
+    { replyRecipient: 'user', groupChatId: 'group-1', chatDiagnostics: true },
+  ])('surfaces OpenCode errors for $replyRecipient / $groupChatId', async (fixture) => {
+    const { replyRecipient, groupChatId, chatDiagnostics } = fixture;
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'claude-team-advisory-'));
     setClaudeBasePathOverride(tmpDir);
 
@@ -484,7 +489,11 @@ describe('TeamMemberRuntimeAdvisoryService', () => {
             inboxTimestamp: nowIso,
             source: 'watcher',
             messageKind: null,
-            replyRecipient: 'team-lead',
+            replyRecipient,
+            groupChatId,
+            deliveryModel: 'opencode-go/fixture-model',
+            runtimeVersion: '2.4.1',
+            observedError: 'Insufficient credits',
             actionMode: null,
             taskRefs: [],
             payloadHash: 'sha256:test',
@@ -506,7 +515,7 @@ describe('TeamMemberRuntimeAdvisoryService', () => {
             deliveredUserMessageId: 'delivered-1',
             observedAssistantMessageId: 'assistant-1',
             observedAssistantPreview: null,
-            observedToolCallNames: [],
+            observedToolCallNames: ['agent-teams_message_send'],
             observedVisibleMessageId: null,
             visibleReplyMessageId: null,
             visibleReplyInbox: null,
@@ -538,6 +547,18 @@ describe('TeamMemberRuntimeAdvisoryService', () => {
     });
     expect(advisory?.message).toContain('Insufficient credits');
     expect(advisory?.message).not.toContain('Latest assistant message');
+    if (chatDiagnostics) {
+      expect(advisory?.openCodeDelivery).toEqual({
+        groupChatId,
+        originalError: 'Insufficient credits',
+        model: 'opencode-go/fixture-model',
+        runtimeVersion: '2.4.1',
+        deliveryState: 'empty_assistant_turn',
+        toolNames: ['agent-teams_message_send'],
+      });
+    } else {
+      expect(advisory?.openCodeDelivery).toBeUndefined();
+    }
   });
 
   it('surfaces a Cursor quota failure from the shared primary OpenCode lane only for its member', async () => {

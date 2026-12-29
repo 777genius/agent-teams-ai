@@ -140,6 +140,16 @@ describe('original Create launch flow scoped evidence', () => {
         .createdTeamReadiness
     ).toBeUndefined();
   });
+  it('blocks a Host Create without a current proof before the first Host check returns', async () => {
+    const f = mount();
+    // Without the Host the original path still allows an unproven (skipped) preflight.
+    expect(f.output().blocksSubmission).toBe(false);
+    f.input.hostSelected = true;
+    f.render();
+    expect(f.output().blocksSubmission).toBe(true);
+    await f.settle();
+    expect(f.output().blocksSubmission).toBe(false);
+  });
   it.each(['codex', 'opencode'] as const)(
     'accepts only the exact current %s Create proof for its selected provider',
     async (providerId) => {
@@ -612,9 +622,18 @@ describe('original Create launch flow scoped evidence', () => {
       (await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: prepare }))
         .createdTeamReadiness
     ).toBeUndefined();
+    // A final Host proof ends the row: no second deep call can revoke or replace it.
+    prepare.mockClear();
+    prepare.mockResolvedValueOnce({ ready: true, message: 'OK', createdTeamReadiness: proof });
+    expect(
+      (await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: prepare }))
+        .createdTeamReadiness
+    ).toEqual(proof);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    // Without a final proof the deep call still runs, and its refusal drops any earlier proof.
     prepare
-      .mockResolvedValueOnce({ ready: true, message: 'OK', createdTeamReadiness: proof })
-      .mockResolvedValueOnce({ ready: false, message: 'revoked' });
+      .mockResolvedValueOnce({ ready: true, message: 'ready text only' })
+      .mockResolvedValueOnce({ ready: false, message: 'revoked', createdTeamReadiness: proof });
     expect(
       (await runProviderPrepareDiagnostics({ ...input, prepareProvisioning: prepare }))
         .createdTeamReadiness

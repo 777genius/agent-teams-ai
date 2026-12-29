@@ -73,7 +73,8 @@ export function createDesktopHostSchedules(current: () => DesktopScheduleScope |
         const receipts = await captured.client.list(
           stoppedLegacyImportCommandId(source, contextId, teamName),
           contextId,
-          { isCurrent }
+          { isCurrent },
+          teamName
         );
         const same = receipts.filter((receipt) => receipt.record.teamName === teamName);
         const receipt = same[0];

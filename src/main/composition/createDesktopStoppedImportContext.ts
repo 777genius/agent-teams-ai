@@ -1,33 +1,21 @@
-import {
-  captureLegacyStoppedSource,
-  retainedLegacySourceOperationKey,
-} from '@features/agent-backend/main';
 import { InternalStorageOperationInterruptedError } from '@features/internal-storage/main';
-import { readOriginalRuntimeScope } from '@main/services/runtime/OriginalRuntimeScope';
 import { getAppDataPath, getTasksBasePath, getTeamsBasePath } from '@main/utils/pathDecoder';
 
 import { configureDesktopStoppedImportOwners } from '../ipc/agentBackend';
 
-import { captureDesktopRetainedLegacyRuntime } from './captureDesktopRetainedLegacyRuntime';
 import { createLegacySourceWriteAdmissionPolicy } from './legacySourceWriteAdmission';
 
-import type { ProjectTeamRuntimePorts } from '../ipc/teams/teamProjectContextCreate';
 import type { ServiceContext } from '../services/infrastructure/ServiceContext';
 import type { ServiceContextRegistry } from '../services/infrastructure/ServiceContextRegistry';
 import type { TeamProvisioningService } from '../services/team/TeamProvisioningService';
-import type { RetainedLegacyRuntimeOwners } from './captureDesktopRetainedLegacyRuntime';
 import type { LegacySourceWriteAdmissionPolicy } from '@agent-teams/legacy-agent-host/lifecycle';
 import type { MemberWorkSyncFeatureFacade } from '@features/member-work-sync/main';
 
 type Owners = Parameters<typeof configureDesktopStoppedImportOwners>[0];
 type ContextOwners = readonly [
   backup: Owners['backup'] | null,
-  provisioning: Owners['provisioning'] &
-    RetainedLegacyRuntimeOwners['provisioning'] &
-    ProjectTeamRuntimePorts['runtime'] &
-    ProjectTeamRuntimePorts['run'] &
-    Pick<TeamProvisioningService, 'createTeam'>,
-  data: Owners['data'] & RetainedLegacyRuntimeOwners['data'] & ProjectTeamRuntimePorts['data'],
+  provisioning: Owners['provisioning'],
+  data: Owners['data'],
   registry: Pick<ServiceContextRegistry, 'get' | 'getActive'>,
   workSync?: Pick<MemberWorkSyncFeatureFacade, 'withStoppedImportFence'> | null,
 ];
@@ -45,37 +33,12 @@ export function createDesktopStoppedImportContext(read: () => ContextOwners) {
             )
           : backup.withTeamIdentityFence(name, operation),
     };
-    configureDesktopStoppedImportOwners(
-      { backup: sourceBackup, provisioning, data },
-      (id) => {
-        const registry = read()[3];
-        return (
-          id === context.id && registry.get('local') === context && registry.getActive() === context
-        );
-      },
-      (source, current, onProgress, projectPath, withProjectSource) =>
-        captureDesktopRetainedLegacyRuntime(
-          source,
-          current,
-          {
-            provisioning,
-            data,
-            onProgress,
-            ...(withProjectSource
-              ? {
-                  project: {
-                    data,
-                    runtime: provisioning,
-                    run: provisioning,
-                    createTeam: (request, deliver) => provisioning.createTeam(request, deliver),
-                    withSource: withProjectSource,
-                  },
-                }
-              : {}),
-          },
-          projectPath
-        )
-    );
+    configureDesktopStoppedImportOwners({ backup: sourceBackup, provisioning, data }, (id) => {
+      const registry = read()[3];
+      return (
+        id === context.id && registry.get('local') === context && registry.getActive() === context
+      );
+    });
   };
 }
 
@@ -168,7 +131,7 @@ export function createDesktopAutomaticWorkSyncAdmission(
         return false;
       // A configuration edit holds the roster lock too. Native lifecycle/Stop owners retain
       // their separate facts or non-roster operation lock through their synchronous event.
-      if (
+      return (
         // Waiting for a cross-team reply observes history; it does not own a native
         // producer. Actual runtime, lifecycle and delivery ownership still qualify.
         facts
@@ -180,19 +143,7 @@ export function createDesktopAutomaticWorkSyncAdmission(
           ) ||
         Object.entries(stop).some(([name, value]) => name !== 'rosterMutation' && value > 0) ||
         (busy && stop.rosterMutation === 0)
-      )
-        return true;
-      const scope = readOriginalRuntimeScope();
-      if (
-        !scope ||
-        scope.teamName !== teamName ||
-        (scope.operation !== 'launch' && scope.operation !== 'roster')
-      )
-        return false;
-      const source = captureLegacyStoppedSource(teamName, context.id, current);
-      const sameSource = retainedLegacySourceOperationKey(source) === scope.sourceKey;
-      scope.assertCurrent();
-      return sameSource && current();
+      );
     } catch {
       return false;
     }

@@ -7,9 +7,10 @@ import {
   prepareMainWindowsRuntimeSource,
   prepareMainWindowsRuntimeSourceRecovery,
   prepareMainWindowsRuntimeConfiguration,
-} from '../../src/features/agent-backend/main/infrastructure/CapturedWindowsRuntimeSources';
+} from '../../src/features/agent-backend/main/infrastructure/capturedWindowsRuntimeSourceOwners';
 import { capturedRuntimeSourceGrant } from '../../src/features/agent-backend/main/infrastructure/capturedRuntimeSourceGrant';
 import { sameOwner } from '@agent-teams/legacy-agent-host/owned-process';
+import { runtimeSourceManagementTargetId } from '@agent-teams/legacy-agent-host/runtime-sources';
 import type {
   HostCustodyOwner,
   ProcessOwner,
@@ -18,7 +19,8 @@ import type {
 } from '@agent-teams/legacy-agent-host/owned-process';
 import type { RuntimeSourceSummary } from '@agent-teams/legacy-agent-host/runtime-sources';
 import type { JsonValue } from '../../packages/legacy-agent-host/dist/contracts.js';
-import type { loadDesktopBackendDescriptor } from '../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
+import type { loadDesktopBackendDescriptor, RetainedDesktopBackendDescriptor } from '../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
+import { captureDesktopHostSourceInstallation } from '../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
 import type { NativeGateEvents } from './nativeGateEvents';
 import type {
   prepareEmulatedSourceProfile,
@@ -233,6 +235,8 @@ export interface Job {
 export function createEmulatedSourceEpoch(options: {
   fixture: Awaited<ReturnType<typeof prepareEmulatedSourceProfile>>;
   descriptor: Awaited<ReturnType<typeof loadDesktopBackendDescriptor>>;
+  /** As in Main: the retained descriptor installs the Host's fresh OpenCode source authority. */
+  issuer?: RetainedDesktopBackendDescriptor;
   selected: Parameters<typeof capturedRuntimeSourceGrant>[1];
   grant: ReturnType<typeof capturedRuntimeSourceGrant>;
   provider: EmulatedSourceProvider;
@@ -490,7 +494,8 @@ export function createEmulatedSourceEpoch(options: {
         };
       },
     };
-    const client = new CapturedHostClient(fixture.host, observed);
+    const client = new CapturedHostClient(fixture.host, observed, undefined,
+      captureDesktopHostSourceInstallation(options.issuer, selected.owner));
     const current = () => available && foreground;
     const sources = captureRuntimeSources({
       grant,
@@ -541,13 +546,33 @@ export function createEmulatedSourceEpoch(options: {
           }
         )
       );
-    const management = (source: RuntimeSourceSummary) =>
-      captureProviderManagement({
-        targetId: capturedRuntimeSourceGrant(descriptor, {
-          ...selected,
-          profileId: source.profileId,
-          configRevision: source.configRevision,
-        }).targetId,
+    const management = (source: RuntimeSourceSummary) => {
+      const base =
+        source.profileId === selected.profileId && source.configRevision === selected.configRevision;
+      if (provider === 'opencode' && !base) {
+        assert.equal(source.profileId, `runtime-source:${source.revision}`);
+        assert.equal(source.configRevision, source.profileId);
+      }
+      return captureProviderManagement({
+        targetId:
+          provider === 'opencode'
+            ? runtimeSourceManagementTargetId(
+                capturedRuntimeSourceGrant(descriptor, selected, options.issuer).targetId,
+                base
+                  ? { kind: 'base', profileId: selected.profileId, configRevision: selected.configRevision }
+                  : {
+                      kind: 'source',
+                      sourceId: source.sourceId,
+                      revision: source.revision,
+                      profileId: source.profileId,
+                      configRevision: source.configRevision,
+                    }
+              )
+            : capturedRuntimeSourceGrant(descriptor, {
+                ...selected,
+                profileId: source.profileId,
+                configRevision: source.configRevision,
+              }).targetId,
         profileId: source.profileId,
         configRevision: source.configRevision,
         client,
@@ -555,6 +580,7 @@ export function createEmulatedSourceEpoch(options: {
         ownerAvailable: () => available,
         foregroundCurrent: () => foreground,
       });
+    };
     return {
       physical,
       client,

@@ -27,8 +27,7 @@ export async function computeFileSha256(filePath) {
  * @returns {Promise<string>} the verified lowercase hex digest
  */
 export async function verifyRuntimeArchiveChecksum(archivePath, asset, platformKey) {
-  const expected =
-    typeof asset?.sha256 === 'string' ? asset.sha256.trim().toLowerCase() : '';
+  const expected = typeof asset?.sha256 === 'string' ? asset.sha256.trim().toLowerCase() : '';
   if (!SHA256_PATTERN.test(expected)) {
     throw new Error(
       `runtime.lock.json is missing a valid sha256 for ${platformKey}. ` +
@@ -45,6 +44,13 @@ export async function verifyRuntimeArchiveChecksum(archivePath, asset, platformK
   }
 
   return actual;
+}
+
+// Copy into the private staging directory before verification so the source is
+// never extracted directly or deleted by staging cleanup.
+export async function copyVerifiedRuntimeArchive(sourcePath, destinationPath, asset, platformKey) {
+  fs.copyFileSync(sourcePath, destinationPath, fs.constants.COPYFILE_EXCL);
+  return verifyRuntimeArchiveChecksum(destinationPath, asset, platformKey);
 }
 
 export { SHA256_PATTERN as RUNTIME_ARCHIVE_SHA256_PATTERN };

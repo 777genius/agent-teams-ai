@@ -97,13 +97,18 @@ export function hasEditableMemberSettingsChanges(
 export function deriveMemberSettingsSaveImpact(input: {
   member: ResolvedTeamMember;
   proposedProviderId: TeamProviderId | null;
+  proposedModel: string | null;
   isTeamAlive: boolean;
   leadProviderId?: TeamProviderId;
   isMixedTeam: boolean;
+  isHostTeam?: boolean;
 }): MemberSettingsSaveImpact {
   if (!input.isTeamAlive) return 'offline';
   if (isCanonicalSettingsLead(input.member)) {
-    return input.leadProviderId === 'opencode' || input.proposedProviderId !== input.leadProviderId
+    // Only a full launch resolves the provider's default model for a Host team.
+    return (input.isHostTeam && !input.proposedModel) ||
+      input.leadProviderId === 'opencode' ||
+      input.proposedProviderId !== input.leadProviderId
       ? 'relaunch'
       : 'restart';
   }

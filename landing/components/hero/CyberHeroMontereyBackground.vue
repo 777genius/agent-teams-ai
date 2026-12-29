@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isLowEffectBudget } from "~/utils/effectBudget";
 const backgroundRef = ref<HTMLElement | null>(null);
 const shouldMountVideo = ref(false);
 const videoReady = ref(false);
@@ -26,7 +27,7 @@ let loading = false;
 
 function canPlay() {
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-  return visible && !document.hidden && !motionQuery?.matches && !phoneQuery?.matches && !connection?.saveData &&
+  return visible && !document.hidden && !motionQuery?.matches && !phoneQuery?.matches && !connection?.saveData && !isLowEffectBudget(navigator) &&
     Boolean(backgroundPlaybackId.value) && !videoFailed.value && !disposed;
 }
 

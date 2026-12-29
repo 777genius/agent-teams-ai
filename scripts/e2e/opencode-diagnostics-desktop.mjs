@@ -27,6 +27,7 @@ import {
   prepareRealRuntimeFixture,
   realRuntimeEnvironment,
   verifyColdDashboardConnectedCount,
+  readRealDirectoryOverIpc,
   verifyRealRuntimeElectron,
 } from './opencode-diagnostics/real-runtime.mjs';
 import {
@@ -716,6 +717,7 @@ if (mode === 'seed-packaged') {
       const coldDashboard = scenario === 'real-connected'
         ? await verifyColdDashboardConnectedCount({ root, evaluate, send })
         : null;
+      if (coldDashboard) coldDashboard.ipc = await readRealDirectoryOverIpc(evaluate);
       // Startup cleanup also needs the mounted Providers page: its Manage
       // control no longer lives on the passive Dashboard summary.
       try {

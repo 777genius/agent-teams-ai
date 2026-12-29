@@ -33,20 +33,17 @@ import {
   type PrepareRuntimeRecipeTemplates,
 } from './PreparedRuntimeRecipeTemplates.js';
 import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
-import {
-  runtimeRecipeRawSelection,
-  resolveRuntimeRecipe,
-  runtimeRecipeSelection,
-} from './runtimeRecipe.js';
+import { runtimeRecipeRawSelection, resolveRuntimeRecipe, runtimeRecipeSelection } from './runtimeRecipe.js';
+import { bracketedCheck, withCheckBracket } from '../adapters/fs/verificationPass.js';
 import { captureRuntimeTemplateIdentity } from './runtimeTemplateIdentity.js';
+import { selectedReferenceAvailability } from './selectedReferenceAvailability.js';
 import {
   compileRuntimeCapture,
   sameRuntimeCaptureSource,
   runtimeCaptureBaseRecipes,
   runtimeCaptureMaterialRecipes,
   runtimeCaptureCwd,
-  type RuntimeCaptureSource,
-  type RuntimeCaptureMaterial,
+  type RuntimeCaptureSource, type RuntimeCaptureMaterial,
 } from './runtimeCaptureSource.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
@@ -435,7 +432,9 @@ export async function prepareRuntimeCaptureProfiles(options: {
   });
   const capturedPreparation: { header?: CapturedHostFingerprintIdentity; profiles?: ReadonlyMap<string, PreparedRuntimeProfileIdentity> } = {};
   let lost = false;
-  const stable = () => {
+  // Inside one check bracket an identical repeat is closed by the bracket (withCheckBracket).
+  const stable = () => bracketedCheck(stable, checkStable), recipeStable = () => bracketedCheck(recipeStable, checkRecipeStable);
+  const checkStable = () => {
     if (lost) held();
     try {
       options.assertStableOriginal();
@@ -467,16 +466,18 @@ export async function prepareRuntimeCaptureProfiles(options: {
   };
   /** The caller's own preparation guard: every preparation check runs it first. */
   const preparationGuard = options.assertPreparationCurrent;
-  const preparing = () => {
-    preparationGuard();
-    stable();
-    if (
-      selectionOriginal !== undefined &&
-      !managementValuesEqual(options.readSelectionOriginal?.(), selectionOriginal)
-    )
-      held();
-    for (const row of selected) row.original?.assertCurrent();
-  };
+  // One check bracket: the caller's guard re-runs this stable original; it closes once in full.
+  const preparing = () =>
+    withCheckBracket(() => {
+      preparationGuard();
+      stable();
+      if (
+        selectionOriginal !== undefined &&
+        !managementValuesEqual(options.readSelectionOriginal?.(), selectionOriginal)
+      )
+        held();
+      for (const row of selected) row.original?.assertCurrent();
+    });
   for (const row of selected)
     row.launcherSource = captureRecipeLauncherSourceSelection({
       profile: options.profile,
@@ -573,7 +574,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
       stable();
       return resolved;
     },
-    assertReferenceAvailable: (...args) => sourceOwner.assertReferenceAvailable?.(...args),
+    assertReferenceAvailable: selectedReferenceAvailability({ sources: sourceOwner, selected, scope: { teamId, projectId: team.definition.scope.projectId, workspaceId: team.definition.scope.workspaceId }, savedSettings: source.savedSettings, held, stable }),
   };
   const references = retainedSelection
     ? ((selectionOriginal ?? source).recipeSources ?? [])
@@ -639,7 +640,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
     recipes,
   });
   const baseProofs = proofs.rows.map((row) => row.identity);
-  const recipeStable = () => {
+  const checkRecipeStable = () => {
     try {
       if (material.mcpRecipeReferences || recipeOriginal.references) {
         // The whole Team guard brackets all member checks once; base proofs never re-run it per member.

@@ -177,15 +177,15 @@ async function chooseGetTok(
   if (await unresolved.count()) {
     await unresolved.click();
     assert(
-      (await page.getByRole('option').first().textContent())?.includes('GetTok'),
+      (await page.getByRole('option').first().textContent())?.includes('Agent Teams AI'),
       'GetTok must be first for an unresolved lead'
     );
-    await page.getByRole('option', { name: 'GetTok', exact: true }).click();
+    await page.getByRole('option', { name: 'Agent Teams AI', exact: true }).click();
   } else await openModel(row);
   onStage?.('verify-provider-tabs');
   const tabs = row.locator('[data-testid="team-model-selector-provider-tabs"]');
   assert(
-    (await tabs.getByRole('tab').first().textContent())?.includes('GetTok'),
+    (await tabs.getByRole('tab').first().textContent())?.includes('Agent Teams AI'),
     'GetTok must be first in the existing provider list'
   );
   onStage?.('open-gettok-models');
@@ -232,7 +232,10 @@ async function chooseGetTok(
  * Its stage callback localizes joined E2E failures without logging prompts, credentials or raw errors.
  */
 /** Diagnostic only: the option's state and status text when it never became eligible. */
-async function captureOrdinaryModelEvidence(desktop: DesktopFixture, model: Locator): Promise<void> {
+async function captureOrdinaryModelEvidence(
+  desktop: DesktopFixture,
+  model: Locator
+): Promise<void> {
   try {
     await desktop.evidence('ordinary-model-ineligible.json', {
       ariaDisabled: await model.getAttribute('aria-disabled'),
@@ -462,7 +465,9 @@ export async function prepareTeamThroughUi(
   );
   reportStage?.('refresh-browsed-profile');
   const beforeRefresh = await nativeSnapshot(page);
-  await metered.getByRole('button', { name: 'Refresh GetTok subscription', exact: true }).click();
+  await metered
+    .getByRole('button', { name: 'Refresh Agent Teams AI subscription', exact: true })
+    .click();
   await poll('fresh catalog and settled participant funding', async () => {
     const snapshot = await nativeSnapshot(page);
     return (
@@ -883,15 +888,6 @@ export async function launchOwnedTeam(
   reportStage('wait-launch-dialog');
   const dialog = page.getByRole('dialog');
   await dialog.waitFor({ timeout: 60_000 });
-  reportStage('select-fresh-continuation');
-  const continuation = dialog.locator('#launch-continuation-mode');
-  if (
-    (await continuation.count()) &&
-    !(await continuation.textContent())?.includes('Fresh Launch')
-  ) {
-    await continuation.click();
-    await page.getByRole('option', { name: 'Fresh Launch', exact: true }).click();
-  }
   // A team that already has its project execution context (the launch after a Desktop restart
   // or after a stop) opens this dialog in relaunch mode, see useStoppedTeamLaunchDialog.
   const submit = dialog.getByRole('button', { name: /^(Launch team|Relaunch team)$/ });
@@ -941,10 +937,147 @@ export async function launchOwnedTeam(
     );
     throw error;
   });
+  // The owned project context and every funded participant, for a new run or a continued one.
+  // A continued launch keeps its run; every participant must then run a new restored generation.
+  const verifyOwnedRuntime = async (
+    runId: string,
+    stoppedGenerations: Record<string, string | undefined> = {}
+  ): Promise<string> => {
+    const newGeneration = (name: string, generation: string | undefined) =>
+      Boolean(generation) && generation !== stoppedGenerations[name];
+    reportStage('wait-project-context');
+    const context = await poll('owned project execution context', async () => {
+      const view = await invoke<TeamProjectContextView>(
+        page,
+        'teams',
+        'getProjectContextView',
+        team,
+        desktop.dirs.sandbox
+      );
+      assert.equal(view.mode, 'per_project', 'The actual default project history mode is required');
+      return view.state === 'ready' ? view : false;
+    });
+    assert.notEqual(context.executionTeamName, team);
+    assert.equal(
+      parseHostTeamRunId(runId).handleId,
+      parseHostTeamSelectionKey(context.executionTeamName)
+    );
+    const currentBindings = await bindings(page, team);
+    const sameLeadSource =
+      currentBindings.find((binding) => binding.memberName === 'team-lead')?.gatewayUsageRef ===
+      lead?.gatewayUsageRef;
+    assert.deepEqual(
+      currentBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
+      selectedBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
+      'Preparing the project copy must preserve every logical participant funding source'
+    );
+    // Saved models are authored intent. The public live snapshot observes the
+    // qualified route and generation prepared by the actual Host owner.
+    reportStage('verify-runtime-observations');
+    const runtime = await poll(
+      'qualified funded runtime observations',
+      async () => {
+        const snapshot = await invoke<TeamAgentRuntimeSnapshot>(
+          page,
+          'teams',
+          'getTeamAgentRuntime',
+          context.executionTeamName
+        );
+        await desktop.evidence('actual-team-runtime.json', snapshot);
+        return snapshot.teamName === context.executionTeamName &&
+          snapshot.runId === runId &&
+          (qualification === 'ordinary-claude'
+            ? ['team-lead', ...saved.members.map((member) => member.name)].every((name) => {
+                const member = snapshot.members[name];
+                return (
+                  member?.providerId === 'anthropic' &&
+                  member.alive &&
+                  newGeneration(name, member.runtimeGeneration)
+                );
+              })
+            : currentBindings.every((binding) => {
+                const member = snapshot.members[binding.memberName];
+                return (
+                  member?.providerId === 'opencode' &&
+                  member.runtimeModel === binding.managedModelRoute &&
+                  member.alive === true &&
+                  newGeneration(binding.memberName, member.runtimeGeneration)
+                );
+              }))
+          ? snapshot
+          : false;
+      },
+      POLL_TIMEOUT_MS,
+      HOST_RUNTIME_POLL_PAUSE_MS
+    );
+    await desktop.evidence('runtime-project-context.json', {
+      mode,
+      state: context.state,
+      contextMode: context.mode,
+      distinctExecutionTeam: context.executionTeamName !== team,
+      sameRun: runtime.runId === runId,
+      continued: Object.keys(stoppedGenerations).length > 0,
+      leadModelMatchesRoute: runtime.members['team-lead']?.runtimeModel === lead?.managedModelRoute,
+      sameLeadSource,
+    });
+    return context.executionTeamName;
+  };
+  // Launch of a stopped Host team continues each participant's latest saved checkpoint when the
+  // owner has one; otherwise it is an ordinary launch with a new run.
+  // Read after any preparation click above: only the settled plan decides the launch path.
+  const plan = await dialog.getAttribute('data-host-launch-plan');
+  const stoppedGenerations: Record<string, string | undefined> = {};
+  let stoppedRunId = '';
+  if (plan === 'resume') {
+    // A continued launch needs the stopped run and generations it continues from; without them
+    // the new-generation and same-run checks below would prove nothing.
+    const view = await invoke<TeamProjectContextView>(
+      page,
+      'teams',
+      'getProjectContextView',
+      team,
+      desktop.dirs.sandbox
+    );
+    assert.equal(view.state, 'ready', 'A continued launch requires its existing project history');
+    const stopped = await invoke<TeamAgentRuntimeSnapshot>(
+      page,
+      'teams',
+      'getTeamAgentRuntime',
+      view.executionTeamName
+    );
+    assert(isHostTeamRunId(stopped.runId), 'A continued launch requires the stopped Host run');
+    stoppedRunId = stopped.runId;
+    for (const [name, member] of Object.entries(stopped.members))
+      stoppedGenerations[name] = member.runtimeGeneration;
+    assert(
+      Object.values(stoppedGenerations).some(Boolean),
+      'A continued launch requires the stopped runtime generations'
+    );
+  }
   // The existing dialog supplies the roster command, project owner and model
   // preparation. This harness never manufactures a second launch authority.
+  await desktop.evidence(receipt, { mode, stage: 'launch-plan', plan });
   reportStage('submit-launch');
   await submit.click();
+  if (plan === 'resume') {
+    reportStage('wait-continued-runtime');
+    // Later clicks only query the admitted map; the dialog closes once every member is ready.
+    await poll(
+      'Launch continues the latest saved team state',
+      async () => {
+        if ((await dialog.count()) === 0) return true;
+        if (
+          (await dialog.getAttribute('data-host-launch-admitted')) === 'true' &&
+          !(await submit.isDisabled({ timeout: 2_000 }).catch(() => true))
+        )
+          await submit.click();
+        return false;
+      },
+      240_000,
+      HOST_READ_POLL_PAUSE_MS
+    );
+    return await verifyOwnedRuntime(stoppedRunId, stoppedGenerations);
+  }
   reportStage('wait-launch-acceptance');
   const runId = await poll('original UI accepted the Host launch', async () => {
     const value = await page.evaluate<unknown>(
@@ -982,7 +1115,10 @@ export async function launchOwnedTeam(
                 count: number | null;
                 truncated: boolean;
                 rows: Array<
-                  Record<'memberName' | 'code' | 'severity' | 'observedAt' | 'reason', string | null>
+                  Record<
+                    'memberName' | 'code' | 'severity' | 'observedAt' | 'reason',
+                    string | null
+                  >
                 >;
               };
             })
@@ -1139,81 +1275,7 @@ export async function launchOwnedTeam(
     assert(prepared, 'The saved launch intent must remain available after readiness');
     assert.equal(prepared.model, saved.model, 'The saved lead model must remain unchanged');
     assert.equal(preparedLead?.gatewayUsageRef, lead?.gatewayUsageRef);
-    reportStage('wait-project-context');
-    const context = await poll('owned project execution context', async () => {
-      const view = await invoke<TeamProjectContextView>(
-        page,
-        'teams',
-        'getProjectContextView',
-        team,
-        desktop.dirs.sandbox
-      );
-      assert.equal(view.mode, 'per_project', 'The actual default project history mode is required');
-      return view.state === 'ready' ? view : false;
-    });
-    assert.notEqual(context.executionTeamName, team);
-    assert.equal(
-      parseHostTeamRunId(runId).handleId,
-      parseHostTeamSelectionKey(context.executionTeamName)
-    );
-    const currentBindings = await bindings(page, team);
-    const sameLeadSource =
-      currentBindings.find((binding) => binding.memberName === 'team-lead')?.gatewayUsageRef ===
-      lead?.gatewayUsageRef;
-    assert.deepEqual(
-      currentBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
-      selectedBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
-      'Preparing the project copy must preserve every logical participant funding source'
-    );
-    // Saved models are authored intent. The public live snapshot observes the
-    // qualified route and generation prepared by the actual Host owner.
-    reportStage('verify-runtime-observations');
-    const runtime = await poll(
-      'qualified funded runtime observations',
-      async () => {
-        const snapshot = await invoke<TeamAgentRuntimeSnapshot>(
-          page,
-          'teams',
-          'getTeamAgentRuntime',
-          context.executionTeamName
-        );
-        await desktop.evidence('actual-team-runtime.json', snapshot);
-        return snapshot.teamName === context.executionTeamName &&
-          snapshot.runId === launched.runId &&
-          (qualification === 'ordinary-claude'
-            ? ['team-lead', ...saved.members.map((member) => member.name)].every((name) => {
-                const member = snapshot.members[name];
-                return (
-                  member?.providerId === 'anthropic' &&
-                  member.alive &&
-                  Boolean(member.runtimeGeneration)
-                );
-              })
-            : currentBindings.every((binding) => {
-                const member = snapshot.members[binding.memberName];
-                return (
-                  member?.providerId === 'opencode' &&
-                  member.runtimeModel === binding.managedModelRoute &&
-                  member.alive === true &&
-                  Boolean(member.runtimeGeneration)
-                );
-              }))
-          ? snapshot
-          : false;
-      },
-      POLL_TIMEOUT_MS,
-      HOST_RUNTIME_POLL_PAUSE_MS
-    );
-    await desktop.evidence('runtime-project-context.json', {
-      mode,
-      state: context.state,
-      contextMode: context.mode,
-      distinctExecutionTeam: context.executionTeamName !== team,
-      sameRun: runtime.runId === launched.runId,
-      leadModelMatchesRoute: runtime.members['team-lead']?.runtimeModel === lead?.managedModelRoute,
-      sameLeadSource,
-    });
-    return context.executionTeamName;
+    return await verifyOwnedRuntime(launched.runId);
   } catch (error) {
     await captureNativeLaunchDiagnostics(
       desktop,
@@ -1256,13 +1318,19 @@ export function observeNativeAddDialog(root: Document = document) {
       ? entries[0]!.hasAttribute('disabled') || entries[0]!.getAttribute('aria-disabled') === 'true'
       : 'unknown';
   const fields = dialog.querySelectorAll('p[style*="--field-error-text"]');
-  const value = fields.length === 1 ? fields[0]!.textContent : undefined;
-  // BackendOperationResult's roster refusal codes and outcomes, with no free-form suffix.
+  // BackendOperationResult's roster refusal code and outcome, exposed by the dialog as data
+  // attributes (the visible text is translated and never carries the raw code).
+  const markers = dialog.querySelectorAll('[data-host-code]');
+  const marker = markers.length === 1 ? markers[0]! : undefined;
+  const code = marker?.getAttribute('data-host-code') ?? '';
+  const outcome = marker?.getAttribute('data-host-outcome') ?? '';
   const refusal =
-    typeof value === 'string' && value.length <= 160
-      ? /^Host team operation (invalid|conflict|forbidden|hold|busy|unavailable|budget-blocked|shutting-down) \((not-dispatched|rejected|unknown)\)$/.exec(
-          value.trim()
-        )
+    fields.length === 1 &&
+    /^(invalid|conflict|forbidden|hold|busy|unavailable|budget-blocked|shutting-down)$/.test(
+      code
+    ) &&
+    /^(not-dispatched|rejected|unknown)$/.test(outcome)
+      ? { code, outcome }
       : null;
   return {
     visible:
@@ -1273,8 +1341,8 @@ export function observeNativeAddDialog(root: Document = document) {
     spinner:
       submits.length === 1 ? Boolean(submits[0]!.querySelector('svg.animate-spin')) : 'unknown',
     fieldError: fields.length === 0 ? 'none' : refusal ? 'backend' : 'unknown',
-    backendCode: refusal?.[1] ?? 'unknown',
-    backendOutcome: refusal?.[2] ?? 'unknown',
+    backendCode: refusal?.code ?? 'unknown',
+    backendOutcome: refusal?.outcome ?? 'unknown',
   };
 }
 

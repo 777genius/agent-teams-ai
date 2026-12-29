@@ -16,6 +16,7 @@ import {
 } from './captureDefaultHostOpenCode';
 import { captureDefaultHostWindows } from './captureDefaultHostWindows';
 import { hostProcessPath } from './hostProcessEnvironment';
+import { hostRootDirectory } from './hostRootDirectory';
 import { loadPreviousHostSelection } from './loadPreviousHostSelection';
 import { loadSavedOpenCodeProviderDefinitions } from './openCodeHostAccounts';
 import {
@@ -78,7 +79,7 @@ async function retainedOpenCodeBinary(
   userDataPath: string
 ): Promise<{ path: string; version: string } | null> {
   try {
-    const previous = loadPreviousHostSelection(join(userDataPath, 'agent-backend', 'host'));
+    const previous = loadPreviousHostSelection(hostRootDirectory(userDataPath));
     if (!previous) return null;
     previous.assertCurrent();
     const defaultTemplate = previous.profile.runtime?.providerTemplates?.find(
@@ -129,7 +130,7 @@ async function firstCaptureCodexDefaultModel(
 ): Promise<HostSelectionInputs['codexDefaultModel']> {
   if (!input.readCodexDefaultModel) return undefined;
   try {
-    const root = join(input.userDataPath, 'agent-backend', 'host');
+    const root = hostRootDirectory(input.userDataPath);
     // A first run has no Host root yet; an unreadable selection is left to prepare to report.
     const previous = existsSync(root) ? loadPreviousHostSelection(root) : null;
     if (previous?.profile.runtime?.providerTemplates?.some((row) => row.provider === 'codex'))
@@ -194,7 +195,7 @@ export function retainedManagedOpenCodeProviderDefinitions(profile: {
 /** Reuse verified captured managed routes when the public model catalog is unavailable. */
 function retainedManagedOpenCodeProviders(userDataPath: string): Record<string, unknown> {
   try {
-    const previous = loadPreviousHostSelection(join(userDataPath, 'agent-backend', 'host'));
+    const previous = loadPreviousHostSelection(hostRootDirectory(userDataPath));
     if (!previous) return {};
     previous.assertCurrent();
     const providers = retainedManagedOpenCodeProviderDefinitions(previous.profile);

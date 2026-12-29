@@ -90,6 +90,9 @@ function hostRenderer(
       getByRole: (_role: string, options?: { name?: string | RegExp }) =>
         locator(roleName(options?.name)),
       count: async () => 1,
+      // A stopped team without a restorable checkpoint: Launch is an ordinary launch.
+      getAttribute: (attribute: string) =>
+        Promise.resolve(attribute === 'data-host-launch-plan' ? 'fresh' : null),
       isDisabled: async () => false,
       waitFor: async () => undefined,
       click: async () => {
@@ -822,6 +825,7 @@ for (const fault of [
             leadModelMatchesSelection: true,
             leadModelMatchesRoute: true,
           },
+          { mode: 'saved-draft', stage: 'launch-plan', plan: 'fresh' },
           {
             mode: 'saved-draft',
             stage: 'ready-configuration',

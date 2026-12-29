@@ -9,11 +9,10 @@ export { projectHostTeamSummaries } from '../core/application/projectHostTeamSum
 export { projectHostTeamView } from '../core/application/projectHostTeamView';
 export { readHostLaunchConfiguration } from '../core/application/readHostLaunchConfiguration';
 export { assertMatchingConfiguration } from '../core/application/readHostRosterConfiguration';
-export type { RetainedLegacyLaunchAuthority } from '../core/application/RetainedLegacyLaunchCoordinator';
 export {
-  RetainedLegacyLaunchCoordinator,
-  RetainedLegacyLaunchRefusal,
-} from '../core/application/RetainedLegacyLaunchCoordinator';
+  StoppedSourceOperationQueue,
+  StoppedSourceRefusal,
+} from '../core/application/StoppedSourceOperationQueue';
 export { BackendOperationsFacade } from './adapters/input/BackendOperationsFacade';
 export {
   type CapturedReviewWatch,
@@ -65,11 +64,6 @@ export {
 } from './application/captureHostScheduleTarget';
 export { createConfiguredHostTeam } from './application/createConfiguredHostTeam';
 export { createLaunchedHostTeam, prepareCreatedHostTeam } from './application/createdHostTeam';
-export {
-  type CapturedRetainedLegacyRuntime,
-  createRetainedLegacyLaunchScope,
-  stoppedLegacyImportCommandId,
-} from './application/createRetainedLegacyLaunchScope';
 export { ForegroundModelChecks } from './application/ForegroundModelChecks';
 export type {
   HostRosterCaptureObserver,
@@ -78,6 +72,7 @@ export type {
 } from './application/HostTeamOperations';
 export {
   importStoppedLegacyTeam,
+  stoppedLegacyImportCommandId,
   validateStoppedImportAction,
 } from './application/importStoppedLegacyTeam';
 export { capturedTeamModelRequestProviders } from './application/prepareCapturedTeamModels';
@@ -89,7 +84,6 @@ export {
   type HostNotificationSource,
   prepareHostNotification,
 } from './application/prepareHostNotification';
-export { validateRetainedLegacyLaunchRequest } from './application/validateRetainedLegacyLaunchRequest';
 export { createCapturedHostClient } from './composition/createCapturedHostClient';
 export {
   DesktopBackendFeature,
@@ -113,12 +107,6 @@ export {
   type DesktopBackendDescriptorSelection,
   loadDesktopBackendDescriptor,
 } from './infrastructure/loadDesktopBackendDescriptor';
-export {
-  captureRetainedLegacyRuntimeIdentity,
-  captureRetainedLegacySourceConfiguration,
-  retainedLegacyReservedSourceOperationKey,
-  retainedLegacySourceOperationKey,
-} from './infrastructure/RetainedLegacyRuntimeScope';
 export { HostClientError, type SelectedHostProfile } from './infrastructure/selectedHostProfile';
 export { CapturedStoppedTeamImport } from './infrastructure/stopped-import/CapturedStoppedTeamImport';
 export { captureLegacyStoppedProjectFamily } from './infrastructure/stopped-import/captureLegacyStoppedProjectFamily';
@@ -132,15 +120,10 @@ export {
   createLegacyStoppedTeamSource,
   LegacyStoppedImportHold,
 } from './infrastructure/stopped-import/createLegacyStoppedTeamSource';
-export { createRetainedLegacyOpenDiagnostic } from './infrastructure/stopped-import/createRetainedLegacyOpenDiagnostic';
 export type {
   StoppedImportDiagnostic,
   StoppedImportDiagnosticPhase,
 } from './infrastructure/stopped-import/createStoppedImportDiagnostic';
 export { createStoppedImportDiagnostic } from './infrastructure/stopped-import/createStoppedImportDiagnostic';
+export { legacyStoppedSourceOperationKey } from './infrastructure/stopped-import/legacyStoppedSourceOperationKey';
 export { prepareStoppedLegacyImport } from './infrastructure/stopped-import/prepareStoppedLegacyImport';
-export {
-  RETAINED_LEGACY_OPEN_DIAGNOSTIC_NAMESPACE,
-  type RetainedLegacyOpenDiagnostic,
-  type RetainedLegacyOpenDiagnosticPhase,
-} from './infrastructure/stopped-import/retainedLegacyOpenDiagnosticContract';

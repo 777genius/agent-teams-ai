@@ -17,6 +17,7 @@ import {
 } from '../management/commandRecords.js';
 import { nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
 import { managementValuesEqual } from '../management/identity.js';
+import { withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { PreparedManagementTarget } from '../management/PreparedManagementTarget.js';
 import { PreparedOpenCodeV2Credential } from '../adapters/providers/PreparedOpenCodeV2Credential.js';
 import { PreparedOpenCodeAccount } from '../adapters/providers/PreparedOpenCodeAccount.js';
@@ -213,7 +214,9 @@ export async function prepareOpenCodeProbeAccount(options: {
   target: PreparedManagementTarget;
   isCurrent(): boolean;
   assertOperationOriginal(): void;
-  /** V1 only: the owning Runtime brackets a synchronous, read-only account observation. */
+  /** Owner bracket (Runtime `observe`, V1 observeOpenCodeV1Account) around one synchronous read: it
+   * refuses a thenable, checks owner authority before and physically after `read` (never the opening
+   * verdict) and propagates a refusal; nested checks see in-memory inputs; crypto and awaits outside. */
   withAccountRead?: <T>(read: () => T) => T;
   original?: Readonly<StoredModelProbe>;
   capturedOrigin?: StoredModelProbe['localModelReadinessOrigin'];
@@ -236,7 +239,6 @@ export async function prepareOpenCodeProbeAccount(options: {
   } = options;
   if (options.inputMode && options.configurationPurpose) held();
   const withAccountRead = options.withAccountRead;
-  if (withAccountRead && profile.nativeGeneration === 'v2') held();
   let readingAccount = false;
   const readAccount = <T>(read: () => T): T => {
     if (!withAccountRead || readingAccount) return read();
@@ -265,7 +267,7 @@ export async function prepareOpenCodeProbeAccount(options: {
   const retainedReadinessOrigin = options.retainedReadinessOrigin;
   if (retainedReadinessOrigin !== undefined && (!origin || profile.nativeGeneration === 'v2')) held();
   let preparationOrigin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined = undefined;
-  const check = () => {
+  const check = () => withVerificationPass(() => {
     assertOperationOriginal();
     const currentOrigin = preparationOrigin;
     const inspect = () => {
@@ -286,7 +288,7 @@ export async function prepareOpenCodeProbeAccount(options: {
     // synchronous source checks inside that same bracket, without grouping admission.
     if (currentOrigin) readAccount(inspect);
     else inspect();
-  };
+  });
   const lifetime = () => {
     target.assertMatches(profile);
     if (!isCurrent()) held();
@@ -560,13 +562,13 @@ function captureOpenCodeProbeAccountMaterial(
       return false;
     }
   };
-  const current = () => {
+  const current = () => withVerificationPass(() => {
     try {
       return nativeCurrent() && (policy?.isCurrent() ?? true);
     } catch {
       return false;
     }
-  };
+  });
   if (!bracket && !current()) held();
   const captured = (): CapturedOpenCodeAccount => ({
     selection: { providerId: input.providerId, modelId },

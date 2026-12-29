@@ -266,7 +266,9 @@ it('authless defaults still probe when probe:false, and local limit updates pers
       modelLimitOverrides: {
         [input.modelId]: { contextTokens: 8192, outputTokens: 1024, extra: 'TEST-preserved' },
       },
-    })
+    }),
+    // The preference reader refuses group-writable files; a umask 002 host would create one.
+    { mode: 0o600 }
   );
   expect((await f.port.setDefaultModel({ ...input, probe: false })).view).toBeDefined();
   expect(f.calls.filter((call) => call === 'probe.start')).toHaveLength(1);

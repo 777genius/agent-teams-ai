@@ -167,12 +167,14 @@ export async function runDesktopStoppedImportUiSmoke(
     await ui.click('button', 'open original Teams list', 'Teams');
   };
   await ui.observeInput();
-  const navigateOriginalTeam = async () => {
+  // Before the import the card carries the legacy Team name; afterwards it is the single Host copy
+  // (canonical `host-team:` selection) with the same saved display label.
+  const navigateOriginalTeam = async (cardTeamName: string) => {
     await openTeams();
     const point = record(
       await ui.waitRead(
         `(() => {
-      const cards=[...document.querySelectorAll('.team-row-zebra-card')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&e.getAttribute('data-team-name')===${desktopJsLiteral(seed.teamName)}&&e.querySelector('h3')?.textContent.trim()===${desktopJsLiteral(seed.sourceCardLabel)};});
+      const cards=[...document.querySelectorAll('.team-row-zebra-card')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&e.getAttribute('data-team-name')===${desktopJsLiteral(cardTeamName)}&&e.querySelector('h3')?.textContent.trim()===${desktopJsLiteral(seed.sourceCardLabel)};});
       if(cards.length!==1)return null;const e=cards[0],r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
       const hit=document.elementFromPoint(x,y);return r.width&&r.height&&hit&&e.contains(hit)?{x,y}:null;
     })()`,
@@ -199,13 +201,15 @@ export async function runDesktopStoppedImportUiSmoke(
       clickCount: 1,
     });
     await ui.waitRead(
+      // A saved legacy Team opens as its full Host Detail (tasks, roster, Launch); the older
+      // draft-only screen is still accepted.
       launchContinuation
         ? `Boolean(document.querySelector('button[aria-label="Edit team"]'))`
-        : `document.body.innerText.includes('This is a draft team -')`,
+        : `Boolean(document.querySelector('button[aria-label="Edit team"]')) || document.body.innerText.includes('This is a draft team -')`,
       'original saved metadata-only draft Detail'
     );
   };
-  await navigateOriginalTeam();
+  await navigateOriginalTeam(seed.teamName);
 
   const openDialog = async () => {
     await ui.scrollTo('button', 'original stopped Detail Launch', 'Launch');
@@ -433,7 +437,7 @@ export async function runDesktopStoppedImportUiSmoke(
     'reloaded renderer document'
   );
   await ui.observeInput();
-  await navigateOriginalTeam();
+  await navigateOriginalTeam(String(target.teamName));
   await openDialog();
   assert.deepEqual(
     await dialogTarget(),
@@ -627,7 +631,7 @@ export async function runDesktopStoppedImportUiSmoke(
       importedTask: productTask,
       openTeams,
       openSourceDialog: async () => {
-        await navigateOriginalTeam();
+        await navigateOriginalTeam(String(lookup.selection));
         await openDialog();
       },
       assertOwnedRenderer: options.assertOwnedRenderer,

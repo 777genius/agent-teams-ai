@@ -4,6 +4,7 @@ import type {
   RegistrarBinding,
 } from '../../process/registeredProcessContracts.js';
 import { spawn } from 'node:child_process';
+import { withPhysicalChecks } from '../fs/ownerBoundaryCheck.js';
 import { closeSync, lstatSync, openSync, realpathSync, statSync } from 'node:fs';
 import { ChildProcess } from 'node:child_process';
 import { WindowsCapturedProcess } from './WindowsCapturedProcess.js';
@@ -82,6 +83,10 @@ export class CapturedProcess implements CapturedProcessPort {
   private readonly closed = new Set<ChildProcess>();
   private readonly failed = new Set<ChildProcess>();
   private readonly retired = new Set<ChildProcess>();
+  /** Groups probed present at root exit; only these may be signaled after root exit. */
+  private readonly survivedRoot = new Set<ChildProcess>();
+  /** Exited roots whose bounded close sequence ended; their PGID is never signaled again. */
+  private readonly signalRetired = new Set<ChildProcess>();
   private readonly nativeTrees = new Map<ChildProcess, CapturedProcessTree>();
   private readonly windows: WindowsCapturedProcess | undefined;
   private sealed = false;
@@ -94,15 +99,19 @@ export class CapturedProcess implements CapturedProcessPort {
     private readonly processTreeSource?: CapturedProcessTreeSource,
     retainedWindowsPort?: OwnedLaunchPort & Partial<Pick<RetainedWindowsLaunchPort, 'registeredProcesses' | 'originalLauncher'>>
   ) {
+    // Allocation and registered-process capture are closing checks (ownerBoundaryCheck.ts).
+    this.canAllocate = () => withPhysicalChecks(canAllocate);
+    this.canCaptureRegisteredProcess = () => withPhysicalChecks(canCaptureRegisteredProcess);
     this.profile = { provider: profile.provider, cwd: profile.cwd,
       environment: { ...profile.environment }, executable: { ...profile.executable },
       ...(profile.windowsBroker ? { windowsBroker: { ...profile.windowsBroker } } : {}) };
     this.verifyExecutable();
     this.verifyDirectories();
     this.windows = process.platform === 'win32' && !processTreeSource
-      ? new WindowsCapturedProcess(this.profile, () => !this.sealed && this.canAllocate(), () => {
-          this.verifyExecutable(); this.verifyDirectories();
-        }, retainedWindowsPort)
+      // Windows checks this executable revision through its captured launcher files at every
+      // boundary; hashing the same image again here would repeat that physical check in one call.
+      ? new WindowsCapturedProcess(this.profile, () => !this.sealed && this.canAllocate(),
+        () => { this.verifyDirectories(); }, retainedWindowsPort)
       : undefined;
   }
 
@@ -133,9 +142,10 @@ export class CapturedProcess implements CapturedProcessPort {
       request.command !== this.profile.executable.path
     )
       throw new Error('Native launch unavailable');
+    // The Windows launch runs the same executable and directory checks synchronously before allocation.
+    if (this.windows) return this.windows.launch(request);
     this.verifyExecutable();
     this.verifyDirectories();
-    if (this.windows) return this.windows.launch(request);
     const child = spawn(request.command, request.args, {
       cwd: this.profile.cwd,
       env: { ...this.profile.environment },
@@ -145,6 +155,9 @@ export class CapturedProcess implements CapturedProcessPort {
     });
     this.children.add(child);
     child.once('close', () => { this.closed.add(child); });
+    // Retire an already empty group at root exit, before its PGID could be reused.
+    if (!this.processTreeSource && process.platform !== 'win32')
+      child.once('exit', () => { if (this.groupPresent(child)) this.survivedRoot.add(child); });
     child.once('error', () => {
       if (child.pid === undefined) this.failed.add(child);
     });
@@ -224,11 +237,15 @@ export class CapturedProcess implements CapturedProcessPort {
   async confirmStopped(): Promise<boolean> {
     this.seal();
     if (this.windows) return this.windows.confirmStopped();
-    if (await this.wait(1500)) return true;
-    this.signal('SIGTERM');
-    if (await this.wait(1000)) return true;
-    this.signal('SIGKILL');
-    return this.wait(1000);
+    try {
+      if (await this.wait(1500)) return true;
+      this.signal('SIGTERM');
+      if (await this.wait(1000)) return true;
+      this.signal('SIGKILL');
+      return await this.wait(1000);
+    } finally {
+      for (const child of this.children) if (this.exited(child)) this.signalRetired.add(child);
+    }
   }
 
   private signal(signal: NodeJS.Signals): void {
@@ -239,9 +256,12 @@ export class CapturedProcess implements CapturedProcessPort {
         try { this.nativeTrees.get(child)?.terminate(); } catch { /* Recheck original handles. */ }
         continue;
       }
-      // After root reap, a positive numeric group probe may name a replacement.
-      // Absence can still settle cleanup; surviving unverified groups stay held.
-      if (this.exited(child)) continue;
+      // POSIX never reuses a PGID while its group exists. After root exit we signal only a
+      // group probed present at that exit, only inside this bounded close sequence, and only
+      // right after a fresh presence probe. Residual window: the microseconds between that
+      // probe and kill() if the last member exits and the PID is reused in between.
+      if (this.exited(child) && (!this.survivedRoot.has(child) || this.signalRetired.has(child)))
+        continue;
       if (process.platform !== 'win32' && child.pid !== undefined && this.groupPresent(child)) {
         try {
           process.kill(-child.pid, signal);

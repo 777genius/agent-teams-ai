@@ -534,6 +534,73 @@ describe('ClaudeMultimodelBridgeService', () => {
     expect(buildProviderAwareCliEnvMock).not.toHaveBeenCalled();
   });
 
+  it('keeps a project catalog refreshed when a newer read of the same project supersedes it', async () => {
+    applyAnthropicCompatibleCatalogStatusConnectionEnvMock.mockImplementation(async (env) => env);
+    const full = {
+      ...fullStatusFixture('anthropic'),
+      backend: { kind: 'anthropic-compatible', label: 'Compatible endpoint' },
+      runtimeCapabilities: { modelCatalog: { dynamic: true, source: 'anthropic-compatible-api' } },
+      modelCatalog: { ...fullStatusFixture('anthropic').modelCatalog, source: 'anthropic-compatible-api' },
+    };
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let fullReads = 0;
+    execCliMock.mockImplementation(async (_binaryPath, args) => {
+      if (args.includes('--summary'))
+        return statusReply('anthropic', { ...full, verificationState: 'unknown', modelCatalog: null });
+      if (++fullReads === 1) await firstGate;
+      return statusReply('anthropic', full);
+    });
+    const { ClaudeMultimodelBridgeService } =
+      await import('@main/services/runtime/ClaudeMultimodelBridgeService');
+    const service = new ClaudeMultimodelBridgeService();
+    const options = { projectPath: '/tmp/superseded-hydration-project' };
+    const first = service.getProviderStatus('/mock/runtime', 'anthropic', undefined, options);
+    await vi.waitFor(() => expect(fullReads).toBe(1));
+    const second = service.getProviderStatus('/mock/runtime', 'anthropic', undefined, options);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseFirst();
+    for (const status of await Promise.all([first, second]))
+      expect(status).toMatchObject({ modelCatalogRefreshState: 'ready', modelCatalog: { status: 'ready' } });
+  });
+
+  it('reads a project catalog again when an invalidation lands during its refresh', async () => {
+    applyAnthropicCompatibleCatalogStatusConnectionEnvMock.mockImplementation(async (env) => env);
+    const full = {
+      ...fullStatusFixture('anthropic'),
+      backend: { kind: 'anthropic-compatible', label: 'Compatible endpoint' },
+      runtimeCapabilities: { modelCatalog: { dynamic: true, source: 'anthropic-compatible-api' } },
+      modelCatalog: { ...fullStatusFixture('anthropic').modelCatalog, source: 'anthropic-compatible-api' },
+    };
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let fullReads = 0;
+    execCliMock.mockImplementation(async (_binaryPath, args) => {
+      if (args.includes('--summary'))
+        return statusReply('anthropic', { ...full, verificationState: 'unknown', modelCatalog: null });
+      if (++fullReads === 1) await firstGate;
+      return statusReply('anthropic', full);
+    });
+    const { ClaudeMultimodelBridgeService } =
+      await import('@main/services/runtime/ClaudeMultimodelBridgeService');
+    const service = new ClaudeMultimodelBridgeService();
+    const read = service.getProviderStatus('/mock/runtime', 'anthropic', undefined, {
+      projectPath: '/tmp/invalidated-hydration-project',
+    });
+    await vi.waitFor(() => expect(fullReads).toBe(1));
+    service.invalidateProviderStatusHydrations();
+    releaseFirst();
+    expect(await read).toMatchObject({
+      modelCatalogRefreshState: 'ready',
+      modelCatalog: { status: 'ready' },
+    });
+    expect(fullReads).toBe(2);
+  });
+
   it('adds the configured Codex effort to the live model catalog', async () => {
     getCodexModelCatalogMock.mockResolvedValue({
       configuredReasoningEffort: 'xhigh',

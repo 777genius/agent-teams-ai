@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { AppLogo } from '@renderer/components/common/AppLogo';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@renderer/components/ui/tabs';
 import { LoaderCircle } from 'lucide-react';
 
@@ -14,9 +15,12 @@ import type { GetTokModelPicker } from '../hooks/useGetTokModelPicker';
 export function GetTokProviderTab({
   supported,
   busy,
+  className,
 }: {
   readonly supported: boolean;
   readonly busy: boolean;
+  /** Shared provider-list trigger style, so the subscription reads as a regular provider row. */
+  readonly className: string;
 }) {
   if (!supported) return null;
   return (
@@ -24,15 +28,10 @@ export function GetTokProviderTab({
       value="gettok"
       disabled={busy}
       data-testid="team-model-selector-provider-nav-gettok"
-      className="mb-1 h-10 w-full justify-start gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2.5 text-left text-sm font-medium text-text data-[state=active]:bg-emerald-500/20"
+      className={className}
     >
-      <span
-        aria-hidden="true"
-        className="flex size-5 items-center justify-center rounded-full border border-current text-xs"
-      >
-        G
-      </span>
-      GetTok
+      <AppLogo size={20} className="shrink-0" />
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium">Agent Teams AI</span>
     </TabsTrigger>
   );
 }
@@ -44,7 +43,7 @@ export function GetTokPickerFeedback({ picker }: { readonly picker: GetTokModelP
       {picker.busy && (
         <p role="status" className="flex items-center gap-2">
           <LoaderCircle className="size-3 animate-spin" />
-          Preparing GetTok for this participant
+          Preparing Agent Teams AI subscription for this participant
         </p>
       )}
       {picker.error && (
@@ -206,17 +205,22 @@ export function GetTokModelPane({
           >
             <span className="block font-medium">{model.displayName}</span>
             <span className="mt-1 block text-xs text-text-muted">
-              {model.available ? 'OpenCode · GetTok subscription' : (model.reason ?? 'Unavailable')}
+              {model.available
+                ? 'OpenCode · Agent Teams AI subscription'
+                : (model.reason ?? 'Unavailable')}
             </span>
           </button>
         ))}
       </div>
     );
   return (
-    <div className="flex min-h-[320px] min-w-0 flex-col gap-3 p-4" aria-label="GetTok models">
-      <h3 className="text-sm font-semibold">GetTok models</h3>
+    <div
+      className="flex min-h-[320px] min-w-0 flex-col gap-3 p-4"
+      aria-label="Agent Teams AI subscription models"
+    >
+      <h3 className="text-sm font-semibold">Agent Teams AI subscription models</h3>
       <p className="text-xs text-text-muted">
-        Use your GetTok subscription for this participant. These models run with OpenCode.
+        Use your Agent Teams AI subscription for this participant. These models run with OpenCode.
       </p>
       <GetTokSubscriptionStatus
         snapshot={snapshot}
@@ -230,11 +234,11 @@ export function GetTokModelPane({
         <>
           {!picker.bindingsReady ? (
             <p role="status" className="text-xs">
-              Participant funding must be checked before selecting a model. Refresh and retry.
+              {t('modelSelector.getTokFundingCheckRequired')}
             </p>
           ) : !picker.canChoose && !disabledReason ? (
             <p role="status" className="text-xs">
-              Name this team and participant before selecting a model.
+              {t('modelSelector.getTokNameRequired')}
             </p>
           ) : null}
           {disabledReason && (

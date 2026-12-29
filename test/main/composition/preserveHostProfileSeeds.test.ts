@@ -280,6 +280,22 @@ describe('preserveHostProfileSeeds', () => {
     expect(merged.runtime!.accountTemplates![1]).toEqual(desired.runtime!.accountTemplates![1]);
     expect(teamHostProfileSchema.safeParse(merged).success).toBe(true);
   });
+  it('defaults a new profile to the Agent Teams account but keeps a saved native default without a hold', () => {
+    const old = profile(facts()),
+      next = facts();
+    next.opencodeAccounts = [next.opencode!, managed(next)];
+    next.opencode = next.opencodeAccounts[1];
+    const desired = profile(next);
+    expect(desired.runtime!.providerTemplates![0]!.accountBinding).toBe('TEST-managed');
+    const merged = preserveHostProfileSeedsWithAccountSettings(old, desired);
+    expect(merged.accountSettingsChanged).toEqual([]);
+    expect(merged.profile.runtime!.providerTemplates).toEqual(old.runtime!.providerTemplates);
+    expect(merged.profile.management![0]).toEqual(old.management![0]);
+    expect(
+      merged.profile.management!.map((row) => (row.provider === 'opencode' ? row.profileId : null))
+    ).toContain('TEST-managed');
+    expect(teamHostProfileSchema.safeParse(merged.profile).success).toBe(true);
+  });
   it.each(['HOME', 'USERPROFILE', 'XDG_DATA_HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'])(
     'holds changed root %s',
     (key) => {

@@ -27,10 +27,11 @@ export * from './autonomousGoal';
 export * from './connections';
 export * from './creation';
 export type * from './launch';
+export { HOST_LAUNCH_MEMBER_REASONS } from './launch';
+export { HOST_LAUNCH_PROGRESS_MESSAGES } from './launchProgressMessages';
 export { readMemberActionView } from './memberActions';
 export * from './operations';
 export type { ProcessStopSelection } from './processes';
-export * from './retainedLegacyLaunch';
 export type * from './review';
 export * from './reviewWatch';
 export type * from './roster';
@@ -40,6 +41,7 @@ export { HostTaskSubmissionRefusal, HostTeamOperationError } from './taskSubmiss
 export { HOST_TEAM_CHANGE_DETAILS, isHostTeamChangeInvalidation } from './teamChanges';
 export {
   HOST_TEAM_RUN_ID_MAX_LENGTH,
+  hostLaunchRunId,
   hostTeamRunId,
   isHostTeamRunId,
   matchesHostTeamRun,

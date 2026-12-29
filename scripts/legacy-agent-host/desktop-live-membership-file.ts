@@ -46,8 +46,8 @@ export async function readDesktopMembershipFile(path: string, maximum = 1024 * 1
   } finally { await file.close(); }
 }
 
-/** Only the existing post-command poll may discard an unpublished observation. No mutation or retry here. */
-export async function readDesktopMembershipPublication(read: () => Promise<Row>): Promise<Row | undefined> {
+/** Only a poll waiting on a publication may discard a retired observation. No mutation or retry here. */
+export async function readDesktopMembershipPublication<T = Row>(read: () => Promise<T>): Promise<T | undefined> {
   try { return await read(); }
   catch (error) { if (error instanceof RetiredMembershipObservation) return undefined; throw error; }
 }

@@ -10,6 +10,7 @@ import {
   assertRoundTrip,
   command,
   download,
+  nonCohortDependencyGraph,
   PACKAGE_NAMES,
   PREVIOUS_DESKTOP,
   PREVIOUS_SOURCE,
@@ -39,6 +40,30 @@ const previousManifest = {
     sha256: hashes[i],
   })),
 };
+
+test('registry deprecation text does not hide changes to resolved dependencies', () => {
+  const baseline = {
+    packages: {
+      'tw-animate-css@1.4.0': { resolution: { integrity: 'sha512-pinned' } },
+      '@pr-monitor/core@0.2.0': { resolution: { integrity: 'cohort' } },
+    },
+    snapshots: { 'tw-animate-css@1.4.0': { dependencies: { example: '1.0.0' } } },
+  };
+  const withAdvisory = structuredClone(baseline);
+  const cssPackage: { resolution: { integrity: string }; deprecated?: string } =
+    withAdvisory.packages['tw-animate-css@1.4.0'];
+  cssPackage.deprecated = 'No longer maintained';
+  assert.deepEqual(nonCohortDependencyGraph(withAdvisory), nonCohortDependencyGraph(baseline));
+  assert.equal(cssPackage.deprecated, 'No longer maintained');
+  cssPackage.resolution.integrity = 'sha512-changed';
+  assert.notDeepEqual(nonCohortDependencyGraph(withAdvisory), nonCohortDependencyGraph(baseline));
+  cssPackage.resolution.integrity = 'sha512-pinned';
+  withAdvisory.snapshots['tw-animate-css@1.4.0'].dependencies.example = '2.0.0';
+  assert.notDeepEqual(nonCohortDependencyGraph(withAdvisory), nonCohortDependencyGraph(baseline));
+  const malformed = structuredClone(baseline);
+  Reflect.set(malformed.packages['tw-animate-css@1.4.0'], 'deprecated', { unexpected: true });
+  assert.notDeepEqual(nonCohortDependencyGraph(malformed), nonCohortDependencyGraph(baseline));
+});
 
 test('consumer selection retains exact peer/optional dependencies and only their existing patches', () => {
   const lock = {
@@ -101,6 +126,28 @@ test('a required path wins when a shared dependency was first visited through an
   pruneConsumerLock(lock);
   assert(!Object.hasOwn(lock.snapshots['shared@1.0.0'], 'optional'));
   assert(!Object.hasOwn(lock.snapshots['leaf@1.0.0'], 'optional'));
+});
+
+test('a registry deprecation notice is not a resolution change, but every other field still is', () => {
+  const integrity = { integrity: 'sha512-same' };
+  const lock = (entry: Record<string, unknown>) => ({
+    packages: { 'tw-animate-css@1.4.0': entry, '@pr-monitor/core@0.1.0': { x: 1 } },
+    snapshots: { 'tw-animate-css@1.4.0': {} },
+  });
+  const before = nonCohortDependencyGraph(lock({ resolution: integrity }));
+  assert.deepEqual(
+    nonCohortDependencyGraph(lock({ resolution: integrity, deprecated: 'Update to 1.5.0+' })),
+    before
+  );
+  assert.equal(Object.hasOwn(before.packages, '@pr-monitor/core@0.1.0'), false);
+  assert.notDeepEqual(
+    nonCohortDependencyGraph(lock({ resolution: { integrity: 'sha512-other' }, deprecated: 'x' })),
+    before
+  );
+  assert.notDeepEqual(
+    nonCohortDependencyGraph(lock({ resolution: integrity, os: ['linux'] })),
+    before
+  );
 });
 
 test('rollback requires one qualified whole cohort, exact source and pinned archive identities', () => {
@@ -264,7 +311,8 @@ test('qualification downloads confine tokens and fail closed without retries', a
       'https://api.github.com/repos/777genius/pr-monitor-other/actions/runs/1',
       'https://api.github.com/repos/777genius/pr-monitor/../other/actions/runs/1',
       'https://user:password@api.github.com/repos/777genius/pr-monitor/actions/runs/1',
-    ]) await assert.rejects(download(invalid, token), /Unexpected qualification input origin/);
+    ])
+      await assert.rejects(download(invalid, token), /Unexpected qualification input origin/);
     assert.equal(calls.length, 1);
     await download(url);
     assert.equal(new Headers(calls[1]!.init?.headers).has('Authorization'), false);
@@ -279,7 +327,9 @@ test('qualification downloads confine tokens and fail closed without retries', a
       assert.equal(calls.length, before + 1);
     }
     const originalError = new Error('TEST transport unavailable');
-    globalThis.fetch = async () => { throw originalError; };
+    globalThis.fetch = async () => {
+      throw originalError;
+    };
     await assert.rejects(download(url, token), (error: unknown) => error === originalError);
   } finally {
     globalThis.fetch = originalFetch;
@@ -299,7 +349,8 @@ test('qualification scopes token removal across setup and raw children', async (
   try {
     await writeFile(blocked, 'TEST owned non-directory');
     process.env.PR_MONITOR_COHORT_TEST_SENTINEL = 'TEST-kept';
-    const script = 'process.stdout.write(JSON.stringify({' +
+    const script =
+      'process.stdout.write(JSON.stringify({' +
       'tokenPresent:Object.hasOwn(process.env,"PR_MONITOR_COHORT_GITHUB_TOKEN"),' +
       'sentinel:process.env.PR_MONITOR_COHORT_TEST_SENTINEL,ci:process.env.CI??null}))';
     for (const token of ['TEST-scoped-token', undefined]) {
@@ -323,10 +374,14 @@ test('qualification scopes token removal across setup and raw children', async (
           concurrent,
         ]);
         assert.deepEqual(JSON.parse(ordinary), {
-          tokenPresent: false, sentinel: 'TEST-kept', ci: 'true',
+          tokenPresent: false,
+          sentinel: 'TEST-kept',
+          ci: 'true',
         });
         assert.deepEqual(JSON.parse(raw.stdout.toString('utf8')), {
-          tokenPresent: false, sentinel: 'TEST-kept', ci,
+          tokenPresent: false,
+          sentinel: 'TEST-kept',
+          ci,
         });
       }
       assert.equal(process.env.PR_MONITOR_COHORT_GITHUB_TOKEN, token);

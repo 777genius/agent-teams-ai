@@ -26,6 +26,7 @@ import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
+import { noteTeamNamespaceScan } from '../dist/diagnostics/teamAuthorityCounters.js';
 
 import type {
   MemberProvider,
@@ -44,7 +45,7 @@ function factoryAccountGuard(context: Record<string, unknown>): () => void {
   const source = readFileSync(
     new URL('../src/composition/createRuntimeMemberProviderFactory.ts', import.meta.url),
     'utf8'
-  );
+  ).replace(/\r\n/gu, '\n'); // A Windows checkout may convert the markers below to CRLF.
   const begin = '        const assertCurrent = () => {\n';
   const end = '\n        return consumeMemberModelReadiness(';
   assert.equal(source.split(begin).length, 2);
@@ -67,19 +68,29 @@ function originalNamespaceValidator(context: Record<string, unknown>): () => voi
     classStart = 'export class TeamOwnerStore';
   const begin =
       '  private validateNamespace(previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {',
+    observe =
+      '  private observeNamespace(previous: NamespaceSnapshot | undefined, lockHeld: boolean): NamespaceSnapshot {',
+    retake = 'this.observeNamespace(previous, lockHeld)',
     end = '\n  metadata(';
-  for (const marker of [helpers, classStart, begin, end])
+  for (const marker of [helpers, classStart, begin, observe, retake, end])
     assert.equal(source.split(marker).length, 2);
+  const store = '{ root: string; directory: string; teamName: string }';
   const program =
     source.slice(source.indexOf(helpers), source.indexOf(classStart)) +
     source
       .slice(source.indexOf(begin), source.indexOf(end))
       .replace(
         begin,
-        'function validateNamespace(this: { root: string; directory: string; teamName: string }, previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {'
-      );
+        `function validateNamespace(this: ${store}, previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {`
+      )
+      .replace(
+        observe,
+        `function observeNamespace(this: ${store}, previous: NamespaceSnapshot | undefined, lockHeld: boolean): NamespaceSnapshot {`
+      )
+      .replace(retake, 'observeNamespace.call(this, previous, lockHeld)');
   return runInNewContext(stripTypeScriptTypes(program) + '\n() => validateNamespace.call(store);', {
     beginModelReadinessNamespaceTiming,
+    noteTeamNamespaceScan,
     TeamOwnerError,
     join: posix.join,
     parse: posix.parse,
@@ -103,7 +114,6 @@ test('original namespace validation preserves every filesystem call and exact th
     'lstat:/TEST/teams',
     'lstat:/TEST/teams/team',
     'lstat:/TEST/teams/team/.host-owner',
-    'lstat:/TEST',
     'lstat:/TEST/tasks',
     'lstat:/TEST/tasks/team',
     'lstat:/TEST/teams/team',
@@ -173,7 +183,7 @@ test('original namespace validation preserves every filesystem call and exact th
       }
       assert.deepEqual(
         calls,
-        expected.slice(0, refusal === 'directory' ? 2 : refusal === 'tree' ? 11 : 16)
+        expected.slice(0, refusal === 'directory' ? 2 : refusal === 'tree' ? 10 : 15)
       );
       const result = timing.snapshot();
       // The original sample finish uses one clock; only the validator's added clocks are counted here.
@@ -188,7 +198,7 @@ test('original namespace validation preserves every filesystem call and exact th
       } else
         assert.deepEqual(result.namespace, {
           referenceSamples: 1,
-          referenceDirectoryPathMs: refusal === 'directory' ? 2 : 7,
+          referenceDirectoryPathMs: refusal === 'directory' ? 2 : 6,
           referenceTreeMs: refusal === 'directory' ? 0 : refusal === 'tree' ? 6 : 12,
           accountSamples: 0,
           accountDirectoryPathMs: 0,
@@ -1555,7 +1565,7 @@ function profile(root: string): TeamHostProfile {
             CLAUDE_CONFIG_DIR: root,
             TEST_TOKEN: 'PRIVATE-environment-token',
           },
-          executable: { path: '/TEST/nonexistent-no-execution', sha256: 'c'.repeat(64) },
+          executable: { path: join(root, 'TEST-nonexistent-no-execution'), sha256: 'c'.repeat(64) },
           nativeTools: [],
           autoAllowedTools: [],
           limits: {

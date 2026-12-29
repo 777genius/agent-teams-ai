@@ -117,21 +117,21 @@ export const HostRuntimeSetupNotice = ({
         {reason === 'opencode-support-missing'
           ? t('cliStatus.hostSetup.opencodeSupportMissing', {
               defaultValue:
-                'OpenCode V2 support is missing or damaged. Open Runtime settings and use the OpenCode support Install or Repair action, then restart the app. Your saved teams remain unchanged.',
+                'OpenCode V2 setup is missing or broken, so teams can\'t start. In the OpenCode section, click "Finish OpenCode V2 setup" or "Reinstall V2 support", then restart the app. Your teams are not affected.',
             })
           : reason === 'account-settings-changed'
             ? t('cliStatus.hostSetup.accountSettingsChanged', {
                 defaultValue:
-                  'Provider settings changed for this saved setup. Restore the previous account folder and provider connections, then restart the app. Your saved teams have not been changed.',
+                  "Your provider accounts changed after these teams were set up, so they can't start. Sign back in with the accounts you used before, then restart the app. Your teams are not affected.",
               })
             : missingComponent
               ? t('cliStatus.hostSetup.missingComponents', {
                   defaultValue:
-                    'Team startup is unavailable because app components are missing. Reinstall the app to restore them; your saved teams remain unchanged.',
+                    "Some app files are missing, so teams can't start. Download and install the latest version of the app to fix this. Your teams are not affected.",
                 })
               : t('cliStatus.hostSetup.preparationFailed', {
                   defaultValue:
-                    'Team startup could not be prepared. Restart the app to retry. Your saved teams remain unchanged.',
+                    "Teams couldn't start. Restart the app to try again. Your teams are not affected.",
                 })}
       </p>
       {missingComponent ? (
@@ -143,7 +143,7 @@ export const HostRuntimeSetupNotice = ({
             void api.openExternal('https://github.com/777genius/agent-teams-ai/releases/latest')
           }
         >
-          {t('cliStatus.hostSetup.downloadApp', { defaultValue: 'Download the app' })}
+          {t('cliStatus.hostSetup.downloadApp', { defaultValue: 'Download latest version' })}
         </Button>
       ) : (
         <Button
@@ -155,13 +155,13 @@ export const HostRuntimeSetupNotice = ({
         >
           {restarting
             ? t('cliStatus.hostSetup.restarting', { defaultValue: 'Restarting…' })
-            : t('cliStatus.hostSetup.restartApp', { defaultValue: 'Restart the app' })}
+            : t('cliStatus.hostSetup.restartApp', { defaultValue: 'Restart app' })}
         </Button>
       )}
       {restartFailed ? (
         <p role="status">
           {t('cliStatus.hostSetup.restartFailed', {
-            defaultValue: 'Could not restart the app. Close it and open it again to retry.',
+            defaultValue: "Couldn't restart the app. Close it and open it again.",
           })}
         </p>
       ) : null}

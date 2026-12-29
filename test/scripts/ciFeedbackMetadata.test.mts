@@ -201,7 +201,7 @@ test('metadata retains a completed original Stage1 producer with its exact nativ
   ((input.pull_request as JsonObject).base as JsonObject).ref = 'feat/provider-migration-stage-1';
   const data = fixture(input, 'completed', 4);
   assert.equal(jobs(data).filter((job) => String(job.name).startsWith('Stage 1 source Desktop (')).length,
-    17, 'retain the complete original Desktop matrix');
+    16, 'retain the complete original Desktop matrix');
   const decision = await plan(input, { CI_ROOT_TEST_SHARDS: '4' }, data, 'full');
   assert.equal(decision.metadata, true, decision.reason);
   assert.equal(decision.full, false);
@@ -210,7 +210,7 @@ test('metadata retains a completed original Stage1 producer with its exact nativ
 test('native producer jobs and receipt steps refuse incomplete, substituted or skipped proof', async () => {
   const desktop = 'Stage 1 source Desktop (mixed Create and Launch)';
   const receipt = 'Require the original retained receipt to report PASS';
-  const nativeGate = 'Require selected retained V1 and Host V2 native Desktop qualification';
+  const nativeGate = 'Require selected Host OpenCode source selection Desktop qualification';
   const steps = (data: Map<string, unknown>, name: string) => job(data, name).steps as JsonObject[];
   const mutations: [string, (data: Map<string, unknown>) => void][] = [
     ['missing matrix row', (data) => { jobs(data).splice(jobs(data).findIndex((item) => item.name === desktop), 1); }],
@@ -636,7 +636,7 @@ function draftFixture(shards: 2 | 4 = 2): Map<string, unknown> {
   const feedback = { ...plan, id: 2, name: 'Fast feedback',
     steps: ['Test feedback policy', 'Install dependencies', 'Guard runtime artifacts',
       'Guard production source file size', 'Guard Team Provisioning architecture',
-      'Typecheck workspace', 'Fast lint'].map((name) => completedStep(name)), conclusion: 'success' };
+      'Foundation fast feedback'].map((name) => completedStep(name)), conclusion: 'success' };
   const gate = { ...plan, id: 3, name: 'Full qualification', conclusion: 'failure',
     steps: [completedStep('Require complete current-code qualification', 'failure')] };
   const skipped = heavySkips.map((name) => name.replace('/2)', `/${shards})`))
@@ -730,6 +730,8 @@ test('draft lifecycle continuity preserves fast feedback without allowing failed
   assert.equal((await plan(input, {}, draftFixture())).metadata, true);
   for (const mutate of [
     (data: Map<string, unknown>) => { job(data, 'Fast feedback').conclusion = 'failure'; },
+    (data: Map<string, unknown>) => { job(data, 'Fast feedback').steps = (job(data, 'Fast feedback').steps as JsonObject[]).filter((step) => step.name !== 'Foundation fast feedback'); },
+    (data: Map<string, unknown>) => { (job(data, 'Fast feedback').steps as JsonObject[]).find((step) => step.name === 'Foundation fast feedback')!.conclusion = 'skipped'; },
     (data: Map<string, unknown>) => { job(data, 'plan').conclusion = 'failure'; },
     (data: Map<string, unknown>) => { jobs(data)[3].conclusion = 'failure'; },
     (data: Map<string, unknown>) => { jobs(data)[3].steps = [completedStep('Unexpected work')]; },

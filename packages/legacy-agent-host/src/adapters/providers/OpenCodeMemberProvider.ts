@@ -5,20 +5,18 @@ import { createHash, randomBytes } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import { realpathSync, statSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createOpenCodePollDelay } from './openCodePollDelay.js';
 import {
   OpenCodeClientFactory,
   createOpenCodeV1DriverFactory,
+  isOpenCodeRequestTimeout,
   readOpenCodeV1CheckpointSessionId,
 } from '@agent-teams/provider-implementations/opencode';
 
 import { CapturedProcess } from './CapturedProcess.js';
 import { capturedWindowsProcessPort, capturedRuntimeTransportCurrent,
   capturedRuntimeTransportEnvironment } from './capturedNativeProcessFactory.js';
-import {
-  fetchOpenCodeNative,
-  isOpenCodeRequestTimeout,
-  openCodeCallerSignal,
-} from './fetchOpenCodeNative.js';
+import { fetchOpenCodeNative, openCodeCallerSignal } from './fetchOpenCodeNative.js';
 import {
   readOpenCodeLaunchConfig,
   openCodeMemberPrompt,
@@ -26,6 +24,7 @@ import {
   buildOpenCodeMemberEnvironment,
 } from './nativeLaunchEnvironment.js';
 import { OwnedProcessFacade } from '../../owned-process/processFacade.js';
+import { withProjectOpenCodeProviders } from './projectOpenCodeProviders.js';
 import { requiredOpenCodeToolsAllowed } from './openCodeAgentPolicy.js';
 import { reserveLoopbackPort } from './reserveLoopbackPort.js';
 import {
@@ -79,7 +78,8 @@ export function createOpenCodeMemberProvider(
   const profileCurrent = () => capturedMcpSourceCurrent(profile) &&
     capturedRuntimeTransportCurrent(profile, context.runtimeTransport);
   const extraArgs = captureOpenCodeExtraArgs(profile.extraArgs);
-  const config = readOpenCodeLaunchConfig(profile.environment);
+  // The workspace's public provider definitions follow the same single admission as the probe.
+  const config = withProjectOpenCodeProviders(readOpenCodeLaunchConfig(profile.environment), profile);
   const agentName = profile.nativeOptions.agent;
   const prompt = openCodeMemberPrompt(profile, config, context.instructions);
   const capturedPolicy = profile.capturedMcpServers !== undefined;
@@ -338,6 +338,7 @@ export function createOpenCodeMemberProvider(
         }
       }
       // Retry only read-only startup qualification; never repeat a session-creation mutation.
+      const startupPause = createOpenCodePollDelay(25);
       for (;;) {
         openingStage = 'startup-authority';
         if (!context.isCurrent() || !context.canAllocate() || sealed)
@@ -351,9 +352,7 @@ export function createOpenCodeMemberProvider(
         if (Date.now() >= deadline || !custody.isRunning())
           throw new Error('OpenCode configuration unavailable');
         openingStage = 'startup-delay';
-        await delay(Math.min(25, Math.max(1, deadline - Date.now())), undefined, {
-          signal: abort.signal,
-        });
+        await delay(startupPause(deadline), undefined, { signal: abort.signal });
       }
     })());
   // Captured submits re-attest before every native handoff. Readers (runtime.read, launch
@@ -381,6 +380,7 @@ export function createOpenCodeMemberProvider(
     const scoped = AbortSignal.any([signal, abort.signal]);
     const api = client(scoped, deadline);
     // Every attempt repeats the whole read-only proof; only a request timeout is retried.
+    const pause = createOpenCodePollDelay(25);
     for (;;) {
       if (!current() || !profileCurrent()) return false;
       try {
@@ -389,7 +389,7 @@ export function createOpenCodeMemberProvider(
         if (!isOpenCodeRequestTimeout(error) || scoped.aborted || Date.now() >= deadline)
           throw error;
       }
-      await delay(Math.min(25, Math.max(1, deadline - Date.now())), undefined, { signal: scoped });
+      await delay(pause(deadline), undefined, { signal: scoped });
     }
   };
   const qualifyNative = async (api: OpenCodeClient, nativeSessionId: string): Promise<boolean> => {

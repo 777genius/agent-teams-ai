@@ -1,3 +1,4 @@
+import { withPhysicalChecks } from '../fs/ownerBoundaryCheck.js';
 import { randomBytes } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
@@ -12,6 +13,7 @@ import { createOpenCodeMetadataDiagnostic, projectOpenCodeNativeFailure } from '
 import type { OpenCodeNativeFailure, OpenCodeNativeFailurePhase } from './createClaudeCloseDiagnostic.js';
 import { fetchOpenCodeNative, openCodeCallerSignal } from './fetchOpenCodeNative.js';
 import { buildOpenCodeManagementEnvironment } from './nativeLaunchEnvironment.js';
+import { withProjectOpenCodeProviders } from './projectOpenCodeProviders.js';
 import { runOpenCodeModelProbe } from './runOpenCodeModelProbe.js';
 import { closeCoordinationByDeadline } from './OpenCodeCoordinationEndpoint.js';
 import { assertCoordinationDeadline, openV1CoordinationSession, runNativeCoordination, readNativeCoordination } from './OpenCodeCoordinationProbe.js';
@@ -134,6 +136,12 @@ export class OpenCodeManagementHost {
       throw new OpenCodeManagementError('invalid-profile');
     }
     if (this.coordination) config = structuredClone(this.coordination.config);
+    else
+      try {
+        config = withProjectOpenCodeProviders(config, this.profile);
+      } catch {
+        throw new OpenCodeManagementError('invalid-profile');
+      }
     // Keep the original invalid-profile boundary before the pure environment assembly.
     if (config.agent !== undefined) object(config.agent);
     this.profile.environment = buildOpenCodeManagementEnvironment(this.profile.environment, config, {
@@ -145,9 +153,10 @@ export class OpenCodeManagementHost {
       ((selection, canAllocate) => new CapturedProcess(selection, canAllocate))
     )(
       structuredClone(this.profile),
-      () => !this.sealed && this.authority.canAllocate() && this.authority.isCurrent() &&
+      // The allocation gate is a closing check (ownerBoundaryCheck.ts).
+      () => withPhysicalChecks(() => !this.sealed && this.authority.canAllocate() && this.authority.isCurrent() &&
         (!this.coordination || this.coordination.isCurrent() && Date.now() < this.coordination.deadline) &&
-        (this.admittedDeadline === undefined || Date.now() < this.admittedDeadline)
+        (this.admittedDeadline === undefined || Date.now() < this.admittedDeadline))
     );
     this.fetchImpl = async (input, init) => {
         this.assertCurrent();
@@ -247,7 +256,7 @@ export class OpenCodeManagementHost {
     this.startupTiming = timing;
     timing?.mark('management-start', 'enter');
     try {
-      if (!this.authority.canAllocate() || !this.authority.isCurrent())
+      if (!withPhysicalChecks(() => this.authority.canAllocate() && this.authority.isCurrent()))
         throw new OpenCodeManagementError('unavailable');
       this.verifyDirectories();
       this.coordination?.beforeAllocation();
@@ -278,7 +287,8 @@ export class OpenCodeManagementHost {
             config = await client.getConfig();
           } catch (error) {
             pollFailure = projectOpenCodeNativeFailure(phase, error);
-            this.assertCurrent();
+            // The next attempt's opening check follows this pause; a lost authority still ends the
+            // poll before any further request, and the deadline exit only closes the child.
             await delay(25, undefined, { signal: this.abort.signal });
             continue;
           }
@@ -374,6 +384,8 @@ export class OpenCodeManagementHost {
           listExperimentalToolIds: client.listExperimentalToolIds.bind(client),
           createSession: client.createSession.bind(client),
           sendSessionMessage: client.sendSessionMessage.bind(client),
+          getSessionStatus: client.getSessionStatus.bind(client),
+          abortSession: client.abortSession.bind(client),
         } : client, {
           ...input,
           cwd: this.profile.cwd,

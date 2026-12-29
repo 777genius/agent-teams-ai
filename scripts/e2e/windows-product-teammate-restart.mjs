@@ -12,11 +12,11 @@ import {fileURLToPath} from 'node:url';
 import {prepareNativeDesktopEnvironment} from './opencode-native-desktop-environment.ts';
 import {startGroupChatModelServer} from './group-chat-model-server.ts';
 import {CdpClient} from './comment-notification/cdp.mjs';
-import {readCreateCheckDiagnostics} from './opencode-diagnostics/real-runtime-diagnostics.mjs';
+import {readAppLogCensus,readCreateCheckDiagnostics} from './opencode-diagnostics/real-runtime-diagnostics.mjs';
 import {processes, ownedTree, sameIdentity, powershell} from './opencode-diagnostics/platform.mjs';
 import { windowsNativeToolchainEnvironment } from './opencode-diagnostics/windows-build-environment.mjs';
 import {createWindowsProductHostUi, readWindowsHostMemberGeneration,
-readWindowsHostRestartGeneration} from './windows-product-host-ui.ts';
+readWindowsHostRestartGeneration,isRetryableWindowsHostRead} from './windows-product-host-ui.ts';
 import {captureWindowsNativeActor, nativeIdentityCommand,
 readDefaultWindowsHostSelection, readWindowsHostStartupFailure} from './windows-product-native-identity.mjs';
 assert.equal(process.platform,'win32','Native Windows runner required');
@@ -119,13 +119,13 @@ const team=f.teamName;
 const result={schemaVersion:1,kind:'real-windows-product-synthetic-model',
 team,realProductTeammateLaunch:false,realProviderInference:false,success:false,phase:'launch'};
 const save=()=>writeFile(path.join(out,'result.json'),JSON.stringify(result,null,2)+'\n');
-async function until(label,read,timeout=180000){const deadline=Date.now()+timeout;
+async function until(label,read,timeout=180000){const deadline=Date.now()+timeout;let last;
 while(Date.now()<deadline){
 if(protocolFailure)throw new Error(protocolFailure);
 assert(app.exitCode===null&&app.signalCode===null,'Original owned Desktop exited');
 try{const v=await read();if(v)return v;}catch(e){
-if(!/execution context was destroyed|cannot find.*execution context/i.test(String(e)))throw e;
-}await delay(250);}throw new Error('Timeout: '+label);}
+if(!/execution context was destroyed|cannot find.*execution context/i.test(String(e))&&!isRetryableWindowsHostRead(e))throw e;
+last=e;}await delay(250);}throw new Error('Timeout: '+label+(last?': '+String(last).slice(0,400):''));}
 async function api(exp){assert(client);return client.evaluate('(async()=>await ('+exp+'))()');}
 async function main(exp){assert(inspector);const r=await inspector.send('Runtime.evaluate',
 {expression:exp,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error('Main inspector error');return r.result.value;}
@@ -224,7 +224,7 @@ hostUi=createWindowsProductHostUi(client,{
 });
 result.phase='create-real-team';
 createdTeam=await hostUi.createTeam(team,{
-  memberName:'worker',prompt:'TEST project only. Never access other paths or install packages.',createTimeoutMs:240000,
+  memberName:'worker',prompt:'TEST project only. Never access other paths or install packages.',createTimeoutMs:240000,deferAliveRead:true,
 });
 teamCreated=true;
 result.originalRunId=createdTeam.runId;
@@ -236,10 +236,11 @@ await until('ready tracked Host Team and live worker',async()=>{
   assert.equal(progress?.runId,createdTeam.runId,'Provisioning status belongs to a different launch');
   result.provisioningStateBeforeRestart=progress.state;
   assert(!['failed','cancelled','disconnected'].includes(progress.state),'Original provisioning ended before Restart');
+  if(progress.state!=='ready'||Date.now()>=originalReadyDeadline)return false;
   const observed=await hostUi.readTeam(createdTeam);
   result.teamRunAliveBeforeRestart=observed.alive;
   result.aliveTeamNamesBeforeRestart=observed.aliveTeams;
-  return progress.state==='ready'&&observed.alive&&observed.aliveTeams.includes(createdTeam.key)&&
+  return Date.now()<originalReadyDeadline&&observed.alive&&observed.aliveTeams.includes(createdTeam.key)&&
     observed.runtime.members.worker?.alive===true;
 },remaining(originalReadyDeadline));
 const original=await captureWorker(originalReadyDeadline);
@@ -336,7 +337,10 @@ result.workerAndToolAliveImmediatelyBeforeStop=true;
 stopAttempted=true;
 await hostUi.stopTeam(createdTeam);
 await until('ordinary Host Stop completes',async()=>{
-  const observed=await hostUi.readTeam(createdTeam);
+  // Only while this original Stop is applying may a read cross its mutation boundary.
+  let observed;
+  try{observed=await hostUi.readTeam(createdTeam);}
+  catch(e){if(/^(?:Error: )*Host read crossed a mutation boundary$/u.test(String(e).split('\n',1)[0]))return false;throw e;}
   return observed.alive===false&&!observed.aliveTeams.includes(createdTeam.key);
 },150000);
 await until('original worker, broker and tool births retired',()=>originalBirthsRetired(stopIdentities),60000);
@@ -360,8 +364,10 @@ result.controlledModelRouteObserved=true;result.apiKeyAuthenticationTested=false
 result.uiSteps=uiSteps;result.success=true;result.phase='product-local-model-qualified';
 }catch(e){result.error=String(e).slice(0,1500);result.toolNames=toolsAvailable;result.toolRequests=toolRequests;
  result.hostStartup=await readWindowsHostStartupFailure(repo,originalLauncherIdentity?.birth,logs);
- if(result.phase==='create-real-team') result.createChecks=await readCreateCheckDiagnostics(
-   env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR).catch(()=>undefined);
+ result.createChecks=await readCreateCheckDiagnostics(
+   env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR,{includeWindowsCustody:true}).catch(()=>undefined);
+ // Closed counts of the app log (no message text), read before cleanup removes the profile.
+ result.appLog=await readAppLogCensus(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR);
  try{console.error('TEST_WINDOWS_HOST_STARTUP_FAILURE '+JSON.stringify(result.hostStartup));}
  catch{/* Preserve the original product failure. */}
  // Keep only this synthetic team's existing Stop warning, before cleanup can obscure it.

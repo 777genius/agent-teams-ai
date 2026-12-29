@@ -27,7 +27,7 @@ import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type { RuntimeSourceInstallationView } from './runtimeSourceGrantAuthority.js';
 import { protectedRuntimeSourceInputSchema } from './runtimeSourceContracts.js';
 import { isDeepStrictEqual } from 'node:util';
-
+import { refuseRuntimeSourceAt } from './runtimeSourceRefusalSite.js';
 type Index = ReturnType<FileRuntimeSourceIndex['read']>;
 function held(): never {
   throw new ManagementCommandError('held');
@@ -68,7 +68,7 @@ export function readRuntimeSourceFamilyOriginals(options: {
     const record = options.index.records.find((row) => row.commandId === receipt.commandId);
     const grant = receipt.publicationJson
       ? readStoredRuntimeSourcePublication(receipt, record).grant
-      : (record?.grant ?? held());
+      : (record?.grant ?? refuseRuntimeSourceAt('commandGrant'));
     if (family.includes(grant)) commands.push({ receipt, grant, record });
   }
   const tails = options.index.current.flatMap((pointer) => {
@@ -86,10 +86,10 @@ export function readRuntimeSourceFamilyOriginals(options: {
         record.grant,
         options.readAuthority
       );
-    else if (record.grant.targetId !== options.grant.targetId) held();
+    else if (record.grant.targetId !== options.grant.targetId) refuseRuntimeSourceAt('tailTarget');
     return [record];
   });
-  if (tails.length > 1) held();
+  if (tails.length > 1) refuseRuntimeSourceAt('tails');
   const assertReleased = (exceptCommandId?: string) => {
     family.assertCurrent();
     for (const row of commands)
@@ -537,11 +537,10 @@ export function observeOriginalRuntimeSourceNamespace(
       for (const header of headers)
         if (history.index.records.some((record) => record.commandId === header.commandId))
           header.identity.assertCurrent();
-      const index = history.assertCurrent();
+      history.assertCurrent();
       for (const header of headers)
         if (history.index.records.some((record) => record.commandId === header.commandId))
           header.identity.assertCurrent();
-      return index;
     };
     assertCurrent();
     return { ...history, headers, assertCurrent };

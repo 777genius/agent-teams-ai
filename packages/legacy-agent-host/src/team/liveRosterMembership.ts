@@ -23,6 +23,7 @@ export type {
 import { z } from 'zod';
 import { TeamOwnerError } from './contracts.js';
 import { digest, effectId } from './identity.js';
+import { deriveLiveRosterDelta } from './liveRosterDelta.js';
 import { memberSettingsSchema, replaceRosterSchema, teamRosterRevision } from './rosterSchema.js';
 import { assertTeamExecutionAllowed } from './teamLifecycleAdmission.js';
 import {
@@ -76,7 +77,7 @@ const version = z
   .max(Number.MAX_SAFE_INTEGER - 1);
 const deltaSchema = z
   .object({
-    kind: z.enum(['add', 'remove', 'restore']),
+    kind: z.enum(['add', 'remove', 'restore', 'update']),
     targetId: memberId,
     position: z.number().int().min(1).max(255),
     before: memberSchema.nullable(),
@@ -188,67 +189,6 @@ const peers = (state: OwnerState, delta: LiveRosterDelta) =>
     grants: state.grants.filter((row) => row.memberName !== targetName(delta)),
   });
 
-/** Uses only the already parsed original members() result; it does not invent another UI normalization. */
-export function deriveLiveRosterDelta(
-  state: OwnerState,
-  input: ReplaceTeamRoster,
-  desired: TeamMember[]
-): LiveRosterDelta | undefined {
-  if (
-    input.memberSettingsRelaunch ||
-    digest(input.savedSettings ?? state.savedSettings ?? null) !==
-      digest(state.savedSettings ?? null)
-  )
-    return undefined;
-  const added = desired.filter(
-    (row) => !state.members.some((old) => old.memberId === row.memberId)
-  );
-  const removed = state.members.filter(
-    (row) => !desired.some((next) => next.memberId === row.memberId)
-  );
-  if (added.length + removed.length !== 1) return undefined;
-  const target = added[0] ?? removed[0]!;
-  const unchanged = (members: TeamMember[]) =>
-    members
-      .filter((row) => row.memberId !== target.memberId)
-      .map((row) => ({ ...row, settings: row.settings ?? {} }));
-  if (target.role !== 'member' || digest(unchanged(state.members)) !== digest(unchanged(desired)))
-    return undefined;
-  const position = (added.length ? desired : state.members).findIndex(
-    (row) => row.memberId === target.memberId
-  );
-  if (position < 1) return undefined;
-  if (removed.length)
-    return {
-      kind: 'remove',
-      targetId: target.memberId,
-      position,
-      before: structuredClone(target),
-      after: null,
-    };
-  if (target.delivery) return undefined;
-  const retired = state.removedMembers?.find((row) => row.memberId === target.memberId);
-  if (
-    retired &&
-    (retired.name !== target.name ||
-      digest(retired.settings ?? {}) !== digest(target.settings ?? {}))
-  )
-    return undefined;
-  return {
-    kind: retired ? 'restore' : 'add',
-    targetId: target.memberId,
-    position,
-    before: null,
-    after: structuredClone(target),
-    ...(retired
-      ? {
-          removedBefore: structuredClone(retired),
-          removedPosition: state.removedMembers!.indexOf(retired),
-        }
-      : {}),
-  };
-}
-
 /** Optional extension only; old receipts retain their original validation and meaning. */
 export function validateLiveRosterMembership(state: OwnerState): void {
   let unresolved = 0;
@@ -271,7 +211,20 @@ export function validateLiveRosterMembership(state: OwnerState): void {
       ![delta.before?.memberId, delta.after?.memberId].includes(delta.targetId) ||
       (delta.kind === 'remove'
         ? !delta.before || delta.after !== null || delta.removedBefore !== undefined
-        : delta.before !== null || !delta.after || delta.after.delivery !== undefined) ||
+        : (delta.before !== null) !== (delta.kind === 'update') ||
+          !delta.after ||
+          delta.after.delivery !== undefined) ||
+      (delta.kind === 'update') !== (record.input.memberSettingsRelaunch !== undefined) ||
+      (delta.kind === 'update' &&
+        (delta.before?.memberId !== delta.targetId ||
+          delta.after?.memberId !== delta.targetId ||
+          delta.before.name !== delta.after.name ||
+          delta.after.name !== record.input.memberSettingsRelaunch?.memberName ||
+          row.settingsMemberId !== delta.targetId ||
+          delta.removedBefore !== undefined ||
+          delta.removedPosition !== undefined ||
+          record.compensation !== undefined ||
+          record.phase === 'compensating')) ||
       (delta.kind === 'restore') !==
         (delta.removedBefore !== undefined && delta.removedPosition !== undefined) ||
       (delta.removedBefore &&
@@ -398,6 +351,8 @@ export class TeamLiveRosterMembership {
       authorize(principalId: string, permission: 'read' | 'admin'): TeamGrant;
       validate(state: OwnerState): void;
       members(state: OwnerState, input: ReplaceTeamRoster): TeamMember[];
+      /** Refuses a stale settings intent and names the edited member for the original receipt. */
+      settings(state: OwnerState, input: ReplaceTeamRoster): { settingsMemberId?: string };
       assertNoPending(commandId?: string): void;
       project(state: OwnerState, previous: JsonValue): JsonValue;
       recover(state: OwnerState): void;
@@ -414,6 +369,7 @@ export class TeamLiveRosterMembership {
       this.options.validate(state);
       if (state.rosterCommands?.some((row) => row.commandId === input.commandId)) return undefined;
       if (revision(state) !== input.expectedRevision) throw new TeamOwnerError('conflict');
+      this.options.settings(state, input);
       const delta = deriveLiveRosterDelta(state, input, this.options.members(state, input));
       return delta
         ? structuredClone({ input, delta, authorityRevision: grant.revision ?? 1 })
@@ -445,10 +401,29 @@ export class TeamLiveRosterMembership {
       this.options.validate(state);
       const row = this.find(state, principalId, input);
       if (!row) return undefined;
+      const restart = row.leadRuntime?.phase;
+      if (restart === 'pending') return { ok: false, code: 'hold', outcome: 'unknown' };
+      if (restart === 'rejected') return { ok: false, code: 'lead-restart-rolled-back', outcome: 'rejected' };
       if (!row.liveMembership)
         return { ok: true, value: { commandId: row.commandId, revision: row.revision } };
       if (row.liveMembership.requestDigest !== requestDigest) throw new TeamOwnerError('conflict');
       return this.result(row as LiveRosterReceipt);
+    });
+  }
+
+  /** The read-only part of `begin`'s refusals that pass with time: an unsettled change, a full journal, a pending command. */
+  assertAdmissible(principalId: string): void {
+    this.options.store.fenced(() => {
+      this.options.authorize(principalId, 'admin');
+      this.options.authorize(principalId, 'read');
+      const state = this.options.state();
+      this.options.validate(state);
+      if (
+        (state.rosterCommands?.length ?? 0) >= 1024 ||
+        state.rosterCommands?.some((row) => row.liveMembership && !settled(row.liveMembership))
+      )
+        throw new TeamOwnerError('hold');
+      this.options.assertNoPending();
     });
   }
 
@@ -474,6 +449,7 @@ export class TeamLiveRosterMembership {
         return { fresh: false, record: structuredClone(prior as LiveRosterReceipt) };
       }
       if (revision(state) !== input.expectedRevision) throw new TeamOwnerError('conflict');
+      const settings = this.options.settings(state, input);
       if (
         this.options.store.read(`commands/${digest(input.commandId)}.json`) ||
         state.runtimeCaptures?.some((row) => row.commandId === input.commandId)
@@ -496,6 +472,7 @@ export class TeamLiveRosterMembership {
         principalId,
         fingerprint: this.fingerprint(principalId, input),
         revision: revision(state),
+        ...settings,
         liveMembership: {
           schemaVersion: 1,
           phase: 'pending',
@@ -680,7 +657,10 @@ export class TeamLiveRosterMembership {
 
   complete(source: LiveRosterOriginal): LiveRosterResponse {
     return this.update(source, (record) => {
-      if (record.phase !== 'published') throw new TeamOwnerError('hold');
+      // A published update keeps its settings, so its proved release also ends a held outcome.
+      if (record.phase !== 'published' &&
+          !(record.phase === 'held' && record.publication && record.delta.kind === 'update'))
+        throw new TeamOwnerError('hold');
       record.phase = 'completed';
     });
   }
@@ -691,7 +671,7 @@ export class TeamLiveRosterMembership {
   }
   compensating(source: LiveRosterOriginal): void {
     this.update(source, (record) => {
-      if (record.phase !== 'published' || record.delta.kind === 'remove')
+      if (record.phase !== 'published' || ['remove', 'update'].includes(record.delta.kind))
         throw new TeamOwnerError('hold');
       record.phase = 'compensating';
     });

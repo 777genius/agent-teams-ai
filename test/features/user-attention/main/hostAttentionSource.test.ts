@@ -204,6 +204,18 @@ it('hides a child when its logical Team is trashed before lifecycle fanout finis
   expect(legacy.getUserAttentionTasks).not.toHaveBeenCalled();
 });
 
+it('leaves out the legacy original of a Team already copied to Host', async () => {
+  const { f, feature, legacy } = fixture(),
+    team = f.addTeam();
+  const row = (teamName: string) => ({ teamName, displayName: teamName });
+  legacy.listTeams.mockResolvedValue([row('TEST-moved'), row('TEST-legacy')] as never);
+  f.snapshot().importedTeams = [
+    { teamName: 'TEST-moved', handleId: team.connection.handle.handleId },
+  ];
+  const result = await feature.getUserAttentionSnapshot();
+  expect(result.teams.map((entry) => entry.teamName)).toEqual(['TEST-legacy', team.key]);
+});
+
 it('reports an inaccessible original owner as incomplete without falling back to legacy', async () => {
   const { f, feature, legacy } = fixture(),
     team = f.addTeam();

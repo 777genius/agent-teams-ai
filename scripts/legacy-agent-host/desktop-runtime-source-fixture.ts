@@ -106,7 +106,10 @@ async function sourceProjectConfiguration(root: string, selection: DesktopOpenCo
   assert.ok(options.apiKey === 'TEST-LOCALHOST-ONLY', 'original TEST-only configured key');
   assert.deepEqual(Object.keys(models), ['TEST-model']);
   assert.equal(record(models['TEST-model']).name, 'TEST-model');
-  const bytes = Buffer.from(JSON.stringify({ provider: { 'test-local': provider } }) + '\n');
+  // OpenCode inserts a missing `$schema` into the project file on first load; the pinned
+  // project input carries it so the vendor never rewrites it during the run.
+  const bytes = Buffer.from(JSON.stringify({ $schema: 'https://opencode.ai/config.json',
+    provider: { 'test-local': provider } }) + '\n');
   assert.ok(bytes.length <= 64 * 1024, 'bounded original project configuration');
   const path = join(member.cwd, 'opencode.json'), file = await open(path, 'wx+', 0o600);
   try {

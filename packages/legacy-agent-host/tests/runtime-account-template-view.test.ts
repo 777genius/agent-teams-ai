@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { withCheckBracket } from '../dist/adapters/fs/verificationPass.js';
 import type { TestContext } from 'node:test';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { teamHostProfileSchema } from '../dist/composition/teamHostProfile.js';
@@ -19,6 +20,7 @@ import {
   runtimeAccountTemplateProfileIdForRecipe,
   assertRuntimeAccountTemplateViewOriginal,
 } from '../dist/composition/runtimeAccountTemplateView.js';
+import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
 import type {
@@ -185,7 +187,10 @@ test('retained default-account reference preserves account-template role when by
     currentForRecipe: () => assert.fail('retained view must not read current pointer'),
     resolveRecipe: (_reference, _scope, _cwd, recipe) => recipe,
   };
-  assert.deepEqual(profile.runtime!.providerTemplates![0], profile.runtime!.accountTemplates![0]!.template);
+  assert.deepEqual(
+    profile.runtime!.providerTemplates![0],
+    profile.runtime!.accountTemplates![0]!.template
+  );
   const view = runtimeAccountTemplateViewForReference(profile, reference, sources)!;
   assert.equal(view.templates[0]!.accountBinding, 'native');
   assert.deepEqual(
@@ -387,6 +392,93 @@ test('fresh capture and cold restoration bind identical account recipes using on
   assert.ok(seen.every((slot) => slot.kind === 'account-template' && slot.profileId === 'managed'));
 });
 
+test('cold restoration proves a retained reference through its selected original, not the all-history reader', async (t) => {
+  const { profile, header, root } = fixture(t);
+  const { prepareRuntimeCaptureProfiles } =
+    await import('../dist/composition/createRuntimeTeamLaunch.js');
+  const reference = { sourceId: 'b'.repeat(64), revision: 'c'.repeat(64) };
+  let legacyReads = 0;
+  const sources: RuntimeRecipeSources = {
+    accountTemplateProfileId: () => 'managed',
+    captureRecipeSelection: () => ({ reference, assertCurrent() {} }),
+    assertRecipeSelection() {},
+    assertRecipeOriginal() {},
+    prepareRecipeSelection: () => ({
+      result: Promise.resolve({ assertCurrent() {} }),
+      settlement: Promise.resolve({ confirmed: true }),
+    }),
+    resolvePreparedRecipe: (_original, recipe) => structuredClone(recipe),
+    currentForRecipe: () => assert.fail('restore owns its original source'),
+    resolveRecipe: (_reference, _scope, _cwd, recipe) => structuredClone(recipe),
+    // The legacy reader holds on a cold Host: only a full all-history initialization releases it.
+    assertReferenceAvailable: () => {
+      legacyReads += 1;
+      throw new TeamLaunchError('hold', 'legacy-reader-uninitialized');
+    },
+  };
+  const team = {
+    definition: {
+      members: [],
+      grants: [],
+      binding: { backendId: 'TEST-owner', teamId: 'TEST-created', teamName: 'TEST-created' },
+      scope: {
+        teamId: 'TEST-created',
+        projectId: 'TEST-context',
+        workspaceId: 'TEST-context',
+        runId: 'TEST-run',
+        memberId: 'user',
+        generation: '1',
+      },
+    },
+  };
+  const common = {
+    team,
+    sources,
+    captureFingerprintIdentity: () => header,
+    prepareTemplates: async (
+      _providers: readonly ('claude' | 'codex' | 'opencode')[],
+      current: () => void,
+      _descriptor: unknown,
+      selected?: ReturnType<typeof captureRuntimeAccountTemplateView>
+    ) =>
+      PreparedRuntimeRecipeTemplates.prepare({
+        templates: selected!.templates,
+        identity: header,
+        assertCurrent: selected!.assertCurrent,
+        assertPreparationCurrent: current,
+      }),
+    assertStableOriginal() {},
+    assertPreparationCurrent() {},
+  };
+  const view = captureRuntimeAccountTemplateView(profile, 'managed');
+  const fresh = await prepareRuntimeCaptureProfiles({
+    ...common,
+    profile: view.profile,
+    mode: 'model-preflight',
+    source: {
+      commandId: 'TEST-capture',
+      rosterCommandId: 'TEST-roster',
+      configurationRevision: 'd'.repeat(64),
+      savedSettings: {
+        cwd: root,
+        providerId: 'opencode',
+        model: 'test/TEST-model',
+        prompt: 'TEST prompt',
+      },
+      members: [{ memberId: 'lead', name: 'team-lead', role: 'lead', settings: {} }],
+    },
+  });
+  const restored = await prepareRuntimeCaptureProfiles({
+    ...common,
+    profile,
+    mode: 'restore',
+    source: fresh.source,
+    readOriginal: () => fresh.source,
+  });
+  assert.equal(restored.profiles.length, 1);
+  assert.equal(legacyReads, 0);
+});
+
 test('variant raw custody requires an exact publication and legacy template slots retain absence semantics', async (t) => {
   const { profile, root } = fixture(t);
   const { captureRuntimeSourceRecipeOriginalInput } =
@@ -399,7 +491,7 @@ test('variant raw custody requires an exact publication and legacy template slot
     originalProfile: structuredClone(profile),
     proofs: new PreparedRuntimeSourceSeeds(),
     assertCurrent() {},
-    captureHistory: () => ({ index: empty, rows: [], assertCurrent: () => empty }),
+    captureHistory: () => ({ index: empty, rows: [], assertCurrent: () => undefined, observeCurrent: () => empty }),
     captureOriginalFingerprintIdentity: undefined,
     assertQualification() {},
     resolveRecipe: (_record: unknown, _seed: unknown, recipe: RuntimeMemberProfile) => recipe,
@@ -427,6 +519,50 @@ test('variant raw custody requires an exact publication and legacy template slot
   });
   assert.equal(legacy.reference, undefined);
   assert.equal(legacy.recipe.accountBinding, 'native');
+});
+
+test('a source selection refused inside a check bracket stays refused after the index recovers', async (t) => {
+  const { profile, root } = fixture(t);
+  const { captureRuntimeSourceRecipeOriginalInput } =
+    await import('../dist/composition/runtimeSourceGrantAuthority.js');
+  const { PreparedRuntimeSourceSeeds } =
+    await import('../dist/composition/PreparedRuntimeSourceSeed.js');
+  const empty = { schemaVersion: 1 as const, records: [], current: [] };
+  let broken = false;
+  const ports = {
+    profile,
+    originalProfile: structuredClone(profile),
+    proofs: new PreparedRuntimeSourceSeeds(),
+    assertCurrent() {},
+    captureHistory: () => ({
+      index: empty,
+      rows: [],
+      assertCurrent: () => undefined,
+      observeCurrent: () => {
+        if (broken) throw new Error('index lost');
+        return empty;
+      },
+    }),
+    captureOriginalFingerprintIdentity: undefined,
+    assertQualification() {},
+    resolveRecipe: (_record: unknown, _seed: unknown, recipe: RuntimeMemberProfile) => recipe,
+  };
+  const original = captureRuntimeSourceRecipeOriginalInput(ports, {
+    scope: { teamId: 'TEST-new', projectId: 'TEST-context', workspaceId: 'TEST-context' },
+    projectPath: root,
+    selection: { kind: 'current' as const },
+    slot: { kind: 'account-template', index: 1, profileId: 'managed' },
+  });
+  assert.throws(() =>
+    withCheckBracket(() => {
+      original.assertCurrent();
+      broken = true;
+      // The repeat is skipped; only the closing phase observes the lost index.
+      original.assertCurrent();
+    })
+  );
+  broken = false;
+  assert.throws(() => original.assertCurrent(), { code: 'held' }, 'the refusal is sticky');
 });
 
 test('retained accounts equal to the old provider template retain their historical raw slot', (t) => {

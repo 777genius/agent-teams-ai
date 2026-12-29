@@ -12,6 +12,20 @@ export async function readPendingArtifact(file) {
   }
 }
 
+/**
+ * Main appends app-errors.ndjson through an asynchronous queue, so an IPC answer can arrive before
+ * its own report line is on disk. Wait a bounded time for that exact text; never accept absence.
+ */
+export async function readPendingArtifactContaining(file, text, { attempts = 40, pauseMs = 250 } = {}) {
+  let content = '';
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    content = await readPendingArtifact(file);
+    if (content.includes(text)) return content;
+    if (attempt + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, pauseMs));
+  }
+  assert.fail(`Persistent log never recorded ${text}`);
+}
+
 export const catalogScenarios = [
   'delayed8s',
   'directory-error',
@@ -411,14 +425,16 @@ export async function waitForReadyCatalog({ root, started, evaluate, send, obser
   assert.fail('Ready native catalog requests did not settle before the next fixture scenario');
 }
 
-export async function clickControl(evaluate, send, expression, preparePoint) {
+export async function clickControl(evaluate, send, expression, preparePoint, allowMissing = false) {
   const readPoint = () => evaluate(`(() => { const b = ${expression}; if (!b || b.disabled) return null;
       b.scrollIntoView({block:'center'}); const r=b.getBoundingClientRect();
       return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
   const point = await (preparePoint ? preparePoint(readPoint) : readPoint());
+  if (!point && allowMissing) return false;
   assert(point, 'Required desktop control unavailable');
   for (const type of ['mousePressed', 'mouseReleased'])
     await send('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...point });
+  return true;
 }
 
 /**
@@ -549,7 +565,10 @@ export async function verifyCatalog({ root, scenario, evaluate, send, observe, r
         }
       }
       if (expectedFailures && visible) {
-        await click(`${alert}.querySelector('button')`);
+        // A newer catalog response can retire this alert between the visibility read and the
+        // click. Retry within the existing budget and only inspect a clipboard after a real click.
+        if (!(await clickControl(evaluate, send, `${alert}?.querySelector('button')`, undefined, true)))
+          continue;
         await pause(150);
         copied = await evaluate('navigator.clipboard.readText()');
         const ids = [...copied.matchAll(/origin=main reportId=(oc-[a-f0-9]{32})/gu)].map((m) => m[1]);
@@ -697,7 +716,7 @@ export async function verifyCatalog({ root, scenario, evaluate, send, observe, r
         : ['directory-error', 'catalog-timeout'].includes(scenario);
       assert.equal(Boolean(id), shouldFail, 'IPC error outcome differs from the fixture scenario');
       if (id) {
-        assert((await readPendingArtifact(path.join(root, 'user-data/logs/app-errors.ndjson'))).includes(id));
+        await readPendingArtifactContaining(path.join(root, 'user-data/logs/app-errors.ndjson'), id);
         assert(nativeFailureEvidence({ input, method: source ? 'loadModels' : 'loadProviderDirectory',
           response: result.value, startedAt: probeStarted, completedAt: Date.now() },
         selectScenarioCalls(await fixtureCalls(root), scenario, probeStarted), scenario),

@@ -11,6 +11,7 @@ import {
 import { getSessionResetState, getWorktreeNavigationState } from '../utils/stateResetHelpers';
 
 import type { AppState } from '../types';
+import type { TeamSummary } from '@shared/types';
 import type { StoreApi } from 'zustand';
 
 interface ProjectMatch {
@@ -91,6 +92,26 @@ function openOrdinaryTeamTab(state: AppState, teamName: string): void {
   }
 }
 
+/**
+ * The team's own saved or verified history paths. Only these may be added to the project
+ * catalog: a team can run in a project that has no Claude session folder (for example a
+ * Codex-only run), so the catalog may not list it yet.
+ */
+function teamKnownProjectPath(
+  team: Pick<TeamSummary, 'projectPath' | 'projectHistoryContexts' | 'projectPathHistory'>,
+  path: string
+): string | undefined {
+  const candidates = [
+    team.projectPath,
+    ...(team.projectHistoryContexts ?? []).map((context) => context.projectPath),
+    ...(team.projectPathHistory ?? []),
+  ];
+  return candidates.find(
+    (candidate): candidate is string =>
+      typeof candidate === 'string' && normalizePath(candidate) === path
+  );
+}
+
 /** Initialize a cold project catalog only for an explicit logical Team navigation. */
 export function createOpenTeamTabAction(
   set: StoreApi<AppState>['setState'],
@@ -130,7 +151,7 @@ export function createOpenTeamTabAction(
     if (!isCurrent || isCurrent()) void get().fetchSessionsInitial(match.projectId);
   };
 
-  return (teamName, projectPath) => {
+  return (teamName, projectPath, options) => {
     cancelPending?.();
     if (!teamName.trim()) return;
     const state = get();
@@ -151,14 +172,21 @@ export function createOpenTeamTabAction(
       openOrdinaryTeamTab(state, teamName);
       return;
     }
-    const savedPath = target.projectPath;
+    // A path from the team's context registry (Main) is verified; any other path must
+    // come from the team's own saved history.
+    const knownPath = (team: TeamSummary): string | undefined =>
+      options?.registryVerified && projectPath ? projectPath : teamKnownProjectPath(team, path);
+    const savedPath = knownPath(target);
+    // A path from Main's verified registry needs no readable Team data: a busy Host list must
+    // not turn Open project into a silent no-op. Saved-history paths still require a clean read.
+    const readable = (current: AppState, team: TeamSummary): boolean =>
+      !!options?.registryVerified ||
+      (!current.teamsError && !isTeamReadUnavailable(current.teamsUnavailable, team));
     const canRegister =
       state.activeContextId === 'local' &&
       target.deletedAt === undefined &&
-      !state.teamsError &&
-      !isTeamReadUnavailable(state.teamsUnavailable, target) &&
-      typeof savedPath === 'string' &&
-      normalizePath(savedPath) === path;
+      readable(state, target) &&
+      savedPath !== undefined;
     const focus = focusedNavigation(state);
     if (
       !focus ||
@@ -194,9 +222,9 @@ export function createOpenTeamTabAction(
         currentTarget.ownerResourceRef === ownerResourceRef &&
         currentTarget.deletedAt === deletedAt &&
         (!canRegister ||
-          (currentTarget.projectPath === savedPath &&
-            !current.teamsError &&
-            !isTeamReadUnavailable(current.teamsUnavailable, currentTarget))) &&
+          (savedPath !== undefined &&
+            knownPath(currentTarget) === savedPath &&
+            readable(current, currentTarget))) &&
         sameValues(focus, focusedNavigation(current)) &&
         sameValues(expectedProject, projectSelection(current))
       );

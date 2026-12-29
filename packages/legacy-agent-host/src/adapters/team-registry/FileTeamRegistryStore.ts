@@ -11,6 +11,7 @@ import {
 import { isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { TeamOwnerError } from '../../team/contracts.js';
 import { digest } from '../../team/identity.js';
+import { MAX_HOST_TEAMS } from '../../team-registry/contracts.js';
 import { storedTeamCreationSchema } from '../../team-registry/state.js';
 import { withTeamFileFence, writeTeamJson } from '../team/ControllerAdapter.js';
 
@@ -67,7 +68,8 @@ export class FileTeamRegistryStore implements TeamRegistryStore {
       const files = readdirSync(this.records);
       // Interrupted atomic-write candidates are retained, never interpreted as outcomes.
       const records = files.filter((name) => !/^\.tmp\.[a-f0-9-]{36}$/.test(name));
-      if (records.length > 256 || files.length > 512) throw new TeamOwnerError('hold');
+      if (records.length > MAX_HOST_TEAMS || files.length > 2 * MAX_HOST_TEAMS)
+        throw new TeamOwnerError('hold');
       return records.sort().map((name) => {
         if (!/^[a-f0-9]{64}\.json$/.test(name)) throw new TeamOwnerError('hold');
         const record = this.read(join(this.records, name));

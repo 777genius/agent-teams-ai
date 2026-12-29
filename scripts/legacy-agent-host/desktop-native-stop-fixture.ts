@@ -301,7 +301,7 @@ function runtimeReadObservation(sessions: Record<string, unknown>[], runId: stri
         nativeReady: bool(selected.nativeReady),
         sealed: bool(selected.sealed),
         diagnostic: selected.diagnostic === undefined ? null : choice(selected.diagnostic,
-          ['open-unknown', 'observe-ended', 'observe-failed', 'readiness-unavailable', 'close-unknown'] as const),
+          ['open-unknown', 'open-refused', 'observe-ended', 'observe-failed', 'readiness-unavailable', 'close-unknown'] as const),
         inputCount: inputs?.length ?? null,
         inputs: inputs ? inputs.slice(0, 4).map(value => {
           const input = row(value);
@@ -607,6 +607,12 @@ async function metadataOnlyRuntimeDigest(root: string): Promise<string> {
   const directory = join(root, 'hoststore/management-commands');
   const names = (await readdir(directory)).filter(name => /^[a-f0-9]{64}\.json$/.test(name));
   assert.ok(names.length <= 128);
+  // A catalog/preflight probe finishes its native close shortly after its read returns (still running
+  // at a one-shot read on a loaded runner, run34); wait a bounded moment before asserting.
+  const holding = async () => (await Promise.all(names.map(async name =>
+    object(JSON.parse(await readFile(join(directory, name), 'utf8'))).resourceHeld === true))).some(Boolean);
+  for (let waited = 0; waited < 60_000 && await holding(); waited += 250)
+    await new Promise<void>(done => setTimeout(done, 250));
   for (const name of names) {
     const receipt = object(JSON.parse(await readFile(join(directory, name), 'utf8')));
     assert.equal(receipt.resourceHeld, false, 'no probe, verification or credential child remains held');
@@ -632,11 +638,26 @@ export async function captureDesktopOpenCodeColdMetadata(fixture: MetadataFixtur
 export async function captureDesktopOpenCodeGlobalMetadata(cdp: Pick<DesktopCdpPort, 'evaluate'>, fixture: MetadataFixture,
   group: number, assertOwnedRenderer: () => void, remainingMs?: () => number | undefined): Promise<GlobalMetadata> {
   assertOwnedRenderer();
-  const response = object(await cdp.evaluate(
-    `window.electronAPI.runtimeProviderManagement.loadModels(${desktopJsLiteral({
-      runtimeId: 'opencode', providerId: 'test-local', projectPath: null,
-    })})`, remainingMs?.()
-  ));
+  const startedAt = Date.now();
+  let raw: unknown;
+  try {
+    raw = await cdp.evaluate(
+      `window.electronAPI.runtimeProviderManagement.loadModels(${desktopJsLiteral({
+        runtimeId: 'opencode', providerId: 'test-local', projectPath: null,
+      })})`, remainingMs?.() ?? 90_000 /* first cold OpenCode catalog read measured >30s on a loaded runner; only this evaluate */
+    );
+    console.error(`TEST_COLD_CATALOG_READ_OK elapsedMs=${Date.now() - startedAt}`);
+  } catch (error) {
+    // Diagnostic only: show how long the cold read ran and whether the Host and its native child were alive.
+    let hostState: string;
+    try {
+      const snapshot = readDesktopNativeHostProcesses(fixture, group);
+      hostState = `hostPid=${snapshot.host.pid} childPids=[${snapshot.children.map(row => row.pid).join(',')}]`;
+    } catch (probeError) { hostState = `host probe failed: ${probeError instanceof Error ? probeError.message : String(probeError)}`; }
+    console.error(`TEST_COLD_CATALOG_READ_FAILED elapsedMs=${Date.now() - startedAt} ${hostState}; see app log Host:MainTiming for the last Main/Host timing line`);
+    throw error;
+  }
+  const response = object(raw);
   assertOwnedRenderer();
   remainingMs?.();
   assert.equal(response.error, undefined); assert.equal(response.runtimeId, 'opencode');
@@ -737,4 +758,17 @@ export function captureDesktopNativeStopPresence(setup: unknown) {
     capturedPids: captured,
     presentPids: captured.filter((pid) => current.some((row) => row.pid === pid)),
   };
+}
+
+/** Capture the already loaded global and project owners without issuing another catalog read. */
+export async function captureDesktopOpenCodeLaunchMetadata(fixture: MetadataFixture, group: number,
+  projectPath: string, budget: MetadataObservationBudget) {
+  const { host } = readDesktopNativeHostProcesses(fixture, group);
+  const sources = await Promise.all([null, projectPath].map(path => readDesktopOpenCodeMetadataSource(fixture.root, path)));
+  const { captured } = await captureReadyMetadata(fixture, group, sources, host, budget);
+  const metadataSources = sources.map(source => ({
+    ...source, process: desktopMetadataProcess(captured, desktopMetadataProfileHash(source)),
+  }));
+  assertDesktopOpenCodeMetadataSources(metadataSources, captured);
+  return { captured, metadataSources };
 }

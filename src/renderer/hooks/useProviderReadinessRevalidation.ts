@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
 
-import {
-  useRetainedLegacyLaunch,
-  useRetainedLegacyRuntimeStatus,
-} from '@features/agent-backend/renderer';
 import { api } from '@renderer/api';
 import { useStore } from '@renderer/store';
 import { getCliProviderStatusScopeKey } from '@renderer/store/slices/cliInstallerSlice';
 import { hasEffectiveProviderLaunchAuthority } from '@renderer/utils/providerReadiness';
 import { refreshCliStatusForCurrentMode } from '@renderer/utils/refreshCliStatus';
+import { isProviderModelCatalogExactReady } from '@shared/utils/providerStatusAuthority';
 
 import type { CliInstallationStatus, CliProviderId } from '@shared/types';
 
@@ -22,9 +19,6 @@ export function useProviderReadinessRevalidation(
   cliStatus: CliInstallationStatus | null,
   options?: { projectPath?: string | null }
 ): void {
-  const retained = useRetainedLegacyLaunch();
-  useRetainedLegacyRuntimeStatus(options?.projectPath, enabled);
-  enabled = enabled && !retained;
   const projectPath = options?.projectPath?.trim() || null;
   const scopedStatuses = useStore((s) => (projectPath ? s.cliProviderStatusByScope : null));
   const fetchProvider = useStore((s) => s.fetchCliProviderStatus);
@@ -41,6 +35,8 @@ export function useProviderReadinessRevalidation(
     [fetchProvider, projectPath]
   );
   const attempted = useRef(new Set<CliProviderId>());
+  // An attempt whose refreshed catalog later expires ends that episode (catalog evidence aged out).
+  const freshAfterAttempt = useRef(new Set<CliProviderId>());
   const bootstrapAttempted = useRef(false);
   // When a Codex sign-in completes outside the app after failed preflight,
   // revalidate once on the account event without a hidden dashboard poll.
@@ -48,6 +44,7 @@ export function useProviderReadinessRevalidation(
   const pendingCodexAuthRecheck = useRef(false);
   useEffect(() => {
     attempted.current.clear();
+    freshAfterAttempt.current.clear();
     codexAuthRechecked.current = false;
     pendingCodexAuthRecheck.current = false;
   }, [projectPath]);
@@ -129,6 +126,7 @@ export function useProviderReadinessRevalidation(
   useEffect(() => {
     if (!enabled) {
       attempted.current.clear();
+      freshAfterAttempt.current.clear();
       bootstrapAttempted.current = false;
       return;
     }
@@ -153,6 +151,20 @@ export function useProviderReadinessRevalidation(
           attempted.current.delete(providerId);
           nextExpiry = Math.min(nextExpiry, Date.parse(provider.modelCatalog!.staleAt));
           continue;
+        }
+        // A provider without launch authority (e.g. a compatible model not yet tested) still keeps a
+        // fresh catalog after its attempt; revalidate at that catalog's expiry instead of never again.
+        if (attempted.current.has(providerId)) {
+          if (provider && isProviderModelCatalogExactReady(provider, now)) {
+            freshAfterAttempt.current.add(providerId);
+            nextExpiry = Math.min(nextExpiry, Date.parse(provider.modelCatalog!.staleAt));
+            continue;
+          }
+          // A refresh in flight is not an expired catalog: ending the episode here re-requested the
+          // status as soon as it settled, in a loop.
+          if (providerLoading[providerId] || provider?.modelCatalogRefreshState === 'loading')
+            continue;
+          if (freshAfterAttempt.current.delete(providerId)) attempted.current.delete(providerId);
         }
         if (
           providerLoading[providerId] ||

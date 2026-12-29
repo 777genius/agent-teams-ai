@@ -300,8 +300,13 @@ for (const fault of ['none', 'EFBIG', 'write deadline', 'close deadline', 'renam
         else if (fault === 'rename deadline')
           assert.deepEqual(JSON.parse(await readFile(filename, 'utf8')), {
             phase: 'before-desktop-stop',
-            observation: { diagnosticOnly: true, correlation: 'per-record-snapshot',
-              code: 'unknown', records: [], unstableCount: 0 },
+            observation: {
+              diagnosticOnly: true,
+              correlation: 'per-record-snapshot',
+              code: 'unknown',
+              records: [],
+              unstableCount: 0,
+            },
           });
         else assert.equal(await readFile(filename, 'utf8'), previous);
       } finally {
@@ -1131,12 +1136,13 @@ for (const scenario of [
     const paragraph = { first: () => paragraph, textContent: async () => detail() };
     const heading = {
       textContent: async () =>
-        `Fixture plan${scenario === 'stale-card-freshness' && reads === 4 ? ' · last known' : ''}`,
+        `Connected to Agent Teams AI · Fixture plan${scenario === 'stale-card-freshness' && reads === 4 ? ' · last known' : ''}`,
     };
     const card = {
       count: async () => 1,
       first: () => card,
-      locator: (selector: string) => (selector === 'h3' ? heading : paragraph),
+      locator: (selector: string) =>
+        selector === '[data-testid="gettok-subscription-headline"]' ? heading : paragraph,
       getByRole: () => ({
         click: async () => {
           refreshClicked = true;
@@ -1147,7 +1153,7 @@ for (const scenario of [
     const indicator = {
       count: async () => 1,
       getAttribute: async () =>
-        `GetTok subscription: Fixture plan\n${periodLine()}${scenario === 'stale-indicator-freshness' && reads === 4 ? '\nUpdated earlier · last known status' : ''}`,
+        `Agent Teams AI subscription: Fixture plan\n${periodLine()}${scenario === 'stale-indicator-freshness' && reads === 4 ? '\nUpdated earlier · last known status' : ''}`,
       focus: async () => undefined,
     };
     const evidence: { name: string; value: unknown }[] = [];
@@ -1312,12 +1318,16 @@ for (const elapsed of [239_999, 240_000, 270_000]) {
     let clock = 1000;
     t.mock.method(Date, 'now', () => clock);
     let reads = 0;
-    const readiness = poll('actual native team readiness', async () => {
-      reads++;
-      // Completion can beat the timer callback even though the absolute deadline passed.
-      clock += elapsed;
-      return 'ready';
-    }, 240_000);
+    const readiness = poll(
+      'actual native team readiness',
+      async () => {
+        reads++;
+        // Completion can beat the timer callback even though the absolute deadline passed.
+        clock += elapsed;
+        return 'ready';
+      },
+      240_000
+    );
     if (elapsed < 240_000) assert.equal(await readiness, 'ready');
     else await assert.rejects(readiness, { message: 'Timed out: actual native team readiness' });
     assert.equal(reads, 1);
@@ -1416,54 +1426,51 @@ await test(
 );
 
 for (const timeoutFirst of [true, false]) {
-  await test(
-    `an early poll pause timer waits until the ${timeoutFirst ? 'deadline' : 'next read'}`,
-    async (t) => {
-      t.mock.timers.enable({ apis: ['setTimeout'], now: 1000 });
-      let wall = 1000;
-      t.mock.method(Date, 'now', () => wall);
-      const starts: number[] = [];
-      let settled = false;
-      const outcome = poll(
-        'synthetic Host read',
-        async () => {
-          starts.push(wall);
-          return !timeoutFirst && starts.length === 2 && 'ready';
-        },
-        timeoutFirst ? 300 : 1000,
-        timeoutFirst ? 5000 : 250
-      ).then(
-        (value) => {
-          settled = true;
-          return value;
-        },
-        (error: unknown) => {
-          settled = true;
-          return error;
-        }
-      );
-      await flush();
-      const pause = timeoutFirst ? 300 : 250;
-      // The timer fires with one wall-clock millisecond of this pause still outstanding.
-      wall += pause - 1;
-      t.mock.timers.tick(pause);
-      await flush();
-      assert.deepEqual(starts, [1000]);
-      assert.equal(settled, false, 'An early wake must neither start a read nor finish the poll');
-      wall++;
-      t.mock.timers.tick(1);
-      await flush();
-      if (timeoutFirst) {
-        assert.deepEqual(starts, [1000]);
-        const error = await outcome;
-        assert(error instanceof Error);
-        assert.equal(error.message, 'Timed out: synthetic Host read');
-      } else {
-        assert.deepEqual(starts, [1000, 1250]);
-        assert.equal(await outcome, 'ready');
+  await test(`an early poll pause timer waits until the ${timeoutFirst ? 'deadline' : 'next read'}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'], now: 1000 });
+    let wall = 1000;
+    t.mock.method(Date, 'now', () => wall);
+    const starts: number[] = [];
+    let settled = false;
+    const outcome = poll(
+      'synthetic Host read',
+      async () => {
+        starts.push(wall);
+        return !timeoutFirst && starts.length === 2 && 'ready';
+      },
+      timeoutFirst ? 300 : 1000,
+      timeoutFirst ? 5000 : 250
+    ).then(
+      (value) => {
+        settled = true;
+        return value;
+      },
+      (error: unknown) => {
+        settled = true;
+        return error;
       }
+    );
+    await flush();
+    const pause = timeoutFirst ? 300 : 250;
+    // The timer fires with one wall-clock millisecond of this pause still outstanding.
+    wall += pause - 1;
+    t.mock.timers.tick(pause);
+    await flush();
+    assert.deepEqual(starts, [1000]);
+    assert.equal(settled, false, 'An early wake must neither start a read nor finish the poll');
+    wall++;
+    t.mock.timers.tick(1);
+    await flush();
+    if (timeoutFirst) {
+      assert.deepEqual(starts, [1000]);
+      const error = await outcome;
+      assert(error instanceof Error);
+      assert.equal(error.message, 'Timed out: synthetic Host read');
+    } else {
+      assert.deepEqual(starts, [1000, 1250]);
+      assert.equal(await outcome, 'ready');
     }
-  );
+  });
 }
 
 await test('an early poll pause timer still stops at the monotonic deadline', async (t) => {

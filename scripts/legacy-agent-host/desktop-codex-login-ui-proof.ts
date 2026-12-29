@@ -61,10 +61,15 @@ export async function runDesktopCodexLoginUiProof(
   await ui.click('button[aria-label="More actions"]', 'open existing More menu');
   await ui.click('button', 'open existing Settings', 'Settings');
   await ui.click('[data-testid="settings-nav-providers"]', 'open existing Providers settings');
-  const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-codex"]';
+  // Manage is disabled while the provider status loads; a click on it is a silent no-op, so wait for it enabled.
+  const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-codex"]:enabled';
   const dialogButtons = '[role="dialog"] button';
   const openManage = async () => {
     await ui.scrollTo(manage, 'show original Codex Manage action');
+    // Provider status rows above Manage can still resize after it is enabled; a press on the old point misses it.
+    await ui.waitRead(`(async()=>{const box=()=>{const r=document.querySelector(${desktopJsLiteral(manage)})?.getBoundingClientRect();
+      return r?[r.x,r.y,r.width,r.height].join():'';};const first=box();await new Promise(done=>setTimeout(done,750));
+      return first!==''&&first===box();})()`, 'original Codex Manage action layout settled', 30_000);
     await ui.click(manage, 'open original Codex settings dialog');
   };
   await openManage();
@@ -72,9 +77,22 @@ export async function runDesktopCodexLoginUiProof(
   for (const [index, mode, label] of [[0, 'browser', 'Connect ChatGPT'], [1, 'device_code', 'Use code']] as const) {
     const result: Record<string, unknown> = { mode, status: 'INCOMPLETE' };
     cases.push(result);
-    await ui.click(dialogButtons, 'start one original ' + mode + ' login', label, undefined, {
-      scrollBeforeClick: { label: 'show original login action', selector: `${dialogButtons}:enabled`, requireCenterHit: true },
-    });
+    try {
+      await ui.click(dialogButtons, 'start one original ' + mode + ' login', label, undefined, {
+        scrollBeforeClick: { label: 'show original login action', selector: `${dialogButtons}:enabled`, requireCenterHit: true },
+      });
+    } catch (error) {
+      // TEST-only evidence for an intermittent timeout: what the Codex settings dialog showed (no login data exists yet).
+      result.dialogFacts = await cdp.evaluate(`(()=>{const d=[...document.querySelectorAll('[role="dialog"]')];
+        return {dialogs:d.length,buttons:[...document.querySelectorAll('[role="dialog"] button')].slice(0,24).map(b=>({text:b.textContent.trim().slice(0,60),disabled:b.disabled})),
+        text:d.map(e=>e.innerText.slice(0,300)).slice(0,2),
+        // Tells a slow lazy dialog chunk (requested, no/late response) from a lost click (never requested).
+        manage:(b=>b?{disabled:b.disabled,connected:b.isConnected}:null)(document.querySelector('[data-testid="runtime-manage-codex"]')),
+        nowMs:Math.round(performance.now()),
+        dialogModules:performance.getEntriesByType('resource').filter(e=>/ProviderRuntimeSettings|RuntimeProviderManagement/.test(e.name)).slice(0,12)
+          .map(e=>({name:e.name.split('/').slice(-2).join('/').slice(0,90),startMs:Math.round(e.startTime),durationMs:Math.round(e.duration),status:e.responseStatus}))}})()`).catch(() => null);
+      throw error;
+    }
     // Private read remains in this process; neither URLs nor codes enter the receipt/logs.
     const login = record(await ui.waitRead(
       `window.electronAPI.getCodexAccountSnapshot().then(s=>s.login?.authUrl?{status:s.login.status,authUrl:s.login.authUrl,userCode:s.login.userCode??null}:s.login?.status==='failed'?{status:'failed'}:null)`,

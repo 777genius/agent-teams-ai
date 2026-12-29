@@ -18,21 +18,25 @@ const writeDiagnostic = (line: string): void => {
   process.stderr.write(line, () => { /* Async write failures are diagnostics only. */ });
 };
 
-const catalogRequestPhases = new Set(['queued', 'started', 'returned']);
+const catalogRequestPhases = new Set(['queued', 'joined', 'started', 'returned']);
+export type OpenCodeCatalogPhase = 'queued' | 'joined' | 'started' | 'returned' | `v2-${MetadataReadStage}`;
 /** Only joins the original RPC to its existing catalog queue; never grants custody. */
 export function createOpenCodeCatalogDiagnostic(requestId: unknown,
-  input: { providerId?: string | undefined; includeModels?: boolean | undefined },
+  input: { providerId?: string | undefined; includeModels?: boolean | undefined; runtimeOnly?: true | undefined },
   write: (line: string) => void = writeDiagnostic) {
   let identity: { requestIdHash: string; inputKind: string } | undefined;
   try {
     if (typeof requestId === 'string') identity = {
       requestIdHash: createHash('sha256').update(requestId, 'utf8').digest('hex'),
-      inputKind: input.providerId !== undefined ? 'explicit-provider' : input.includeModels === true ? 'include-models' : 'directory',
+      inputKind: input.runtimeOnly === true ? 'runtime' : input.providerId !== undefined ? 'explicit-provider'
+        : input.includeModels === true ? 'include-models' : 'directory',
     };
   } catch { /* A diagnostic construction failure cannot reject the catalog. */ }
-  return (phase: 'queued' | 'started' | 'returned'): void => {
+  return (phase: OpenCodeCatalogPhase): void => {
     try {
-      if (identity && catalogRequestPhases.has(phase))
+      // Read stages are named only for include-models, the bounded request that stalls a cold Dashboard.
+      if (identity && (catalogRequestPhases.has(phase) || (identity.inputKind === 'include-models' &&
+          phase.startsWith('v2-') && metadataReadStages.has(phase.slice(3) as MetadataReadStage))))
         write(`legacy-agent-host: opencode-catalog ${JSON.stringify({ ...identity, phase })}\n`);
     } catch { /* Observations never change the original queue or read outcome. */ }
   };
@@ -63,12 +67,37 @@ export function createClaudeCloseDiagnostic(
 export type ClaudeManagementStage = 'auth-cleanup' | 'host-metadata-guard' | 'host-metadata' | 'host-probe-guard' | 'host-probe'
   | 'host-probe-entry' | 'host-probe-current' | 'host-probe-result'
   | 'host-cleanup' | 'host-result-current' | 'probe-target' | 'probe-current' | 'probe-aborted'
-  | 'probe-namespace-held' | 'probe-live' | 'probe-metadata-missing' | 'probe-metadata-wait' | 'probe-host' | 'probe-native';
+  | 'probe-namespace-held' | 'probe-live' | 'probe-metadata-missing' | 'probe-metadata-wait' | 'probe-host' | 'probe-native'
+  | 'host-probe-launch';
 const managementStages = new Set<ClaudeManagementStage>(['auth-cleanup', 'host-metadata-guard', 'host-metadata', 'host-probe-guard', 'host-probe',
-  'host-probe-entry', 'host-probe-current', 'host-probe-result',
+  'host-probe-entry', 'host-probe-current', 'host-probe-result', 'host-probe-launch',
   'host-cleanup', 'host-result-current', 'probe-target', 'probe-current', 'probe-aborted', 'probe-namespace-held',
   'probe-live', 'probe-metadata-missing', 'probe-metadata-wait', 'probe-host', 'probe-native']);
 const managementCodes = new Set(['invalid', 'conflict', 'busy', 'held']);
+const launchErrors = ['ENOENT', 'EACCES', 'EPERM', 'EINVAL', 'EBUSY', 'ENAMETOOLONG', 'EMFILE', 'UNKNOWN'] as const;
+const launchStatuses: ReadonlyMap<number, string> = new Map([[0xc0000135, 'c0000135'], [0xc0000005, 'c0000005'],
+  [0xc0000409, 'c0000409'], [0xc000013a, 'c000013a'], [0xc0000142, 'c0000142']]);
+/** Closed launch observations of a model probe child: no path, argument, environment or stderr. */
+export const claudeLaunchCodes: readonly string[] = Object.freeze([
+  'claude.launch.command-mismatch', 'claude.launch.cwd-mismatch', 'claude.launch.refused',
+  ...launchErrors.map(code => `claude.launch.error-${code}`), 'claude.launch.error-other',
+  'claude.launch.exit-0', 'claude.launch.exit-1', 'claude.launch.exit-2', 'claude.launch.exit-signal',
+  'claude.launch.exit-other', ...[...launchStatuses.values()].map(code => `claude.launch.exit-ntstatus-${code}`),
+  'claude.launch.exit-ntstatus-other',
+]);
+/** The closed code of a spawn `error` event. */
+export function claudeLaunchErrorCode(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | null | undefined)?.code;
+  return (launchErrors as readonly unknown[]).includes(code) ? `claude.launch.error-${code}` : 'claude.launch.error-other';
+}
+/** The closed code of an early child exit; Windows NTSTATUS exits keep only known loader/crash values. */
+export function claudeLaunchExitCode(exitCode: number | null, signal: NodeJS.Signals | null): string {
+  if (exitCode === null) return signal ? 'claude.launch.exit-signal' : 'claude.launch.exit-other';
+  if (exitCode === 0 || exitCode === 1 || exitCode === 2) return `claude.launch.exit-${exitCode}`;
+  const status = exitCode >>> 0, known = launchStatuses.get(status);
+  if (known) return `claude.launch.exit-ntstatus-${known}`;
+  return status >= 0xc0000000 ? 'claude.launch.exit-ntstatus-other' : 'claude.launch.exit-other';
+}
 const nativeCodes = new Set(['claude.probe.invalid-config', 'claude.probe.cancelled', 'claude.probe.timeout',
   'claude.probe.started', 'claude.probe.confirmed', 'claude.probe.refused',
   'claude.probe.refused.eof', 'claude.probe.refused.initialization-invalid',
@@ -89,7 +118,8 @@ const nativeCodes = new Set(['claude.probe.invalid-config', 'claude.probe.cancel
   'claude.probe.refused.forbidden-event', 'claude.probe.refused.authority-lost',
   'claude.probe.invalid-response', 'claude.probe.output-limit', 'claude.probe.unavailable', 'claude.probe.cleanup-unconfirmed',
   'claude.metadata.invalid-config', 'claude.metadata.cancelled', 'claude.metadata.timeout',
-  'claude.metadata.invalid-response', 'claude.metadata.unavailable', 'claude.metadata.cleanup-unconfirmed', 'cleanup-unconfirmed']);
+  'claude.metadata.invalid-response', 'claude.metadata.unavailable', 'claude.metadata.cleanup-unconfirmed', 'cleanup-unconfirmed',
+  ...claudeLaunchCodes]);
 /** Private observations only: no raw IDs, paths, error strings, stderr or auth enter the sink. */
 export function createClaudeManagementDiagnostic(
   selected: { profileId: string; configRevision: string; environment: Record<string, string> },
@@ -139,7 +169,8 @@ const nativeFailurePhases = new Set<OpenCodeNativeFailurePhase>(['admission', 's
 const nativeFailureCodes = new Set(['invalid-profile', 'unavailable', 'profile-changed', 'held',
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOENT', 'EACCES', 'ABORT_ERR',
   'transport_failure', 'http_failure', 'invalid_response', 'disposed', 'body_limit', 'media_type',
-  'request_timeout', 'operation_deadline', 'body_byte_limit', 'json_depth_token_limit', 'json_list_limit']);
+  'request_timeout', 'operation_deadline', 'body_byte_limit', 'json_depth_token_limit', 'json_list_limit',
+  'catalog_model_limit']);
 // Exact pinned opencode-protocol/OpenCodeBoundedHttpResponse literals; never forward their text.
 const nativeFailureMessages = new Map([
   ['V1 terminal operation deadline expired', 'operation_deadline'],
@@ -147,6 +178,8 @@ const nativeFailureMessages = new Map([
   ['V1 terminal JSON depth/token budget exceeded', 'json_depth_token_limit'],
   ['V1 terminal list count budget exceeded', 'json_list_limit'],
 ]);
+/** This realm's own Error.stack accessor, shared by every native error and its subclasses. */
+const nativeStackGetter = Object.getOwnPropertyDescriptor(new Error(), 'stack')?.get;
 export interface OpenCodeNativeFailure {
   phase: OpenCodeNativeFailurePhase; code: string | null; status: number | null;
   source: 'OpenCodeManagementHost' | 'readOpenCodeCatalog' | null;
@@ -168,10 +201,11 @@ export function projectOpenCodeNativeFailure(phase: OpenCodeNativeFailurePhase, 
     const status = own(error, 'status');
     let stack = own(error, 'stack');
     // Node 24 may expose Error.stack as an own native accessor rather than a data property.
-    // Invoke only that accessor on an unproxied plain Error; never arbitrary getters.
-    if (stack === undefined && types.isNativeError(error) && Object.getPrototypeOf(error) === Error.prototype) {
-      const nativeStack = Object.getOwnPropertyDescriptor(error, 'stack');
-      if (typeof nativeStack?.get === 'function') stack = nativeStack.get.call(error);
+    // Invoke only that shared accessor on an unproxied native error, so client-deadline
+    // subclasses keep their frame; any other getter, including a subclass override, is skipped.
+    if (stack === undefined && nativeStackGetter && types.isNativeError(error) &&
+        Object.getOwnPropertyDescriptor(error, 'stack')?.get === nativeStackGetter) {
+      stack = nativeStackGetter.call(error);
     }
     if (typeof code === 'string') result.code = code;
     if (typeof status === 'number' && Number.isSafeInteger(status) && status >= 100 && status <= 599) result.status = status;
@@ -263,7 +297,8 @@ export type OpenCodeProbePhase = OpenCodeV2GraphPhase | OpenCodeCurrentnessPhase
   | 'credential-returned' | 'catalog-read-returned' | 'catalog-current-returned' | 'catalog-repeat'
   | 'attestation-observe-returned' | 'session-current-returned' | 'session-create-returned'
   | 'native-ready' | 'credential' | 'attestation' | 'attestation-returned' | 'session-create' | 'driver-open' | 'first-submit'
-  | 'driver-open-returned' | 'first-submit-current-returned' | 'first-submit-returned';
+  | 'driver-open-returned' | 'first-submit-current-returned' | 'first-submit-returned'
+  | 'observe-first-event' | 'observe-text' | 'observe-result';
 const probePhases = new Set<OpenCodeProbePhase>(['run', 'graph-start', 'graph-done', 'native-launch',
   'graph-manifest-verified', 'graph-inventory-indexed', 'graph-census-returned',
   'graph-files-quarter', 'graph-files-half', 'graph-files-three-quarters', 'graph-files-returned',
@@ -283,7 +318,8 @@ const probePhases = new Set<OpenCodeProbePhase>(['run', 'graph-start', 'graph-do
   'catalog-read-returned', 'catalog-current-returned', 'catalog-repeat',
   'attestation-observe-returned', 'session-current-returned', 'session-create-returned',
   'native-ready', 'credential', 'attestation', 'attestation-returned', 'session-create', 'driver-open', 'first-submit',
-  'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned']);
+  'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned',
+  'observe-first-event', 'observe-text', 'observe-result']);
 const currentnessPhases = new Set<OpenCodeProbePhase>(['identity-currentness-summary',
   'catalog-1-currentness-summary', 'catalog-2-currentness-summary', 'catalog-3-currentness-summary',
   'credential-catalog-currentness-summary', 'credential-directory-currentness-summary', 'credential-connect-currentness-summary',

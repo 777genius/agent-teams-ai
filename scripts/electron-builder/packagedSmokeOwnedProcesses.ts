@@ -106,7 +106,13 @@ export function createPackagedSmokeOwnership(
         }
         const raw = readFileSync(`/proc/${pid}/stat`, 'utf8');
         const end = raw.lastIndexOf(')');
-        const fields = end >= 0 ? raw.slice(end + 2).trim().split(/\s+/) : [];
+        const fields =
+          end >= 0
+            ? raw
+                .slice(end + 2)
+                .trim()
+                .split(/\s+/)
+            : [];
         if (!/^\d+$/.test(fields[19] ?? ''))
           throw new MalformedProcStatError('Malformed packaged smoke process identity');
         const parent = Number(fields[1]);

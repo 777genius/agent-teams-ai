@@ -62,10 +62,9 @@ import { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import { MAX_RUNTIME_INPUT_BYTES, RuntimeOwnerError } from '../runtime/contracts.js';
 import { createCoordinatedRuntimeDeliveryPort } from './runtimeDeliveryPort.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
-
+import { recoverStopped } from './confirmedDisposeSteps.js';
 import type { JsonValue } from '../contracts.js';
 import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.js';
-
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import { readMemberProfilePairs } from './createMemberEntry.js';
 import { displayCurrent, inDisplayRead } from './displayReadCache.js';
@@ -78,7 +77,7 @@ export class RuntimeTeamCoordinator {
   private readonly entries = new Map<string, MemberEntry>();
   private readonly runtime: RuntimeOwner;
   private readonly readRuntimeSiblings: (binding: RuntimeBinding) => RuntimeSessionRecord[];
-  private readonly operations: RuntimeOperations;
+  readonly operations: RuntimeOperations;
   private readonly readViews: ReturnType<typeof createRuntimeTeamReadViews>;
   private readonly interactionControls: HostInteractionControls;
   private readonly launches = new Map<string, TeamLaunchOwner>();
@@ -151,6 +150,7 @@ export class RuntimeTeamCoordinator {
         options.assertWriter();
         if (this.sealed) throw new RuntimeOwnerError('hold');
       },
+      recoverStopped: () => recoverStopped(this.runtime, this.captures, options.assertWriter),
       ...(options.initializeSources ? { prepareSources: options.initializeSources } : {}),
     });
     this.runtime = new RuntimeOwner({
@@ -273,8 +273,8 @@ export class RuntimeTeamCoordinator {
         captureInteractions: (entry) => this.interactionControls.capture(entry),
         readRuntime: (binding) => this.runtime.readCapturedSession(binding),
         readCheckpoint: (reference, request) => this.runtime.readCheckpoint(reference, request),
-        observe: (binding, sessionRef, activity) =>
-          this.runtime.observeProviderActivity(binding, sessionRef, activity),
+        readLineageCheckpoint: (...args) => this.runtime.readLineageCheckpoint(...args),
+        observe: (...args) => this.runtime.observeProviderActivity(...args),
         observeProcessOutput: (binding, config, observation, assertAuthority) =>
           this.runtime.observeProcessOutput(binding, config, observation, assertAuthority),
         onProgress: (entry) => {
@@ -405,7 +405,6 @@ export class RuntimeTeamCoordinator {
       entries: this.entries,
       isCurrent: (entry) => this.isCurrent(entry),
       isSealed: () => this.sealed,
-      // Original publication can be held before there is any input for goal settlement to inspect.
       settleGoal: (entry) => {
         this.kick();
         return this.goalWorkSync.settle(entry.team);
@@ -517,8 +516,8 @@ export class RuntimeTeamCoordinator {
   goalAvailable(teamId: string): boolean {
     return this.goalWorkSync.available(teamId);
   }
-  goalReadyForResume(teamId: string): boolean {
-    return this.goalWorkSync.readyForResume(teamId);
+  goalReadyFor(teamId: string, action: string, goals: import('../team/TeamGoals.js').TeamGoals): boolean {
+    return this.goalWorkSync.readyFor(teamId, action, goals);
   }
 
   readLaunchAdmission(teamId: string, launchId: string, commandId: string) {
@@ -652,7 +651,7 @@ export class RuntimeTeamCoordinator {
         while (this.dirty && !this.sealed) {
           this.dirty = false;
           await settleRuntimeTeamWork({
-            launches: this.launches.values(),
+            launches: this.launches,
             teams: this.options.teams.values(),
             entries: this.entries.values(),
             runtime: this.runtime,

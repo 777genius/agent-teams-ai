@@ -18,6 +18,7 @@ import type { NativeProofMode } from '../../scripts/ci/ci-feedback-native-jobs.m
 import { nativeProofFixture } from './ciNativeProofFixture.mts';
 
 const deferredJobs = {
+  'agent-debug-desktop-e2e': 'desktop',
   codeql: 'analyze',
   'codex-runtime-smoke': 'install',
   'runtime-bootstrap-smoke': 'bootstrap',
@@ -34,6 +35,42 @@ const workflow = (name: string) =>
 // Exact text of the canonical run supersession policy. Its behavior for every
 // event is evaluated by test/workflows/runSupersession.test.ts.
 const canonicalConcurrency = `\nconcurrency:\n  group: ${SUPERSESSION_GROUP}\n  cancel-in-progress: ${SUPERSESSION_CANCEL}\n`;
+// This file runs before dependency installation, so workflow structure is read
+// by indentation instead of a YAML parser.
+const jobBody = (source: string, name: string): string => {
+  const body = source.split(`\n  ${name}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0];
+  assert.ok(body, `Missing ${name}`);
+  return body;
+};
+const jobNeeds = (body: string): string[] => {
+  const value = /^ {4}needs: (.+)$/m.exec(body)?.[1]?.trim();
+  if (!value) return [];
+  return value.startsWith('[') ? value.slice(1, -1).split(',').map(need => need.trim()) : [value];
+};
+const DRAFT_GATE = /^ {4}if: \(?github.event_name != 'pull_request' \|\| github.event.pull_request.draft != true/m;
+// A job is Draft-deferred by its own gate or by needing a Draft-gated job:
+// a skipped need skips the dependent unless its if: uses a status function.
+const isDraftDeferred = (source: string, name: string): boolean => {
+  const body = jobBody(source, name);
+  if (DRAFT_GATE.test(body)) return true;
+  if (/^ {4}if: .*\b(always|cancelled|failure)\(\)/m.test(body)) return false;
+  return jobNeeds(body).some(need => isDraftDeferred(source, need));
+};
+// Intel-bearing matrices are owned by the intel-policy reusable workflow call
+// (docs/ci-qualification.md#intel-macos-lanes); this returns its include rows
+// and proves the named job consumes exactly that selected matrix.
+const intelPolicyMatrix = (source: string, consumer: string): Record<string, string>[] => {
+  const policy = jobBody(source, 'intel-policy');
+  assert.match(policy, /^ {4}uses: \.\/\.github\/workflows\/intel-mac-lane-policy\.yml$/m);
+  const lines = policy.split('\n      matrix-include: |\n')[1]?.split('\n') ?? [];
+  const end = lines.findIndex(line => line.trim() !== '' && !line.startsWith('        '));
+  const rows = JSON.parse(lines.slice(0, end < 0 ? lines.length : end).join('\n'));
+  assert.ok(Array.isArray(rows) && rows.length > 0, 'intel-policy matrix-include must be a JSON array');
+  const job = jobBody(source, consumer);
+  assert.ok(jobNeeds(job).includes('intel-policy'), consumer + ' must need intel-policy');
+  assert.match(job, /^ {6}matrix: \$\{\{ fromJSON\(needs\.intel-policy\.outputs\.matrix\) \}\}$/m);
+  return rows;
+};
 
 for (const [name, job] of Object.entries(deferredJobs)) {
   test(`${name}: defer drafts and run on Ready`, () => {
@@ -44,14 +81,19 @@ for (const [name, job] of Object.entries(deferredJobs)) {
       /pull_request:\n {4}types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft\]/
     );
     assert.match(trigger, /workflow_dispatch:/);
-    const body = source.split(`\n  ${job}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0];
-    assert.ok(body, `Missing ${job}`);
-    assert.match(
-      body,
-      /if: \(?github.event_name != 'pull_request' \|\| github.event.pull_request.draft != true/
-    );
+    assert.ok(isDraftDeferred(source, job), `${job} must defer Draft directly or through a Draft-gated need`);
   });
 }
+
+test('Linux native proof installs with workspace Node before selecting Host Node', () => {
+  const job = jobBody(workflow('sentry-owned-process-native'), 'linux-registered');
+  const workspaceNode = job.indexOf('node-version-file: .node-version');
+  const install = job.indexOf('node ./scripts/ci/install-dependencies-with-retry.mjs');
+  const hostNode = job.indexOf('node-version: 24.21.0');
+  const hostGate = job.indexOf('name: Genuine Host Node pidfs and cold-original gates');
+  assert.ok(workspaceNode >= 0 && workspaceNode < install, 'Frozen workspace install must use the root Node pin');
+  assert.ok(install < hostNode && hostNode < hostGate, 'Host proof must select its pinned Node after installation');
+});
 
 test('Windows console Electron GUI stages pinned prerequisites before boot', () => {
   // This policy test runs before dependencies are installed. Inspect the YAML
@@ -145,15 +187,26 @@ test('Host Review verifies the complete real sentinel journal even with no provi
   const verify = (mode: string, value: ReturnType<typeof receipt>) => compileFunction(branch,
     ['mode', 'receipt', 'root', 'assert', 'join', 'lstatSync', 'realpathSync', 'readFileSync']
   )(mode, value, root, assert, join, lstatSync, realpathSync, readFileSync);
-  const providerFree = ['task-board-ui', 'process-cold-ui', 'review-ui', 'review-readback-ui'];
+  const providerFree = ['task-board-ui', 'process-cold-ui', 'review-ui', 'review-readback-ui', 'team-ui'];
+  const collaboration = 'emulated-collaboration-ui';
+  const descriptor = join(root, 'desktop-descriptor.json');
+  const managing = (...runtimeIds: string[]) =>
+    writeFileSync(descriptor, JSON.stringify({ management: runtimeIds.flatMap(runtimeId => [{ runtimeId }, { runtimeId }]) }));
   try {
     writeFileSync(log, '');
     for (const mode of providerFree) verify(mode, receipt([]));
-    for (const mode of ['team-ui', 'emulated-management-ui', 'native-review-ui']) {
+    for (const mode of ['emulated-management-ui', 'native-review-ui']) {
       assert.throws(() => verify(mode, receipt([])), { code: 'ERR_ASSERTION' });
     }
+    assert.throws(() => verify(collaboration, receipt([])), { code: 'ENOENT' });
+    managing('claude', 'codex', 'opencode');
+    verify(collaboration, receipt([]));
+    managing('claude', 'codex');
+    assert.throws(() => verify(collaboration, receipt([])), { code: 'ERR_ASSERTION' });
+    managing('claude', 'codex', 'opencode');
     const rows = [{ executable: 'opencode', allowed: true }, { executable: 'shell-env', allowed: true }];
     writeFileSync(log, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+    assert.throws(() => verify(collaboration, receipt(rows, 1)), { code: 'ERR_ASSERTION' });
     for (const mode of providerFree) {
       verify(mode, receipt(rows, 1));
       assert.throws(() => verify(mode, receipt([])), { code: 'ERR_ASSERTION' });
@@ -177,7 +230,9 @@ test('existing Darwin V2 UI lanes declare an exact TEST candidate without produc
   const lanes = ['opencode-v2-review', 'opencode-v2-quit-active', 'opencode-v2-quit-pending-open',
     'opencode-v2-resume', 'opencode-v2-chat-attachments'];
   const candidates = rows.filter(row => row.includes('candidate-build:'));
-  assert.deepEqual(candidates.map(row => row.split('\n')[0]), lanes);
+  assert.deepEqual(candidates.map(row => row.split('\n')[0]), ['opencode-v2-review-quit', 'opencode-v2-resume-chat']);
+  // Every original journey still runs, once, inside one of the two shared Darwin jobs.
+  assert.deepEqual(candidates.flatMap(row => [...row.matchAll(/\n {14}- \{ lane: ([\w-]+),/g)].map(match => match[1])), lanes);
   for (const row of candidates) assert.match(row,
     /\n {12}runner: macos-15\n {12}platform: darwin-arm64\n {12}candidate-build: 24H241\n/);
   const prepare = source.split('      - name: Prepare exact OpenCode V2 Bun and engine graph\n')[1]?.split('\n      - name:')[0];
@@ -195,11 +250,12 @@ test('existing Darwin V2 UI lanes declare an exact TEST candidate without produc
     return { env, evidence };
   };
   const nativeWorkflow = workflow('opencode-v2-stage1-preflight');
-  const nativeJob = nativeWorkflow.split('\n  embedded-v2-native-host:\n')[1]?.split('\n    env:\n')[0];
-  assert.ok(nativeJob);
-  const nativeCandidate = nativeJob.match(
-    /\n {10}- os: macos-15\n {12}platform: darwin-arm64\n {12}candidate-build: (\S+)\n/
-  )?.[1];
+  assert.match(jobBody(nativeWorkflow, 'embedded-v2-native-host'),
+    /OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD: \$\{\{ matrix\.candidate-build \}\}/);
+  const nativeRows = intelPolicyMatrix(nativeWorkflow, 'embedded-v2-native-host')
+    .filter(row => row.runner === 'macos-15' && row.platform === 'darwin-arm64');
+  assert.equal(nativeRows.length, 1, 'exactly one native darwin-arm64 row');
+  const nativeCandidate = nativeRows[0]?.['candidate-build'];
   assert.equal(qualify(nativeCandidate).env.OPENCODE_V2_EMBEDDED_PRODUCT_ADMITTED, '0');
   for (const candidate of [undefined, '24H232']) assert.throws(() => qualify(candidate), { code: 'ERR_ASSERTION' });
   assert.deepEqual(qualify('24H241'), { env: {
@@ -215,9 +271,19 @@ test('policy tests run before main CI planning, without dependency installation'
     source.indexOf('ciOptionalWorkflows.test.mts') < source.indexOf('ci-feedback.mts plan')
   );
   assert.doesNotMatch(source, /Install dependencies/);
+  // MCP tests import the separately installed tools and cannot run in this job.
+  assert.doesNotMatch(source, /node --test tools\/agent-debug\/\*\.test\.mts/);
+  assert.doesNotMatch(source, /mcp-stderr\.test\.mts/);
+  const desktop = workflow('agent-debug-desktop-e2e');
+  assert.ok(desktop.indexOf('npm ci --prefix tools/agent-debug') >= 0);
+  assert.ok(
+    desktop.indexOf('npm ci --prefix tools/agent-debug') <
+      desktop.indexOf('node --test tools/agent-debug/*.test.mts')
+  );
 });
 
 for (const [name, dispatchInput] of [
+  ['stage1-desktop-canary', 'stage1_desktop'],
   ['stage1-desktop', 'stage1_desktop'],
   ['stage1-process-qualification', 'stage1_process_qualification'],
 ] as const) {
@@ -251,7 +317,9 @@ for (const [name, dispatchInput] of [
     assert.equal(selected({ full: 'true', metadata: 'true' }), false);
     assert.equal(selected({ full: 'false', metadata: 'false' }), false);
     assert.equal(selected({}), false, 'missing planning output cannot admit native work');
-    assert.match(body, /^ {4}needs: plan$/m, 'selection must wait for the actual plan');
+    assert.match(body, name === 'stage1-desktop'
+      ? /^ {4}needs: \[plan, stage1-desktop-canary\]$/m
+      : /^ {4}needs: plan$/m, 'selection must wait for the actual plan');
     for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled']) {
       assert.equal(selected(full, {
         github: { ...github, event: { ...github.event, action } },
@@ -282,6 +350,25 @@ for (const [name, dispatchInput] of [
   });
 }
 
+test('Stage 1 Desktop canary is one existing leg with the same selection and steps', () => {
+  const source = workflow('ci');
+  const section = (key: string) => source.split(`\n  ${key}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0] ?? '';
+  const legs = (body: string) => [...body.matchAll(/^ {12}label: (.+)$/gm)].map((match) => match[1]);
+  const canary = section('stage1-desktop-canary');
+  const desktop = section('stage1-desktop');
+  const header = (body: string, from: RegExp) => body.split('    strategy:\n')[0]!.split(from)[1];
+  assert.equal(header(canary, /^ {4}needs: plan\n/m), header(desktop, /^ {4}needs: \[plan, stage1-desktop-canary\]\n/m),
+    'canary must keep the original selection, runner and timeout');
+  assert.match(canary, /^ {4}name: Stage 1 source Desktop \(mixed Create and Launch with OpenCode V2\)$/m);
+  assert.deepEqual(legs(canary), ['mixed Create and Launch with OpenCode V2']);
+  assert.equal(legs(desktop).length, 15);
+  assert.ok(!legs(desktop).includes('mixed Create and Launch with OpenCode V2'), 'no duplicate leg');
+  assert.match(desktop, /^ {4}env: &stage1_desktop_env$/m);
+  assert.match(desktop, /^ {4}steps: &stage1_desktop_steps$/m);
+  assert.match(canary, /^ {4}env: \*stage1_desktop_env\n {4}steps: \*stage1_desktop_steps$/m);
+  assert.doesNotMatch(canary, /fail-fast|continue-on-error/);
+});
+
 test('native proof roster matches actual PR selectors and original receipt steps', () => {
   const repository = '777genius/agent-teams-ai';
   const stage1 = 'feat/provider-migration-stage-1';
@@ -295,6 +382,9 @@ test('native proof roster matches actual PR selectors and original receipt steps
     ['frontend base', frontend, 'fix/ci', 1220, true],
     ['frontend head', 'feature/other', frontend, 1186, true],
     ['explicit primary Codex route', 'feature/other', stage1, 982, true],
+    ['CI-only frozen snapshot', 'main', 'ci/pr982-frozen-b0b518ab', 1394, true],
+    ['CI-only frozen snapshot fork', 'main', 'ci/pr982-frozen-b0b518ab', 1394, false],
+    ['other main head with same name', 'main', 'ci/pr982-frozen-b0b518ab', 1395, true],
     ['retained draft exception', frontend, 'fix/frontend-parity-completion-20261113', 1192, true],
     ['retained draft wrong number', frontend, 'fix/frontend-parity-completion-20261113', 1193, true],
     ['retained draft wrong base', 'feature/other', 'fix/frontend-parity-completion-20261113', 1192, true],
@@ -329,41 +419,49 @@ test('native proof roster matches actual PR selectors and original receipt steps
 
 test('selected native Desktop acceptance is required by the existing Full qualification', () => {
   const source = workflow('ci');
-  const job = source.split('\n  retained-opencode-coexistence:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0];
+  assert.doesNotMatch(source, /retained-opencode-coexistence|TEST-retained-release-158|OPENCODE_V1_V2_RETAINED_/,
+    'Host-only CI never stages the legacy fork release');
+  const job = source.split('\n  opencode-source-selection-desktop:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0];
   const gate = source.split('\n  full-qualification:\n')[1];
   assert.ok(job && gate);
   const selectedJob = job.match(/\n {4}if: >-\n([\s\S]*?)\n {4}runs-on:/)?.[1].trim();
-  const selectedGate = gate.match(/Require selected retained V1 and Host V2 native Desktop qualification\n {8}if: >-\n([\s\S]*?)\n {8}env:/)?.[1].trim();
+  const selectedGate = gate.match(/Require selected Host OpenCode source selection Desktop qualification\n {8}if: >-\n([\s\S]*?)\n {8}env:/)?.[1].trim();
   assert.ok(selectedJob && selectedGate);
   assert.equal(selectedJob.replace(/\s+/g, ' '), selectedGate.replace(/\s+/g, ' '),
     'job selection and required-outcome selection cannot diverge');
   assert.match(selectedJob, /needs\.plan\.outputs\.full == 'true'/);
   assert.match(selectedJob, /needs\.plan\.outputs\.reuse == 'false'/);
   assert.match(selectedJob, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
-  assert.match(gate, /needs:\s*\[[\s\S]*?retained-opencode-coexistence[\s\S]*?\]/);
-  assert.match(gate, /RETAINED_COEXISTENCE_RESULT: \$\{\{ needs\.retained-opencode-coexistence\.result \}\}/);
-  assert.match(gate, /run: test "\$RETAINED_COEXISTENCE_RESULT" = success/);
+  assert.match(gate, /needs:\s*\[[\s\S]*?opencode-source-selection-desktop[\s\S]*?\]/);
+  assert.match(gate, /SOURCE_SELECTION_RESULT: \$\{\{ needs\.opencode-source-selection-desktop\.result \}\}/);
+  assert.match(gate, /run: test "\$SOURCE_SELECTION_RESULT" = success/);
   assert.doesNotMatch(job.split('\n    steps:\n')[0], /\$\{\{\s*runner\./,
     'runner context is unavailable before a job is allocated');
   assert.match(job, /printf 'TMPDIR=%s\\n' "\$RUNNER_TEMP" >> "\$GITHUB_ENV"/);
   assert.doesNotMatch(job, /continue-on-error:/);
-  assert.match(job, /OPENCODE_V1_V2_COEXISTENCE_GO: '1'/);
-  assert.match(job, /dbus-run-session -- node scripts\/e2e\/pr-monitor\/linux-session\.ts --retained-opencode-coexistence/);
-  const retainedSession = readFileSync(new URL('../../scripts/e2e/pr-monitor/linux-session.ts', import.meta.url), 'utf8');
-  assert.match(retainedSession, /const retainedOpenCode = process\.argv\.includes\('--retained-opencode-coexistence'\);/);
-  assert.match(retainedSession,
-    /if \(retainedOpenCode\) \{\s*assert\.equal\(process\.env\.OPENCODE_V1_V2_COEXISTENCE_GO, '1'\);\s*assert\.deepEqual\(process\.argv\.slice\(2\), \['--retained-opencode-coexistence'\]\);/);
-  assert.match(retainedSession,
-    /const harness = start\(process\.execPath, hostSkills \? \[\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-backend-smoke\.ts', import\.meta\.url\)\),\s*\] : retainedOpenCode \? \[\s*'--test',\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-retained-opencode-coexistence\.native\.ts', import\.meta\.url\)\),\s*\] : \[/);
-  assert.match(retainedSession,
+  assert.doesNotMatch(job, /\.runtime-download\/|agent_teams_orchestrator|COEXISTENCE/,
+    'source selection uses no fork release, donor or helper checkout');
+  for (const generation of ['V1', 'V2']) {
+    assert.match(job, new RegExp(`OPENCODE_${generation}_UI_SOURCE_SELECTION_GO: '1'`));
+    assert.match(job, new RegExp(`OPENCODE_${generation}_UI_SOURCE_INPUTS_RECEIPT: \\$\\{\\{ runner\\.temp \\}\\}/opencode-source-selection-${generation.toLowerCase()}-inputs\\.json`));
+  }
+  assert.equal(job.match(/node scripts\/legacy-agent-host\/prepare-opencode-source-selection\.ts/g)?.length, 2);
+  assert.equal(job.match(/dbus-run-session -- node scripts\/e2e\/pr-monitor\/linux-session\.ts --opencode-source-selection/g)?.length, 2);
+  const session = readFileSync(new URL('../../scripts/e2e/pr-monitor/linux-session.ts', import.meta.url), 'utf8');
+  assert.match(session, /const sourceSelection = process\.argv\.includes\('--opencode-source-selection'\);/);
+  assert.match(session,
+    /if \(sourceSelection\) \{\s*assert\.equal\(\[process\.env\.OPENCODE_V1_UI_SOURCE_SELECTION_GO, process\.env\.OPENCODE_V2_UI_SOURCE_SELECTION_GO\]\s*\.filter\(\(value\) => value === '1'\)\.length, 1, '[^']+'\);\s*assert\.deepEqual\(process\.argv\.slice\(2\), \['--opencode-source-selection'\]\);/);
+  assert.match(session,
+    /const harness = start\(process\.execPath, hostSkills \? \[\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-backend-smoke\.ts', import\.meta\.url\)\),\s*\] : sourceSelection \? \[\s*'--test',\s*fileURLToPath\(new URL\('\.\.\/\.\.\/legacy-agent-host\/desktop-runtime-source-selection\.native\.ts', import\.meta\.url\)\),\s*\] : \[/);
+  assert.match(session,
     /const exitCode = await new Promise<number>\(\(resolve\) => \{\s*harness\.once\('error', \(\) => resolve\(1\)\);\s*harness\.once\('exit', \(code\) => resolve\(code \?\? 1\)\);\s*\}\);\s*process\.exitCode = exitCode;/);
-  assert.match(job, /assert\.equal\(r\.status, 'PASS'\); assert\.equal\(r\.cleanup, true\)/);
-  assert.match(job, /path: \.runtime-download\/TEST-retained-runtime-source/);
-  assert.match(job, /repository: 777genius\/agent_teams_orchestrator\n {10}ref: f5c69c2e9024ffc36a5db5eafe30f53539b52f62/);
-  assert.match(job, /assert\.equal\(commit, 'f5c69c2e9024ffc36a5db5eafe30f53539b52f62'\)/);
-  assert.match(job, /assert\.equal\(commit, lock\.opencodeV2Delivery\['linux-x64'\]\.sourceCommit\)/);
-  assert.doesNotMatch(job, /steps\.retained-source\.outputs\./,
-    'the stock helper checkout must never accept a source-derived repository or ref');
+  for (const step of ['Require original V2 source owners Repair member selection and cold history',
+    'Require original source publication active-session isolation and cold readback']) {
+    const body = job.split(`      - name: ${step}\n`)[1]?.split('\n      - name:')[0];
+    assert.ok(body, step);
+    assert.match(body, /^ {8}if: always\(\)\n/, `${step} runs after a failed producer`);
+    assert.match(body, /assert\.equal\(r\.status, 'PASS'\); assert\.equal\(r\.cleanup, true\)/);
+  }
   const sqlite = job.split('      - name: Rebuild original SQLite for the pinned Electron ABI\n')[1]?.split('\n      - name:')[0];
   assert.ok(sqlite);
   assert.match(sqlite, /require\('electron\/package\.json'\)\.version, '44\.10\.1'/);
@@ -500,30 +598,67 @@ test('heavy team-history and template E2E defer Draft but run on Ready/main/manu
 });
 
 
+test('PR packaged smoke uses fast installer compression while release keeps defaults', () => {
+  const source = workflow('electron-packaged-ci');
+  const trigger = source.split('\njobs:')[0];
+  assert.match(trigger, /^ {2}pull_request:$/m);
+  // Nightly and manual runs only add the Intel macOS lanes
+  // (docs/ci-qualification.md#intel-macos-lanes); like PR runs they build unsigned
+  // TEST bundles. Anything that ships or gates main must not reach this workflow.
+  assert.doesNotMatch(trigger, /^ {2}(push|workflow_call|release|merge_group):/m,
+    'fast compression must stay limited to unsigned test bundle runs');
+  assert.doesNotMatch(source, /gh release|action-gh-release/, 'packaged smoke must never publish a bundle');
+  const pack = source.split('      - name: Package unsigned test bundle\n')[1]?.split('\n      - name:')[0] ?? '';
+  assert.match(pack, /run: pnpm \$\{\{ matrix\.pack \}\} --publish never .*\$\{\{ matrix\.installer-compression \}\}/);
+  assert.match(pack, /needs\.packaged-scope\.outputs\.scope == 'app' && '--dir'/, 'installers still built in full scope');
+  const rows = intelPolicyMatrix(source, 'packaged-smoke');
+  const option = (platform: string) => {
+    const matches = rows.filter(row => row.platform === platform);
+    assert.equal(matches.length, 1, platform + ': exactly one packaged row');
+    return matches[0]?.['installer-compression'];
+  };
+  assert.equal(option('linux-x64'),
+    '--config.deb.compression=gz --config.rpm.compression=gzip --config.pacman.compression=zstd');
+  assert.equal(option('darwin-x64'), '--config.compression=store');
+  assert.equal(option('darwin-arm64'), '--config.compression=store');
+  assert.equal(option('win32-x64'), undefined);
+  assert.equal(option('win32-arm64'), undefined);
+  assert.match(source, /- name: Verify Linux deb installer contents\n {8}if: matrix\.os == 'linux'\n {8}run: node \.\/scripts\/electron-builder\/verifyLinuxInstallers\.cjs release\n/);
+  const build = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).build;
+  for (const section of [build, build.mac, build.dmg, build.linux, build.deb, build.rpm, build.pacman, build.appImage]) {
+    assert.equal(section?.compression, undefined, 'release packaging keeps electron-builder default compression');
+  }
+  for (const name of ['release', 'build-linux-windows-draft', 'publish-carried-release']) {
+    assert.doesNotMatch(workflow(name), /compression/, name + ': release path must keep default compression');
+  }
+});
+
 test('packaged policy selection and result gate free native Linux runner capacity', () => {
   const source = workflow('electron-packaged-ci');
-  const job = (name: string): string => {
-    const start = source.indexOf('\n  ' + name + ':\n');
-    assert.ok(start >= 0, name + ': missing job');
-    const after = source.slice(start + name.length + 5);
-    const end = after.search(/\n {2}[a-z][\w-]*:\n/);
-    return end < 0 ? after : after.slice(0, end);
-  };
-  const scope = job('packaged-scope');
-  const smoke = job('packaged-smoke');
-  const gate = job('packaged-full-gate');
+  const scope = jobBody(source, 'packaged-scope');
+  const smoke = jobBody(source, 'packaged-smoke');
+  const gate = jobBody(source, 'packaged-full-gate');
+  // The Intel decision is a reusable workflow whose only job runs on hosted Linux.
+  assert.match(workflow('intel-mac-lane-policy'), /\n {2}decide:\n(?: {4}.*\n)*? {4}runs-on: ubuntu-latest\n/);
+  assert.doesNotMatch(workflow('intel-mac-lane-policy'), /vars\.CI_LINUX_RUNNER/);
   assert.match(scope, /^ {4}runs-on: ubuntu-latest$/m);
   assert.match(gate, /^ {4}runs-on: ubuntu-latest$/m);
   assert.doesNotMatch(scope + gate, /vars\.CI_LINUX_RUNNER/);
   assert.match(scope, /node --test scripts\/ci\/packaged-ci-policy\.test\.mts/);
   assert.match(scope, /node scripts\/ci\/packaged-ci-cli\.mts classify/);
   assert.match(smoke, /^ {4}runs-on: \$\{\{ matrix\.runner \}\}$/m);
-  assert.match(smoke, /needs: packaged-scope/);
-  assert.match(gate, /needs: \[packaged-scope, packaged-smoke\]/);
+  assert.deepEqual(jobNeeds(smoke), ['packaged-scope', 'intel-policy']);
+  assert.match(smoke, /^ {4}if: needs\.packaged-scope\.outputs\.run == 'true' && /m);
+  assert.doesNotMatch(smoke, /^ {4}if: .*\b(always|cancelled|failure)\(\)/m);
+  // The gate must see a skipped or failed policy/smoke result, then recompute
+  // the Intel policy and require exactly the selected platforms.
+  assert.deepEqual(jobNeeds(gate), ['packaged-scope', 'intel-policy', 'packaged-smoke']);
+  assert.match(gate, /^ {4}if: always\(\) && !cancelled\(\)$/m);
+  assert.match(gate, /INTEL_POLICY_RESULT: \$\{\{ needs\.intel-policy\.result \}\}/);
+  assert.match(gate, /PACKAGED_PLATFORMS: \$\{\{ needs\.intel-policy\.outputs\.platforms \}\}/);
   assert.match(gate, /node scripts\/ci\/packaged-ci-cli\.mts gate/);
-  for (const platform of ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64', 'linux-x64']) {
-    assert.match(smoke, new RegExp('^          - platform: ' + platform + '$', 'm'));
-  }
+  assert.deepEqual(intelPolicyMatrix(source, 'packaged-smoke').map(row => row.platform),
+    ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64', 'linux-x64']);
   assert.match(source, /ready_for_review/);
 });
 

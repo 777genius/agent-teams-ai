@@ -920,6 +920,32 @@ describe('ActivityItem slash command rendering', () => {
     });
   });
 
+  it('does not repeat a short lead reply as a header preview above its body', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const message: InboxMessage = {
+      from: 'team-lead',
+      text: 'Acknowledged',
+      timestamp: new Date('2026-03-27T12:02:00.000Z').toISOString(),
+      read: true,
+      source: 'lead_session',
+    };
+
+    await act(async () => {
+      root.render(React.createElement(ActivityItem, { message, teamName: 'my-team' }));
+      await Promise.resolve();
+    });
+
+    expect(host.textContent?.split('Acknowledged')).toHaveLength(2);
+
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+
   it('renders slash command results as a distinct command output row', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');

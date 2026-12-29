@@ -164,7 +164,9 @@ if(argv.length===1&&argv[0]==='--version'){
       : provider === 'codex' ? { protocolRevision: '0.162.0', nativeOptions: { approvalPolicy: 'on-request', sandbox: 'read-only' } }
       : { protocolRevision: '1.19.4', mcpPolicyPlugin: { ...helpers[2]! },
         endpoint: await endpoint(), nativeOptions: { providerId: 'test-provider', agent: 'build', toolApprovalMode: 'manual' } }),
-    limits: { queuedInputs: 2, inputBytes: 65536, outputBytes: 1_000_000, outputEvents: 1500, pendingInteractions: 4, timeoutMs: 90000 },
+    // Hosted Windows runners take about 14 s per standalone native turn; the 90 s ceiling left no margin.
+    limits: { queuedInputs: 2, inputBytes: 65536, outputBytes: 1_000_000, outputEvents: 1500, pendingInteractions: 4,
+      timeoutMs: process.platform === 'win32' ? 180000 : 90000 },
   })));
   const management = providerManagementProfileSchema.parse({ provider, profileId: `TEST-source-${provider}-management`,
     configRevision: 'TEST-source-management-1', accountBinding: 'TEST-no-vendor-account', cwd: workspace,
@@ -176,6 +178,7 @@ if(argv.length===1&&argv[0]==='--version'){
   const cli = realpathSync(fileURLToPath(new URL('../../packages/legacy-agent-host/dist/cli.js', import.meta.url)));
   const hostEntry = join(root, 'TEST-source-host.mjs');
   const diagnosticPins = ['owned-process/HostWindowsLaunch', 'composition/prepareTeamModelReadiness',
+    'composition/runtimeSourceContracts', 'management/runtimeSourceVerification',
     'diagnostics/modelReadinessTiming', 'composition/createRuntimeMemberProviderFactory',
     'composition/runtimeControlAuthority', 'composition/createRuntimeTeamLaunch', 'composition/captureTeamAccountRead',
     'team/TeamOwner', 'adapters/team/TeamOwnerStore', 'composition/teamRoster', 'composition/RuntimeTeamCoordinator', 'composition/captureMemberProviderAuthority',
@@ -404,7 +407,9 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
     cwd: root, env: { HOME: join(root, 'host-home'), TMPDIR: join(root, 'host-tmp'), TEMP: join(root, 'host-tmp'),
       TMP: join(root, 'host-tmp'), SystemRoot: systemRoot, PATH: [dirname(node), join(systemRoot, 'System32')].join(';'),
       LEGACY_AGENT_HOST_PROFILE_PATH: profilePath, LEGACY_AGENT_HOST_PROFILE_SHA256: fileHash(profilePath) },
-    startupTimeoutMs: 10000, requestTimeoutMs: provider === 'opencode' ? emulatedSourceOpenCodeRequestTimeoutMs : 15000,
+    // A Windows launch request includes the 30 s custody staging budget (HOST_CUSTODY_LAUNCH_MS).
+    startupTimeoutMs: 10000,
+    requestTimeoutMs: provider === 'opencode' || process.platform === 'win32' ? emulatedSourceOpenCodeRequestTimeoutMs : 15000,
     writeTimeoutMs: 5000, shutdownTimeoutMs: 1000 };
   const owner = { ownerId, revision: profile.owner.revision };
   const descriptor: DesktopBackendDescriptor = { schemaVersion: 1, defaultOwner: owner,
@@ -416,7 +421,7 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
       profileId: management.profileId, configRevision: management.configRevision }] };
   const descriptorPath = join(root, 'TEST-source-descriptor.json');
   writeFileSync(descriptorPath, JSON.stringify(descriptor), { mode: 0o600, flag: 'wx' });
-  const ownSources = ['nativeEmulatedSourceProfile.ts', 'nativeEmulatedSourceScenario.ts', 'nativeEmulatedProviderGate.ts',
+  const ownSources = ['nativeEmulatedSourceProfile.ts', 'nativeEmulatedSourceScenario.ts', 'nativeSourcePublicationDiagnostic.ts', 'nativeEmulatedProviderGate.ts',
     'nativeEmulatedProfile.ts', 'nativeGateContext.ts', 'nativeGateEvents.ts', 'nativeEmulatedSourceReadiness.ts', 'nativeEmulatedSourceCold.ts'].map(name => fileURLToPath(new URL(name, import.meta.url)));
   const pins = [...new Set([node, broker, cli, hostEntry, profilePath, descriptorPath, ...ownSources,
     ...helpers.map(value => value.path), ...diagnosticPins.map(value => value.path), ...Object.values(images).flatMap(value => [value.path, value.entry.path])])]

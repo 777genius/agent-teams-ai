@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LaunchTeamDialogProps } from '@renderer/components/team/dialogs/LaunchTeamDialog.types';
 import type { TeamCreateRequest, TeamLaunchRequest } from '@shared/types';
 
-vi.mock('@features/agent-backend/renderer', () => ({ useRetainedLegacyLaunch: () => null }));
 vi.mock('@features/team-provisioning/renderer', () => ({
   buildMemberSettingsRelaunchIntent: () => undefined,
   filterMemberSettingsRelaunchInputs: (members: unknown) => members,

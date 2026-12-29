@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { TeamOwnerError } from '../team/contracts.js';
 import { digest } from '../team/identity.js';
-import { teamRegistryCursorSchema } from './contracts.js';
+import { MAX_HOST_TEAMS, teamRegistryCursorSchema } from './contracts.js';
 
 import type { TeamRegistryList, TeamRegistryPage } from './contracts.js';
 
@@ -17,7 +17,7 @@ export function pageTeamRegistryCatalog(options: {
 }): TeamRegistryList | TeamRegistryPage {
   const { catalog, key, contextId } = options;
   const total = catalog.teams.length + catalog.held.length;
-  if (total > 256) throw new TeamOwnerError('hold');
+  if (total > MAX_HOST_TEAMS) throw new TeamOwnerError('hold');
   const sizes: number[] = [];
   const hash = createHash('sha256').update(DOMAIN).update('\0');
   let bytes = 0;

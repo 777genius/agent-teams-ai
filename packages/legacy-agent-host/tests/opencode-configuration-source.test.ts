@@ -195,6 +195,48 @@ test('a completed protected configuration retains observed original input loss a
   assert.equal(cold.isCurrent(), true, 'a separate cold verification may establish its own original');
 });
 
+test('a prepared configuration check brackets each original read with one owner check per side', async (t) => {
+  const f = fixture(t);
+  f.write(join(f.project, 'opencode.json'), { model: 'TEST-model' });
+  const events: string[] = [];
+  let ownerCalls = 0, loseAt = Infinity;
+  const prepared = await PreparedOpenCodeConfigurationSource.fresh(f.input, testOpenCodeFingerprintKdf, () => {
+    events.push('owner');
+    return ++ownerCalls < loseAt;
+  }, () => {});
+  const captured = captureOpenCodeConfigurationSource(f.input, prepared.reference, () => {
+    events.push('capture-owner');
+    return true;
+  }, undefined, undefined, prepared);
+  const lstat = fs.lstatSync;
+  const reads = t.mock.method(fs, 'lstatSync', function (this: unknown, ...args: Parameters<typeof lstat>) {
+    if (events.at(-1) !== 'read') events.push('read');
+    return Reflect.apply(lstat, this, args) as ReturnType<typeof lstat>;
+  });
+  syncBuiltinESMExports();
+  try {
+    const observe = (check: () => void) => {
+      events.length = 0;
+      check();
+      return [...events];
+    };
+    assert.deepEqual(observe(() => prepared.assertCurrent()), ['owner', 'read', 'owner'],
+      'adjacent owner checks around the bracket observe nothing new');
+    assert.deepEqual(observe(() => assert.equal(captured.isCurrent(), true)),
+      ['owner', 'read', 'owner', 'capture-owner', 'owner', 'read', 'owner'],
+      'the capture owner is still checked between both physical original reads');
+    // The owner check after the original read still refuses a loss during that read.
+    loseAt = ownerCalls + 2;
+    assert.throws(() => prepared.assertCurrent(), { reason: 'configuration-changed' });
+    loseAt = Infinity;
+    assert.throws(() => prepared.assertCurrent(), { reason: 'configuration-changed' },
+      'an observed loss cannot heal');
+  } finally {
+    reads.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 test('captured configuration and selected key joins compare private values without hashing credentials', (t) => {
   const f = fixture(t);
   f.write(join(f.project, 'opencode.json'), {

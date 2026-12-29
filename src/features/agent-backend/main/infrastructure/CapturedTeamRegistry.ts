@@ -1,5 +1,6 @@
 import {
   createTeamRegistryPayloadSchema,
+  MAX_HOST_TEAMS,
   teamRegistryListResponseSchema,
   teamRegistryListSchema,
   teamRegistryReceiptSchema,
@@ -10,9 +11,11 @@ import {
   createTeamLaunchPreparationInputSchema,
   createTeamLaunchPreparationSnapshotSchema,
   createTeamLaunchSubmitResultSchema,
+  modelProbeWaitingStatusSchema,
 } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
+import { createLogger } from '@shared/utils/logger';
 
-import { TeamCreationRefusal } from '../../contracts/creation';
+import { TeamCreationRefusal, TeamCreationWorkspaceRefused } from '../../contracts/creation';
 import {
   assertBackendRequestGuard,
   BackendRoutingError,
@@ -54,6 +57,7 @@ export class CapturedTeamRegistry {
       | 'team.registry.list'
       | 'team.creation.prepare'
       | 'team.creation.probe.read'
+      | 'team.creation.probe.status'
       | 'team.creation.probe.cancel'
       | 'team.creation.capture'
       | 'team.creation.submit'
@@ -131,6 +135,34 @@ export class CapturedTeamRegistry {
         result.code === 'unavailable')
     )
       throw new TeamCreationRefusal(result.code, 'rejected');
+    if (result && typeof result === 'object' && !Array.isArray(result) && result.ok === false) {
+      // Closed identifiers only; the Host never sends messages or user data here.
+      const closed = (value: unknown) =>
+        typeof value === 'string' && /^[A-Za-z0-9_.-]{1,48}$/.test(value) ? value : null;
+      createLogger('Host:TeamRegistry').diagnostic('Host refusal', {
+        method,
+        code: closed(result.code),
+        reason: closed(result.reason),
+        cause: closed(result.cause),
+        at: Array.isArray(result.at) ? result.at.slice(0, 5).map(closed) : null,
+      });
+    }
+    if (
+      method === 'team.creation.prepare' &&
+      result &&
+      typeof result === 'object' &&
+      !Array.isArray(result) &&
+      result.ok === false &&
+      result.code === 'invalid' &&
+      typeof result.reason === 'string' &&
+      result.reason.startsWith('creation-workspace')
+    ) {
+      const realPrefix = 'creation-workspace-real-path:';
+      throw new TeamCreationWorkspaceRefused(
+        result.reason === 'creation-workspace-missing',
+        result.reason.startsWith(realPrefix) ? result.reason.slice(realPrefix.length) : undefined
+      );
+    }
     if (!result || typeof result !== 'object' || Array.isArray(result) || result.ok !== true)
       throw new BackendRoutingError(
         'hold',
@@ -172,7 +204,8 @@ export class CapturedTeamRegistry {
     const refuse = () => {
       throw new BackendRoutingError('hold');
     };
-    for (let page = 0; page < 256; page++) {
+    // Every page carries at least one Team.
+    for (let page = 0; page < MAX_HOST_TEAMS; page++) {
       const value = teamRegistryListResponseSchema.parse(
         await this.request(
           'team.registry.list',
@@ -200,7 +233,7 @@ export class CapturedTeamRegistry {
         totalTeams = value.teams.length;
         totalHeld = value.held.length;
       }
-      if (totalTeams + totalHeld > 256) refuse();
+      if (totalTeams + totalHeld > MAX_HOST_TEAMS) refuse();
       for (const row of [...value.teams, ...value.held.map((entry) => entry.record)]) {
         const name = row.teamName.toLowerCase();
         if (
@@ -282,6 +315,23 @@ export class CapturedTeamRegistry {
         readiness
       )
     );
+  }
+
+  /**
+   * The Host's lighter waiting read of one running model group: it never yields a phase,
+   * readiness or digest. `true` only means "still running"; any other answer needs the full read.
+   */
+  async creationProbeStatus(
+    probeCommandId: string,
+    input: CreateTeamLaunchPreparationInput,
+    guard?: BackendRequestGuard
+  ): Promise<boolean> {
+    const captured = createTeamLaunchPreparationInputSchema.parse(structuredClone(input));
+    const status = modelProbeWaitingStatusSchema.parse(
+      await this.request('team.creation.probe.status', probeCommandId, captured, guard)
+    );
+    if (status.commandId !== probeCommandId) throw new BackendRoutingError('hold', 'unknown');
+    return status.running;
   }
 
   async submitCreation(

@@ -7,6 +7,7 @@ import { hasUnfinishedCreateTeamDraft } from '@renderer/hooks/useCreateTeamDraft
 import { resetCreateTeamDraft } from '@renderer/services/resetCreateTeamDraft';
 import { useStore } from '@renderer/store';
 import { isTeamProvisioningActive } from '@renderer/store/slices/teamSlice';
+import { resolveTeamCreateName } from '@renderer/utils/teamDisplayName';
 import { useShallow } from 'zustand/react/shallow';
 
 import type { OrganizationPlacementSelection } from '../../contracts';
@@ -132,7 +133,7 @@ export function useOrganizationCreateTeamDialog(): UseOrganizationCreateTeamDial
 
   return {
     canCreate,
-    existingTeamNames: teams.map((team) => team.teamName),
+    existingTeamNames: teams.map(resolveTeamCreateName),
     provisioningTeamNames,
     provisioningErrorsByTeam: provisioningErrorByTeam,
     activeTeams,

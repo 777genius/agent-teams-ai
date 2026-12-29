@@ -25,7 +25,10 @@ interface EditTeamValues {
   members: TeamProvisioningMemberInput[];
 }
 
-function roster(members: readonly (ResolvedTeamMember | TeamProvisioningMemberInput)[]): string {
+/** Normalized roster identity shared by Edit's saved-source checks. */
+export function hostRosterSnapshot(
+  members: readonly (ResolvedTeamMember | TeamProvisioningMemberInput)[]
+): string {
   return buildEditTeamMemberRosterSnapshot(
     members.map((member) => {
       const configured =
@@ -40,7 +43,10 @@ function roster(members: readonly (ResolvedTeamMember | TeamProvisioningMemberIn
 export function createEditTeamHostSubmission(options: {
   teams: Pick<TeamsAPI, 'getSavedRequest' | 'replaceMembers'>;
   teamName: string;
-  baseline: Omit<EditTeamValues, 'members'> & { members: readonly ResolvedTeamMember[] };
+  baseline: Omit<EditTeamValues, 'members'> & {
+    savedDisplayName?: string | null;
+    members: readonly ResolvedTeamMember[];
+  };
   isCurrent(): boolean;
 }) {
   const baseline = structuredClone(options.baseline);
@@ -55,14 +61,16 @@ export function createEditTeamHostSubmission(options: {
           !saved ||
           saved.teamName !== options.teamName ||
           !/^[a-f0-9]{64}$/.test(saved.savedSettingsFingerprint ?? '') ||
-          (saved.displayName ?? baseline.name).trim() !== baseline.name.trim() ||
+          (baseline.savedDisplayName !== undefined
+            ? (saved.displayName ?? null) !== baseline.savedDisplayName
+            : (saved.displayName ?? baseline.name).trim() !== baseline.name.trim()) ||
           (saved.description ?? '').trim() !== baseline.description.trim() ||
           (saved.color ?? '').trim() !== baseline.color.trim() ||
           (baseline.prompt !== undefined &&
             (saved.prompt ?? '').trim() !== baseline.prompt.trim()) ||
-          roster(saved.members) !== roster(baseline.members)
+          hostRosterSnapshot(saved.members) !== hostRosterSnapshot(baseline.members)
         )
-          throw new Error('The saved team configuration changed. Refresh the team before editing.');
+          throw new HostTeamOperationError('saved-config-changed', 'not-dispatched');
         return saved;
       },
       (error: unknown) => {
@@ -81,7 +89,7 @@ export function createEditTeamHostSubmission(options: {
     | undefined;
   const isCurrent = () => options.isCurrent() && isContextScopedRequestEpochCurrent(epoch);
   const current = () => {
-    if (!isCurrent()) throw new Error('Team context changed. Save outcome is unavailable.');
+    if (!isCurrent()) throw new HostTeamOperationError('context-changed', 'unknown');
   };
   return {
     assertCurrent: current,
@@ -96,7 +104,7 @@ export function createEditTeamHostSubmission(options: {
         values.name.trim() === submitted.values.name.trim() &&
         values.description.trim() === submitted.values.description.trim() &&
         values.color.trim() === submitted.values.color.trim() &&
-        roster(values.members) === roster(submitted.values.members)
+        hostRosterSnapshot(values.members) === hostRosterSnapshot(submitted.values.members)
       );
     },
     async submit(values: EditTeamValues): Promise<void> {
@@ -127,9 +135,7 @@ export function createEditTeamHostSubmission(options: {
       };
       const signature = JSON.stringify(payload);
       if (submitted && submitted.signature !== signature)
-        throw new Error(
-          'The previous save is unresolved. Retry its original settings before making another change.'
-        );
+        throw new HostTeamOperationError('save-unresolved', 'not-dispatched');
       if (!submitted) {
         const commandId = crypto.randomUUID();
         submitted = {

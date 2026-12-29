@@ -87,18 +87,20 @@ export async function runDesktopDonorSavedImportUi(
     );
     await ui.click('button[aria-label="More actions"]', 'open consumer menu');
     await ui.click('button', 'open original Team list', 'Teams');
-    const selector = '.team-row-zebra-card[data-team-name=' + JSON.stringify(seed.teamName) + ']';
-    await ui.waitRead(
-      'document.querySelector(' +
-        literal(selector) +
-        ')?.querySelector("h3")?.textContent.trim()===' +
-        literal(seed.displayName),
-      'genuine donor Team label'
+    // The imported card is keyed by its Host selection, not by the donor name; match it by label.
+    const cardKey = donorRow(
+      await ui.waitRead(
+        '(() => {const card=[...document.querySelectorAll(".team-row-zebra-card")].find(c=>c.querySelector("h3")?.textContent.trim()===' +
+          literal(seed.displayName) +
+          ');const key=card?.getAttribute("data-team-name");return key?{key}:null;})()',
+        'genuine donor Team label'
+      )
     );
+    const selector = '.team-row-zebra-card[data-team-name=' + JSON.stringify(String(cardKey.key)) + ']';
     await ui.scrollTo(selector, 'genuine donor Team card');
     await ui.click(selector, 'open genuine donor Team once');
     await ui.waitRead(
-      'document.body.innerText.includes("This is a draft team -")',
+      'Boolean(document.querySelector(\'button[aria-label="Edit team"]\')) || document.body.innerText.includes("This is a draft team -")',
       'actual saved-only donor Detail'
     );
   };

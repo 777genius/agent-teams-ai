@@ -139,6 +139,7 @@ describe('original Create refusal transport', () => {
     const result = await createLaunchedHostTeam({
       target: {
         prepare: (action, input) => registry.prepareCreation(action, input),
+        status: (probeCommandId, input) => registry.creationProbeStatus(probeCommandId, input),
         submit: registry.submitCreation.bind(registry),
       },
       contextId: draft.contextId,
@@ -328,5 +329,39 @@ describe('original Create refusal transport', () => {
     }
     const result = { runId: 'TEST-run', teamName: 'host-team:TEST-handle' };
     expect(readTeamCreationResult({ success: true, data: result })).toEqual(result);
+  });
+
+  it('reads a Create waiting status only for the polled command, from the exact strict wire', async () => {
+    const answers: JsonValue[] = [
+      { ok: true, value: { commandId: 'TEST-probe', running: true } },
+      { ok: true, value: { commandId: 'TEST-probe', running: false } },
+      { ok: true, value: { commandId: 'TEST-other-probe', running: true } },
+      { ok: true, value: { commandId: 'TEST-probe', running: true, phase: 'completed' } },
+      { ok: true, value: { commandId: 'TEST-probe', running: 'yes' } },
+    ];
+    const request = vi.fn(async (_method: string, _params: unknown) => answers.shift()!);
+    const registry = new CapturedTeamRegistry({
+      owner,
+      client: { request },
+      start: async () => {},
+      available: () => true,
+    });
+    const input = { preparationId: 'TEST-preparation', draft };
+    await expect(registry.creationProbeStatus('TEST-probe', input)).resolves.toBe(true);
+    await expect(registry.creationProbeStatus('TEST-probe', input)).resolves.toBe(false);
+    // Another command's answer, an extra outcome field or a loose value is never "running".
+    await expect(registry.creationProbeStatus('TEST-probe', input)).rejects.toMatchObject({
+      code: 'hold',
+    });
+    await expect(registry.creationProbeStatus('TEST-probe', input)).rejects.toThrow();
+    await expect(registry.creationProbeStatus('TEST-probe', input)).rejects.toThrow();
+    expect(request.mock.calls.map(([method]) => method)).toEqual(
+      Array(5).fill('team.creation.probe.status')
+    );
+    expect(request.mock.calls[0]![1]).toMatchObject({
+      owner,
+      commandId: 'TEST-probe',
+      payload: input,
+    });
   });
 });

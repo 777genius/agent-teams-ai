@@ -6,7 +6,8 @@ import { Script } from 'node:vm';
 
 import { it as test } from 'vitest';
 
-import { createClaudeCloseDiagnostic, createClaudeManagementDiagnostic, createOpenCodeMetadataDiagnostic, createOpenCodeProbeCloseDiagnostic, createOpenCodeProbeDiagnostic, projectOpenCodeNativeFailure } from '../../../packages/legacy-agent-host/src/adapters/providers/createClaudeCloseDiagnostic';
+import { withPhysicalChecks } from '../../../packages/legacy-agent-host/src/adapters/fs/ownerBoundaryCheck';
+import { claudeLaunchCodes, claudeLaunchErrorCode, claudeLaunchExitCode, createClaudeCloseDiagnostic, createClaudeManagementDiagnostic, createOpenCodeMetadataDiagnostic, createOpenCodeProbeCloseDiagnostic, createOpenCodeProbeDiagnostic, projectOpenCodeNativeFailure } from '../../../packages/legacy-agent-host/src/adapters/providers/createClaudeCloseDiagnostic';
 import { createCapturedHostDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/createCapturedHostDiagnostics';
 import { decodeClaudeCloseDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics';
 import { addLogSink } from '../../../src/shared/utils/logger';
@@ -124,6 +125,27 @@ test('finite Claude refusal predicates reach Main while unknown provider text st
   }
   assert.deepEqual(values.map(value => value.code), [...reasons.map(reason => `claude.probe.refused.${reason}`), 'unavailable']);
   assert.equal(JSON.stringify(values).includes('TEST-private-provider-error'), false);
+});
+
+test('every closed Claude probe launch code reaches Main and the E2E collector without private text', () => {
+  const values: { stage: string; code: string }[] = [];
+  const decode = decodeClaudeCloseDiagnostics(() => {}, value => { values.push(value); });
+  for (const code of claudeLaunchCodes) {
+    const observe = createClaudeManagementDiagnostic({ profileId: 'TEST-profile', configRevision: 'TEST-revision', environment: {} },
+      undefined, line => decode(Buffer.from(line)));
+    observe('host-probe-launch', new Error(code));
+  }
+  assert.deepEqual(values.map(({ stage, code }) => [stage, code]), claudeLaunchCodes.map(code => ['host-probe-launch', code]));
+  const collector = readFileSync('scripts/e2e/opencode-diagnostics/real-runtime-diagnostics.mjs', 'utf8');
+  for (const value of ['host-probe-launch', ...claudeLaunchCodes]) assert.ok(collector.includes(`'${value}'`), value);
+  // Windows loader and crash exits keep only known NTSTATUS values; errno and unknown values stay closed.
+  assert.equal(claudeLaunchExitCode(0xc0000135 | 0, null), 'claude.launch.exit-ntstatus-c0000135');
+  assert.equal(claudeLaunchExitCode(0xc0000135, null), 'claude.launch.exit-ntstatus-c0000135');
+  assert.equal(claudeLaunchExitCode(0xc0001234, null), 'claude.launch.exit-ntstatus-other');
+  assert.equal(claudeLaunchExitCode(null, 'SIGTERM'), 'claude.launch.exit-signal');
+  assert.equal(claudeLaunchExitCode(77, null), 'claude.launch.exit-other');
+  assert.equal(claudeLaunchErrorCode(Object.assign(new Error('TEST C:/private/claude.exe'), { code: 'ENOENT' })), 'claude.launch.error-ENOENT');
+  assert.equal(claudeLaunchErrorCode(Object.assign(new Error('x'), { code: 'TEST-private' })), 'claude.launch.error-other');
 });
 
 test('detailed Claude refusals cannot exhaust the bounded terminal cleanup diagnostics', () => {
@@ -281,7 +303,8 @@ const probePhases = ['run', 'graph-start', 'graph-done', 'native-launch', 'nativ
   'credential', ...credentialPhases, 'credential-returned', 'attestation', ...catalogPhases,
   'catalog-read-returned', 'catalog-current-returned', 'catalog-repeat', 'attestation-returned',
   'attestation-observe-returned', 'session-create', 'session-current-returned', 'session-create-returned', 'driver-open', 'first-submit',
-  ...driverReadinessPhases, 'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned'] as const;
+  ...driverReadinessPhases, 'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned',
+  'observe-first-event', 'observe-text', 'observe-result'] as const;
 const startupFailurePhases = ['startup-timer-aborted', 'startup-parent-aborted', 'startup-lifecycle-aborted', 'startup-failed'] as const;
 const allowedProbePhases = [...probePhases, ...startupFailurePhases];
 
@@ -298,7 +321,7 @@ test('probe phase observations retain captured hashes, a lazy clock and at most 
   assert.equal(clockReads, 0, 'unknown phases cannot consume a sequence slot or read the clock');
   for (const phase of allowedProbePhases) { observe(phase); clock += 7; }
   for (let repeat = 0; repeat < 20; repeat++) for (const phase of allowedProbePhases) observe(phase);
-  assert.equal(lines.length, allowedProbePhases.length); assert.equal(lines.length, 72);
+  assert.equal(lines.length, allowedProbePhases.length); assert.equal(lines.length, 75);
   assert.equal(clockReads, allowedProbePhases.length, 'duplicate transitions do not read the clock or write again');
   assert.ok(lines.every(line => Buffer.byteLength(line) < 8192));
   assert.equal(lines.join('').includes(secret), false);
@@ -771,7 +794,7 @@ test('original V1 native catch retains finite cause before normalization without
   const subject = (failure?: unknown, sinkThrows = false) => {
     let elapsed = 0;
     const host = original.runInNewContext({
-      OpenCodeManagementError: ManagementError, projectOpenCodeNativeFailure,
+      OpenCodeManagementError: ManagementError, projectOpenCodeNativeFailure, withPhysicalChecks,
       performance: { now: () => elapsed }, AbortSignal, URL, delay: async (ms: number) => { elapsed += ms; },
       createOpenCodeMetadataDiagnostic: (profile: { profileId: string; configRevision: string }) =>
         createOpenCodeMetadataDiagnostic(profile, undefined, line => {

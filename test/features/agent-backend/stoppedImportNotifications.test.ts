@@ -285,4 +285,72 @@ describe('strict readonly persisted notification closure', () => {
       expect(readdirSync(join(paths.root, 'TEST-team'))).toEqual([]);
     }
   );
+  it('proves JSON-fallback facts from the clean replica plus JSON without hydrating, and fails closed otherwise', async () => {
+    const path = fixture(),
+      replicaPath = `${path}.sqlite-fallback-replica`,
+      teamDirectory = join(paths.root, 'TEST-team');
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const selector = new InternalStorageBackendSelector(() =>
+      Promise.reject(new Error('TEST-worker-call-timeout'))
+    );
+    const sqlite = {
+      inspectStoppedImport: vi.fn(() => Promise.reject(new Error('TEST-no-sqlite-inspection'))),
+    } as unknown as TaskCommentNotificationJournalStore;
+    const selected = new BackendSelectingTaskCommentNotificationJournalStore(
+      selector,
+      sqlite,
+      new JsonTaskCommentNotificationJournalStore(),
+      { fallbackRequiresReplica: false }
+    );
+    const replica = (state: 'clean' | 'dirty', entries: unknown[] = []) =>
+      writeFileSync(
+        replicaPath,
+        JSON.stringify({
+          schemaVersion: 1,
+          state,
+          updatedAt: '2026-10-23',
+          ...(state === 'clean' ? { snapshot: { initialized: true, entries } } : {}),
+        })
+      );
+    const inspectUnchanged = async () => {
+      const before = readdirSync(teamDirectory).map((name) => [
+        name,
+        readFileSync(join(teamDirectory, name), 'utf8'),
+      ]);
+      const facts = await selected.inspectStoppedImport('TEST-team');
+      expect(
+        readdirSync(teamDirectory).map((name) => [
+          name,
+          readFileSync(join(teamDirectory, name), 'utf8'),
+        ])
+      ).toEqual(before);
+      return facts;
+    };
+
+    // SQLite archived the legacy JSON; its last clean publication is the truth.
+    replica('clean', [{ ...entry, state: 'sent' }]);
+    expect(await inspectUnchanged()).toMatchObject({ known: true, pending: 0 });
+    expect(selector.getBackendKind()).toBe('json-fallback');
+    replica('clean', [entry]);
+    expect(await inspectUnchanged()).toMatchObject({ known: true, pending: 1 });
+    replica('clean', [{ ...entry, state: 'sent' }]);
+    writeFileSync(path, JSON.stringify([{ ...entry, key: 'TEST-json-only' }]));
+    expect(await inspectUnchanged()).toMatchObject({ known: true, pending: 1 });
+    writeFileSync(path, '{TEST-corrupt');
+    expect(await inspectUnchanged()).toMatchObject({ known: false });
+    rmSync(path);
+    replica('dirty');
+    expect(await inspectUnchanged()).toMatchObject({ known: false });
+    writeFileSync(replicaPath, '{TEST-corrupt');
+    expect(await inspectUnchanged()).toMatchObject({ known: false });
+    replica('clean', [{ ...entry, state: 'TEST-corrupt' }]);
+    expect(await inspectUnchanged()).toMatchObject({ known: false });
+    // Never touched through SQLite: the plain JSON file is the only source.
+    rmSync(replicaPath);
+    expect(await inspectUnchanged()).toMatchObject({ known: true, pending: 0 });
+    writeFileSync(path, JSON.stringify([entry]));
+    expect(await inspectUnchanged()).toMatchObject({ known: true, pending: 1 });
+    expect(sqlite.inspectStoppedImport).not.toHaveBeenCalled();
+  });
 });

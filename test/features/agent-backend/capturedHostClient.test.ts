@@ -465,12 +465,21 @@ describe('captured legacy host client over real subprocess stdio', () => {
     }
   );
 
+  // One launch or cleanup request carries all members of retainedNativePressureHostSource
+  // through the reverse custody transport, so its bounds scale per member, not per call.
+  // win32-arm64 runners need about 110 ms per member, where a flat 3 s cut the launch off
+  // after 27 of 48 members. 250 ms keeps more than twice that margin. A cached capacity
+  // refusal still fails at once and a queued admission that never resumes fails at this bound.
+  const PRESSURE_MEMBERS = 48;
+  const PRESSURE_MEMBER_BUDGET_MS = 250;
+  const PRESSURE_BUDGET_MS = PRESSURE_MEMBERS * PRESSURE_MEMBER_BUDGET_MS;
+
   it.each(['graceful', 'expired'] as const)(
     'queues multi-member launch and %s cleanup without caching capacity refusals',
     async (mode) => {
       const profile = {
-        ...(await fixture(retainedNativePressureHostSource(serverUrl), 'raw')),
-        requestTimeoutMs: 3000,
+        ...(await fixture(retainedNativePressureHostSource(serverUrl, PRESSURE_BUDGET_MS), 'raw')),
+        requestTimeoutMs: PRESSURE_BUDGET_MS,
       };
       const primitive = retainedNativePressurePrimitive();
       const owner = new RetainedWindowsCustody({
@@ -574,7 +583,10 @@ describe('captured legacy host client over real subprocess stdio', () => {
         await original.shutdown();
         await owner.close();
       }
-    }
+    },
+    // Room for start, one whole launch budget and the bounded cleanup in finally, so a stuck
+    // request reports its own timeout and pressure diagnostic instead of the test timeout.
+    3 * PRESSURE_BUDGET_MS
   );
 
   it.each([false, true])(
@@ -1676,5 +1688,58 @@ describe('captured native prompt notifications', () => {
     expect(buffer.take()).toEqual({ notifications: [], gap: true });
     buffer.receive(event, 100, limits);
     expect(buffer.take()).toEqual({ notifications: [event], gap: false });
+  });
+});
+
+describe('captured Host write stall over real subprocess stdio', () => {
+  // Larger than any OS pipe buffer, so the request is still in flight when Main blocks.
+  const LARGE = 'x'.repeat(900_000);
+  const blockMain = (ms: number) =>
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const stallHost = `
+    sink: { lane: 'work', handle: () => 'sunk' },
+    deaf: { lane: 'work', handle: () => {
+      // Answer first, then stop reading stdin for longer than the Main write budget.
+      setTimeout(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000), 50);
+      return 'deaf';
+    } },
+  `;
+
+  it('does not close a Host that keeps reading while Main is blocked past the write budget', async () => {
+    const transport = client({
+      ...(await fixture(stallHost)),
+      writeTimeoutMs: 500,
+      requestTimeoutMs: 15_000,
+    });
+    await transport.start();
+    const reply = transport.request('sink', LARGE);
+    blockMain(1500); // Synchronous Main work; the Host drains the pipe meanwhile.
+    await expect(reply).resolves.toBe('sunk');
+    expect(await transport.request('echo', 'still-open')).toBe('still-open');
+  });
+
+  it('closes the transport when the Host stops reading its stdin', async () => {
+    const transport = client({
+      ...(await fixture(stallHost)),
+      writeTimeoutMs: 500,
+      requestTimeoutMs: 15_000,
+    });
+    await transport.start();
+    expect(await transport.request('deaf')).toBe('deaf');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect(transport.request('sink', LARGE)).rejects.toMatchObject({
+      code: 'transport-closed',
+    });
+  });
+
+  it('still sees libuv write progress on a child stdin pipe (Node internals canary)', (context) => {
+    const child = spawn(nodeExecutable, ['-e', 'setTimeout(() => {}, 5000)'], {
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    unrelatedChildren.push(child);
+    const handle = (child.stdin as unknown as { _handle?: { writeQueueSize?: unknown } })._handle;
+    context.skip(!handle, 'this Node exposes no stdin pipe handle to inspect');
+    // Without it the shared write-stall rule silently falls back to callback-only progress.
+    expect(typeof handle?.writeQueueSize).toBe('number');
   });
 });

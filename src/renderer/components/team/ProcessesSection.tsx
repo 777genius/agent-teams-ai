@@ -184,7 +184,7 @@ export const ProcessesSection = memo(function ProcessesSection({
                     </button>
                   </TooltipTrigger>
                   <TooltipContent>
-                    {proc.pendingStop ? 'Query original process stop' : t('processes.stopProcess')}
+                    {proc.pendingStop ? t('processes.checkingStop') : t('processes.stopProcess')}
                   </TooltipContent>
                 </Tooltip>
               )}

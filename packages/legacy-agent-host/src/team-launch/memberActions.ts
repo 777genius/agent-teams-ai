@@ -3,6 +3,7 @@ import { sameProfileDigestPair, validProfileDigestPairs } from '../management/co
 import { TeamLaunchError } from './contracts.js';
 import { completeLaunchPublication } from './launchPreparation.js';
 import { liveRosterHistoryFull, liveRosterMemberBlocked, liveRosterSelectionEdges, validateLiveRosterLaunch } from './liveRosterMembership.js';
+import { restoreChangesRecipe, restorePredecessor } from './restoreRecipe.js';
 import type {
   ExpectedLaunchMember,
   LaunchAttempt,
@@ -193,12 +194,17 @@ export function validateMemberSelectionChain(record: ActionLaunchRecord): void {
     const selections = [
       ...(record.restorations ?? [])
         .filter((r) => r.member.memberId === current.memberId)
-        .map((r) => ({ source: r.member.restore!.sourceBinding, member: r.member, live: false })),
+        .map((r) => ({
+          source: restorePredecessor(r)!,
+          member: r.member,
+          live: false,
+          recipe: restoreChangesRecipe(r),
+        })),
       ...actions
         .filter((r) => r.input.memberId === current.memberId && r.input.action === 'restart')
-        .map((r) => ({ source: r.source.binding!, member: r.selected, live: false })),
+        .map((r) => ({ source: r.source.binding!, member: r.selected, live: false, recipe: false })),
       ...liveEdges
-        .map(row => ({ source: row.source.binding, member: row.member, live: true })),
+        .map(row => ({ source: row.source.binding, member: row.member, live: true, recipe: false })),
     ];
     if (!selections.length) {
       const skip = actions
@@ -241,7 +247,8 @@ export function validateMemberSelectionChain(record: ActionLaunchRecord): void {
         (!next.live && (!sameProfileDigestPair(next.member.baseConfigurationDigest, next.member.baseConfigurationIdentity,
         selected.member.baseConfigurationDigest, selected.member.baseConfigurationIdentity) ||
         next.member.contextDigest !== selected.member.contextDigest ||
-        next.member.configRevision !== selected.member.configRevision))
+        // validateRestoreJournal owns the one rule by which a Restore selects another revision.
+        (!next.recipe && next.member.configRevision !== selected.member.configRevision)))
       )
         fail('member-selection-recipe');
       selected = next;

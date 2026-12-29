@@ -21,6 +21,8 @@ export type StoppedTeamImportResult =
         | 'held'
         | 'unknown';
       outcome: 'not-dispatched' | 'unknown';
+      /** Why a native-custody hold was raised: a team process, another app window, or an unreadable process table. */
+      detail?: 'team-process' | 'app-instance' | 'process-table';
     };
 export interface StoppedTeamImportApi {
   stoppedImport?(request: StoppedTeamImportAction): Promise<StoppedTeamImportResult>;

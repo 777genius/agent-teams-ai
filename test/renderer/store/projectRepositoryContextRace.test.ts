@@ -732,6 +732,58 @@ describe('saved custom Team project navigation', () => {
     expect(apiMock.config.addCustomProjectPath).toHaveBeenCalledExactlyOnceWith(originalPath);
   });
 
+  it('registers a verified history project that differs from the saved project', async () => {
+    const store = savedNavigationStore();
+    store.setState({
+      teamByName: {
+        builders: {
+          ...store.getState().teamByName.builders,
+          projectPath: '/TEST/saved-project',
+          projectHistoryContexts: [
+            { executionTeamName: 'builders-b', projectPath: '/TEST/new-project' },
+          ],
+        },
+      },
+    });
+    apiMock.getRepositoryGroups.mockResolvedValue([
+      repositoryGroup('new-project', '/TEST/new-project'),
+    ]);
+    store.getState().openTeamTab('builders', '/TEST/new-project');
+    await vi.waitFor(() => expect(store.getState().selectedProjectId).toBe('new-project-worktree'));
+    expect(apiMock.config.addCustomProjectPath).toHaveBeenCalledExactlyOnceWith(
+      '/TEST/new-project'
+    );
+  });
+
+  it('registers a registry-verified project absent from the team summary history', async () => {
+    const store = savedNavigationStore();
+    apiMock.getRepositoryGroups.mockResolvedValue([
+      repositoryGroup('other', '/TEST/registry-project'),
+    ]);
+    store.getState().openTeamTab('builders', '/TEST/registry-project', { registryVerified: true });
+    await vi.waitFor(() => expect(store.getState().selectedProjectId).toBe('other-worktree'));
+    expect(apiMock.config.addCustomProjectPath).toHaveBeenCalledExactlyOnceWith(
+      '/TEST/registry-project'
+    );
+  });
+
+  it('registers a registry-verified project while the Host team list is unavailable', async () => {
+    const store = savedNavigationStore();
+    store.setState({ teamsError: 'Host teams unavailable' });
+    apiMock.getRepositoryGroups.mockResolvedValue([
+      repositoryGroup('other', '/TEST/registry-project'),
+    ]);
+    store.getState().openTeamTab('builders', '/TEST/registry-project', { registryVerified: true });
+    await vi.waitFor(() => expect(store.getState().selectedProjectId).toBe('other-worktree'));
+  });
+
+  it('does not register a project the team has no history in', () => {
+    const store = savedNavigationStore();
+    store.getState().openTeamTab('builders', '/TEST/unrelated');
+    expect(apiMock.config.addCustomProjectPath).not.toHaveBeenCalled();
+    expect(store.getState().getAllPaneTabs()).toHaveLength(0);
+  });
+
   it('reads a cold catalog first and registers once only after its published miss', async () => {
     const store = savedNavigationStore();
     store.setState({ repositoryGroupsInitialized: false });

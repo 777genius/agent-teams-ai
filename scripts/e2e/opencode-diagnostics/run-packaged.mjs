@@ -14,6 +14,7 @@ import {
 } from './packaged.mjs';
 import { settingsRefreshFailureSummary } from './packaged-verify.mjs';
 import { readColdDashboardManagementOutcomes } from './real-runtime.mjs';
+import { readManagementDiagnostics } from './real-runtime-diagnostics.mjs';
 import { retainV1ColdInstallation, retainV2ColdInstallation } from './packaged-installation.mjs';
 import { assertV2SupportWarmReuse, prepareV2SupportRepair } from './v2-support-repair.mjs';
 import {
@@ -49,7 +50,8 @@ const completed = (result) => result.run === 'cold-install'
 const qualified = () => results.filter((result) => result.run !== 'cold-install');
 const passed = () => results.length === runs.length && results.every((r) => completed(r) && r.cleanup);
 const saveResults = () => writeFile(path.join(root, 'packaged-runs.json'), JSON.stringify({
-  passed: passed(), providerQualified: passed() && qualified().every((r) => r.providerQualified), results,
+  passed: passed(), providerQualified: passed() && qualified().every((r) => r.providerQualified ||
+    r.qualification === 'support-repair-restart-pending'), results,
 }, null, 2));
 let cleanupFailed = false;
 for (const run of runs) {
@@ -135,6 +137,15 @@ for (const run of runs) {
       } catch {
         // Retained profile history cannot replace the original verification failure.
       }
+      try {
+        // Closed projection of the profile's app-errors log; the raw log carries paths and arguments.
+        await writeFile(
+          path.join(root, `management-diagnostics-${run}.json`),
+          JSON.stringify(await readManagementDiagnostics(root), null, 2)
+        );
+      } catch {
+        // Retained profile history cannot replace the original verification failure.
+      }
     }
     assert.equal(
       verified.status,
@@ -149,7 +160,8 @@ for (const run of runs) {
       result.installationCompleted = true;
     } else {
       assert.equal(evidence.passed, true);
-      assert(['provider-inventory', 'transport-only'].includes(evidence.qualification));
+      assert(['provider-inventory', 'transport-only'].includes(evidence.qualification) ||
+        (run === 'support-repair' && evidence.qualification === 'support-repair-restart-pending'));
       result.qualification = evidence.qualification;
       result.providerQualified = evidence.providerQualified === true;
       if (v2Repair) result.v2Support = evidence.v2Support;

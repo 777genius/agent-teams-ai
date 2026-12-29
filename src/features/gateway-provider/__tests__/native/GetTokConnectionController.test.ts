@@ -789,7 +789,7 @@ describe('GetTok native connection custody', () => {
     f.client.revoke.mockResolvedValue({ revoked: true, cleanupPending: false });
     await f.controller.refresh();
     expect(f.client.revoke).toHaveBeenCalledOnce();
-    expect(f.controller.snapshot().message).toContain('same GetTok account');
+    expect(f.controller.snapshot().message).toContain('same Agent Teams AI account');
     expect(f.controller.snapshot().message).toContain('revoke this installation');
     expect(f.controller.snapshot().message).not.toContain('automatically');
 
@@ -797,7 +797,7 @@ describe('GetTok native connection custody', () => {
     try {
       await restarted.start();
       await restarted.refresh();
-      expect(restarted.snapshot().message).toContain('same GetTok account');
+      expect(restarted.snapshot().message).toContain('same Agent Teams AI account');
       expect((await f.store.read()).connections['grant-1'].revocationPending).toBe(true);
       expect(f.client.revoke).toHaveBeenCalledOnce();
 
@@ -831,7 +831,7 @@ describe('GetTok native connection custody', () => {
       await f.connect(f.token('2', 'grant-2'));
       await f.controller.refresh();
       expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
-      expect(f.controller.snapshot().message).toContain('same GetTok account');
+      expect(f.controller.snapshot().message).toContain('same Agent Teams AI account');
       expect(f.controller.snapshot().message).not.toContain('automatically');
       expect((await f.store.read()).connections['grant-1'].revocationPending).toBe(true);
       expect(f.client.revoke).not.toHaveBeenCalled();
@@ -1082,7 +1082,7 @@ describe('GetTok native connection custody', () => {
       });
       release.resolve();
       await expect(disconnect).rejects.toThrow(
-        'GetTok account changed before disconnect could commit.'
+        'Agent Teams AI account changed before disconnect could commit.'
       );
     } finally {
       release.resolve();
@@ -1903,7 +1903,7 @@ describe('GetTok native connection custody', () => {
         selected.generation,
         dispatch
       )
-    ).rejects.toThrow('GetTok account changed');
+    ).rejects.toThrow('Agent Teams AI account changed');
     expect(dispatch).not.toHaveBeenCalled();
 
     await f.store.mutate((local) => {
@@ -1951,7 +1951,7 @@ describe('GetTok native connection custody', () => {
       selected.generation,
       dispatch
     );
-    const admissionCheck = expect(admitted).rejects.toThrow('GetTok account changed');
+    const admissionCheck = expect(admitted).rejects.toThrow('Agent Teams AI account changed');
     // Queue refresh behind the recipient dispatch, while the peer still owns the fence.
     f.secrets.set('grant-1', { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' });
     vi.mocked(f.credentials.read).mockClear();
@@ -2346,7 +2346,7 @@ describe('joined Desktop connection guards', () => {
     });
 
     await expect(f.controller.token('grant-1')).rejects.toThrow(
-      'GetTok refresh could not start. Retry the connection.'
+      'Agent Teams AI subscription refresh could not start. Retry the connection.'
     );
     const current = await otherOwner.read();
     expect(current.connections['grant-1'].refreshUnknown).toBe(true);
@@ -2588,13 +2588,13 @@ describe('joined Desktop readiness and enrollment completion', () => {
     await f.connect();
     expect(f.controller.snapshot()).toMatchObject({
       status: null,
-      message: 'Could not load GetTok status. Refresh to retry.',
+      message: 'Could not load Agent Teams AI subscription status. Refresh to retry.',
     });
     await f.controller.refresh();
     f.client.status.mockRejectedValueOnce(new Error('status unavailable'));
     await f.controller.refresh();
     expect(f.controller.snapshot().message).toBe(
-      'Could not update GetTok. The last known status is shown.'
+      'Could not update Agent Teams AI subscription. The last known status is shown.'
     );
   });
 
@@ -2619,7 +2619,7 @@ describe('joined Desktop readiness and enrollment completion', () => {
     }
     expect(f.controller.snapshot().phase).toBe('authorizing');
     expect(f.controller.snapshot().message).not.toBe(
-      'GetTok participant cleanup is pending and will be retried.'
+      'Agent Teams AI subscription participant cleanup is pending and will be retried.'
     );
     await f.controller.cancelSignIn();
     f.callbacks[0]?.reject(new Error('fixture canceled'));

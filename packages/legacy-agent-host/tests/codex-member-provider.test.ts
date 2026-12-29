@@ -41,6 +41,9 @@ class ControlledChild extends ChildProcess {
   required: string[] = [];
   mcpConfiguration: Record<string, unknown> | undefined;
   unexpectedMcp = false;
+  /** Pinned 0.162 starts MCP servers bundled by installed plugins unless plugins are off. */
+  pluginMcp: 'none' | 'auth-required' | 'with-tools' = 'none';
+  pluginsDisabled = false;
   failInitialize = false;
   startupStderr = '';
   protocolRevision: CodexMemberProfile['protocolRevision'] = '0.162.0';
@@ -122,6 +125,20 @@ class ControlledChild extends ChildProcess {
                   resources: [],
                   resourceTemplates: [],
                   tools: {},
+                });
+              if (this.pluginMcp !== 'none' && !this.pluginsDisabled)
+                rows.push({
+                  name: 'TEST-plugin-bundled',
+                  authStatus: 'unknown',
+                  runtimeStatus:
+                    this.pluginMcp === 'with-tools' ? 'connected' : 'authenticationRequired',
+                  toolsError: null,
+                  resources: [],
+                  resourceTemplates: [],
+                  tools:
+                    this.pluginMcp === 'with-tools'
+                      ? { 'TEST-plugin-tool': { name: 'TEST-plugin-tool', inputSchema: {} } }
+                      : {},
                 });
             }
           }
@@ -205,6 +222,7 @@ function fixture(
     endpointUrl?: string;
     generation?: number;
     previousTurns?: number;
+    prepare?(context: MemberProviderContext): void;
     codexEvidence?: NonNullable<MemberProviderContext['codexEvidence']>;
     processOrigin?: NonNullable<MemberProviderContext['processOrigin']>;
   } = {}
@@ -328,10 +346,12 @@ function fixture(
       };
     child.mcpConfiguration = rows;
   }
+  options.prepare?.(context);
   const custody: CapturedProcessPort = {
     launch(request) {
       assert.ok(!sealed && allocate);
       launches.push(request);
+      child.pluginsDisabled = request.args.includes('features.plugins=false');
       running = true;
       return child;
     },
@@ -573,6 +593,39 @@ for (const protocolRevision of ['0.162.0', '0.169.0'] as const) test(
   }
 );
 
+test('Codex observation ends when the app-server process exits without a native event', { timeout: 5000 }, async () => {
+  const f = fixture();
+  const { driver } = await f.provider.factory.open(f.context.request);
+  const observing = (async () => {
+    for await (const _event of driver.observe()) void _event;
+  })();
+  try {
+    assert.ok((await driver.checkReadiness()).ok);
+    f.child.stdout.end();
+    await observing;
+    assert.equal((await driver.checkReadiness()).ok, false);
+  } finally {
+    await driver.close();
+  }
+});
+
+test('Codex observation ends when the process exits but its stdout pipe stays open', { timeout: 5000 }, async () => {
+  const f = fixture();
+  const { driver } = await f.provider.factory.open(f.context.request);
+  const observing = (async () => {
+    for await (const _event of driver.observe()) void _event;
+  })();
+  try {
+    assert.ok((await driver.checkReadiness()).ok);
+    // kill -9 with another process still holding the pipe: exit arrives, EOF does not.
+    f.child.emit('exit', null, 'SIGKILL');
+    await observing;
+    assert.equal((await driver.checkReadiness()).ok, false);
+  } finally {
+    await driver.close();
+  }
+});
+
 for (const scenario of ['missingTools', 'failInitialize', 'checkpoint'] as const) {
   test(
     `Codex ${scenario} setup failure cleans captured handles before throwing`,
@@ -684,6 +737,69 @@ test(
     }
   }
 );
+
+test('a Codex thread resumes under another model and effort only from its proven selection and launch', async () => {
+  const source = fixture({ nativeOptions: { reasoningEffort: 'low' } });
+  const opened = await source.provider.factory.open(source.context.request);
+  const checkpoint = await opened.driver.checkpoint();
+  await opened.driver.close();
+  await source.provider.cleanup();
+  assert.ok(checkpoint.ok);
+  const resume = async (change: (context: MemberProviderContext, earlier: CodexMemberProfile) => void) => {
+    const f = fixture({
+      generation: 2,
+      checkpointData: checkpoint.value,
+      endpointUrl: 'http://127.0.0.1:23456/TEST-rotated',
+      nativeOptions: { reasoningEffort: 'high' },
+      prepare(context) {
+        const profile = context.profile as CodexMemberProfile;
+        const earlier = structuredClone(source.profile);
+        profile.model = 'TEST-next-model';
+        profile.configRevision = 'TEST-next-config';
+        context.request = { ...context.request, configRevision: 'TEST-next-config' };
+        context.endpoint = { ...context.endpoint, bearerToken: 'TEST-rotated-bearer' };
+        change(context, earlier);
+      },
+    });
+    try {
+      const next = await f.provider.factory.open(f.context.request);
+      await next.driver.close();
+      return f.child.frames.find((frame) => frame.method === 'thread/resume')?.params;
+    } finally {
+      await f.provider.cleanup();
+    }
+  };
+  const restored = (profile: CodexMemberProfile) => ({
+    profile,
+    attachments: { model: profile.model, revision: 'TEST-policy', mimeTypes: [] },
+  });
+  const params = record(await resume((context, earlier) => { context.restored = restored(earlier); }));
+  assert.equal(params.threadId, 'TEST-thread');
+  assert.equal(params.model, 'TEST-next-model');
+  const refused: ((context: MemberProviderContext, earlier: CodexMemberProfile) => void)[] = [
+    () => {},
+    (context, earlier) => { context.restored = restored({ ...earlier, model: 'TEST-never-selected' }); },
+    (context, earlier) => { context.restored = restored({ ...earlier,
+      nativeOptions: { ...earlier.nativeOptions, reasoningEffort: 'medium' } }); },
+    (context, earlier) => {
+      context.restored = restored(earlier);
+      (context.profile as CodexMemberProfile).environment.TEST_ENV = 'changed';
+    },
+    (context, earlier) => {
+      context.restored = restored(earlier);
+      (context.profile as CodexMemberProfile).executable.path = '/TEST-other-codex';
+    },
+    (context, earlier) => {
+      context.restored = restored(earlier);
+      (context.profile as CodexMemberProfile).cwd = '/TEST-other-workspace';
+    },
+    (context, earlier) => {
+      context.restored = restored(earlier);
+      (context.profile as CodexMemberProfile).accountBinding = 'TEST-other-account';
+    },
+  ];
+  for (const change of refused) await assert.rejects(resume(change), /Codex member unavailable/);
+});
 
 for (const effort of ['none', 'minimal', 'ultra', 'TEST-future-native-effort'])
   test(`captured Codex options preserve ${effort} across each input and true-only Fast config`, async () => {
@@ -972,6 +1088,28 @@ test('captured appOnly launches veto original plugin names and exact native gate
     false
   );
   await rejected.provider.cleanup();
+});
+test('captured policy launches keep plugin-bundled MCP servers off and stay fail-closed if one appears', async () => {
+  const f = fixture({
+    capturedMcpServers: {},
+    capturedMcpCatalog: policyCatalog,
+    readCatalog: async () => policyCatalog,
+  });
+  f.child.pluginMcp = 'auth-required';
+  const opened = await f.provider.factory.open(f.context.request);
+  try {
+    assert(f.launches[0]!.args.includes('features.plugins=false'));
+    assert((await opened.driver.checkReadiness()).ok);
+    // Native ignoring the flag must not widen the surface, with or without plugin tools.
+    f.child.pluginsDisabled = false;
+    assert.equal((await opened.driver.checkReadiness()).ok, false);
+    f.child.pluginMcp = 'with-tools';
+    assert.equal((await opened.driver.checkReadiness()).ok, false);
+    assert.equal(f.child.turns, 0);
+  } finally {
+    await opened.driver.close();
+    await f.provider.cleanup();
+  }
 });
 test('changed original native census refuses before app-server allocation and without a thread', async () => {
   const f = fixture({

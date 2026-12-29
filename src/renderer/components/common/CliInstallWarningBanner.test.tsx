@@ -73,8 +73,10 @@ it.each([
   const root = createRoot(host);
   try {
     await act(async () => root.render(<CliInstallWarningBanner />));
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Reinstall the app');
-    expect(host.querySelector('button')?.textContent).toBe('Download the app');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      'install the latest version of the app'
+    );
+    expect(host.querySelector('button')?.textContent).toBe('Download latest version');
     expect(host.textContent).not.toContain('Install it from the Dashboard');
   } finally {
     await act(async () => root.unmount());
@@ -105,7 +107,7 @@ it.each([true, false])(
     try {
       await act(async () => root.render(<CliInstallWarningBanner />));
       expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-        'Restart the app to retry'
+        'Restart the app to try again'
       );
       expect(host.textContent).not.toContain('Install it from the Dashboard');
       await act(async () => host.querySelector('button')!.click());
@@ -139,7 +141,7 @@ it('does not reuse the previous context CLI failure after healthy Host discovery
   const root = createRoot(host);
   try {
     await act(async () => root.render(<CliInstallWarningBanner />));
-    expect(host.textContent).toContain('Restart the app to retry');
+    expect(host.textContent).toContain('Restart the app to try again');
     state.activeContextId = 'remote';
     await act(async () => root.render(<CliInstallWarningBanner />));
     expect(host.textContent).toBe('');

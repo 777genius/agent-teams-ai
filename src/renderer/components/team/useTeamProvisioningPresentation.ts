@@ -12,9 +12,11 @@ import {
   selectTeamIsAliveForName,
   selectTeamMemberSnapshotsForName,
 } from '@renderer/store/slices/teamSlice';
+import { isPendingProvisioningRunId } from '@renderer/store/team/pendingProvisioningRun';
 import { captureTeamLocalStateEpoch } from '@renderer/store/team/teamLocalStateEpoch';
 import { captureContextScopedRequestEpoch } from '@renderer/store/utils/contextScopedRequestEpoch';
 import { buildTeamMemberLaunchDiagnosticsPayloads } from '@renderer/utils/memberLaunchDiagnostics';
+import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
 import { applyLeadActivityToProvisioningPresentation } from '@renderer/utils/teamProvisioningLeadActivityPresentation';
 import { buildTeamProvisioningPresentation } from '@renderer/utils/teamProvisioningPresentation';
 import { useShallow } from 'zustand/react/shallow';
@@ -64,8 +66,10 @@ export function useTeamProvisioningPresentation(
           if (
             !progress ||
             progress.teamName !== teamName ||
-            parseHostTeamRunId(progress.runId).handleId !==
-              parseHostTeamSelectionKey(executionTeamName)
+            // The card shown from the click names no run yet; it belongs to the logical team.
+            (!isPendingProvisioningRunId(progress.runId) &&
+              parseHostTeamRunId(progress.runId).handleId !==
+                parseHostTeamSelectionKey(executionTeamName))
           )
             progress = null;
         } catch {
@@ -114,7 +118,10 @@ export function useTeamProvisioningPresentation(
     if (progress?.state === 'ready' && (!runtimeCurrent || isTeamAlive === false)) return null;
     return applyLeadActivityToProvisioningPresentation(
       buildTeamProvisioningPresentation({
-        progress,
+        progress: progress && {
+          ...progress,
+          message: describeMemberLaunchFailureReason(progress.message, t) ?? progress.message,
+        },
         members: teamMembers,
         memberSpawnStatuses,
         memberSpawnSnapshot,

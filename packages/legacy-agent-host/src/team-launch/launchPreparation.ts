@@ -2,6 +2,7 @@ import { runtimeDigest } from '../runtime/identity.js';
 import { isDeepStrictEqual } from 'node:util';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { TeamLaunchError } from './contracts.js';
+import { restoredRevision } from './restoreRecipe.js';
 import type { LaunchPreparation, TeamLaunchRecord, TeamLaunchOptions } from './contracts.js';
 import { memberActionBlocksSelection, memberActionBlocksStart } from './memberActions.js';
 import type { ExpectedLaunchMember, LaunchAttempt, LaunchMemberRecord } from './contracts.js';
@@ -81,7 +82,7 @@ function matchesPreparationOrigin(
         prepared.baseConfigurationDigest,
         prepared.baseConfigurationIdentity
       ) ||
-      current.configRevision !== prepared.configRevision
+      (current.configRevision !== prepared.configRevision && !restoredRevision(record, current))
     )
       return false;
     const digest = runtimeDigest(current);
@@ -161,7 +162,7 @@ export function validateLaunchPreparation(record: TeamLaunchRecord): void {
         typeof member.configuration !== 'object' ||
         Array.isArray(member.configuration) ||
         !selected?.binding ||
-        selected.configRevision !== member.configRevision ||
+        (selected.configRevision !== member.configRevision && !restoredRevision(record, selected)) ||
         !validProfileDigestPairs(selected) ||
         !sameProfileDigestPair(
           selected.baseConfigurationDigest,

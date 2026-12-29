@@ -253,6 +253,7 @@ export async function startNativeTeamModel(
     advertisedTools: string[];
   }[] = [];
   const currentLegacyProbes: string[] = [];
+  const currentLegacyHostProbes: string[] = [];
   let currentLegacyTokenRequests = 0;
   let currentLegacyCatalogRequests = 0;
   let currentLegacyPreconnectRequests = 0;
@@ -434,11 +435,29 @@ export async function startNativeTeamModel(
           emitResponse(response, ++sequence, { type: 'text', text: 'PONG' }, String(body.model));
           return;
         }
+        if (
+          options.allowModelProbes &&
+          tools.length === 0 &&
+          probeText === 'Reply only OK. Do not use tools, access files or run commands.'
+        ) {
+          // The current-frontend producer's own Create model check inside the source epoch. It is
+          // never the business turn and stays apart from the consumer's probes after the boundary.
+          assert.ok(currentLegacyHostProbes.length < 8, 'bounded current legacy Host model checks');
+          currentLegacyHostProbes.push(String(body.model));
+          emitResponse(response, ++sequence, { type: 'text', text: 'OK' }, String(body.model));
+          return;
+        }
         const source = options.currentLegacySource!;
         assert.equal(currentLegacyTurns.length, 0, 'one original legacy business turn');
         assert.ok(
           probeText && probeText.endsWith('\nUser instructions:\n' + source.prompt),
-          'exact original Create prompt'
+          'exact original Create prompt; rejected request shape: ' +
+            JSON.stringify({
+              messages: messages.map((message) => message.role),
+              probeMessages: probeMessages.length,
+              tools: tools.length,
+              probeText: probeText === undefined ? null : probeText.slice(0, 300),
+            })
         );
         assert.equal(probeText.split(source.prompt).length, 2, 'one deliberate source marker');
         assert.ok(
@@ -497,10 +516,11 @@ export async function startNativeTeamModel(
         const phase = options.modelProbePhase?.();
         if (phase === 'cold-readback') {
           // One actual new preparation after original Stop/reload, never another
-          // allowance for a retry in that same cold UI phase.
+          // allowance for a retry in that same cold UI phase. Create and Edit may reuse a
+          // fresh verified receipt, so fewer than eight earlier probes are also valid.
           assert.ok(
             !nativeMember &&
-              probes.length >= 8 &&
+              probes.length >= 1 &&
               probes.length <= nativeModelProbeLimit &&
               !probes.some((probe) => probe.phase === 'cold-readback'),
             'finite native cold-readback model probe budget'
@@ -933,6 +953,7 @@ export async function startNativeTeamModel(
       ? {
           currentLegacyTurns,
           currentLegacyProbes,
+          currentLegacyHostProbes,
           currentLegacyCatalogRequests,
           finishCurrentLegacySource: async () => {
             assert.ok(currentLegacyOpen, 'close the original current-legacy epoch once');

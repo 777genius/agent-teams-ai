@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
+import { passCheck } from '../adapters/fs/verificationPass.js';
 import { assertAcquiredProfileWriterLease } from '../adapters/profile/ProfileWriterLease.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import {
@@ -8,9 +9,14 @@ import {
   decodeDesktopBackendDescriptor,
   readCapturedProfile,
 } from '../owned-process/readCapturedProfile.js';
+import {
+  refuseRuntimeSourceAt as refuse,
+  takeRuntimeSourceRefusalSite,
+} from './runtimeSourceRefusalSite.js';
 import { teamHostProfileSchema } from './teamHostProfile.js';
 
 import type { ProfileWriterLease } from '../adapters/profile/ProfileWriterLease.js';
+import type { HostServerOptions } from '../index.js';
 import type { CapturedProfileOriginal } from '../owned-process/readCapturedProfile.js';
 import type { RuntimeSourceInstallationView } from './runtimeSourceGrantAuthority.js';
 import type { TeamHostProfile } from './teamHostProfile.js';
@@ -55,6 +61,38 @@ const installationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('file-host-profile'), profile: fileSelectionSchema }).strict(),
   z.object({ kind: z.literal('programmatic-host-profile') }).strict(),
 ]);
+/**
+ * Only the original process transport receives Main's captured source installation.
+ * The stable Host entry stays byte-identical across Host builds, so the selection is
+ * read here at construction instead of in cli.ts; every refusal happens before any
+ * Host effect.
+ */
+export function captureTeamHostSourceInstallation(
+  streams: Pick<HostServerOptions, 'input' | 'output'>,
+  env: NodeJS.ProcessEnv = process.env
+): HostSourceInstallation | undefined {
+  if (streams.input !== process.stdin || streams.output !== process.stdout) return undefined;
+  const path = env.LEGACY_AGENT_HOST_PROFILE_PATH;
+  const sha256 = env.LEGACY_AGENT_HOST_PROFILE_SHA256;
+  const kind = env.LEGACY_AGENT_HOST_SOURCE_AUTHORITY_KIND;
+  const descriptorPath = env.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_PATH;
+  const descriptorSha256 = env.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_SHA256;
+  if (kind === undefined && descriptorPath === undefined && descriptorSha256 === undefined)
+    return undefined;
+  if (!path || !sha256) throw new Error('Invalid host profile');
+  if (kind === 'desktop') {
+    if (!descriptorPath || !descriptorSha256) throw new Error('Invalid source installation');
+    return {
+      kind: 'file-desktop',
+      profile: { path, sha256 },
+      descriptor: { path: descriptorPath, sha256: descriptorSha256 },
+    };
+  }
+  if (kind === 'host-profile' && descriptorPath === undefined && descriptorSha256 === undefined)
+    return { kind: 'file-host-profile', profile: { path, sha256 } };
+  throw new Error('Invalid source installation');
+}
+
 const installationToken = Symbol('installed-runtime-source-authority');
 const held = (): never => {
   throw new ManagementCommandError('held');
@@ -80,7 +118,9 @@ interface InstalledSourceOriginal {
 /** Host-only provenance: a view, callback or copied profile cannot install an original. */
 export class InstalledRuntimeSourceAuthority {
   readonly #original: InstalledSourceOriginal;
+  readonly #check = {};
   #lost = false;
+  #lostSite = '';
 
   constructor(token: symbol, original: InstalledSourceOriginal) {
     if (token !== installationToken) held();
@@ -90,23 +130,40 @@ export class InstalledRuntimeSourceAuthority {
 
   #assertParent(): void {
     const { profile, snapshot, lease } = this.#original;
-    assertAcquiredProfileWriterLease(lease, snapshot.owner.storageRoot);
-    if (!isDeepStrictEqual(profile, snapshot)) held();
+    try {
+      assertAcquiredProfileWriterLease(lease, snapshot.owner.storageRoot);
+    } catch {
+      refuse('authLease');
+    }
+    if (!isDeepStrictEqual(profile, snapshot)) refuse('authSnap');
   }
 
   #assertOriginal(): void {
-    if (this.#lost) held();
+    if (this.#lost) refuse(`lost${this.#lostSite}`);
     try {
-      this.#assertParent();
-      try {
-        this.#original.raw?.assertCurrent();
-        this.#original.descriptor?.assertCurrent();
-      } finally {
+      // One physical verdict per verification pass; a refusal is never shared.
+      passCheck(this.#check, () => {
         this.#assertParent();
-      }
+        try {
+          try {
+            this.#original.raw?.assertCurrent();
+          } catch {
+            refuse('authRaw');
+          }
+          try {
+            this.#original.descriptor?.assertCurrent();
+          } catch {
+            refuse('authDesc');
+          }
+        } finally {
+          this.#assertParent();
+        }
+      });
     } catch {
       this.#lost = true;
-      held();
+      const site = takeRuntimeSourceRefusalSite() ?? 'Unknown';
+      this.#lostSite = site.charAt(0).toUpperCase() + site.slice(1);
+      refuse(site);
     }
   }
 
@@ -114,9 +171,10 @@ export class InstalledRuntimeSourceAuthority {
     issuer: InstalledRuntimeSourceAuthority,
     profile: TeamHostProfile
   ): RuntimeSourceInstallationView {
-    if (typeof issuer !== 'object' || issuer === null || !(#original in issuer)) held();
+    if (typeof issuer !== 'object' || issuer === null || !(#original in issuer))
+      refuse('authIssuer');
     // A different caller's profile is not a loss of this installed original.
-    if (issuer.#original.profile !== profile) held();
+    if (issuer.#original.profile !== profile) refuse('authProfile');
     issuer.#assertOriginal();
     return issuer.#original.view;
   }
@@ -200,8 +258,8 @@ export function assertInstalledRuntimeSourceAuthority(
 
 /** Frozen metadata only; callers must retain and recheck the actual issuer separately. */
 export function readInstalledRuntimeSourceAuthority(
-  issuer: InstalledRuntimeSourceAuthority,
+  issuer: InstalledRuntimeSourceAuthority | undefined,
   profile: TeamHostProfile
 ): RuntimeSourceInstallationView {
-  return readActualInstallation(issuer, profile);
+  return readActualInstallation(issuer ?? refuse('authAbsent'), profile);
 }

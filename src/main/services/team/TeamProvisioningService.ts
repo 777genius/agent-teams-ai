@@ -1,6 +1,6 @@
 import { spawnCli } from '@main/utils/childProcess';
 
-import { withOriginalRuntimeLaunchAdmission } from '../runtime/OriginalRuntimeScope';
+import { withLegacyLaunchAdmission } from '../runtime/LegacyLaunchAdmission';
 
 import {
   applyLeadRuntimeSettingsToTeamMeta,
@@ -327,7 +327,7 @@ export class TeamProvisioningService extends TeamProvisioningOpenCodeAggregatePr
     request: TeamLaunchRequest,
     onProgress: (progress: TeamProvisioningProgress) => void
   ): Promise<TeamLaunchResponse> {
-    return withOriginalRuntimeLaunchAdmission(request.teamName, (assertCurrent) =>
+    return withLegacyLaunchAdmission(request.teamName, (assertCurrent) =>
       this.withLaunchAdmission(async () => {
         assertCurrent();
         await this.waitForOpenCodeAggregatePrimaryRestart(request.teamName);

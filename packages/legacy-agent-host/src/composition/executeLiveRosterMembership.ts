@@ -2,6 +2,7 @@ import { TeamOwnerError } from '../team/contracts.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { digest } from '../team/identity.js';
 import { replaceRosterPayloadSchema, replaceRosterSchema } from '../team/rosterSchema.js';
+import { liveRosterCaptureViewSchema } from '../team/rosterContracts.js';
 import {
   isCurrentCapturedLiveRosterReceipt,
   parseLiveRosterPrivateInput,
@@ -14,7 +15,9 @@ import {
 } from '../adapters/providers/OpenCodeReadinessOrigin.js';
 import { capturedMcpSourceCurrent } from '../mcp-catalog/capturedSource.js';
 import { captureLiveRosterMember, liveRosterTargetTeam } from './captureLiveRosterMember.js';
-import { captureTeamAccountRead } from './captureTeamAccountRead.js';
+import type { captureTeamAccountRead } from './captureTeamAccountRead.js';
+import { createLiveRosterFlight, held, runId, liveRosterLaunchAdmits } from './createLiveRosterFlight.js';
+import { admitLeadSettingsRestart, executeLeadSettingsRestart } from './executeLeadSettingsRestart.js';
 import { assertCapturedRosterCurrent } from './teamRoster.js';
 import {
   createMemberObservation,
@@ -24,7 +27,7 @@ import {
 import { sameProfileDigestPair } from '../management/commandIdentity.js';
 import { runtimeCaptureSourceSchema } from './runtimeCaptureSource.js';
 import { createLiveRosterCleanup } from './transitionRuntimeMember.js';
-import { settleUncontinuedLiveRoster } from './settleUncontinuedLiveRoster.js';
+import { settleColdLiveRosterUpdate, settleUncontinuedLiveRoster } from './settleUncontinuedLiveRoster.js';
 import {
   attachMemberModelReadiness,
   prepareTeamModelReadiness,
@@ -35,6 +38,8 @@ import {
 } from './prepareTeamModelReadiness.js';
 import type { PreparedModelReadinessReference } from './prepareTeamModelReadiness.js';
 import { envelopeSchema } from './teamHostEnvelope.js';
+import { boundaryCheck, withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
+import type { BoundaryCheck } from '../adapters/fs/ownerBoundaryCheck.js';
 import { z } from 'zod';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamMember, TeamOwnerErrorCode } from '../team/contracts.js';
@@ -44,7 +49,6 @@ import type {
   LiveRosterPrivateInput,
   LiveRosterResponse,
   LiveRosterReceipt,
-  LiveRosterPreview,
 } from '../team/liveRosterMembership.js';
 import type { ExpectedLaunchMember } from '../team-launch/contracts.js';
 import type {
@@ -65,6 +69,7 @@ import type { RetainedNativeLaunch } from './createRuntimeNativeMemberCreation.j
 import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
 import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 
 export interface LiveRosterOperation {
   teamId: string;
@@ -101,7 +106,7 @@ export interface LiveRosterExecutionOptions {
 
 type Captured = Awaited<ReturnType<typeof captureLiveRosterMember>>;
 type Launch = ReturnType<typeof createLiveRosterLaunch>;
-interface Target {
+export interface LiveRosterTarget {
   entry: MemberEntry;
   binding: MemberEntry['binding'];
   retained: RetainedNativeLaunch;
@@ -110,7 +115,7 @@ interface Target {
   provider: MemberEntry['provider'];
   endpoint: MemberEntry['endpoint'];
 }
-interface Flight {
+export interface LiveRosterFlight {
   input: LiveRosterOperation;
   requestDigest: string;
   bindingDigest: string;
@@ -122,12 +127,14 @@ interface Flight {
   original: LiveRosterOriginal;
   receipt: LiveRosterReceipt;
   launch: Launch;
-  targets: Target[];
+  targets: LiveRosterTarget[];
   intent: LiveLaunchIntent;
   cutoff: number;
   continuation: boolean;
   settling?: boolean;
   openingInvoked: boolean;
+  /** The interrupted capture may still own a process, worktree or artifact. */
+  unsettled?: boolean;
   captured?: Captured;
   entry?: MemberEntry;
   probe?: { commandId: string; context: string };
@@ -136,15 +143,24 @@ interface Flight {
   readinessCleanup: Map<string, Promise<void>>;
 }
 // A retained receipt never recreates this first-call authority, in this Host or a replacement Host.
-const flights = new WeakMap<RuntimeOwner, Map<string, Flight>>();
-const held = (): never => {
-  throw new TeamOwnerError('hold');
-};
+const flights = new WeakMap<RuntimeOwner, Map<string, LiveRosterFlight>>();
 const equal = (a: unknown, b: unknown) => runtimeDigest(a ?? null) === runtimeDigest(b ?? null);
 const key = (teamId: string, commandId: string) => runtimeDigest({ teamId, commandId });
-const runId = (team: HostedTeam) => team.launchId ?? team.definition.scope.runId;
 const code = (error: unknown): TeamOwnerErrorCode =>
   error instanceof TeamOwnerError ? error.code : 'hold';
+// A capture or a continuation is one operation (simple-owner-checks-plan.md): its nested ports reuse
+// these verdicts, `closing` before each effect checks physically and `end` makes later calls physical.
+function flightOperation(physicalCurrent: () => void, physicalOriginal: () => void, cutoff: () => number) {
+  const checks: BoundaryCheck[] = [];
+  const check = (physical: () => void, inMemory?: () => void) =>
+    checks[checks.push(boundaryCheck(physical, inMemory)) - 1]!;
+  const current = check(physicalCurrent, () => { if (Date.now() >= cutoff()) held(); });
+  const original = check(physicalOriginal);
+  const end = () => checks.forEach((row) => row.end());
+  // The closing check rereads the flight and the captured recipe and proofs, as every check did before.
+  return { check, current, original, end, closing: () => withPhysicalChecks(() => { current(); original(); }) };
+}
+type FlightOperation = ReturnType<typeof flightOperation>;
 
 const { targetEntries, retireTargetReadiness, closeOriginalTargets, hold, rejectReleased } =
   createLiveRosterCleanup({
@@ -158,7 +174,7 @@ const { targetEntries, retireTargetReadiness, closeOriginalTargets, hold, reject
 
 function assertFlight(
   options: LiveRosterExecutionOptions,
-  flight: Flight,
+  flight: LiveRosterFlight,
   fresh = false,
   checkCapture = true
 ): void {
@@ -198,9 +214,10 @@ function assertFlight(
   }
 }
 
-function selectedLiveLead(
+export function selectedLiveLead(
   options: LiveRosterExecutionOptions,
-  team: HostedTeam
+  team: HostedTeam,
+  openCodeLead: () => undefined = held
 ): { retained: RetainedNativeLaunch; lead: MemberEntry } | undefined {
   const current = options.capturedTeams.get(team.definition.binding.teamId);
   if (!current || current.owner !== team.owner) return undefined;
@@ -225,15 +242,16 @@ function selectedLiveLead(
     observed.record.sealed
   )
     return undefined;
-  if (lead.profile.provider === 'opencode') return held(); // Original alive OpenCode-led edit refusal.
+  if (lead.profile.provider === 'opencode') return openCodeLead(); // Original alive OpenCode-led edit refusal.
   assertCapturedRosterCurrent(current);
   return { retained, lead };
 }
 
 async function prepareModel(
   options: LiveRosterExecutionOptions,
-  flight: Flight,
-  input: LiveRosterOperation
+  flight: LiveRosterFlight,
+  input: LiveRosterOperation,
+  op: FlightOperation
 ): Promise<void> {
   const captured = flight.captured!;
   if (captured.profile.provider !== 'opencode') {
@@ -277,13 +295,13 @@ async function prepareModel(
   const cutoff = Math.min(flight.cutoff, prepared.anchor.expiresAt);
   const current = () => {
     try {
-      assertFlight(options, flight, true);
+      op.current();
       return Date.now() < cutoff;
     } catch {
       return false;
     }
   };
-  captured.assertOriginal();
+  op.original();
   const launcherSource = captured.launcherSource;
   launcherSource.assertCurrent();
   // Publish the exact group identity in this first flight before its original ModelProbeOwner call.
@@ -300,7 +318,12 @@ async function prepareModel(
       kind: 'team',
       teamBindingDigest: runtimeDigest(flight.team.definition.binding),
       actionDigest: runtimeDigest({ commandId: flight.input.commandId, context }),
-      selectionDigest: runtimeDigest({ payload: flight.input.payload, capture: captured.view }),
+      // The digest input is the canonical payload and the capture as the owner stores them, so it
+      // does not depend on the key order of Main's wire payload or of the in-memory capture view.
+      selectionDigest: runtimeDigest({
+        payload: replaceRosterPayloadSchema.parse(flight.input.payload),
+        capture: liveRosterCaptureViewSchema.parse(captured.view),
+      }),
       sourceRevision: captured.view.captureDigest,
       rosterRevision: flight.receipt.liveMembership.input.expectedRevision,
       workspace: captured.profile.cwd,
@@ -312,14 +335,15 @@ async function prepareModel(
     prepared: { anchor: prepared.anchor, origin: subset },
     isCurrent: current,
   });
-  assertFlight(options, flight, true);
+  op.current();
 }
 
 async function continueFirst(
   options: LiveRosterExecutionOptions,
-  flight: Flight,
+  flight: LiveRosterFlight,
   input: LiveRosterOperation
 ): Promise<LiveRosterResponse> {
+  let op: FlightOperation | undefined;
   try {
     const captured = flight.captured;
     if (
@@ -329,7 +353,9 @@ async function continueFirst(
     )
       return held();
     flight.cutoff = Math.min(flight.cutoff, Date.now() + input.conversation.remainingMs);
-    assertFlight(options, flight, true);
+    op = flightOperation(() => assertFlight(options, flight, true), captured.assertOriginal, () => flight.cutoff);
+    const { current, original, closing } = op;
+    closing();
     flight.owner.preparing(flight.original, captured.view.captureDigest);
     // Freeze original target cleanup before admitting the new proof for this same run/member.
     const cleanup = flight.targets
@@ -340,29 +366,32 @@ async function continueFirst(
       (await Promise.allSettled(cleanup)).some((result) => result.status === 'rejected')
     )
       return hold(flight);
-    assertFlight(options, flight, true);
+    current();
     // Readiness precedes target publication/claim/endpoint. It never reuses the lead's proof or cwd.
-    await prepareModel(options, flight, input);
+    await prepareModel(options, flight, input, op);
     await closeOriginalTargets(options, flight);
-    assertFlight(options, flight, true);
+    current();
     const targetTeam = liveRosterTargetTeam(
       flight.retained.team,
       captured,
       flight.receipt.revision
     );
     const owner = targetTeam.owner;
-    const readOriginal = () => {
-      captured.assertOriginal();
+    // Inside this operation the Team original is read physically once (and again after a refusal,
+    // an own write or in a physical scope); later reads return a copy of that read.
+    let read: { value: ReturnType<FileTeamRuntimeBindings['profileOriginal']> } | undefined;
+    const readCheck = op.check(() => {
+      original();
       if (targetTeam.owner !== owner) return held();
-      return owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, original) =>
-        new FileTeamRuntimeBindings(original).profileOriginal(captured.selection.delivery)
-      );
-    };
+      read = { value: owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, team) =>
+        new FileTeamRuntimeBindings(team).profileOriginal(captured.selection.delivery)) };
+    }, () => { original(); if (targetTeam.owner !== owner || !read) held(); });
+    const readOriginal = () => { readCheck(); return structuredClone(read!.value); };
     const observation = createMemberObservation({
       ownerId: options.profile.owner.ownerId,
       team: targetTeam,
       baseProfile: captured.profile,
-      assertOriginal: captured.assertOriginal,
+      assertOriginal: original,
       readOriginal,
       captureFingerprintIdentity: options.captureFingerprintIdentity,
     });
@@ -371,11 +400,11 @@ async function continueFirst(
       baseProfile: captured.profile,
       identity: captured.identity,
       preparedBaseIdentity: captured.profileIdentity,
-      assertStableOriginal: captured.assertOriginal,
-      assertPreparationCurrent: () => assertFlight(options, flight, true),
+      assertStableOriginal: original,
+      assertPreparationCurrent: current,
       readOriginal,
     });
-    assertFlight(options, flight, true);
+    closing();
     const published = flight.owner.publishTarget(flight.original, captured.selection);
     flight.launch.publish(flight.original.commandId, published.revision);
     targetTeam.configurationRevision = published.revision;
@@ -387,6 +416,13 @@ async function continueFirst(
     entry.readProcessOrigin = captured.readProcessOrigin;
     flight.entry = entry;
     if (options.entries.has(runtimeDigest(entry.binding))) return held();
+    // Only the selected wrapper changes in the array already closed over by the original launch.
+    options.entries.set(runtimeDigest(entry.binding), entry);
+    const previous = flight.retained.entries.findIndex(
+      (row) => row.profile.memberId === entry.profile.memberId
+    );
+    if (previous < 0) flight.retained.entries.push(entry);
+    else flight.retained.entries[previous] = entry;
     assertMemberModelReadinessFileHandoffsAvailable([entry]);
     if (captured.profile.provider === 'opencode') {
       if (!flight.prepared || !options.modelReadiness) return held();
@@ -396,7 +432,7 @@ async function continueFirst(
         prepared: flight.prepared,
         isCurrent: () => {
           try {
-            assertFlight(options, flight, true);
+            current();
             return true;
           } catch {
             return false;
@@ -417,14 +453,7 @@ async function continueFirst(
         authorized: (callback) => flight.owner.withOriginal(flight.original, callback),
       });
     }
-    // Only the selected wrapper changes in the array already closed over by the original launch.
-    options.entries.set(runtimeDigest(entry.binding), entry);
-    const previous = flight.retained.entries.findIndex(
-      (row) => row.profile.memberId === entry.profile.memberId
-    );
-    if (previous < 0) flight.retained.entries.push(entry);
-    else flight.retained.entries[previous] = entry;
-    assertFlight(options, flight, true);
+    closing();
     const pairs = readMemberProfilePairs(entry);
     const attempt = flight.prepared?.fileKey
       ? flight.retained.launch.readModelReadiness({
@@ -444,7 +473,7 @@ async function continueFirst(
             prepared: flight.prepared,
             expectedAttemptId: attempt.attemptId,
             hostIncarnation: options.hostIncarnation,
-            assertCurrent: () => assertFlight(options, flight, true),
+            assertCurrent: closing,
           })
         : undefined;
     let opening: ReturnType<typeof flight.retained.launch.startMember>;
@@ -452,7 +481,7 @@ async function continueFirst(
       flight.openingInvoked = true;
       opening = flight.retained.launch.startMember(
         entry.profile.memberId,
-        () => assertFlight(options, flight, true),
+        closing,
         flight.input.commandId
       );
     } finally {
@@ -461,12 +490,12 @@ async function continueFirst(
         entry,
         handoff,
         hostIncarnation: options.hostIncarnation,
-        assertCurrent: () => assertFlight(options, flight, true),
+        assertCurrent: closing,
       });
     }
     if (!opening) return held();
     await opening;
-    assertFlight(options, flight, true);
+    closing();
     const observed = options.runtime.readCapturedSession(entry.binding),
       summary = flight.retained.launch.read();
     const selected = summary.members.find((row) => row.memberId === entry.profile.memberId);
@@ -489,14 +518,17 @@ async function continueFirst(
   } catch (error) {
     return rejectReleased(options, flight, error);
   } finally {
+    op?.end();
     delete flight.prepared;
   }
 }
 
 async function captureFirst(
   options: LiveRosterExecutionOptions,
-  flight: Flight
+  flight: LiveRosterFlight
 ): Promise<LiveRosterResponse> {
+  const op = flightOperation(() => assertFlight(options, flight, true, false), flight.original.assertCurrent,
+    () => flight.cutoff);
   try {
     if (flight.intent.kind === 'remove') {
       await closeOriginalTargets(options, flight);
@@ -540,116 +572,67 @@ async function captureFirst(
       intent: flight.intent,
       launch: flight.launch,
       ...(previousWorktree ? { previousWorktree } : {}),
-      assertCurrent: () => assertFlight(options, flight, true, false),
-      assertOriginal: flight.original.assertCurrent,
+      unsettled: (value) => { flight.unsettled = value; },
+      assertCurrent: op.current,
+      assertOriginal: op.original,
       withAuthority: (callback) => flight.owner.withOriginal(flight.original, callback),
     });
-    assertFlight(options, flight, true);
+    withPhysicalChecks(() => assertFlight(options, flight, true)); // The closing check.
     flight.owner.captured(flight.original, flight.captured.view);
     return parseLiveRosterResponse({ ok: true, liveRosterCapture: flight.captured.view });
-  } catch {
-    return hold(flight);
+  } catch (error) {
+    // An Add or Remove capture failure otherwise holds silently; name its error class.
+    if (flight.intent.kind !== 'update') reportUnexpectedHostHold('liveRoster.capture', error);
+    // The current member still runs with its saved settings, so a finite refusal keeps them.
+    return flight.intent.kind === 'update' ? rejectReleased(options, flight, error) : hold(flight);
+  } finally {
+    op.end();
   }
 }
 
-function firstFlight(
+/**
+ * What a running team does with this add/remove, decided without writing anything: `admit` when it takes the change
+ * in place, `stop-required` when only a stop applies it (OpenCode-led, a change the live path does not support, no
+ * live lead, a full launch history) and `hold` for anything that passes with time or cannot be told.
+ */
+export function liveRosterAdmission(
   options: LiveRosterExecutionOptions,
-  input: LiveRosterOperation,
-  team: HostedTeam,
-  owner: TeamLiveRosterMembership,
-  preview: LiveRosterPreview,
-  requestDigest: string,
-  selected: { retained: RetainedNativeLaunch; lead?: MemberEntry },
-  targets: Target[],
-  admittedAt: number
-): Flight {
-  if (input.conversation.phase !== 'capture') return held();
-  const retained = selected.retained,
-    teamOwner = team.owner;
-  const sourceCaptureDigest = runtimeDigest(retained.team.capture ?? null);
-  const source = {
-    launchId: runId(retained.team),
-    sourceCaptureDigest,
-    hostIncarnation: options.hostIncarnation,
-    cutoff: admittedAt + input.conversation.remainingMs,
-    assertCurrent() {
-      options.assertCurrent(input.teamId);
-      if (
-        team.owner !== teamOwner ||
-        retained.team.owner !== teamOwner ||
-        (selected.lead && selected.lead.team.owner !== teamOwner) ||
-        runtimeDigest(retained.team.capture ?? null) !== sourceCaptureDigest ||
-        options.retainedLaunches.get(
-          runtimeDigest({ teamId: input.teamId, launchId: runId(retained.team) })
-        ) !== retained
-      )
-        return held();
-    },
-  };
-  const admitted = owner.begin(options.profile.principalId, preview.input, requestDigest, source);
-  if (!admitted.fresh) return held();
-  const original: LiveRosterOriginal = {
-    ...source,
-    principalId: options.profile.principalId,
-    commandId: input.commandId,
-    fingerprint: admitted.record.fingerprint,
-    requestDigest,
-    authorityRevision: admitted.record.liveMembership.authorityRevision,
-  };
-  const launch = retained.launch.liveMembership((callback) =>
-    owner.withOriginal(original, callback)
-  );
-  const selectedMember = launch.inspect(preview.delta.targetId).member;
-  const previous =
-    [...targets].sort(
-      (a, b) => (b.expected.runtimeGeneration ?? -1) - (a.expected.runtimeGeneration ?? -1)
-    )[0]?.expected ?? selectedMember;
-  if (preview.delta.kind === 'remove' && !previous) return held();
-  const intent: LiveLaunchIntent = {
-    commandId: input.commandId,
-    requestDigest,
-    originalFingerprint: admitted.record.fingerprint,
-    authorityRevision: original.authorityRevision,
-    principalId: original.principalId,
-    launchId: source.launchId,
-    sourceCaptureDigest,
-    expectedRevision: preview.input.expectedRevision,
-    hostIncarnation: source.hostIncarnation,
-    cutoff: source.cutoff,
-    kind: preview.delta.kind,
-    memberId: preview.delta.targetId,
-    source: selectedMember,
-    previous,
-  };
-  if (!launch.begin(intent)) return held();
-  return {
-    input: structuredClone(input),
-    requestDigest,
-    bindingDigest: runtimeDigest(input.binding),
-    team,
-    retained,
-    ...(selected.lead
-      ? {
-          lead: selected.lead,
-          withTeamRead: captureTeamAccountRead({
-            entry: selected.lead,
-            principalId: options.profile.principalId,
-            assertCurrent: source.assertCurrent,
-          }),
-        }
-      : {}),
-    owner,
-    original,
-    receipt: admitted.record,
-    launch,
-    targets,
-    intent,
-    cutoff: source.cutoff,
-    continuation: false,
-    openingInvoked: false,
-    closed: new Map(),
-    readinessCleanup: new Map(),
-  };
+  input: { teamId: string; commandId: string; payload: unknown; remainingMs: number }
+): 'admit' | 'stop-required' | 'hold' | 'lead-busy' {
+  try {
+    options.assertCurrent(input.teamId);
+    const team = options.teams.get(input.teamId) ?? options.capturedTeams.get(input.teamId);
+    if (!team) return 'hold';
+    const original = replaceRosterSchema.parse({
+      ...replaceRosterPayloadSchema.parse(input.payload),
+      commandId: input.commandId,
+    });
+    const membership = team.owner.nativeRoster.liveMembership();
+    if (original.memberSettingsRelaunch?.targetKind === 'lead') {
+      // The lead's own preview checks rights and unsettled membership; undelivered messages do not stop it.
+      if (team.owner.nativeRoster.pendingLeadRuntime()) return 'hold';
+      const live = selectedLiveLead(options, team, () => undefined);
+      const admitted = live ? admitLeadSettingsRestart(options, team, live, original, Date.now() + input.remainingMs) : 'stop-required';
+      return typeof admitted === 'string' ? admitted : 'admit';
+    }
+    const preview = membership.preview(options.profile.principalId, original);
+    if (!preview) return 'stop-required'; // Only exactly one add or remove runs live.
+    membership.assertAdmissible(options.profile.principalId); // Pending work passes with time.
+    let openCodeLed = false;
+    const selected = selectedLiveLead(options, team, () => {
+      openCodeLed = true;
+      return undefined;
+    });
+    if (openCodeLed) return 'stop-required';
+    const targets = targetEntries(options, team, preview.delta.targetId);
+    const retainedRemove = preview.delta.kind === 'remove' && targets.length > 0;
+    if (!selected && !retainedRemove) return 'stop-required'; // No live lead to take it.
+    const actual = selected ?? { retained: targets[0]!.retained };
+    const launch = liveRosterLaunchAdmits(options, actual.retained, preview, Date.now() + input.remainingMs);
+    return launch === 'ok' ? 'admit' : launch === 'full' ? 'stop-required' : 'hold';
+  } catch {
+    return 'hold';
+  }
 }
 
 /** One original full-roster action, with a private first-call capture/continuation and read-only recovery. */
@@ -687,6 +670,8 @@ export async function executeLiveRosterMembership(
     return held();
   const owner = team.owner.nativeRoster.liveMembership(),
     requestDigest = digest({ commandId: input.commandId, payload: input.payload });
+  if (['read', 'capture'].includes(input.conversation.phase))
+    settleColdLiveRosterUpdate(options, team, owner);
   const known = owner.lookup(options.profile.principalId, original, requestDigest);
   const flightKey = key(input.teamId, input.commandId),
     byCommand = flights.get(options.runtime);
@@ -736,10 +721,32 @@ export async function executeLiveRosterMembership(
     );
   }
   if (known) return known;
-  const authored = team.owner.nativeRoster.replaceAuthored(options.profile.principalId, original);
-  if (authored) return parseLiveRosterResponse({ ok: true, value: authored });
-  const preview = owner.preview(options.profile.principalId, original);
-  const selected = selectedLiveLead(options, team);
+  // A live member's settings editor restarts that member even for role/workflow, which its context
+  // captured at start; authored publication would save them without a restart.
+  const restartLead =
+    original.memberSettingsRelaunch?.targetKind === 'member'
+      ? selectedLiveLead(options, team, () => undefined)
+      : undefined;
+  const update = restartLead && owner.preview(options.profile.principalId, original);
+  if (!update) {
+    const authored = team.owner.nativeRoster.replaceAuthored(options.profile.principalId, original);
+    if (authored) return parseLiveRosterResponse({ ok: true, value: authored });
+  }
+  const leadEdit = original.memberSettingsRelaunch?.targetKind === 'lead' && selectedLiveLead(options, team, () => undefined);
+  if (leadEdit)
+    return options.trackOpening(executeLeadSettingsRestart(
+      options, team, leadEdit, original, admittedAt + input.conversation.remainingMs));
+  const preview = update ?? owner.preview(options.profile.principalId, original);
+  // Same as the original app: a running OpenCode-led team is edited only after a stop. Say so as a plain refusal
+  // before anything is written, not as an uncertain hold.
+  let openCodeLed = false;
+  const selected =
+    restartLead ??
+    selectedLiveLead(options, team, () => {
+      openCodeLed = true;
+      return undefined;
+    });
+  if (openCodeLed) return parseLiveRosterResponse({ ok: false, code: 'stop-required', outcome: 'rejected' });
   const targets = preview ? targetEntries(options, team, preview.delta.targetId) : [];
   // An original Remove must retire retained target debt even when mutable Team is no longer alive.
   const retainedRemove = preview?.delta.kind === 'remove' && targets.length > 0;
@@ -753,7 +760,11 @@ export async function executeLiveRosterMembership(
   if (!preview) throw new TeamOwnerError('hold');
   if (preview.delta.kind !== 'remove' && !selected) return held();
   const actual = selected ?? { retained: targets[0]!.retained };
-  const retained = firstFlight(
+  // Nothing is written yet: a full launch history refuses this edit and keeps the Team editable.
+  const launchAdmission = liveRosterLaunchAdmits(options, actual.retained, preview, admittedAt + input.conversation.remainingMs);
+  if (launchAdmission !== 'ok')
+    return parseLiveRosterResponse({ ok: false, code: launchAdmission === 'full' ? 'stop-required' : 'hold', outcome: 'rejected' });
+  const retained = createLiveRosterFlight(
     options,
     input,
     team,
@@ -764,10 +775,8 @@ export async function executeLiveRosterMembership(
     targets,
     admittedAt
   );
-  const map = byCommand ?? new Map<string, Flight>();
+  const map = byCommand ?? new Map<string, LiveRosterFlight>();
   if (!byCommand) flights.set(options.runtime, map);
   map.set(flightKey, retained);
   return options.trackOpening(Promise.resolve().then(() => captureFirst(options, retained)));
 }
-
-export type { Flight as LiveRosterFlight, Target as LiveRosterTarget };

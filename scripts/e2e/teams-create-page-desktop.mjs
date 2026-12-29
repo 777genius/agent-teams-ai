@@ -23,6 +23,7 @@ import { extendOwnedHistory, remainingOwned } from './teams-create-page-owned-pr
 import {
   observeScheduleTeamSelection,
   prepareScheduleOptionClick,
+  resolveScheduleTeamOptionValue,
   scheduleOptionObservationSource,
 } from './teams-create-page-schedule-observation.mjs';
 
@@ -441,7 +442,9 @@ async function startApp(fixture) {
     });
   });
   const ownedPort = (async () => {
-    const deadline = Date.now() + 90_000;
+    // dev:mcp builds main, preload and renderer before Electron starts; on a loaded runner the main
+    // build alone took 58 s and Electron started at 90 s, so this budget covers the build too.
+    const deadline = Date.now() + 180_000;
     while (Date.now() < deadline) {
       for (let index = appLogTail.length - 1; index >= 0; index -= 1) {
         const match = appLogTail[index].match(
@@ -1119,7 +1122,9 @@ async function initializeTeams(client, fixture, { afterRestart = false } = {}) {
   await client.waitFor(
     `(() => {
       const s = window.__agentTeamsDevStore?.getState();
-      return s && !s.teamsLoading && s.teams?.some(t => t.teamName === ${JSON.stringify(fixture.teamName)});
+      // After a Host import the row keeps the original name as budgetTeamName under its selection key.
+      return s && !s.teamsLoading &&
+        s.teams?.some(t => (t.budgetTeamName ?? t.teamName) === ${JSON.stringify(fixture.teamName)});
     })()`,
     'hydrated Teams list', 60_000
   );
@@ -1256,7 +1261,8 @@ async function exerciseScheduleUx(client, fixture, log, inspectorWebSocketDebugg
 
   log('select the fixture team and review its saved one-time startup prompt');
   await client.click("document.querySelector('[role=dialog] button[role=combobox]')");
-  await observeScheduleTeamSelection(client, fixture.teamName);
+  const scheduleTeamValue = await resolveScheduleTeamOptionValue(client, fixture.teamName);
+  await observeScheduleTeamSelection(client, fixture.teamName, scheduleTeamValue);
   // The UI prepares the import once; lookup observes that exact original without preparing again.
   const imported = await client.evaluate('window.electronAPI.agentBackend.stoppedImport(' +
     JSON.stringify({ teamName: fixture.teamName, action: 'lookup' }) + ')');

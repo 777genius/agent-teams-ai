@@ -1,5 +1,7 @@
 # Ordinary solo CLI Stop census compatibility: finite correction plan R1
 
+> **Superseded for import (owner decision 18 December 2026).** Stopped-team import no longer requires the branded release, the stop census or the empty WorkSync census; only a live process of the team holds it. See [stage-1-legacy-host.md §0](stage-1-legacy-host.md). This plan now only describes the in-session Stop proof, which is unchanged.
+
 Status: NEW off-repository source/design proposal, 29 November 2026. Not implemented or executed. It addresses two demonstrated ordinary-CLI inventory mismatches; the exact first refused branch in the original failed Stop remains unobserved. This is not a release-authority relaxation or a new native Stop owner.
 
 ## 1. Evidence and objective

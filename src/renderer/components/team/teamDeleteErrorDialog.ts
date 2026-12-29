@@ -1,3 +1,4 @@
+import { isHostUnavailableError } from '@features/agent-backend/renderer';
 import { confirm } from '@renderer/components/common/ConfirmDialog';
 
 import type { TranslationNamespace } from '@features/localization';
@@ -21,7 +22,12 @@ type TeamTranslator = TFunction<TranslationNamespace, undefined>;
 export function showTeamDeleteError(t: TeamTranslator, error: unknown): void {
   void confirm({
     title: t('list.deleteFailed.title'),
-    message: error instanceof Error ? error.message : t('list.deleteFailed.fallbackMessage'),
+    // Nothing was sent to a stopped Host; say what to do instead of an internal refusal code.
+    message: isHostUnavailableError(error)
+      ? `${t('detail.hostUnavailable.title')}. ${t('detail.hostUnavailable.message')}`
+      : error instanceof Error
+        ? error.message
+        : t('list.deleteFailed.fallbackMessage'),
     confirmLabel: t('list.deleteFailed.confirmLabel'),
     variant: 'danger',
   });

@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 
 import { TeamOwnerError } from './contracts.js';
 
-import type { TeamCommand } from './contracts.js';
+import type { LeadRosterContext, TeamCommand } from './contracts.js';
 
 const require = createRequire(import.meta.url);
 const { agentBlocks, protocols } = require('agent-teams-controller') as {
@@ -18,10 +18,24 @@ const { agentBlocks, protocols } = require('agent-teams-controller') as {
     MEMBER_DELEGATE_DESCRIPTION: string;
     buildActionModeProtocol(): string;
     buildActionModeAgentBlock(mode: 'do' | 'ask' | 'delegate'): string;
+    buildLeadRosterContextBlock(
+      teamName: string,
+      leadName: string,
+      teammates: LeadRosterContext['teammates']
+    ): string | null;
   };
 };
 
 type MessagePayload = Extract<TeamCommand, { operation: 'message.send' }>['payload'];
+
+/** Sender attribution and the one visible reply path for an agent-authored message. */
+function teammateMessageNotice(sender: string): string {
+  return [
+    `You received a message from your teammate "${sender}" (a team member, not the human user).`,
+    `If it needs an answer or action from you, reply with the team MCP message_send tool to="${sender}" with a new unique commandId. Normal assistant text is not delivered to teammates.`,
+    'Do not send acknowledgement-only replies.',
+  ].join('\n');
+}
 
 /** Immutable rich-message content, shared by initial publication and recovery authorization. */
 export function formatTeamMessage(
@@ -30,7 +44,8 @@ export function formatTeamMessage(
   messageId: string,
   recipientRole: 'lead' | 'member' = 'member',
   crossTeam?: CapturedCrossTeamIntent,
-  group?: CapturedGroupIntent
+  group?: CapturedGroupIntent,
+  leadRoster?: LeadRosterContext
 ): string {
   if (payload.nativeCommand && (crossTeam || group)) throw new TeamOwnerError('forbidden');
   if (group) {
@@ -58,13 +73,21 @@ export function formatTeamMessage(
       throw new TeamOwnerError('forbidden');
     return command.raw;
   }
+  // Only a receipt that captured a roster adds it; older receipts keep their exact bytes.
+  const roster = leadRoster && actor === 'user'
+    ? protocols.buildLeadRosterContextBlock(leadRoster.teamName, payload.to, leadRoster.teammates)
+    : null;
   // Existing durable plain-text commands must keep their original native input bytes.
   if (
     payload.messageId === undefined &&
     payload.summary === undefined &&
     payload.actionMode === undefined && payload.autonomousGoal === undefined
-  )
-    return payload.text;
+  ) {
+    // A teammate's plain message must name its sender and say how to answer: bare text reads as
+    // anonymous input and a plain assistant reply never reaches the sender.
+    if (actor !== 'user') return `${agentBlocks.wrapAgentBlock(teammateMessageNotice(actor))}\n\n${payload.text}`;
+    return roster ? `${agentBlocks.wrapAgentBlock(roster)}\n\n${payload.text}` : payload.text;
+  }
   const metadata = {
     from: actor,
     to: payload.to,
@@ -90,7 +113,7 @@ export function formatTeamMessage(
       : '';
   return [
     agentBlocks.wrapAgentBlock(
-      [protocol, visibleReply, ...(payload.autonomousGoal ? [
+      [protocol, visibleReply, roster ?? '', ...(payload.autonomousGoal ? [
         'The user enabled Continue until done for this objective. Read goal_status for scope and limits. Continue eligible work; respect approvals, Stop, exact task review and unresolved effects. Use member_work_sync_status/report for actionable work and bounded waits.',
         'When the objective and required verification are complete, call goal_propose with the final result and exact evidence references, then finish this turn. Host will wait for all relevant native inputs to settle and publish the accepted result once. Progress messages remain allowed; do not send a second final answer.',
       ] : []), `Message context: ${JSON.stringify(metadata)}`]

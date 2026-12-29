@@ -11,6 +11,8 @@ import {
   DialogTitle,
 } from '@renderer/components/ui/dialog';
 
+import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
+
 interface Props {
   memberName: string;
   onCancel: () => void;
@@ -31,7 +33,10 @@ export const RemoveMemberConfirmDialog = ({
     try {
       await onConfirm(memberName);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(
+        describeHostTeamOperationError(t, reason) ??
+          (reason instanceof Error ? reason.message : String(reason))
+      );
       setPending(false);
     }
   };

@@ -52,6 +52,25 @@ describe('getMembersRequiringRuntimeRestart', () => {
     expect(result).toEqual(['alice', 'bob']);
   });
 
+  it.each([
+    ['fastMode', { fastMode: 'off' }, { fastMode: 'on' }],
+    ['provider backend', { providerBackendId: 'auto' }, { providerBackendId: 'api' }],
+  ])('restarts a teammate whose only change is the %s', (_name, before, after) => {
+    const base = { name: 'alice', providerId: 'gemini', model: 'gemini-2.5-pro' };
+    expect(
+      getMembersRequiringRuntimeRestart({
+        previousMembers: [{ ...base, ...before } as any],
+        nextMembers: [{ ...base, ...after } as any],
+      })
+    ).toEqual(['alice']);
+    expect(
+      getMembersRequiringRuntimeRestart({
+        previousMembers: [{ ...base, ...before } as any],
+        nextMembers: [{ ...base, ...before } as any],
+      })
+    ).toEqual([]);
+  });
+
   it('ignores newly added or renamed teammates for restart targeting', () => {
     const result = getMembersRequiringRuntimeRestart({
       previousMembers: [

@@ -142,7 +142,9 @@ export class TeamNativeMemberCreation {
         state.members.length >= 256 ||
         (state.rosterCommands?.length ?? 0) >= 1024 ||
         state.rosterCommands?.some(
-          (row) => row.nativeCreation && !['completed', 'held'].includes(row.nativeCreation.phase)
+          (row) =>
+            row.leadRuntime?.phase === 'pending' ||
+            (row.nativeCreation && !['completed', 'held'].includes(row.nativeCreation.phase))
         )
       )
         throw new TeamOwnerError('hold');

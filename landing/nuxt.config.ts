@@ -1,8 +1,11 @@
 import { dirname, resolve } from "node:path";
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import englishCopy from "./locales/en.json";
 import vuetify from "vite-plugin-vuetify";
-import { generateI18nRoutes, supportedLocales } from "./data/i18n";
+import { partnershipLocales, partnershipPath } from "./data/partnerships";
+import { englishOnlyComparisonPages, guideLocales, localizedGuidePages } from "./data/guidePages";
+import { generateI18nRoutes, getLocalizedPagePath, supportedLocales } from "./data/i18n";
 
 declare const process: {
   env: Record<string, string | undefined>;
@@ -17,8 +20,12 @@ const githubRepo = process.env.NUXT_PUBLIC_GITHUB_REPO || "777genius/agent-teams
 const githubReleasesUrl = `https://github.com/${githubRepo}/releases`;
 const muxPlaybackId = process.env.NUXT_PUBLIC_MUX_PLAYBACK_ID || "XTe00IekIDsI01CCJvnxaUgsDAFcDVGmniUJAHSrFsd6I";
 const muxBackgroundPlaybackId = process.env.NUXT_PUBLIC_MUX_BACKGROUND_PLAYBACK_ID || "qyeNuDjFqoDALK8eB02jMTOWUz006BdIhiqiAip3U00x7I";
+const gaMeasurementId = process.env.NUXT_PUBLIC_GA_MEASUREMENT_ID || "G-1Y7KQ05329";
 const docsSiteUrl =
   process.env.AGENT_TEAMS_DOCS_SITE_URL || process.env.NUXT_PUBLIC_DOCS_SITE_URL || "";
+
+// Mirror builds (GitHub Pages) point search engines at the production host.
+const canonicalSiteUrl = process.env.NUXT_PUBLIC_CANONICAL_SITE_URL || siteUrl;
 
 process.env.NUXT_PUBLIC_SITE_URL = siteUrl;
 if (docsSiteUrl) {
@@ -35,6 +42,7 @@ const robots = process.env.NUXT_PUBLIC_ROBOTS || "noindex, nofollow";
 export default defineNuxtConfig({
   compatibilityDate: "2026-01-19",
   devtools: { enabled: false },
+  features: { inlineStyles: false },
   ssr: true,
   hooks: {
     "build:manifest"(manifest) {
@@ -75,10 +83,6 @@ export default defineNuxtConfig({
         { rel: "apple-touch-icon", sizes: "192x192", href: `${baseURL}logo-192.png` },
         { rel: "alternate", type: "text/plain", title: "llms.txt", href: `${baseURL}llms.txt` },
         { rel: "dns-prefetch", href: "https://api.github.com" },
-        { rel: "preconnect", href: "https://fonts.googleapis.com" },
-        { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" },
-        { rel: "preload", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap", as: "style" },
-        { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" }
       ]
     }
   },
@@ -89,7 +93,7 @@ export default defineNuxtConfig({
     "nuxt-icon",
     "@nuxt/eslint"
   ],
-  css: ["~/assets/styles/main.scss"],
+  css: ["@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono", "~/assets/styles/vuetify-base.scss", "~/assets/styles/main.scss"],
   components: [
     {
       path: "~/components",
@@ -105,6 +109,7 @@ export default defineNuxtConfig({
     }
   },
   vite: {
+    server: { fs: { allow: [repoRoot, realpathSync(resolve(repoRoot, "landing/node_modules"))] } },
     plugins: [vuetify({ autoImport: true })]
   },
   nitro: {
@@ -125,6 +130,9 @@ export default defineNuxtConfig({
       ],
       routes: [
         ...generateI18nRoutes(),
+        ...englishOnlyComparisonPages.map(page => page.path),
+        ...partnershipLocales.map(code => getLocalizedPagePath(partnershipPath, code)),
+        ...localizedGuidePages.flatMap(({ path }) => guideLocales.map(code => getLocalizedPagePath(path, code))),
         "/privacy",
         "/sitemap.xml",
         "/robots.txt",
@@ -151,13 +159,7 @@ export default defineNuxtConfig({
     bundle: {
       optimizeTranslationDirective: false
     },
-    detectBrowserLanguage: {
-      useCookie: true,
-      cookieKey: "i18n_redirected",
-      redirectOn: "root",
-      alwaysRedirect: false,
-      fallbackLocale: "en"
-    }
+    detectBrowserLanguage: false
   },
   // @ts-expect-error - field provided by nuxt modules
   site: {
@@ -170,11 +172,13 @@ export default defineNuxtConfig({
     },
     public: {
       siteUrl,
+      canonicalSiteUrl,
       githubRepo,
       githubReleasesUrl,
       docsSiteUrl,
       muxPlaybackId,
-      muxBackgroundPlaybackId
+      muxBackgroundPlaybackId,
+      gaMeasurementId
     }
   }
 });

@@ -9,6 +9,7 @@ import {
 } from '@agent-teams/legacy-agent-host/owned-process';
 
 import { createLogger } from '../../../../shared/utils/logger';
+import { readStackFunctionNames } from '../../../../shared/utils/stackFunctionNames';
 
 import type {
   CapturedHostFingerprintIdentity,
@@ -187,16 +188,17 @@ export function matchesWindowsSourceAssociation(
   );
 }
 
-export function matchesWindowsSourceOrigin(
+/** The first closed relation that refuses a captured origin, or null when it matches. */
+export function windowsSourceOriginMismatch(
   context: RuntimeSourceProcessContext,
   selected: RetainedRuntimeSourceSelection,
   original: Original,
   captured: RuntimeSourceProcessOrigin,
   prepared?: { base: PreparedRuntimeSourceBase; identity: CapturedHostFingerprintIdentity }
-): boolean {
+): WindowsSourceOriginMismatch | null {
   const association = original.association;
+  if (!association) return 'association';
   if (
-    !association ||
     !isDeepStrictEqual(captured.claudeConnection, selected.record.candidate.claudeConnection) ||
     !isDeepStrictEqual(
       captured.runtimeTransport,
@@ -206,17 +208,16 @@ export function matchesWindowsSourceOrigin(
       association.raw.runtimeTransport !== undefined &&
       !isDeepStrictEqual(association.raw.runtimeTransport, selected.seed.runtimeTransport))
   )
-    return false;
+    return 'transport';
   const origin = captured.origin;
   if (
     origin.kind === 'runtime' &&
     captured.claudeConnection?.projectPath != null &&
     captured.claudeConnection.projectPath !== origin.projectPath
   )
-    return false;
+    return 'project-path';
   if (association.kind === 'management')
-    return (
-      origin.kind === 'management' &&
+    return origin.kind === 'management' &&
       matchesWindowsSourceSelection(context, selected, original, {
         kind: 'management-source',
         sourceId: captured.sourceId,
@@ -225,10 +226,10 @@ export function matchesWindowsSourceOrigin(
         profileId: origin.profileId,
         configRevision: origin.configRevision,
       })
-    );
+      ? null
+      : 'management-selection';
+  if (origin.kind !== 'runtime' || origin.teamId !== origin.scope.teamId) return 'runtime-origin';
   if (
-    origin.kind !== 'runtime' ||
-    origin.teamId !== origin.scope.teamId ||
     !matchesWindowsSourceSelection(context, selected, original, {
       kind: 'runtime-source',
       sourceId: captured.sourceId,
@@ -240,23 +241,60 @@ export function matchesWindowsSourceOrigin(
       projectPath: origin.projectPath,
     })
   )
-    return false;
+    return 'runtime-selection';
   try {
     if (original.provider === 'opencode') {
-      if (!prepared) return false;
+      if (!prepared) return 'base-identity';
       const expected = prepared.base.read(association.raw, prepared.identity);
-      return (
-        origin.recipeIdentity === expected.recipeIdentity &&
-        isDeepStrictEqual(origin.baseIdentity, expected.baseIdentity)
-      );
+      if (origin.recipeIdentity !== expected.recipeIdentity) return 'recipe-identity';
+      return isDeepStrictEqual(origin.baseIdentity, expected.baseIdentity) ? null : 'base-identity';
     }
-    return (
-      !Object.hasOwn(origin, 'baseIdentity') &&
-      origin.recipeIdentity === runtimeSourceRecipeIdentity(association.raw)
-    );
+    if (Object.hasOwn(origin, 'baseIdentity')) return 'base-identity';
+    return origin.recipeIdentity === runtimeSourceRecipeIdentity(association.raw)
+      ? null
+      : 'recipe-identity';
   } catch {
-    return false;
+    return 'thrown';
   }
+}
+
+export interface WindowsSourceOriginDetail {
+  coordinateMismatch: WindowsSourceOriginMismatch;
+  /** Not "projectPath…": the persistent log redacts keys naming a path or project. */
+  folderRelation?: 'folded-equal' | 'different';
+}
+
+/** The first refusing relation of a coordinate-matched recipe, for a guard refusal diagnostic. */
+export function windowsSourceOriginDetail(
+  ...args: Parameters<typeof windowsSourceOriginMismatch>
+): WindowsSourceOriginDetail | null {
+  try {
+    const mismatch = windowsSourceOriginMismatch(...args);
+    if (mismatch === null) return null;
+    return {
+      coordinateMismatch: mismatch,
+      ...(mismatch === 'project-path' ? { folderRelation: projectPathRelation(args[3]) } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export type WindowsSourceOriginMismatch =
+  | 'association'
+  | 'transport'
+  | 'project-path'
+  | 'management-selection'
+  | 'runtime-origin'
+  | 'runtime-selection'
+  | 'recipe-identity'
+  | 'base-identity'
+  | 'thrown';
+
+export function matchesWindowsSourceOrigin(
+  ...args: Parameters<typeof windowsSourceOriginMismatch>
+): boolean {
+  return windowsSourceOriginMismatch(...args) === null;
 }
 
 /** SourceCheckSite identifies one allowlisted internal guard category without a raw frame. */
@@ -266,6 +304,14 @@ type SourceCheckSite =
   | 'host-header'
   | 'source-material'
   | 'prepared-references';
+const boundedCounts = (value: unknown): number[] | null =>
+  Array.isArray(value) &&
+  value.length === 5 &&
+  value.every((count) => Number.isSafeInteger(count) && count >= 0 && count <= 512)
+    ? [...(value as number[])]
+    : null;
+/** Stack frames inspected for one guard category. */
+const MAX_SITE_FRAMES = 32;
 /** SourceRefusal contains only fixed comparison results, never private source material or raw errors. */
 type SourceRefusal =
   | {
@@ -274,6 +320,24 @@ type SourceRefusal =
       code: 'held' | 'unknown'; // normalized source refusal code
       /** Current retained recipe count, or null when the size lies outside the closed diagnostic bound. */
       recipeCount: number | null;
+      /** Launcher recipes left after each filter (all, ready, identity, coordinates, origin), or null. */
+      filterCounts: number[] | null;
+      /** First refusing origin relation of the first coordinate-matched recipe, when none matched. */
+      coordinateMismatch?: WindowsSourceOriginMismatch;
+      folderRelation?: 'folded-equal' | 'different';
+    }
+  | {
+      stage: 'selection'; // no single original profile for a selected launcher source
+      provider: 'claude' | 'codex' | 'opencode'; // selected source provider
+      selectionKind: 'management-source' | 'runtime-source'; // selected source slot kind
+      providerProfiles: number; // original profiles of the selected provider
+      executableProfiles: number; // of those, profiles with the selected executable digest
+      matches: number; // of those, profiles accepted by the selection relation
+      sourceMatches: boolean | null; // first candidate: selected source id and revision
+      indexMatches: boolean | null; // first candidate: association slot index
+      contextMatches: boolean | null; // first management candidate: raw equals current slot
+      seedMatches: boolean | null; // first management candidate: raw equals selected seed
+      seedFields: string[]; // differing top-level schema field names, never values
     }
   | {
       stage: 'association'; // original association refusal
@@ -283,17 +347,21 @@ type SourceRefusal =
       connectionMatches: boolean; // private connection reference equality
       transportMatches: boolean; // selected transport reference equality
       inheritedTransportMatches: boolean; // inherited transport matches its seed
+      mismatch: WindowsSourceOriginMismatch | null; // first refusing closed relation
+      /** For project-path: same path after case and separator folding, or a different path. */
+      folderRelation?: 'folded-equal' | 'different';
     };
 /** Failure diagnostics retain only closed relations, never source references or error text. */
 let refusalObservations = 0;
 /**
- * observeSourceRefusal retains at most eight closed observations per Main module.
+ * observeSourceRefusal retains at most 64 closed observations per Main module, so the refusal of a
+ * late launch in a long journey is not lost to earlier ones.
  * A failed sink consumes its observation budget and leaves the caller's original
  * refusal unchanged, without authorizing a retry.
  */
 function observeSourceRefusal(value: SourceRefusal): void {
   try {
-    if (refusalObservations++ >= 8) return;
+    if (refusalObservations++ >= 64) return;
     createLogger('Host:WindowsSourceSelection').diagnostic(
       'Windows source selection refusal',
       value
@@ -304,14 +372,90 @@ function observeSourceRefusal(value: SourceRefusal): void {
 }
 
 /**
+ * selectWindowsSourceOriginal keeps the original rule: exactly one profile with the
+ * selected provider and executable digest that the selection relation accepts. A miss
+ * reports only counts, closed relations and differing schema field names.
+ */
+export function selectWindowsSourceOriginal<T extends Original>(
+  profiles: readonly T[],
+  context: RuntimeSourceProcessContext,
+  selected: RetainedRuntimeSourceSelection,
+  selection: HostLauncherSourceSelection
+): T {
+  const { seed, record } = selected;
+  const executable = profiles.filter(
+    (profile) =>
+      profile.provider === seed.provider && profile.executable.sha256 === seed.executable.sha256
+  );
+  const matches = executable.filter((profile) =>
+    matchesWindowsSourceSelection(context, selected, profile, selection)
+  );
+  if (matches.length === 1) return matches[0];
+  try {
+    const association = executable[0]?.association;
+    const management = association?.kind === 'management' ? association : undefined;
+    const raw: Record<string, unknown> | undefined = management?.raw;
+    const original: Record<string, unknown> = seed;
+    const count = (value: number) => Math.min(value, 256);
+    observeSourceRefusal({
+      stage: 'selection',
+      provider: seed.provider,
+      selectionKind: selection.kind,
+      providerProfiles: count(
+        profiles.filter((profile) => profile.provider === seed.provider).length
+      ),
+      executableProfiles: count(executable.length),
+      matches: count(matches.length),
+      sourceMatches: association
+        ? selection.sourceId === record.grant.targetId && selection.revision === record.revision
+        : null,
+      indexMatches: association ? association.index === selection.index : null,
+      contextMatches: management
+        ? isDeepStrictEqual(management.raw, context.management?.[management.index])
+        : null,
+      seedMatches: raw ? isDeepStrictEqual(raw, original) : null,
+      seedFields: raw
+        ? [...new Set([...Object.keys(raw), ...Object.keys(original)])]
+            .filter(
+              (key) => /^[A-Za-z]{1,32}$/.test(key) && !isDeepStrictEqual(raw[key], original[key])
+            )
+            .sort()
+            .slice(0, 16)
+        : [],
+    });
+  } catch {
+    // A failed projection cannot replace the original refusal below.
+  }
+  throw new Error('Captured Main source custody unavailable');
+}
+
+/**
  * matchesWindowsSourceOriginObserved retains the original relation predicate unchanged.
  * A failed comparison reports fixed boolean relations only, allowing a Windows
  * owner to distinguish reference construction from later source-custody loss.
  */
+const foldPath = (value: string) =>
+  value
+    .replace(/[\\/]+/g, '\\')
+    .replace(/\\$/, '')
+    .toLowerCase();
+export function projectPathRelation(
+  captured: Parameters<typeof windowsSourceOriginMismatch>[3]
+): 'folded-equal' | 'different' {
+  const connection = captured.claudeConnection?.projectPath;
+  const origin = captured.origin.kind === 'runtime' ? captured.origin.projectPath : null;
+  return typeof connection === 'string' &&
+    typeof origin === 'string' &&
+    foldPath(connection) === foldPath(origin)
+    ? 'folded-equal'
+    : 'different';
+}
+
 export function matchesWindowsSourceOriginObserved(
   ...args: Parameters<typeof matchesWindowsSourceOrigin>
 ): boolean {
-  const result = matchesWindowsSourceOrigin(...args);
+  const mismatch = windowsSourceOriginMismatch(...args);
+  const result = mismatch === null;
   if (!result) {
     try {
       const [, selected, original, captured] = args;
@@ -333,6 +477,8 @@ export function matchesWindowsSourceOriginObserved(
           selected.record.candidate.runtimeTransport !== undefined ||
           association?.raw.runtimeTransport === undefined ||
           isDeepStrictEqual(association.raw.runtimeTransport, selected.seed.runtimeTransport),
+        mismatch,
+        ...(mismatch === 'project-path' ? { folderRelation: projectPathRelation(captured) } : {}),
       });
     } catch {
       // Diagnostic projection cannot turn the original false relation into a thrown admission result.
@@ -346,21 +492,18 @@ export function matchesWindowsSourceOriginObserved(
  * Its diagnostic projects only an allowlisted function category and recipe count;
  * raw stacks, errors, paths and source identities never enter the logger.
  */
-export function observeWindowsSourceSelection(run: () => unknown, recipeCount: number): void {
+export function observeWindowsSourceSelection(
+  run: () => unknown,
+  recipeCount: number,
+  readFilterCounts: () => number[] | null = () => null,
+  readDetail: () => WindowsSourceOriginDetail | null = () => null
+): void {
   try {
     run();
   } catch (error) {
     let checkSite: SourceCheckSite = 'unknown';
     try {
-      const frames =
-        error instanceof Error
-          ? (error.stack ?? '')
-              .split('\n')
-              .slice(1)
-              .map(
-                (line) => /^\s*at (?:async )?([A-Za-z_$][\w.$<>]*)\s*(?:\(|$)/.exec(line)?.[1] ?? ''
-              )
-          : [];
+      const frames = readStackFunctionNames(error, MAX_SITE_FRAMES);
       if (
         frames.some((frame) =>
           /(?:^|[.$])(?:candidateIdentity|candidateCurrent)(?:[$\d_]+)?$/.test(frame)
@@ -385,6 +528,8 @@ export function observeWindowsSourceSelection(run: () => unknown, recipeCount: n
           Number.isSafeInteger(recipeCount) && recipeCount >= 0 && recipeCount <= 512
             ? recipeCount
             : null,
+        filterCounts: boundedCounts(readFilterCounts()),
+        ...(readDetail() ?? {}),
       });
     } catch {
       // An unavailable stack formatter cannot change the original refusal or cause a native retry.

@@ -204,6 +204,7 @@ import { extractNotificationContent } from '@main/utils/inboxNotificationContent
 import { createBudgetNotificationSink } from '@features/token-usage/main';
 import * as teamBudget from '@main/services/team/budget/createTeamBudgetControls';
 import { RendererRecoveryController } from '@main/utils/RendererRecoveryController';
+import { getDevRendererLocation } from '@main/utils/rendererLocation';
 import { resolveRendererEntry } from '@main/utils/rendererEntry';
 import { getWindowsElevationStatus } from '@main/utils/windowsElevation';
 import { disposeInternalStorageAfterWriterDrains, runShutdownStep } from '@main/utils/shutdownStep';
@@ -1151,6 +1152,11 @@ function hasActiveTeamRuntimesForWindowClose(): boolean {
   }
 }
 
+/** A dev-server renderer stalls during reloads and HMR, so an unresponsive one is not worth a prompt. */
+function closeReadinessOptions(): { skipUnresponsiveWarning: boolean } {
+  return { skipUnresponsiveWarning: getDevRendererLocation(process.env).configured };
+}
+
 async function requestWindowCloseReadiness(
   window: BrowserWindow,
   reason: AppCloseReason,
@@ -1161,7 +1167,8 @@ async function requestWindowCloseReadiness(
     [window],
     reason,
     unsafeActionLabel,
-    dialog
+    dialog,
+    closeReadinessOptions()
   );
 }
 
@@ -1174,7 +1181,8 @@ async function requestAllWindowsCloseReadiness(
     BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed()),
     reason,
     unsafeActionLabel,
-    dialog
+    dialog,
+    closeReadinessOptions()
   );
 }
 

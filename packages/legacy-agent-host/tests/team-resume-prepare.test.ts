@@ -381,3 +381,45 @@ test('cold Resume preparation verifies original observations without runnable en
     }
   }
 });
+
+test('a Stop closes its member and every unrequested row, never a selected or other requested one, and a replay is inert', () => {
+  const f = fixture();
+  f.owner.prepareResume(f.request, () => {});
+  const [first, second] = f.request.members as [(typeof f.request.members)[0], (typeof f.request.members)[0]];
+  f.owner.requestResumeMember(f.request.resumeId, first);
+  f.owner.requestResumeMember(f.request.resumeId, second);
+  f.select(1);
+  f.owner.closeResumeOnStop(first.memberId, first.sourceGeneration, 'TEST-stop');
+  const rows = () => f.cold().readRestorations().preparations[0]!.members;
+  assert.deepEqual(rows().map((row) => row.refused), ['stopped', undefined], 'the selected row is left to its own outcome');
+  assert.equal('stopCommandId' in rows()[0]!, false, 'the Stop id is never projected');
+  assert.throws(() => f.select(0), code('hold'));
+  const unrequested = fixture();
+  unrequested.owner.prepareResume(unrequested.request, () => {});
+  unrequested.owner.requestResumeMember(unrequested.request.resumeId, unrequested.request.members[0]!);
+  unrequested.owner.closeResumeOnStop('TEST-a', 'TEST-source', 'TEST-stop');
+  assert.deepEqual(unrequested.cold().readRestorations().preparations[0]!.members.map((row) => row.refused), ['stopped', 'stopped']);
+  assert.throws(() => unrequested.owner.requestResumeMember(unrequested.request.resumeId, unrequested.request.members[1]!), code('hold'));
+  // The next map is prepared anew, and the same Stop replayed later does not close it.
+  const next = { ...unrequested.request, resumeId: 'TEST-resume-2',
+    members: unrequested.request.members.map((row) => ({ ...row, commandId: `${row.commandId}-2` })) };
+  unrequested.owner.prepareResume(next, () => {});
+  unrequested.owner.closeResumeOnStop('TEST-a', 'TEST-source', 'TEST-stop');
+  assert.deepEqual(unrequested.cold().readRestorations().preparations[1]!.members.map((row) => row.refused), [undefined, undefined]);
+  // Another Stop (or a Host-initiated one without an id) does close it.
+  unrequested.owner.closeResumeOnStop('TEST-a', 'TEST-source', 'TEST-stop-2');
+  assert.deepEqual(unrequested.cold().readRestorations().preparations[1]!.members.map((row) => row.refused), ['stopped', 'stopped']);
+});
+
+test('a failing journal step never hides the others and is rethrown only after the Stop', async () => {
+  const { closeLaunchResumeOnStop } = await import('../dist/composition/prepareLaunchResume.js');
+  const calls: string[] = [];
+  const launch = {
+    abandonPreparation() { calls.push('abandon'); throw new Error('TEST-journal'); },
+    closeResumeOnStop() { calls.push('close'); throw new Error('TEST-second'); },
+    retireModelReadiness() { calls.push('retire'); },
+  };
+  const rethrow = closeLaunchResumeOnStop(launch, { memberId: 'TEST-a', generation: 'TEST-source' }, 'TEST-stop', true);
+  assert.deepEqual(calls, ['abandon', 'close', 'retire'], 'every step ran, so the physical Stop can follow');
+  assert.throws(rethrow, /TEST-journal/);
+});

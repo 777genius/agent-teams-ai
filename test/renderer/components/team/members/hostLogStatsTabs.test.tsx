@@ -162,16 +162,21 @@ it('mounted existing Stats/Logs show actual facts/unknowns without legacy transc
       root.render(<MemberStatsTab teamName="host-team:TEST" memberName="alice" />);
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(host.textContent).toContain('Unknown');
-    expect(host.textContent).toContain('Reported output tokens');
-    expect(host.textContent).toContain('7');
-    expect(host.textContent).toContain('retention');
+    expect(host.querySelector('[data-host-stat="inputTokens"]')?.textContent).toBe(
+      '—members.stats.tokensIn'
+    );
+    expect(host.querySelector('[data-host-stat="outputTokens"]')?.textContent).toBe(
+      '7members.stats.tokensOut'
+    );
+    expect(host.textContent).not.toContain('compaction');
+    expect(host.textContent).toContain('hostActivity.partial');
+    expect(hostGaps(host)).toContain('retention');
     expect(mocks.usage).not.toHaveBeenCalled();
     await act(async () => {
       root.render(<MemberLogsTab teamName="host-team:TEST" memberName="alice" enabled />);
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(host.textContent).toContain('timestamps unavailable');
+    expect(host.querySelector('[data-host-log-member="alice"]')).not.toBeNull();
     await act(async () => {
       host.querySelector<HTMLButtonElement>('[aria-expanded]')!.click();
     });
@@ -332,7 +337,7 @@ it('deduplicates before filtering, preserves complete blocks and renders copyabl
     await render('older snapshot');
     expect(host.querySelectorAll('[data-host-log-kind]')).toHaveLength(0);
     expect(host.textContent).toContain('claudeLogs.noMatchingLogs');
-    expect(host.textContent).toContain('retention');
+    expect(hostGaps(host)).toContain('retention');
     await render('Read', { streams: new Set(['stdout']), kinds: new Set(['tool']) });
     expect(
       host.querySelectorAll('[data-host-log-kind="tool"],[data-host-log-kind="tool-result"]')
@@ -561,7 +566,7 @@ it('renders captured stderr as copyable Output and applies real stream filters w
     await render('', { streams: new Set(['stdout']), kinds: new Set(['output']) });
     expect(host.querySelector('[data-host-log-kind="process-output"]')).toBeNull();
     expect(host.textContent).toContain('actual final output');
-    expect(host.textContent).toContain('oversized');
+    expect(hostGaps(host)).toContain('oversized');
     await render('', { streams: new Set(['stderr']), kinds: new Set(['output']) });
     expect(host.querySelectorAll('[data-host-log-kind="process-output"]')).toHaveLength(2);
     expect(host.textContent).toContain('actual final output');
@@ -573,8 +578,8 @@ it('renders captured stderr as copyable Output and applies real stream filters w
     expect(host.textContent).toContain('Read');
     await render('no matching stderr');
     expect(host.querySelector('[data-host-log-kind="process-output"]')).toBeNull();
-    expect(host.textContent).toContain('retention');
-    expect(host.textContent).toContain('oversized');
+    expect(hostGaps(host)).toContain('retention');
+    expect(hostGaps(host)).toContain('oversized');
     await render();
     expect(host.querySelectorAll('[data-host-log-kind="process-output"]')).toHaveLength(2);
   } finally {
@@ -584,3 +589,10 @@ it('renders captured stderr as copyable Output and applies real stream filters w
     else Reflect.deleteProperty(navigator, 'clipboard');
   }
 });
+
+/** Raw gap reasons are kept off-screen; the visible notice is the short partial status. */
+function hostGaps(host: HTMLElement): string {
+  return [...host.querySelectorAll<HTMLElement>('[data-host-gaps]')]
+    .map((element) => element.dataset.hostGaps)
+    .join('; ');
+}

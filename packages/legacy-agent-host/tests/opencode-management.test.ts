@@ -209,6 +209,7 @@ function fixture(
     providerMetadataInConfigOnly?: boolean;
     modelMetadata?: Record<string, unknown>;
     unicodeDirectory?: boolean;
+    failedConfigPolls?: number;
   } = {}
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), options.unicodeDirectory
@@ -258,12 +259,16 @@ function fixture(
   const launches: CapturedProcessLaunch[] = [];
   let beforeReply = () => {};
   let stallNext: ReturnType<typeof stalledNativeReply> | undefined;
-  let fail = false;
+  let fail = false, failedConfigPolls = options.failedConfigPolls ?? 0, currentChecks = 0;
+  let afterFailedPoll = () => {};
   const host = new OpenCodeManagementHost(
     profile,
     {
       canAllocate: () => allocate,
-      isCurrent: () => current,
+      isCurrent: () => {
+        currentChecks++;
+        return current;
+      },
     },
     {
       createProcess(captured, canAllocate) {
@@ -313,6 +318,11 @@ function fixture(
         calls.push({ path, method: request.method, body: await request.text() });
         assert.ok(!path.startsWith('/session'), 'management never creates a conversation');
         if (fail) throw new Error('TEST-private-api-key-should-not-escape');
+        if (path === '/config' && failedConfigPolls > 0) {
+          failedConfigPolls--;
+          afterFailedPoll();
+          throw new TypeError('TEST native server is not listening yet');
+        }
         let response: unknown = true;
         if (path === '/config') response = options.wrongConfig ? { agent: {} } : config;
         const provider = {
@@ -352,6 +362,12 @@ function fixture(
     launches,
     calls,
     stopCount: () => stops,
+    currentChecks: () => currentChecks,
+    revokeOnFailedPoll: () => {
+      afterFailedPoll = () => {
+        current = false;
+      };
+    },
     config: () => config as Record<string, unknown>,
     changeConfig: () => {
       config = { agent: {} };
@@ -392,6 +408,29 @@ test('OpenCode management preserves Unicode and literal percent directory identi
   assert.equal(f.launches.length, 1); assert.equal(f.launches[0]!.cwd, f.profile.cwd);
   assert.ok(f.calls.length > 0 && f.calls.every(row => row.method === 'GET' && !row.path.startsWith('/session')));
   assert.equal(await f.host.close(), true); assert.equal(f.stopCount(), 1);
+});
+
+test('a failed startup poll adds no authority check between its failure and the pause', async (t) => {
+  const failed = 3;
+  const f = fixture({ failedConfigPolls: failed });
+  t.after(() => f.cleanup());
+  const g = fixture();
+  t.after(() => g.cleanup());
+  await g.host.start();
+  const ready = g.currentChecks();
+  await f.host.start();
+  // Each attempt keeps its opening check and the request's own check; the check right after a
+  // failed poll only preceded the pause before the next attempt's opening check (3 per attempt).
+  assert.equal(f.currentChecks() - ready, 2 * failed, 'two authority checks per failed poll attempt');
+  assert.equal(f.calls.filter(row => row.path === '/config').length, failed + 1);
+});
+
+test('authority lost on a failed startup poll ends the poll before another request', async (t) => {
+  const f = fixture({ failedConfigPolls: 1 });
+  t.after(() => f.cleanup());
+  f.revokeOnFailedPoll();
+  await assert.rejects(f.host.start());
+  assert.equal(f.calls.filter(row => row.path === '/config').length, 1);
 });
 
 test('catalog and auth use captured native profile, without Session SPI or ambient credentials', async (t) => {

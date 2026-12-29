@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { defaultLocale, getLocalizedPagePath, supportedLocales } from "../data/i18n.ts";
+import { englishOnlyComparisonPages, guideLocales, localizedGuidePages } from "../data/guidePages.ts";
+import { defaultLocale, getLocaleMeta, getLocalizedPagePath, supportedLocales } from "../data/i18n.ts";
+import { getHeroFeatureCopy } from "../data/heroFeatureCopy.ts";
+import { isPartnershipLocale, partnershipLocales, partnershipMetadata, partnershipPath } from "../data/partnerships.ts";
 
 // Inspect the actual static output, not source-only helpers. The same generated
 // docs are served on the standalone docs host and the GitHub Pages /docs/ mirror.
@@ -20,6 +23,8 @@ const docsUrl = (
   process.env.NUXT_PUBLIC_DOCS_SITE_URL ||
   `${landingUrl}/docs/`
 ).replace(/\/?$/, "/");
+const canonicalLandingUrl = (process.env.NUXT_PUBLIC_CANONICAL_SITE_URL || landingUrl).replace(/\/+$/, "");
+const canonicalDocsUrl = (process.env.CANONICAL_DOCS_SITE_URL || docsUrl).replace(/\/?$/, "/");
 const appBase = `/${(process.env.NUXT_APP_BASE_URL || "").replace(/^\/+|\/+$/g, "")}/`.replace(/\/+/g, "/");
 const docsBase = `/${(process.env.VITEPRESS_BASE || `${appBase}docs/`).replace(/^\/+|\/+$/g, "")}/`.replace(/\/+/g, "/");
 
@@ -59,7 +64,7 @@ function metadata(html: string, key: string, page: string): string {
   const matches = tags(html, "meta").filter((tag) => attr(tag, "name") === key || attr(tag, "property") === key);
   assert.equal(matches.length, 1, `${page}: expected exactly one ${key} tag`);
   const value = attr(matches[0], "content");
-  assert(value?.trim(), `${page}: missing ${key} content`);
+  assert(value && value.trim(), `${page}: missing ${key} content`);
   return decodeHtml(value);
 }
 
@@ -99,13 +104,33 @@ for (const locale of supportedLocales) {
   for (const page of ["/", "/download"] as const) {
     const route = getLocalizedPagePath(page, locale.code);
     const name = join(route.replace(/^\//, ""), "index.html");
-    const html = read(join(outDir, name)).split("</head>")[0];
+    const document = read(join(outDir, name));
+    const html = document.split("</head>")[0];
+    if (page === "/") {
+      const titles = [...document.matchAll(/<[^>]*class="[^"]*cyber-feature-rail__title[^"]*"[^>]*>([^<]+)</g)]
+        .map(match => decodeHtml(match[1].trim()));
+      assert.deepEqual(titles, getHeroFeatureCopy(locale.code).cards.map(card => card.title), `${name}: wrong localized workflow cards`);
+      if (locale.code !== defaultLocale) {
+        assert.notDeepEqual(titles, getHeroFeatureCopy(defaultLocale).cards.map(card => card.title), `${name}: English workflow fallback`);
+      }
+      const footer = document.match(/<footer\b[^>]*class="[^"]*app-footer[^"]*"[^>]*>[\s\S]*?<\/footer>/)?.[0] ?? "";
+      for (const id of ["footer-product", "footer-guides", "footer-comparisons", "footer-collaboration"]) {
+        assert(tags(footer, "nav").some(tag => attr(tag, "aria-labelledby") === id), `${name}: missing footer group ${id}`);
+      }
+      const partnership = getLocalizedPagePath(partnershipPath, isPartnershipLocale(locale.code) ? locale.code : defaultLocale);
+      assert(tags(footer, "a").some(tag => attr(tag, "href") === appBase + partnership.slice(1)), `${name}: missing partnership link`);
+    }
     const key = page === "/" ? "home" : "download";
     const title = copy.meta[`${key}Title`];
     const description = copy.meta[`${key}Description`];
     assert.equal(typeof title, "string", `${name}: missing localized title copy`);
     assert.equal(typeof description, "string", `${name}: missing localized description copy`);
     verifySocial(html, name, title, description, locale.iso.replaceAll("-", "_"));
+    assert.equal(
+      attr(tags(html, "link").find((tag) => attr(tag, "rel") === "canonical") ?? "", "href"),
+      `${canonicalLandingUrl}${route}`,
+      `${name}: wrong canonical`
+    );
     if (locale.code !== defaultLocale) {
       assert.notEqual(description, english.meta[`${key}Description`], `${name}: default English description`);
     }
@@ -115,6 +140,131 @@ for (const locale of supportedLocales) {
     assert.equal(webpages[0].description, description, `${name}: wrong schema description`);
     assert.equal(webpages[0].inLanguage, locale.iso, `${name}: wrong schema language`);
     landingChecked++;
+  }
+}
+
+// Each guide must link back to the same complete set of published translations.
+// Check the rendered URLs independently of the page's own locale switcher.
+const sitemap = read(join(outDir, "sitemap.xml"));
+const landingLlms = read(join(outDir, "llms.txt"));
+for (const code of partnershipLocales) {
+  const path = getLocalizedPagePath(partnershipPath, code);
+  const url = `${canonicalLandingUrl}${path}`;
+  const html = read(join(outDir, path, "index.html"));
+  const head = html.split("</head>")[0];
+  const copy = partnershipMetadata[code];
+  verifySocial(head, path, copy.title, copy.description, getLocaleMeta(code).iso.replaceAll("-", "_"));
+  const links = tags(head, "link");
+  assert.deepEqual(links.filter(tag => attr(tag, "rel") === "canonical").map(tag => attr(tag, "href")), [url]);
+  for (const language of [...partnershipLocales, "x-default"] as const) {
+    const alternate = getLocalizedPagePath(partnershipPath, language === "x-default" ? defaultLocale : language);
+    assert.deepEqual(links.filter(tag => attr(tag, "hreflang") === language).map(tag => attr(tag, "href")), [
+      `${canonicalLandingUrl}${alternate}`,
+    ]);
+  }
+  assert.equal(links.filter(tag => attr(tag, "hreflang")).length, 3);
+  assert(sitemap.includes(`<loc>${url}</loc>`), `${path}: absent from sitemap`);
+  assert(html.includes('href="mailto:iliya@agentteams.live"'), `${path}: missing partnership contact`);
+  for (const sponsor of ["https://go.open-design.ai/", "https://bf16.ai/"]) {
+    assert(tags(html, "a").some(tag =>
+      attr(tag, "href")?.startsWith(sponsor) && attr(tag, "rel")?.split(/\s+/).includes("sponsored")
+    ), `${path}: missing sponsored link to ${sponsor}`);
+  }
+}
+
+const guideTitles = new Set<string>();
+const guideDescriptions = new Set<string>();
+for (const code of guideLocales) {
+  const locale = getLocaleMeta(code);
+  const homeHtml = read(join(outDir, getLocalizedPagePath("/", code), "index.html"));
+  const homeLinks = new Set(tags(homeHtml, "a").map((tag) => attr(tag, "href")));
+  const routes = localizedGuidePages.map(page => ({
+    path: getLocalizedPagePath(page.path, code),
+    languages: [...guideLocales, "x-default"] as const,
+    alternate: (language: typeof defaultLocale) => getLocalizedPagePath(page.path, language),
+    comparison: "tableKey" in page,
+    sourcePath: page.path,
+  }));
+  const comparisons = code === defaultLocale
+    ? englishOnlyComparisonPages.map(({ path }) => ({ path, languages: [] as const, alternate: () => path, comparison: true, sourcePath: path }))
+    : [];
+  for (const { path, languages, alternate, comparison, sourcePath } of [...routes, ...comparisons]) {
+    const url = `${canonicalLandingUrl}${path}`;
+    const html = read(join(outDir, path, "index.html"));
+    const head = html.split("</head>")[0];
+    const title = pageTitle(head, path);
+    const description = metadata(head, "description", path);
+    verifySocial(head, path, title, description, locale.iso.replaceAll("-", "_"));
+    assert.equal(attr(tags(head, "html")[0], "lang"), locale.iso, `${path}: wrong document language`);
+    assert.equal(metadata(head, "og:url", path), url, `${path}: wrong og:url`);
+    const titleLimit = code === defaultLocale ? 60 : 75;
+    const descriptionLimit = code === defaultLocale ? 160 : 180;
+    assert(title.trim() && title.length <= titleLimit, `${path}: title must be 1-${titleLimit} characters`);
+    assert(description.length <= descriptionLimit, `${path}: description exceeds ${descriptionLimit} characters`);
+    assert(!guideTitles.has(title), `${path}: duplicate guide title`);
+    assert(!guideDescriptions.has(description), `${path}: duplicate guide description`);
+    guideTitles.add(title);
+    guideDescriptions.add(description);
+    assert.match(metadata(head, "robots", path), /^index, follow/, `${path}: page is not indexable`);
+    assert.equal(tags(html, "h1").length, 1, `${path}: expected one h1`);
+    const links = tags(head, "link");
+    const canonical = links.filter((tag) => attr(tag, "rel") === "canonical").map((tag) => attr(tag, "href"));
+    assert.deepEqual(canonical, [url], `${path}: wrong canonical`);
+    const alternates = links.filter((tag) => attr(tag, "hreflang"));
+    assert.equal(alternates.length, languages.length, `${path}: wrong number of hreflang links`);
+    for (const language of languages) {
+      const target = language === "x-default" ? defaultLocale : language;
+      const hrefs = alternates
+        .filter((tag) => attr(tag, "rel") === "alternate" && attr(tag, "hreflang") === language)
+        .map((tag) => attr(tag, "href"));
+      const expected = `${canonicalLandingUrl}${alternate(target)}`;
+      assert.deepEqual(hrefs, [expected], `${path}: wrong hreflang for ${language}`);
+    }
+    if (comparison && languages.length) {
+      assert.equal(attr(tags(html, "article")[0], "lang"), code, path + ": wrong article language");
+      assert(tags(homeHtml, "a").some(tag =>
+        attr(tag, "href") === appBase + path.slice(1) &&
+        attr(tag, "class")?.includes("comparison-table__product-link")
+      ), path + ": not linked from the homepage comparison table");
+    }
+    if (comparison) {
+      assert(tags(html, "table").length, path + ": comparison table missing");
+      const article = html.split("<article")[1]?.split("</article>")[0] ?? "";
+      const primarySources = {
+        "/agent-teams-vs-grok-build": "https://docs.grok.com/",
+        "/agent-teams-vs-gas-town": "https://github.com/gastownhall/gastown",
+        "/agent-teams-vs-paperclip": "https://docs.paperclip.ing/",
+        "/agent-teams-vs-openrig": "https://github.com/mvschwarz/openrig",
+        "/agent-teams-vs-vibe-kanban": "https://www.vibekanban.com/",
+        "/agent-teams-vs-claude-code-agent-teams": "https://code.claude.com/",
+      };
+      const primary = Object.entries(primarySources).find(([route]) => route === sourcePath)?.[1];
+      assert(primary && tags(article, "a").some(tag => attr(tag, "href")?.startsWith(primary)), path + ": missing primary source");
+    }
+    const schema = structuredData(html);
+    assert.deepEqual(
+      schema.map((item) => item?.["@type"]).sort(),
+      ["FAQPage", "Organization", "WebPage", "WebSite"],
+      `${path}: wrong structured data`
+    );
+    for (const type of ["WebPage", "FAQPage"]) {
+      const item = schema.find((entry) => entry["@type"] === type);
+      assert.equal(item.inLanguage, locale.iso, `${path}: wrong ${type} language`);
+    }
+    assert(sitemap.includes(`<loc>${url}</loc>`), `${path}: missing from sitemap`);
+    if (code === defaultLocale) {
+      assert(landingLlms.includes(`${landingUrl}${path} `), `${path}: missing from llms.txt`);
+    }
+    assert(homeLinks.has(`${appBase}${path.slice(1)}`), `${path}: not linked from the localized home page`);
+    // Guide links to the docs must resolve on the embedded docs mirror.
+    for (const href of tags(html, "a").map((tag) => attr(tag, "href"))) {
+      if (!href?.startsWith(docsBase)) continue;
+      const file = join(docsDir, href.slice(docsBase.length));
+      assert(
+        [`${file}.html`, join(file, "index.html")].some((candidate) => existsSync(candidate)),
+        `${path}: broken docs link ${href}`
+      );
+    }
   }
 }
 
@@ -149,7 +299,7 @@ for (const source of sourcePaths) {
   const file = join(docsDir, name);
   assert(existsSync(file), `Missing generated VitePress page: ${name}`);
   generatedPages.add(name);
-  const expected = new URL(docsRouteFromHtml(name), docsUrl).href;
+  const expected = new URL(docsRouteFromHtml(name), canonicalDocsUrl).href;
   const html = read(file).split("</head>")[0];
   const locale = docsLanguages[name.split("/")[0]] ? name.split("/")[0] : "en";
   const [language, ogLocale] = docsLanguages[locale];
@@ -266,5 +416,5 @@ assert.equal(software.offers?.priceCurrency, "USD");
 assert(software.softwareVersion !== "latest", "Do not publish a fake software version");
 
 console.log(
-  `Agent discovery SSG E2E passed: ${landingChecked} localized landing pages, ${checked} docs HTML pages, ${checkedLinks} docs links, ${checkedLandingPages} landing pages, robots, llms, auth and product JSON-LD`
+  `Agent discovery SSG E2E passed: ${landingChecked} localized landing pages, ${guideTitles.size} guides, ${checked} docs HTML pages, ${checkedLinks} docs links, ${checkedLandingPages} landing pages, robots, llms, auth and product JSON-LD`
 );

@@ -5,6 +5,7 @@ import { ExactTaskLogsSection } from '@renderer/components/team/taskLogs/ExactTa
 import { HostTaskActivityIndex } from '@renderer/components/team/taskLogs/HostTaskActivityViews';
 import { TaskActivitySection } from '@renderer/components/team/taskLogs/TaskActivitySection';
 import { TaskLogStreamSection } from '@renderer/components/team/taskLogs/TaskLogStreamSection';
+import { TooltipProvider } from '@renderer/components/ui/tooltip';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { resetTaskResourceTestState, TaskResourceTestHost } from './taskResourceTestHost';
@@ -131,13 +132,15 @@ it('original Activity/Stream/Exact surfaces show actual source facts or stale re
   try {
     await act(async () => {
       root.render(
-        <TaskResourceTestHost identity={identity} kind="activity">
-          <TaskActivitySection identity={identity} />
-        </TaskResourceTestHost>
+        <TooltipProvider>
+          <TaskResourceTestHost identity={identity} kind="activity">
+            <TaskActivitySection identity={identity} />
+          </TaskResourceTestHost>
+        </TooltipProvider>
       );
     });
-    expect(node.textContent).toContain('status changed');
-    expect(node.textContent).toContain('2026-10-23T01:00:00Z');
+    expect(node.textContent).toContain('tasks.status.inProgress');
+    expect(node.querySelector('pre')).toBeNull();
     await act(async () => {
       node.querySelector<HTMLButtonElement>('[aria-expanded]')!.click();
     });
@@ -162,15 +165,18 @@ it('original Activity/Stream/Exact surfaces show actual source facts or stale re
     expect(failedResult.querySelector('[data-host-log-content]')?.textContent).toContain(
       'actual exit seven'
     );
-    expect(node.textContent).toContain('timestamps unavailable');
+    expect(node.textContent).toContain('hostActivity.partial');
+    expect(node.textContent).not.toContain('retention');
     await act(async () => {
       root.render(
-        <TaskResourceTestHost identity={identity} kind="log-stream">
-          <TaskLogStreamSection identity={identity} />
-        </TaskResourceTestHost>
+        <TooltipProvider>
+          <TaskResourceTestHost identity={identity} kind="log-stream">
+            <TaskLogStreamSection identity={identity} />
+          </TaskResourceTestHost>
+        </TooltipProvider>
       );
     });
-    expect(node.textContent).toContain('original input causes');
+    expect(node.textContent).toContain('hostActivity.partial');
     await act(async () => {
       node.querySelector<HTMLButtonElement>('[aria-expanded]')!.click();
     });
@@ -179,9 +185,11 @@ it('original Activity/Stream/Exact surfaces show actual source facts or stale re
     expect(mocks.legacyChunks.mock.calls.every((call) => !call[0]?.stream)).toBe(true);
     await act(async () => {
       root.render(
-        <TaskResourceTestHost identity={identity} kind="exact-summaries">
-          <ExactTaskLogsSection identity={identity} />
-        </TaskResourceTestHost>
+        <TooltipProvider>
+          <TaskResourceTestHost identity={identity} kind="exact-summaries">
+            <ExactTaskLogsSection identity={identity} />
+          </TaskResourceTestHost>
+        </TooltipProvider>
       );
     });
     await act(async () => {
@@ -193,7 +201,7 @@ it('original Activity/Stream/Exact surfaces show actual source facts or stale re
       summary.id,
       summary.sourceGeneration
     );
-    expect(node.textContent).toContain('Retained source changed');
+    expect(node.textContent).toContain('hostActivity.changed');
     expect(mocks.exact).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());
@@ -214,7 +222,9 @@ it('an old expanded detail cannot paint after Task/context changes', async () =>
   try {
     await act(async () => {
       root.render(
-        <HostTaskActivityIndex teamName="host-team:original" value={activity} mode="activity" />
+        <TooltipProvider>
+          <HostTaskActivityIndex teamName="host-team:original" value={activity} mode="activity" />
+        </TooltipProvider>
       );
     });
     await act(async () => {
@@ -222,11 +232,13 @@ it('an old expanded detail cannot paint after Task/context changes', async () =>
     });
     await act(async () => {
       root.render(
-        <HostTaskActivityIndex
-          teamName="host-team:next"
-          value={{ ...activity, taskId: 'other-task' }}
-          mode="activity"
-        />
+        <TooltipProvider>
+          <HostTaskActivityIndex
+            teamName="host-team:next"
+            value={{ ...activity, taskId: 'other-task' }}
+            mode="activity"
+          />
+        </TooltipProvider>
       );
     });
     await act(async () => finish(detail));
@@ -253,7 +265,9 @@ it('closing a shared Task log expander retires its in-flight detail without reop
   try {
     await act(async () => {
       root.render(
-        <HostTaskActivityIndex teamName="host-team:original" value={activity} mode="activity" />
+        <TooltipProvider>
+          <HostTaskActivityIndex teamName="host-team:original" value={activity} mode="activity" />
+        </TooltipProvider>
       );
     });
     const trigger = node.querySelector<HTMLButtonElement>('[aria-expanded]')!;
@@ -261,7 +275,7 @@ it('closing a shared Task log expander retires its in-flight detail without reop
     await act(async () => trigger.click());
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(document.getElementById(trigger.getAttribute('aria-controls')!)?.textContent).toContain(
-      'Loading retained activity'
+      'taskActivity.loadingDetails'
     );
     await act(async () => trigger.click());
     await act(async () => finish(detail));

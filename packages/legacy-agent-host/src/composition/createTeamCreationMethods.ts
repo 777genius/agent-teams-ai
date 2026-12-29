@@ -1,3 +1,4 @@
+import { boundaryCheck, boundaryCurrent, withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
 import { captureRuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
 import { equalFields, parseRegistryEnvelope, parseCreationEnvelope } from './teamHostEnvelope.js';
 import type { TeamHostProfile } from './teamHostProfile.js';
@@ -41,7 +42,10 @@ import type { JsonValue } from '../contracts.js';
 import type { CreateTeamLaunchCoordinator } from './CreateTeamLaunchCoordinator.js';
 
 type CreationSelection = {
-  coordinator: Pick<CreateTeamLaunchCoordinator, 'prepare' | 'capture' | 'submit' | 'lookup'>;
+  coordinator: Pick<
+    CreateTeamLaunchCoordinator,
+    'prepare' | 'status' | 'capture' | 'submit' | 'lookup'
+  >;
   commandId: string;
   payload: unknown;
   localModelReadinessOrigin?: LocalModelReadinessPreparation;
@@ -62,6 +66,7 @@ export function createTeamCreationMethods(options: {
   for (const operation of [
     'prepare',
     'probe.read',
+    'probe.status',
     'probe.cancel',
     'capture',
     'submit',
@@ -69,7 +74,10 @@ export function createTeamCreationMethods(options: {
   ] as const) {
     methods[`team.creation.${operation}`] = {
       lane:
-        operation === 'probe.read' || operation === 'probe.cancel' || operation === 'lookup'
+        operation === 'probe.read' ||
+        operation === 'probe.status' ||
+        operation === 'probe.cancel' ||
+        operation === 'lookup'
           ? 'control'
           : 'work',
       async handle(raw): Promise<JsonValue> {
@@ -98,6 +106,9 @@ export function createTeamCreationMethods(options: {
                       payload,
                       localModelReadinessOrigin
                     );
+          // A waiting status prepares nothing and carries no outcome; the full read alone projects one.
+          if (operation === 'probe.status')
+            return { ok: true, value: json(coordinator.status(commandId, payload)) };
           const value =
             operation === 'lookup'
               ? coordinator.lookup(commandId, payload)
@@ -120,6 +131,19 @@ export function createTeamCreationMethods(options: {
             code,
             outcome: code === 'hold' ? 'unknown' : 'rejected',
             ...(error instanceof TeamLaunchError ? { reason: error.reason } : {}),
+            // Closed diagnostic only: the error class name, never its message.
+            ...(code === 'hold' && error instanceof Error
+              ? {
+                  cause: error.name.slice(0, 48),
+                  // Function identifiers of the first frames; never the message or any path.
+                  at: (error.stack ?? '')
+                    .split('\n')
+                    .slice(1)
+                    .map((line) => /^\s*at (?:async )?([A-Za-z_$][\w.$]{0,63})/.exec(line)?.[1])
+                    .filter((name): name is string => name !== undefined)
+                    .slice(0, 5),
+                }
+              : {}),
           };
         }
       },
@@ -319,6 +343,8 @@ export async function prepareCreateTeamModels(
       )
     : undefined;
   assertAnchorOriginal();
+  // Guards of this preparation that nested ports may retain; they check physically once it ends.
+  const boundaries: { end(): void }[] = [];
   const execute = async (ownedCurrent: () => boolean, bindAnchor: (context: string) => void) => {
     let cutoff = readiness
       ? (originalAnchor?.localModelReadinessPreparation?.expiresAt ??
@@ -447,20 +473,24 @@ export async function prepareCreateTeamModels(
           ...(context === undefined ? {} : { modelContext: context }),
         };
         contexts.set(row.key, originalInput.context);
-        const sourceCurrent = () => {
-          try {
-            checkInput();
-            captured.assertCurrent();
-            return true;
-          } catch {
-            return false;
+        // Physical at entry, after an own write and in closing checks; nested ports between them
+        // compare only in-process state (simple-owner-checks-plan.md).
+        const sourceCurrent = boundaryCurrent(() => {
+          checkInput();
+          captured.assertCurrent();
+          return true;
+        });
+        const assertOriginal = boundaryCheck(
+          () => {
+            assertPreparation();
+            if (!sourceCurrent() || !originalCurrent())
+              throw new TeamLaunchError('conflict', 'creation-original-changed');
+          },
+          () => {
+            if (Date.now() >= cutoff) throw new TeamLaunchError('hold', 'creation-readiness-expired');
           }
-        };
-        const assertOriginal = () => {
-          assertPreparation();
-          if (!sourceCurrent() || !originalCurrent())
-            throw new TeamLaunchError('conflict', 'creation-original-changed');
-        };
+        );
+        boundaries.push(sourceCurrent, assertOriginal);
         if (original) {
           if (
             original.profileId !== profile.profileId ||
@@ -519,10 +549,17 @@ export async function prepareCreateTeamModels(
             groupCurrent: () => boolean,
             bindContext: (context: string) => void
           ) => {
-            const assertGroup = () => {
-              assertOriginal();
-              if (!groupCurrent()) throw new TeamLaunchError('hold', 'creation-original-changed');
-            };
+            const assertGroup = boundaryCheck(
+              () => {
+                assertOriginal();
+                if (!groupCurrent()) throw new TeamLaunchError('hold', 'creation-original-changed');
+              },
+              () => {
+                if (Date.now() >= cutoff)
+                  throw new TeamLaunchError('hold', 'creation-readiness-expired');
+              }
+            );
+            boundaries.push(assertGroup);
             assertGroup();
             bindContext(expected);
             const bundle = await this.options.management.prepareTeamProbeAdmission(
@@ -565,9 +602,12 @@ export async function prepareCreateTeamModels(
                   }
                 : undefined;
             // The native lifetime retains its own claimed group, not the outer preparation-only anchor.
+            // The probe run is its own operation (simple-owner-checks-plan.md): this guard is first checked
+            // physically at the probe claim, its claim, spawn and result write are forced closing checks, and
+            // it is not ended with this preparation, which would make every nested provider read physical.
             return owner.startPrepared(
               originalInput,
-              () => groupCurrent() && sourceCurrent(),
+              boundaryCurrent(() => groupCurrent() && sourceCurrent()),
               prepared
                 ? { anchor: prepared.anchor, ...(nativeOrigin ? { origin: nativeOrigin } : {}) }
                 : undefined,
@@ -607,8 +647,11 @@ export async function prepareCreateTeamModels(
         expiresAt: saved?.expiresAt ?? 0,
       });
     }
-    assertPreparation();
-    captured.assertCurrent();
+    // The Host answer: a closing check that reuses no earlier verdict.
+    withPhysicalChecks(() => {
+      assertPreparation();
+      captured.assertCurrent();
+    });
     return {
       snapshot: {
         preparationId: input.preparationId,
@@ -625,8 +668,15 @@ export async function prepareCreateTeamModels(
       },
     };
   };
+  const prepare = async (ownedCurrent: () => boolean, bindAnchor: (context: string) => void) => {
+    try {
+      return await execute(ownedCurrent, bindAnchor);
+    } finally {
+      for (const boundary of boundaries) boundary.end();
+    }
+  };
   if (action === 'read')
-    return execute(
+    return prepare(
       () => {
         try {
           return anchorCurrent();
@@ -649,7 +699,7 @@ export async function prepareCreateTeamModels(
       templates,
       ...(readiness ? { origin: readiness.origin } : {}),
     },
-    execute,
+    prepare,
     this.options.profile.owner
   );
 }

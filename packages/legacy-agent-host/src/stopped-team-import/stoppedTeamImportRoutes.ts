@@ -4,6 +4,8 @@ import type { FileStoppedSnapshotResolver } from './FileStoppedSnapshotResolver.
 import type { FileStoppedTeamImport } from './FileStoppedTeamImport.js';
 
 const context = z.object({ contextId: z.string().min(1).max(256) }).strict();
+/** A Launch reads only its own Team's receipts, so the reply stays small with many imports. */
+const listQuery = context.extend({ teamName: z.string().min(1).max(256).optional() }).strict();
 /** Finite Host lane; trusted composition checks owner envelope/principal before these methods. */
 export function stoppedTeamImportRoutes(
   publisher: FileStoppedTeamImport,
@@ -31,8 +33,8 @@ export function stoppedTeamImportRoutes(
       return publisher.retry(commandId, request.contextId);
     },
     list(raw: unknown) {
-      const { contextId } = context.parse(raw);
-      return { entries: publisher.listImports(contextId) };
+      const { contextId, teamName } = listQuery.parse(raw);
+      return { entries: publisher.listImports(contextId, teamName) };
     },
   };
 }

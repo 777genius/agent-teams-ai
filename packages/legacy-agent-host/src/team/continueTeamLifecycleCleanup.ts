@@ -1,4 +1,4 @@
-import { settledRuntimeInput } from '../runtime/settledRuntimeInput.js';
+import { settledRuntimeWork } from '../runtime/settledRuntimeInput.js';
 import { cancelRetainedDeliveries } from './cancelRetainedDeliveries.js';
 import { classifyProof } from './DeliveryRecovery.js';
 import { settledRuntimeAdmission } from './settledRuntimeAdmission.js';
@@ -51,8 +51,7 @@ export async function continueTeamLifecycleCleanup(options: {
         const current = runtime.readCapturedSession(binding);
         if (!current.record || digest(current.record.binding) !== digest(binding) || current.attached ||
           current.record.phase !== 'closed' || current.record.custody !== 'released' ||
-          current.record.inputs.some(input => !settledRuntimeInput(input)) ||
-          current.record.interactions.some(interaction => interaction.phase !== 'resolved')) throw new TeamOwnerError('hold');
+          !settledRuntimeWork(current.record)) throw new TeamOwnerError('hold');
       }
       for (const target of receipt.targets) {
         if (!target.proof || target.fingerprint !== delivery.fingerprintDelivery(target.intent)) throw new TeamOwnerError('hold');

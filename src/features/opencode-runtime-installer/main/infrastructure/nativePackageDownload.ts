@@ -35,6 +35,8 @@ export async function downloadOpenCodePackage(
 
     const chunks: Buffer[] = [];
     let downloadedBytes = 0;
+    // Every published progress re-renders the renderer, so publish visible changes only.
+    let publishedPercent: number | null | undefined;
     const reader = response.body.getReader();
     while (true) {
       const { done, value } = await reader.read();
@@ -47,16 +49,19 @@ export async function downloadOpenCodePackage(
         throw new Error('OpenCode package exceeded the maximum allowed download size');
       }
       chunks.push(chunk);
+      const percent = totalBytes
+        ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
+        : null;
+      if (percent === publishedPercent) {
+        continue;
+      }
+      publishedPercent = percent;
       onProgress({
         phase: 'downloading',
         downloadedBytes,
         totalBytes,
-        percent: totalBytes
-          ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
-          : undefined,
-        detail: totalBytes
-          ? `Downloading OpenCode ${Math.round((downloadedBytes / totalBytes) * 100)}%`
-          : 'Downloading OpenCode...',
+        percent: percent ?? undefined,
+        detail: percent === null ? 'Downloading OpenCode...' : `Downloading OpenCode ${percent}%`,
       });
     }
     return Buffer.concat(chunks, downloadedBytes);

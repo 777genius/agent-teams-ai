@@ -1,7 +1,11 @@
 import { getValidScheduleNextRuns } from '@shared/utils/scheduleTiming';
 import { validateTeamMemberNameFormat } from '@shared/utils/teamMemberName';
 
+import type { TranslationNamespace } from '@features/localization';
 import type { TeamSummary } from '@shared/types';
+import type { TFunction } from 'i18next';
+
+type ScheduleValidationTranslator = TFunction<TranslationNamespace, undefined>;
 
 interface ScheduleFormValidation {
   isSchedule: boolean;
@@ -18,8 +22,7 @@ interface ScheduleFormValidation {
   isCustomCwd: boolean;
   customFolderBlocksSubmit: boolean;
   worktreeGitBlockingMessage: string | null | undefined;
-  rosterUnavailable: string;
-  recipientUnavailable: string;
+  t: ScheduleValidationTranslator;
 }
 
 /** Validate recipient identity before unrelated one-shot filesystem errors. */
@@ -28,7 +31,7 @@ export function validateScheduleForm(input: ScheduleFormValidation): string[] {
   const target = input.targetMember.trim();
   if (input.isSchedule && input.mode === 'agent' && target) {
     if (!input.team) {
-      errors.push(input.rosterUnavailable);
+      errors.push(input.t('members.list.unavailable'));
     } else {
       const leadName = input.team.leadName?.trim() || 'team-lead';
       if (
@@ -37,18 +40,18 @@ export function validateScheduleForm(input: ScheduleFormValidation): string[] {
           (member) => member.name.trim() === target && !validateTeamMemberNameFormat(member.name)
         )
       ) {
-        errors.push(input.recipientUnavailable);
+        errors.push(input.t('messages.manualQueue.recipientUnavailable'));
       }
     }
   }
 
   if (!input.usesSavedTeamRuntime) {
     if (input.selectedProjectPathDeleted) {
-      errors.push('Project folder no longer exists');
+      errors.push(input.t('launch.validation.projectFolderMissing'));
     } else if (!input.cwd) {
-      errors.push('Working directory is required');
+      errors.push(input.t('launch.validation.workingDirectoryRequired'));
     } else if (input.isCustomCwd && input.customFolderBlocksSubmit) {
-      errors.push('Project folder is not available');
+      errors.push(input.t('launch.validation.projectFolderUnavailable'));
     }
     if (input.worktreeGitBlockingMessage) errors.push(input.worktreeGitBlockingMessage);
   }

@@ -76,6 +76,11 @@ export function createRuntimeDeliveryPort(
       assertAvailable(intent.binding);
       return runtime.admitDelivery(intent);
     },
+    acceptsDelivery: (binding: RuntimeBinding) => {
+      assertAvailable(binding);
+      const { record, attached } = runtime.readSession(binding);
+      return attached && !!record?.nativeReady && record.phase === 'allocated' && !record.sealed;
+    },
     lookupDelivery: (intent: RuntimeDelivery) => {
       assertAvailable(intent.binding);
       return runtime.lookupDelivery(intent);

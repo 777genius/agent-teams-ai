@@ -79,6 +79,30 @@ it('prepare result rechecks exact whole map and preserves requested/refused outc
   ])
     expect(() => projectBackendResult(request, { ok: true, value })).toThrow();
 });
+it('every refusal code the Host writes, including a Stop closing a map, passes prepare and cold read', () => {
+  const read: BackendOperationRequest = {
+    ...request,
+    operation: 'team.launch.restorations.read',
+    payload: { launchId: 'TEST-launch' },
+  };
+  for (const code of ['invalid', 'conflict', 'hold', 'stopped']) {
+    const closed = {
+      ...prepared,
+      members: prepared.members.map((member) => ({ ...member, requested: true, refused: code })),
+    };
+    expect(projectBackendResult(request, { ok: true, value: closed })).toEqual({
+      ok: true,
+      value: closed,
+    });
+    const value = {
+      launchId: 'TEST-launch',
+      rosterRevision: 'TEST-roster',
+      restorations: [],
+      preparations: [closed],
+    };
+    expect(projectBackendResult(read, { ok: true, value })).toEqual({ ok: true, value });
+  }
+});
 it('cold read includes untouched member commands and refuses false selection/refusal or oversized history', () => {
   const read: BackendOperationRequest = {
     ...request,

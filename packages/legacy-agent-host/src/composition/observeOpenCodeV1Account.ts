@@ -1,3 +1,4 @@
+import { verificationInterval } from '../adapters/fs/verificationPass.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import type { PreparedManagementTarget } from '../management/PreparedManagementTarget.js';
 import type { OpenCodeManagementProfile } from '../management/profile.js';
@@ -27,6 +28,8 @@ export function observeOpenCodeV1Account<T>(
   } catch (error) {
     outcome = { ok: false, error };
   }
+  // The account read is foreign to the caller's verification pass: its closing check observes again.
+  verificationInterval();
   if (!current()) throw new ManagementCommandError('held');
   if (!outcome.ok) throw outcome.error;
   return outcome.value;

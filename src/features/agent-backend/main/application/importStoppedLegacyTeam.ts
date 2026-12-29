@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
+
 import { hostTeamSelectionKey } from '../../contracts';
 import { LegacyStoppedImportHold } from '../infrastructure/stopped-import/createLegacyStoppedTeamSource';
 import { createStoppedImportDiagnostic } from '../infrastructure/stopped-import/createStoppedImportDiagnostic';
 import { prepareStoppedLegacyImport } from '../infrastructure/stopped-import/prepareStoppedLegacyImport';
 
 import { assertBackendRequestGuard } from './backendBinding';
-import { stoppedLegacyImportCommandId } from './createRetainedLegacyLaunchScope';
 
 import type {
   StoppedTeamImportAction,
@@ -26,6 +27,17 @@ import type {
   StoppedImportFamilyEntry,
   StoppedImportReceipt,
 } from '@agent-teams/legacy-agent-host/stopped-team-import';
+
+/** Stable import command ID for one physical source snapshot in one context. */
+export function stoppedLegacyImportCommandId(
+  source: Pick<CapturedLegacyStoppedSource, 'sourceOwnerId' | 'sourceId'> | undefined,
+  contextId: string,
+  teamName: string
+): string {
+  return `stopped-import-${createHash('sha256')
+    .update(JSON.stringify([source?.sourceOwnerId, source?.sourceId, contextId, teamName]))
+    .digest('hex')}`;
+}
 
 /** Retry carries the same immutable children; it never recaptures a newer source family. */
 function retainedFamilyRequest(
@@ -75,6 +87,10 @@ export function validateStoppedImportAction(value: unknown): StoppedTeamImportAc
     throw new TypeError('invalid');
   return { teamName: input.teamName, action: input.action as StoppedTeamImportAction['action'] };
 }
+/** The snapshot named a short race with a source change; nothing was published. */
+const isSourceChangedHold = (error: unknown): boolean =>
+  (error as { code?: unknown; reason?: unknown } | null)?.code === 'hold' &&
+  (error as { reason?: unknown }).reason === 'source-changed';
 /** Original detached publication only. No source mutation, native adoption or Launch effect. */
 export async function importStoppedLegacyTeam(options: {
   feature: DesktopBackendFeature;
@@ -87,6 +103,8 @@ export async function importStoppedLegacyTeam(options: {
   ): Promise<CapturedLegacyStoppedProjectFamily | undefined>;
   owners: LegacyStoppedSourceOwners;
   observeFailure?: StoppedImportDiagnosticSink;
+  /** Names the Host import record before anything can create it; a failure refuses the import. */
+  noteHostImport?(commandId: string, storageRoot: string): Promise<void>;
 }): Promise<StoppedTeamImportResult> {
   let effect = false;
   const prepareObservation: StoppedImportPrepareObservation = {};
@@ -111,8 +129,9 @@ export async function importStoppedLegacyTeam(options: {
     assertBackendRequestGuard(guard);
     phase = 'host-capture';
     const target = await options.feature.captureStoppedImport(options.contextId, guard);
+    await options.noteHostImport?.(commandId, target.authority.root);
     phase = 'receipts';
-    const entries = await target.client.list(commandId, options.contextId, guard);
+    const entries = await target.client.list(commandId, options.contextId, guard, input.teamName);
     const same = entries.filter((entry) => entry.record.teamName === input.teamName);
     if (
       same.length > 1 ||
@@ -124,6 +143,9 @@ export async function importStoppedLegacyTeam(options: {
     phase = 'lookup';
     let receipt: Awaited<ReturnType<typeof target.client.lookup>> =
       same[0] ?? (await target.client.lookup(commandId, options.contextId, guard));
+    // An earlier import found by name may carry another command; name its record too.
+    if (receipt && receipt.commandId !== commandId)
+      await options.noteHostImport?.(receipt.commandId, target.authority.root);
     phase = 'receipt-source';
     if (receipt && source && receipt.source.sourceId !== source.sourceId) {
       observe(phase, undefined, 'not-dispatched', 'receipt-conflict');
@@ -218,12 +240,15 @@ export async function importStoppedLegacyTeam(options: {
       reason:
         error instanceof LegacyStoppedImportHold
           ? error.reason
-          : error instanceof TypeError
-            ? 'invalid'
-            : effect
-              ? 'unknown'
-              : 'held',
+          : isSourceChangedHold(error)
+            ? 'source-changed'
+            : error instanceof TypeError
+              ? 'invalid'
+              : effect
+                ? 'unknown'
+                : 'held',
       outcome: effect ? 'unknown' : 'not-dispatched',
+      ...(error instanceof LegacyStoppedImportHold && error.detail ? { detail: error.detail } : {}),
     };
   }
 }

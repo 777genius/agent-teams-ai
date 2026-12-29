@@ -29,14 +29,28 @@ function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 function identity(path: string): WorktreePathIdentity {
-  const value = lstatSync(path);
+  const value = lstatSync(path, { bigint: true });
   if (!value.isDirectory() || value.isSymbolicLink() || realpathSync(path) !== path) {
     throw new LaunchWorktreeError('directory-identity-invalid');
   }
-  return { path, device: value.dev, inode: value.ino };
+  return { path, device: value.dev.toString(), inode: value.ino.toString() };
 }
 function same(a: WorktreePathIdentity, b: WorktreePathIdentity): boolean {
   return a.path === b.path && a.device === b.device && a.inode === b.inode;
+}
+/**
+ * Git reports canonical long paths (`C:/Users/runneradmin/...`) while Node's realpath keeps
+ * Windows 8.3 aliases (`C:\Users\RUNNER~1\...`), so a registration also matches by exact file id.
+ */
+function registeredAt(registered: string, path: string): boolean {
+  if (registered === path) return true;
+  try {
+    const left = lstatSync(registered, { bigint: true }),
+      right = lstatSync(path, { bigint: true });
+    return left.ino !== 0n && left.dev === right.dev && left.ino === right.ino;
+  } catch {
+    return false;
+  }
 }
 function git(cwd: string, args: string[]): Promise<Buffer> {
   return new Promise((resolveResult, reject) => {
@@ -259,7 +273,8 @@ export class HostWorktreeGit implements LaunchWorktreePort {
     const entries = await this.worktrees(plan.repository.path);
     if (
       !entries.some(
-        (entry) => entry.path === binding.target.path && entry.branch === `refs/heads/${branch}`
+        (entry) =>
+          entry.branch === `refs/heads/${branch}` && registeredAt(entry.path, binding.target.path)
       )
     ) {
       throw new LaunchWorktreeError('worktree-registration-changed');
@@ -289,13 +304,13 @@ export class HostWorktreeGit implements LaunchWorktreePort {
       if (relative(cwd, absolute).startsWith(`..${sep}`) || !absolute.startsWith(`${cwd}${sep}`)) {
         throw new LaunchWorktreeError('untracked-path-invalid');
       }
-      const stat = lstatSync(absolute);
+      const stat = lstatSync(absolute, { bigint: true });
       const hash = createHash('sha256');
       if (stat.isSymbolicLink()) hash.update(readlinkSync(absolute));
       else if (stat.isFile()) {
         const fd = openSync(absolute, constants.O_RDONLY | constants.O_NOFOLLOW);
         try {
-          const before = fstatSync(fd);
+          const before = fstatSync(fd, { bigint: true });
           if (before.dev !== stat.dev || before.ino !== stat.ino || before.size !== stat.size)
             throw new LaunchWorktreeError('workspace-file-changed');
           if (before.size) {
@@ -303,16 +318,16 @@ export class HostWorktreeGit implements LaunchWorktreePort {
               fd,
               autoClose: false,
               start: 0,
-              end: before.size - 1,
+              end: Number(before.size - 1n),
             }))
               hash.update(bytes);
           }
-          const after = fstatSync(fd),
-            current = lstatSync(absolute);
+          const after = fstatSync(fd, { bigint: true }),
+            current = lstatSync(absolute, { bigint: true });
           if (
             after.size !== before.size ||
-            after.mtimeMs !== before.mtimeMs ||
-            after.ctimeMs !== before.ctimeMs ||
+            after.mtimeNs !== before.mtimeNs ||
+            after.ctimeNs !== before.ctimeNs ||
             current.dev !== before.dev ||
             current.ino !== before.ino ||
             current.isSymbolicLink()
@@ -322,7 +337,7 @@ export class HostWorktreeGit implements LaunchWorktreePort {
           closeSync(fd);
         }
       } else throw new LaunchWorktreeError('untracked-file-kind-unsupported');
-      untracked.push([path, stat.mode, hash.digest('hex')]);
+      untracked.push([path, Number(stat.mode), hash.digest('hex')]);
     }
     return {
       head,
@@ -358,7 +373,7 @@ export class HostWorktreeGit implements LaunchWorktreePort {
     if (
       (!reserved && existsSync(plan.targetPath)) ||
       refs ||
-      entries.some((entry) => entry.path === plan.targetPath)
+      entries.some((entry) => registeredAt(entry.path, plan.targetPath))
     ) {
       throw new LaunchWorktreeError('unrecorded-worktree-or-branch-exists');
     }
@@ -371,7 +386,8 @@ export class HostWorktreeGit implements LaunchWorktreePort {
     let entry: { path: string; branch?: string } | undefined;
     for (const field of fields) {
       if (field.startsWith('worktree ')) {
-        entry = { path: field.slice(9) };
+        // Git reports `D:/x` on Windows; normalize to native separators before comparing.
+        entry = { path: resolve(field.slice(9)) };
         entries.push(entry);
       } else if (field.startsWith('branch ') && entry) entry.branch = field.slice(7);
     }

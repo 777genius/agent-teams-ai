@@ -1,3 +1,4 @@
+import { stopLeadRestart } from './executeLeadSettingsRestart.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { isDeepStrictEqual } from 'node:util';
 import { RuntimeSessionPreparation } from '../runtime/RuntimeOpenPreparation.js';
@@ -9,6 +10,7 @@ import {
   selectThenComparePairs,
 } from './runtimeControlAuthority.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { markConfirmedDispose, pendingOpenEntries } from './confirmedDisposeSteps.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
@@ -18,13 +20,16 @@ import {
   readMemberProfilePairs,
 } from './createMemberEntry.js';
 import { readRuntimeCaptureRecord } from './retainedRuntimeCapture.js';
+import { withPhysicalOriginalChecks } from './originalCheckRegion.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { MemberEntry, HostedTeam } from './MemberEntry.js';
 import type { TeamRuntimeDeliveryPort, TeamBinding } from '../team/contracts.js';
+import { closeLaunchResumeOnStop } from './prepareLaunchResume.js';
+import { releaseStopped } from './releaseStopped.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { ModelProbeOwner } from '../management/ModelProbeOwner.js';
-import { withVerificationPass } from '../adapters/fs/verificationPass.js';
+import { withCheckBracket, withVerificationPass } from '../adapters/fs/verificationPass.js';
 
 /** Revoke and join the exact existing member endpoint; no replacement is constructed. */
 export async function closeRuntimeEndpoint(entry: MemberEntry): Promise<void> {
@@ -90,8 +95,8 @@ export function registerRuntimeOpening<T>(
 
 /**
  * Unknown work conservatively belongs to every Team; an explicit read excludes only itself.
- * A model-probe status read never changes runtime custody, so a caller polling a running probe
- * must not make that same probe look like a competing opening.
+ * A model-probe read or waiting status never changes runtime custody, so a caller polling a
+ * running probe must not make that same probe look like a competing opening.
  */
 export function hasRuntimeOpening(
   opening: ReadonlySet<Promise<unknown>>,
@@ -101,7 +106,7 @@ export function hasRuntimeOpening(
   for (const pending of opening) {
     if (pending === exclude) continue;
     const scope = (pending as ScopedOpening)[openingScope];
-    if (scope?.operation === 'probe.read') continue;
+    if (scope?.operation === 'probe.read' || scope?.operation === 'probe.status') continue;
     if (!scope || scope.teamId === teamId) return true;
   }
   return false;
@@ -157,17 +162,19 @@ export function createRuntimeLifecyclePorts(options: {
         const launch = options.readiness?.retainedLaunches.get(
           runtimeDigest({ teamId: binding.teamId, launchId: binding.runId })
         )?.launch;
-        launch?.abandonPreparation(binding.memberId);
-        launch?.retireModelReadiness(binding.memberId);
+        stopLeadRestart(options.runtime, binding.teamId, binding.memberId, binding.generation);
+        const closed = closeLaunchResumeOnStop(launch, binding, undefined, true);
         const entry = options.entries.get(runtimeDigest(binding));
-        const result = await options.runtime.stopCapturedSession(binding);
+        let result = await options.runtime.stopCapturedSession(binding);
         options.assertWriter();
         if (entry) {
-          if (entry.provider && !(await entry.provider.cleanup()))
-            throw new RuntimeOwnerError('hold');
+          const provider = entry.provider;
+          if (provider && !(await provider.cleanup())) throw new RuntimeOwnerError('hold');
           await options.closeEndpoint(entry);
+          result = await releaseStopped(options.runtime, entry, result, options.assertWriter);
         }
         options.assertWriter();
+        closed();
         return result;
       },
     },
@@ -181,10 +188,18 @@ export function sealRuntimeEntries(
 ): void {
   let failure: { error: unknown } | undefined;
   for (const { launch } of launches) {
-    try { launch.seal(); } catch (error) { failure ??= { error }; }
+    try {
+      launch.seal();
+    } catch (error) {
+      failure ??= { error };
+    }
   }
   for (const entry of entries) {
-    try { entry.provider?.seal(); } catch (error) { failure ??= { error }; }
+    try {
+      entry.provider?.seal();
+    } catch (error) {
+      failure ??= { error };
+    }
   }
   if (failure) throw failure.error;
 }
@@ -195,8 +210,16 @@ export async function closeRuntimeAfterSeal(
   close: () => Promise<void>
 ): Promise<void> {
   let failure: { error: unknown } | undefined;
-  try { seal(); } catch (error) { failure = { error }; }
-  try { await close(); } catch (error) { failure ??= { error }; }
+  try {
+    seal();
+  } catch (error) {
+    failure = { error };
+  }
+  try {
+    await close();
+  } catch (error) {
+    failure ??= { error };
+  }
   if (failure) throw failure.error;
 }
 
@@ -211,6 +234,7 @@ export async function closeRuntimeEntries(options: {
   closeEndpoint(entry: MemberEntry): Promise<void>;
   assertUnavailableReleased(): void;
 }): Promise<void> {
+  const pendingOpens = pendingOpenEntries(options.runtime, options.entries.values());
   const openingEntries = [...options.entries.values()].filter((entry) => {
     try {
       return !!entry.provider && !options.runtime.readCapturedSession(entry.binding).attached;
@@ -245,6 +269,7 @@ export async function closeRuntimeEntries(options: {
     ...options.opening,
     ...(options.pumping ? [options.pumping] : []),
   ]);
+  await options.runtime.stoppedOpens.settle(); // A Stop's release that followed its open.
   let complete = true;
   for (const binding of originals.values()) {
     try {
@@ -262,7 +287,9 @@ export async function closeRuntimeEntries(options: {
       complete = false;
     }
     try {
-      if (!(await (openingCleanup.get(entry) ?? cleanup(entry)))) complete = false;
+      const confirmed = await (openingCleanup.get(entry) ?? cleanup(entry));
+      if (!confirmed) complete = false;
+      else if (pendingOpens.has(entry)) markConfirmedDispose(options.runtime, entry.binding);
     } catch {
       complete = false;
     }
@@ -382,6 +409,9 @@ export function createRuntimeLaunchOpeningPorts(
         reference: restore.reference,
         binding: structuredClone(entry.binding),
         config: structuredClone(entry.config),
+        ...(entry.selection!.restoreSource
+          ? { sourceConfigRevision: entry.selection!.restoreSource.configRevision }
+          : {}),
       };
     const sourceBinding = launch.readFreshMemberSource(entry.binding);
     return {
@@ -425,24 +455,29 @@ export function createRuntimeLaunchOpeningPorts(
           )
             throw new RuntimeOwnerError('hold');
         });
-      const assertAttempt: typeof original.assertAttempt = (before, current) => {
-        stable();
-        const phase = original.assertAttempt(before, current);
-        stable();
-        return phase;
-      };
+      // Each evidence check is one check bracket: the launch guards repeated by its member reads
+      // run in full once and once more when it closes (withCheckBracket).
+      const assertAttempt: typeof original.assertAttempt = (before, current) =>
+        withCheckBracket(() => {
+          stable();
+          const phase = original.assertAttempt(before, current);
+          stable();
+          return phase;
+        });
       const evidence = Object.freeze({
         deadlineMs: original.deadlineMs,
-        assertCurrent() {
-          stable();
-          original.assertCurrent();
-          stable();
-        },
-        assertClaimed() {
-          stable();
-          original.assertClaimed();
-          stable();
-        },
+        assertCurrent: () =>
+          withCheckBracket(() => {
+            stable();
+            original.assertCurrent();
+            stable();
+          }),
+        assertClaimed: () =>
+          withCheckBracket(() => {
+            stable();
+            original.assertClaimed();
+            stable();
+          }),
         assertAttempt,
       });
       const authority =
@@ -470,9 +505,10 @@ export function createRuntimeLaunchOpeningPorts(
           assertAuthority?.();
           const entry = selected(memberId);
           if (!(prepared instanceof RuntimeSessionPreparation)) throw new RuntimeOwnerError('hold');
-          return RuntimeSessionPreparation.prototype.open.call(
-            prepared,
-            request(entry, readLaunch())
+          // The prepared original check, the claim commit and the synchronous start of the
+          // allocation check every retained capture physically, whatever they call.
+          return withPhysicalOriginalChecks(() =>
+            RuntimeSessionPreparation.prototype.open.call(prepared, request(entry, readLaunch()))
           );
         },
         {

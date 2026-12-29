@@ -45,6 +45,11 @@ export interface MemberProviderContext {
   claudeConnection?: import('../../management/claudeConnection.js').PreparedClaudeConnection;
   runtimeTransport?: import('../../management/runtimeTransport.js').PreparedRuntimeTransport;
   profile: RuntimeMemberProfile;
+  /** Proven earlier selection of the checkpoint when this Restore changes model or effort. */
+  restored?: {
+    profile: RuntimeMemberProfile;
+    attachments: Pick<NonNullable<ClaudeConfig['attachments']>, 'model' | 'revision' | 'mimeTypes'>;
+  };
   processCustody?: RegisteredProcessRootSource;
   /** Private original Main launch capability for process-backed providers. */
   retainedWindowsLaunch?: HostWindowsLaunch;
@@ -77,6 +82,11 @@ export interface MemberProviderContext {
   canCaptureRegisteredProcess?(): boolean;
   readCheckpoint(reference: string, request: OpenConfig): Promise<unknown>;
   readCheckpointSource?: NonNullable<ClaudeDriverHost['readCheckpointSource']>;
+  /**
+   * For the exact selected restore whose released source lineage never accepted an input:
+   * the native session of every link (source first), each of which must have no transcript.
+   */
+  proveTurnlessCheckpoint?(reference: string, request: OpenConfig): readonly string[] | undefined;
   observeProcessOutput?(observation: RuntimeProcessOutput): void;
   onProgress(): void;
 }

@@ -21,7 +21,7 @@ let failures = 0, truncated = false;
 /** TEST-only finite boundary evidence. No owner, native call or error is inspected. */
 export function createCatalogFailureDiagnostic(
   requestId: unknown,
-  input: { providerId?: string | undefined; includeModels?: boolean | undefined },
+  input: { providerId?: string | undefined; includeModels?: boolean | undefined; runtimeOnly?: true | undefined },
   write: (line: string) => void = writeHostDiagnosticLine
 ): (phase: CatalogFailurePhase | undefined) => void {
   let identity: { requestIdHash: string; inputKind: string } | undefined;
@@ -30,12 +30,13 @@ export function createCatalogFailureDiagnostic(
       typeof requestId === 'string' && input && typeof input === 'object' && !types.isProxy(input)) {
       const provider = Object.getOwnPropertyDescriptor(input, 'providerId');
       const models = Object.getOwnPropertyDescriptor(input, 'includeModels');
-      if ((!provider || Object.hasOwn(provider, 'value') &&
+      const runtime = Object.getOwnPropertyDescriptor(input, 'runtimeOnly');
+      if ((!runtime || Object.hasOwn(runtime, 'value')) && (!provider || Object.hasOwn(provider, 'value') &&
         (provider.value === undefined || typeof provider.value === 'string')) &&
         (!models || Object.hasOwn(models, 'value') &&
         (models.value === undefined || typeof models.value === 'boolean'))) identity = {
         requestIdHash: createHash('sha256').update(requestId, 'utf8').digest('hex'),
-        inputKind: provider?.value !== undefined ? 'explicit-provider'
+        inputKind: runtime?.value === true ? 'runtime' : provider?.value !== undefined ? 'explicit-provider'
           : models?.value === true ? 'include-models' : 'directory',
       };
     }

@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "Tumia usajili wako wa Agent Teams AI",
+    "connected": "Imeunganishwa na Agent Teams AI",
     "remainingAllowance": "{{remaining}} {{unit}} zimebaki",
+    "signIn": "Ingia",
     "unlimitedAllowance": "{{unit}} bila kikomo"
   },
   "tabs": {

@@ -20,10 +20,13 @@ import { hasCommittedHostPeerRead } from './opencode-peer-read-proof.ts';
 import { openOriginalCreateForm } from '../legacy-agent-host/desktop-create-config-ui-smoke.ts';
 import { createDesktopUiControls, desktopJsLiteral as literal } from '../legacy-agent-host/desktop-ui-controls.ts';
 import { isOpenCodeModelProbe } from '../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/model-probe.ts';
+import { COORDINATION_PROMPT, COORDINATION_TOOLS } from '../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/model.ts';
 
 assert.equal(process.platform, 'linux', 'This synthetic OpenCode peer E2E requires Linux');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { root, projectPath, teamName, env } = await prepareNativeDesktopEnvironment();
+// Passive Host preparation/probe timing rows (closed stages and numbers) for the failure receipt.
+env.LEGACY_DESKTOP_STARTUP_DIAGNOSTICS = '1';
 const originalRoot = await lstat(root, { bigint: true });
 const store = path.join(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, 'agent-backend/host/store');
 const output = process.env.OPENCODE_PEER_E2E_EVIDENCE || path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'opencode-peer-e2e-' + randomUUID());
@@ -41,7 +44,26 @@ const syntheticPeer = createPeerModelFixture({ protocol: 'host', teamName, candi
 async function syntheticModelTurn(body) {
   assert.equal(body.model, 'group-e2e', 'Every actual probe and peer request must use the selected model');
   if (isOpenCodeModelProbe(body)) return { id: 'TEST-host-native-model-probe', text: 'OK' };
+  const coordination = syntheticCoordinationTurn(body);
+  if (coordination) return coordination;
   return syntheticPeer(body);
+}
+/** The Host's local-readiness coordination check: the actual two inert tools, then OK. */
+function syntheticCoordinationTurn(body) {
+  const offered = (Array.isArray(body.tools) ? body.tools : []).map(tool => tool?.function?.name).sort();
+  if (offered.join(',') !== [...COORDINATION_TOOLS].sort().join(',')) return undefined;
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const text = content => typeof content === 'string' ? content
+    : Array.isArray(content) && content.length === 1 && content[0]?.type === 'text' ? content[0].text : '';
+  const users = messages.filter(message => message.role === 'user');
+  assert.ok(users.length === 1 && text(users[0].content).includes(COORDINATION_PROMPT), 'original coordination prompt');
+  const results = messages.filter(message => message.role === 'tool').map(message => JSON.parse(text(message.content)));
+  if (results.length === 0) return { id: 'TEST_COORDINATION_0', name: COORDINATION_TOOLS[0], input: {} };
+  const { nonce, destination } = results[0];
+  assert.ok(destination === 'native-local-coordination-v1' && /^[a-f0-9]{64}$/.test(nonce), 'actual coordination briefing');
+  if (results.length === 1) return { id: 'TEST_COORDINATION_1', name: COORDINATION_TOOLS[1], input: { nonce, destination } };
+  assert.ok(results.length === 2 && results[1].accepted === true && results[1].nonce === nonce, 'original nonce accepted');
+  return { id: 'TEST-host-native-coordination', text: 'OK' };
 }
 function owned() {
   assert.ok(app?.pid && app.exitCode === null && app.signalCode === null, 'Original Electron launcher remains owned');
@@ -165,7 +187,9 @@ async function createOriginalTeam() {
   const originalHandle = await currentTeam();
   assert.ok(typeof originalHandle.handleId === 'string' && originalHandle.handleId.length > 0 && originalHandle.handleId.length <= 256 && !originalHandle.handleId.includes('\0'));
   const handle = Object.freeze({ handleId: originalHandle.handleId }); team = Object.freeze({ handle, key: 'host-team:' + encodeURIComponent(handle.handleId) });
-  launched = true; await selected();
+  launched = true;
+  await ui.waitRead(`window.__agentTeamsDevStore?.getState().selectedTeamName===${literal(team.key)}`, 'original Create selects the new Team');
+  await selected();
   const roster = await readHost('team.roster.read');
   assert.equal(roster.savedSettings.model, 'llama.cpp/group-e2e');
   assert.equal(roster.savedSettings.providerId, 'opencode'); assert.equal(roster.savedSettings.cwd, projectPath);
@@ -359,6 +383,30 @@ async function run() {
     originalStopSubmitted: true, codingTaskAndRelaunchQualified: false, screenshot: path.basename(screenshot) }, null, 2) + '\n');
   console.log('Alice/Bob native Host peer proof:', ledgerOutput);
 }
+/** Failure-only Host evidence: closed record kinds/phases, synthetic model counts and source-sanitized timing rows. */
+async function readHostFailureObservations() {
+  const commands = {}, timings = [], directory = path.join(store, 'management-commands');
+  const closed = value => typeof value === 'string' && /^[a-z][a-z.-]{0,47}$/.test(value) ? value : '-';
+  for (const name of (await readdir(directory).catch(() => [])).filter(name => /^[a-f0-9]{64}\.json$/.test(name)).slice(0, 256)) {
+    const record = await readFile(path.join(directory, name), 'utf8').then(JSON.parse).catch(() => null);
+    const key = closed(record?.kind) + ':' + closed(record?.phase);
+    commands[key] = (commands[key] ?? 0) + 1;
+  }
+  const prefixes = { 'Host:Preparation': 'Host preparation timing ', 'Host:OpenCodeProbe': 'OpenCode probe phase ' };
+  const log = await readFile(path.join(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, 'logs/app-errors.ndjson'), 'utf8').catch(() => '');
+  for (const line of log.split('\n').slice(-4000)) {
+    try {
+      const row = JSON.parse(line), prefix = prefixes[row?.namespace];
+      if (!prefix || typeof row.message !== 'string' || !row.message.startsWith(prefix)) continue;
+      const value = JSON.parse(row.message.slice(prefix.length));
+      timings.push(row.namespace === 'Host:Preparation'
+        ? { namespace: row.namespace, ...value, hostPid: undefined }
+        : { namespace: row.namespace, phase: value.phase, sequence: value.sequence, elapsedMs: value.elapsedMs });
+    } catch { /* A malformed row is not evidence. */ }
+  }
+  return { commands, timings: timings.slice(-64),
+    modelRequests: model ? { turns: model.receipts.length, catalog: model.catalogRequestCount() } : null };
+}
 let peerProofComplete = false;
 try { await run(); peerProofComplete = true; }
 catch (error) {
@@ -368,10 +416,11 @@ catch (error) {
   const persisted = launched ? await commands().then(values => values.filter(value => value.command?.operation === 'message.send')).catch(value => ({ unavailable: String(value) })) : null;
   const createChecks = phase === 'product-team-create'
     ? await readCreateCheckDiagnostics(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR).catch(() => undefined) : undefined;
+  const hostObservations = await readHostFailureObservations().catch(() => undefined);
   await writeFile(ledgerOutput, JSON.stringify({ schemaVersion: 2, success: false, phase, error: String(error),
     peerSnapshot, setupRestart, seedReads, seedReports: [...seedReports.values()], actions: [...actions.values()],
     observations: [...observations.values()], uiSteps, latestRuntime, progress, persisted, visible,
-    createChecks, modelErrors: model?.errors ?? [], logTail: logs.slice(-4000) }, null, 2) + '\n');
+    createChecks, hostObservations, modelErrors: model?.errors ?? [], logTail: logs.slice(-4000) }, null, 2) + '\n');
   process.exitCode = 1;
 } finally {
   if (launched && !stopSubmitted && client) {

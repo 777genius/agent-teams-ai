@@ -76,8 +76,29 @@ jobs:
           git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
           test "$(git rev-parse FETCH_HEAD^{commit})" = "$GITHUB_SHA"
 
-  build:
+  intel-mac-coverage:
+    name: Require Intel macOS coverage on the release commit
     needs: signing-custody
+    if: ${{ !inputs.reuse_existing_draft_assets }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # PRs skip darwin-x64 lanes: docs/ci-qualification.md#intel-macos-lanes.
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/intel-mac-release-coverage.mjs
+          sparse-checkout-cone-mode: false
+      - name: Require green nightly or manual Intel runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/intel-mac-release-coverage.mjs
+
+  build:
+    needs: [signing-custody, intel-mac-coverage]
     if: ${{ !inputs.reuse_existing_draft_assets }}
     runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30

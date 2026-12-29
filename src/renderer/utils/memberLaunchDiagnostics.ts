@@ -11,6 +11,7 @@ import {
   isBootstrapConfirmedProvisionedButNotAliveFailure,
 } from '@shared/utils/teamLaunchFailureReason';
 
+import { describeMemberLaunchFailureReason } from './memberLaunchFailureReasonText';
 import { isHealthyOpenCodeAppMcpConnectivityAdvisory } from './openCodeAdvisoryHealth';
 
 import type {
@@ -754,16 +755,19 @@ export function hasMemberLaunchDiagnosticsError(payload: MemberLaunchDiagnostics
 }
 
 export function getMemberLaunchDiagnosticsErrorMessage(
-  payload: MemberLaunchDiagnosticsPayload
+  payload: MemberLaunchDiagnosticsPayload,
+  t?: unknown
 ): string | undefined {
   if (!hasMemberLaunchDiagnosticsError(payload)) {
     return undefined;
   }
-  return (
+  // The payload keeps the raw identifier for copy/diagnostics; only the shown text is explained.
+  return describeMemberLaunchFailureReason(
     payload.memberCardError ??
-    payload.runtimeDiagnostic ??
-    payload.diagnostics?.[0] ??
-    'Launch failed'
+      payload.runtimeDiagnostic ??
+      payload.diagnostics?.[0] ??
+      'Launch failed',
+    t
   );
 }
 

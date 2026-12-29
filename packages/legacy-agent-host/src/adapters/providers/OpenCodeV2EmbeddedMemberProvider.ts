@@ -1,6 +1,7 @@
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createOpenCodePollDelay } from './openCodePollDelay.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   createOpenCodeV2OwnedSessionClient,
@@ -84,16 +85,19 @@ export function createOpenCodeV2EmbeddedMemberProvider(
   let initialAttempt:
     | Promise<Awaited<ReturnType<OpenCodeV2OwnedSession['installAndAttestInitialContext']>>>
     | undefined;
-  const contextCurrent = () =>
+  /** Sticky in-process state only: no file, digest or owner read. */
+  const contextLeased = () =>
     !sealed &&
     !cleanupUnknown &&
     !abort.signal.aborted &&
-    context.isCurrent() &&
     context.preparedOpenCodeBinding === preparedBinding &&
+    context.instructions === instructions;
+  const contextCurrent = () =>
+    contextLeased() &&
+    context.isCurrent() &&
     runtimeDigest(context.request) === capturedRequest &&
     managementValuesEqual(context.profile, capturedProfile) &&
     runtimeDigest(context.endpoint.binding) === capturedEndpoint &&
-    context.instructions === instructions &&
     !hasUntrustedOpenCodeBinaryOverride(process.env) &&
     capturedMcpSourceCurrent(profile) && capturedRuntimeTransportCurrent(profile, context.runtimeTransport);
   const preparedAccount = context.preparedOpenCodeAccount;
@@ -221,7 +225,27 @@ export function createOpenCodeV2EmbeddedMemberProvider(
       deadline,
     };
     check();
-    return { wire, check, attest };
+    // Between a read-only snapshot's physical brackets only the original native identity and the
+    // in-process lease are compared (simple-owner-checks-plan.md rule 3); the snapshot's entry,
+    // custody brackets and result check stay on `check`.
+    const lease = () => {
+      signal.throwIfAborted();
+      if (
+        !contextLeased() ||
+        Date.now() >= deadline ||
+        server !== originalServer ||
+        nativePin !== originalPin ||
+        nativeSessionId !== sessionId ||
+        originalPin.endpoint !== profile.endpoint ||
+        !originalServer.isOriginalLive(originalPin)
+      )
+        return unavailable();
+    };
+    const readLeasePassword = () => {
+      lease();
+      return originalServer.readPassword();
+    };
+    return { wire, check, attest, lease, readLeasePassword };
   }
   async function withClient<T>(
     signal: AbortSignal,
@@ -260,9 +284,10 @@ export function createOpenCodeV2EmbeddedMemberProvider(
   ): Promise<T> {
     const captured = captureClient(signal, deadline);
     return readOpenCodeV2Snapshot(
-      captured.wire,
+      { ...captured.wire, readPassword: captured.readLeasePassword },
       {
         assertCurrent: captured.check,
+        assertLease: captured.lease,
         assertCustody: captured.attest,
         cleanupUnknown: () => {
           cleanupUnknown = true;
@@ -476,6 +501,7 @@ export function createOpenCodeV2EmbeddedMemberProvider(
       await start(scoped, deadline);
       nativeImages = false;
       nativeDocuments = false;
+      const pause = createOpenCodePollDelay(50);
       for (;;) {
         if (scoped.aborted || !current() || Date.now() >= deadline) return false;
         const accepted = await withReadOnlyClient(scoped, deadline, async (client) => {
@@ -523,7 +549,7 @@ export function createOpenCodeV2EmbeddedMemberProvider(
           nativeDocuments = accepted.documents;
           return true;
         }
-        await delay(50, undefined, { signal: scoped });
+        await delay(pause(deadline), undefined, { signal: scoped });
       }
     },
     readNativeCustody: (signal) => server?.readNativeCustody(signal) ?? Promise.resolve(undefined),

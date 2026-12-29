@@ -25,7 +25,7 @@ import {
   projectLaunchConfiguration,
   projectLaunchModelConfiguration,
 } from './projectLaunchConfiguration';
-import { projectLaunchModelProbe } from './projectLaunchModelProbe';
+import { projectLaunchModelProbe, projectLaunchModelProbeStatus } from './projectLaunchModelProbe';
 import { projectLaunchRestorations } from './projectLaunchRestorations';
 import { projectLaunchSnapshot } from './projectLaunchSnapshot';
 import { projectLeadObservation } from './projectLeadObservation';
@@ -317,6 +317,7 @@ function runtime(value: unknown, request: BackendOperationRequest): BackendRunti
   if (source.diagnostic !== undefined)
     result.diagnostic = oneOf(source.diagnostic, [
       'open-unknown',
+      'open-refused',
       'observe-ended',
       'observe-failed',
       'readiness-unavailable',
@@ -343,6 +344,9 @@ function checkpoint(value: unknown, request: BackendOperationRequest): BackendCh
   return result;
 }
 
+/** The Host's refusal codes are short kebab-case constants; anything else is dropped. */
+const HOST_REFUSAL_REASON = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
 /** Allowlist response projection; raw receipts/config/native identities never reach transports. */
 export function projectBackendResult(
   request: BackendOperationRequest,
@@ -357,8 +361,20 @@ export function projectBackendResult(
     }
     return {
       ok: false,
-      code: oneOf(source.code, ['invalid', 'conflict', 'forbidden', 'hold', 'busy']),
+      code: oneOf(source.code, [
+        'invalid',
+        'conflict',
+        'forbidden',
+        'hold',
+        'busy',
+        'stop-required',
+        'lead-busy',
+        'lead-restart-rolled-back',
+      ]),
       outcome: oneOf(source.outcome, ['not-dispatched', 'rejected', 'unknown']),
+      ...(typeof source.reason === 'string' && HOST_REFUSAL_REASON.test(source.reason)
+        ? { reason: source.reason }
+        : {}),
     };
   }
   if (source.ok !== true) throw new Error('Invalid result');
@@ -446,6 +462,8 @@ export function projectBackendResult(
       ok: true,
       value: projectLaunchModelConfiguration(source.value, request.payload.projectPath),
     };
+  if (request.operation === 'team.launch.probe.status')
+    return { ok: true, value: projectLaunchModelProbeStatus(source.value, request) };
   if (request.operation.startsWith('team.launch.probe.'))
     return { ok: true, value: projectLaunchModelProbe(source.value, request) };
   if (isMemberActionRequest(request))

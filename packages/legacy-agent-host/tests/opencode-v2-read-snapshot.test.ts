@@ -29,6 +29,7 @@ function fixture() {
   };
   const authority = {
     assertCurrent: () => { if (!current) throw new Error('TEST-original-authority-revoked'); },
+    assertLease: () => { if (!current) throw new Error('TEST-original-authority-revoked'); },
     assertCustody: async (_signal: AbortSignal) => { onFullRead(++fullReads); },
     cleanupUnknown: () => { unknownCleanup++; },
   };
@@ -91,6 +92,26 @@ test('V2 read snapshot refuses final custody/authority/deadline loss and lazy re
     return { premature: true };
   }), 'an unfinished native method cannot escape inside a positive snapshot');
   assert.equal(pending.counts().fullReads, 1);
+});
+
+test('V2 read snapshot checks the physical owner only at its brackets and leases each request', async () => {
+  const original = fixture();
+  let physical = 0, lease = 0, leaseCurrent = true;
+  const current = original.authority.assertCurrent;
+  original.authority.assertCurrent = () => { physical++; current(); };
+  const authority = { ...original.authority,
+    assertLease: () => { lease++; if (!leaseCurrent) throw new Error('TEST-lease-revoked'); } };
+  await readOpenCodeV2Snapshot(original.config, authority, async client => {
+    await client.identity(); await client.identity(); await client.identity();
+  });
+  assert.equal(physical, 5, 'custody brackets and the final result check stay physical');
+  assert.ok(lease >= 9, 'every read, request and fetch is leased in process');
+  const revoked = fixture();
+  leaseCurrent = false;
+  await assert.rejects(readOpenCodeV2Snapshot(revoked.config,
+    { ...revoked.authority, assertLease: authority.assertLease }, client => client.identity()),
+  /TEST-lease-revoked/);
+  assert.equal(revoked.counts().requests, 0, 'a revoked lease issues no request');
 });
 
 test('snapshot observers cannot change native guards, cleanup, results or rejection settlement', async () => {

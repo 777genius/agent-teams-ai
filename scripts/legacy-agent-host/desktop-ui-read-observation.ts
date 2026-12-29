@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 
 type ReadPhase = 'initial' | 'after-hover' | 'stable';
@@ -258,4 +259,19 @@ export function createDesktopReadWait(
       throw error;
     }
   };
+}
+
+/** Observe two visible renderer frames without changing focus, DOM, or input. */
+export function desktopAnimationFramesExpression(remainingMs: number): string {
+  assert.ok(Number.isFinite(remainingMs) && remainingMs > 0 && remainingMs <= 30_000);
+  return `new Promise(resolve => {
+    if(document.visibilityState!=='visible'){resolve(false);return;}
+    let frame=0,finished=false;
+    const finish=value=>{if(finished)return;finished=true;clearTimeout(timer);cancelAnimationFrame(frame);resolve(value);};
+    const timer=setTimeout(()=>finish(false),${remainingMs});
+    frame=requestAnimationFrame(()=>{
+      if(finished)return;
+      frame=requestAnimationFrame(()=>finish(document.visibilityState==='visible'));
+    });
+  })`;
 }

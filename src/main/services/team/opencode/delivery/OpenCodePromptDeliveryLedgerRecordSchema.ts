@@ -119,8 +119,11 @@ function isOpenCodePromptDeliveryLedgerRecord(
     isOptionalStringArray(record.runtimePromptMessageIds) &&
     isOptionalNullableString(record.lastRuntimePromptMessageId) &&
     isOptionalNullableString(record.lastDeliveryAttemptIdWithAcceptedPrompt) &&
+    isOptionalNullableString(record.observedError) &&
     typeof record.inboxMessageId === 'string' &&
     isOptionalNullableString(record.groupChatId) &&
+    isOptionalNullableString(record.deliveryModel) &&
+    isOptionalNullableString(record.runtimeVersion) &&
     typeof record.inboxTimestamp === 'string' &&
     isOpenCodePromptDeliverySource(record.source) &&
     isOptionalNullableInboxMessageKind(record.messageKind) &&

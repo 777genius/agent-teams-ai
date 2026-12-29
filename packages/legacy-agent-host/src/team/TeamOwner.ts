@@ -102,12 +102,12 @@ export class TeamOwner {
   /** Trusted composition only; never exposed on connect/MCP. */
   readonly contextReminders: TeamContextReminders;
   readonly goals: TeamGoals;
-  readonly nativeRoster: Pick<
-    TeamRosterTransitions,
+  readonly nativeRoster: Pick<TeamRosterTransitions,
     | 'nativeCreation'
     | 'capturedMemberCurrent'
     | 'liveMembership'
-    | 'replaceAuthored'
+    | 'replaceAuthored' | 'savedSettingsAt'
+    | 'previewLeadRuntime' | 'beginLeadRuntime' | 'publishLeadRuntime' | 'rejectLeadRuntime' | 'leadRuntime' | 'pendingLeadRuntime'
     | 'replaceWhileOpening'
     | 'readExpectation'
   >;
@@ -217,6 +217,7 @@ export class TeamOwner {
       authorize: (principal, permission) => this.authorize(principal, permission),
       runtimeBindings: this.runtimeBindings,
       taskRecovery: this.taskRecovery,
+      inputPreflight: this.inputPreflight,
       hasRuntimeCapture: (principalId, binding) => this.runtimeRegistration.has(principalId, binding),
       authorizeRetainedCancellation: this.commandAccess.authorizeRetainedCancellation,
       retractingRetainedDelivery: this.commandAccess.retractingRetainedDelivery,
@@ -225,9 +226,9 @@ export class TeamOwner {
     });
     this.deliveryRecovery = new DeliveryRecovery(
       this.store,
-      (intent) =>
-        !this.taskRecovery.retracting(intent) && this.deliveryAuthority.deliveryAuthorized(intent),
-      () => this.productChanges.invalidate()
+      (intent) => this.deliveryAuthority.admissible(intent),
+      () => this.productChanges.invalidate(),
+      this.deliveryAuthority.transfers
     );
     this.goals = new TeamGoals({
       store: this.store,

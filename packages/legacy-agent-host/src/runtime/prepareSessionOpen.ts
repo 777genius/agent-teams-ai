@@ -2,7 +2,7 @@ import { createRuntimeOpenDiagnostic } from '../diagnostics/runtimeOpenDiagnosti
 import type { RuntimeOpenPhase } from '../diagnostics/runtimeOpenDiagnostic.js';
 import type { RuntimeOwnerOptions, RuntimePreparedOpen } from './contracts.js';
 import type { OpenConfig, Session } from '@agent-teams/provider-session-contracts';
-import { RuntimeOwnerError } from './contracts.js';
+import { RuntimeOpenNotDispatchedError, RuntimeOwnerError } from './contracts.js';
 import { runtimeDigest, normalizeBinding } from './identity.js';
 import { assertGenerationAvailable } from './sessionState.js';
 import type { RuntimeBinding, RuntimeSessionRecord, RuntimeTransaction } from './contracts.js';
@@ -41,7 +41,7 @@ export function prepareSessionOpen(options: {
     return { record: prior, allocate: false };
   }
   if (prior?.sealed) throw new RuntimeOwnerError('hold');
-  assertGenerationAvailable(tx, binding, config, !!freshSource);
+  assertGenerationAvailable(tx, binding, config, freshSource ? 'explicit' : 'conversation');
   const record = options.readOnly
     ? structuredClone(prior ?? options.empty())
     : (prior ?? options.empty());
@@ -104,6 +104,21 @@ export async function allocateRuntimeSession(
     return record;
   } catch (error) {
     observeOpen(openPhase, error);
+    if (openPhase === 'driver-open' && error instanceof RuntimeOpenNotDispatchedError)
+      // Proved pre-allocation refusal: no native process or session exists for this
+      // intent, so it settles released instead of becoming permanent unknown custody.
+      return this.publish(binding, (current) => {
+        if (current.phase === 'closed') return;
+        current.phase = 'closed';
+        current.custody = 'released';
+        current.sealed = true;
+        current.nativeReady = false;
+        current.diagnostic = 'open-refused';
+        for (const input of current.inputs)
+          if (input.phase === 'admitted') input.phase = 'cancelled';
+        for (const interaction of current.interactions)
+          if (interaction.phase === 'pending') interaction.phase = 'unknown';
+      });
     return this.publish(binding, (current) => {
       if (current.phase === 'closed') return;
       current.phase = 'held';
@@ -114,7 +129,7 @@ export async function allocateRuntimeSession(
   }
 }
 
-/** Private explicit fresh intent only. Ordinary open/restore retain unresolved-history guards. */
+/** Private explicit fresh intent only. Ordinary open keeps its own session's unresolved-history guards. */
 export async function openFreshRuntimeMemberSession(
   open: RuntimeFreshOpenPort['open'],
   input: {

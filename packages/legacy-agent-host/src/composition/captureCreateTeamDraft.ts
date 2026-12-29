@@ -1,6 +1,11 @@
 import { captureRuntimeAccountTemplateView, selectedRuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
 import { realpathSync, statSync } from 'node:fs';
 import { digest, effectId } from '../team/identity.js';
+import {
+  bracketedCheck,
+  withCheckBracket,
+  withVerificationPass,
+} from '../adapters/fs/verificationPass.js';
 
 import { teamRosterRevision } from '../team/rosterSchema.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
@@ -180,11 +185,7 @@ export function captureDraftSource(
     const selected = row;
     const effort = teamModelProbeEffort(selected);
     const context = selected.provider === 'claude' ? selected.nativeOptions?.context : undefined;
-    if (
-      validateWorkspace &&
-      (realpathSync(selected.cwd) !== selected.cwd || !statSync(selected.cwd).isDirectory())
-    )
-      throw new TeamLaunchError('invalid', 'creation-workspace');
+    if (validateWorkspace) assertCreationWorkspace(selected.cwd);
     const template = templates.find((candidate) => candidate.provider === selected.provider);
     if (!template) throw new TeamLaunchError('invalid', 'creation-provider-unconfigured');
     const probeRecipe = prepared
@@ -250,6 +251,23 @@ const held = (): never => {
 };
 
 /** Capture actual original slots before a preparation owner schedules its asynchronous callback. */
+/** A missing folder is a typed refusal the form can explain; a changed or foreign one stays fail-closed. */
+function assertCreationWorkspace(path: string): void {
+  let canonical: string;
+  try {
+    canonical = realpathSync(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR')
+      throw new TeamLaunchError('invalid', 'creation-workspace-missing');
+    throw new TeamLaunchError('invalid', 'creation-workspace');
+  }
+  if (!statSync(canonical).isDirectory()) throw new TeamLaunchError('invalid', 'creation-workspace');
+  // Only the real path of the folder the user entered is returned, so the form can show it.
+  if (canonical !== path)
+    throw new TeamLaunchError('invalid', 'creation-workspace-real-path:' + canonical.slice(0, 1024));
+}
+
 export function captureCreateTeamDraftOriginal(
   profile: TeamHostProfile,
   raw: unknown,
@@ -296,11 +314,7 @@ export function captureCreateTeamDraftOriginal(
       member.role === 'lead'
         ? input.draft.savedSettings.cwd
         : (member.settings.cwd ?? input.draft.savedSettings.cwd);
-    if (
-      validateWorkspace &&
-      (realpathSync(projectPath) !== projectPath || !statSync(projectPath).isDirectory())
-    )
-      throw new TeamLaunchError('invalid', 'creation-workspace');
+    if (validateWorkspace) assertCreationWorkspace(projectPath);
     const original =
       sourceOwner &&
       (sourceOwner.captureRecipeSelection ?? held()).call(sourceOwner, {
@@ -331,7 +345,12 @@ export function captureCreateTeamDraftOriginal(
     lost = false;
   let assertPreparationCurrent: (() => void) | undefined,
     started = false;
-  const stable = () => {
+  // Each guard call is one verification pass: identical nested checks of the same originals
+  // (Header, account view, sources) observe once per call and nothing is shared across calls.
+  // Inside a check bracket (an enclosing Host guard) repeats are covered by its closing check.
+  const stableOwner = {};
+  const stable = () => bracketedCheck(stableOwner, stableCheck);
+  const stableCheck = () => withVerificationPass(() => {
     if (lost) return held();
     try {
       assertCurrent();
@@ -369,13 +388,13 @@ export function captureCreateTeamDraftOriginal(
       lost = true;
       throw error;
     }
-  };
-  const preparing = () => {
+  });
+  const preparing = () => withCheckBracket(() => withVerificationPass(() => {
     assertPreparationCurrent?.();
     stable();
     for (const row of selected) row.original?.assertCurrent();
     assertPreparationCurrent?.();
-  };
+  }));
   let qualifiedProfiles:
     | { recipe: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[]
     | undefined;
@@ -547,10 +566,18 @@ export function captureCreateTeamDraftOriginal(
       )
     )
       held();
-    const materialCurrent = () => {
+    // A draft capture is one check bracket: the material is checked in full before it and again
+    // when it closes; the nested recipe proofs inside it do not re-read the whole material.
+    const materialOwner = {};
+    const materialCurrent = () => bracketedCheck(materialOwner, materialCheck);
+    const materialCheck = () => withVerificationPass(() => {
       seed.assertCurrent();
       if (!managementValuesEqual(material, readMaterial(seed.fingerprint))) held();
-    };
+    });
+    const bracketed = <T>(run: () => T): T => withCheckBracket(() => {
+      materialCurrent();
+      return run();
+    });
     const proofs: { recipe: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[] = [];
     for (const recipe of material.recipes) {
       const proof = await PreparedRuntimeProfileIdentity.prepare({
@@ -577,48 +604,46 @@ export function captureCreateTeamDraftOriginal(
         return row.processOrigin ? structuredClone(row.processOrigin) : undefined;
       },
     };
-    const captured = captureDraftSource(
-      profile,
-      input,
-      seed.fingerprint,
-      validateWorkspace,
-      fixedSources,
-      references,
-      originalTemplates,
-      prepared
+    const captured = bracketed(() =>
+      captureDraftSource(
+        profile,
+        input,
+        seed.fingerprint,
+        validateWorkspace,
+        fixedSources,
+        references,
+        originalTemplates,
+        prepared
+      )
     );
     const originalSource = structuredClone(captured);
-    const current = (): void => {
+    const current = (): void => withVerificationPass(() => {
       if (lost) return held();
       try {
-        materialCurrent();
-        if (
-          !managementValuesEqual(
-            originalSource,
-            captureDraftSource(
-              profile,
-              input,
-              seed.fingerprint,
-              validateWorkspace,
-              fixedSources,
-              references,
-              originalTemplates,
-              prepared
-            )
+        const source = bracketed(() =>
+          captureDraftSource(
+            profile,
+            input,
+            seed.fingerprint,
+            validateWorkspace,
+            fixedSources,
+            references,
+            originalTemplates,
+            prepared
           )
-        )
-          held();
+        );
+        if (!managementValuesEqual(originalSource, source)) held();
       } catch (error) {
         lost = true;
         throw error;
       }
-    };
+    });
     const preparedProfiles: { recipe: RuntimeMemberProfile; profile: ProviderManagementProfile }[] =
       [];
     const selections = [];
+    // Each iteration's first guard is the next check: the trailing one below for a reused profile,
+    // or the probe proof's synchronous KDF opening (current() and preparing()) for a new one.
     for (const row of captured.selections) {
-      current();
-      preparing();
       let preparedSelection = preparedProfiles.find((value) =>
         managementValuesEqual(value.recipe, row.recipe)
       );
@@ -654,8 +679,11 @@ export function captureCreateTeamDraftOriginal(
         recipe: structuredClone(row.recipe),
       });
     }
-    current();
-    preparing();
+    // After the last iteration only the pure selection rows were built since its closing check.
+    if (!selections.length) {
+      current();
+      preparing();
+    }
     return {
       input: captured.input,
       draftDigest: captured.draftDigest,

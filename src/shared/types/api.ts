@@ -502,6 +502,8 @@ export interface TeamsAPI
   processSend: (teamName: string, message: string) => Promise<void>;
   processAlive: (teamName: string) => Promise<boolean>;
   aliveList: () => Promise<string[]>;
+  /** Host only: running Teams plus those whose runtime is unreadable right now (neither running nor stopped). */
+  aliveStates?: () => Promise<{ alive: string[]; unknown: string[] }>;
   stop: (teamName: string) => Promise<void>;
   forceStop: (teamName: string) => Promise<TeamForceStopResult>;
   getQueuedUserMessages: (

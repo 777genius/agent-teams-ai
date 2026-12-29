@@ -2,6 +2,8 @@ import {
   hostProjectProgressOwners,
   hostProvisioningMemberSnapshot,
   isHostReadUnavailable,
+  withoutStoppedHostCache,
+  withoutStoppedHostRuntime,
 } from '@features/agent-backend/renderer';
 import {
   captureManualQueueNamespace,
@@ -29,6 +31,10 @@ import { api, isElectronMode } from '@renderer/api';
 import { composerDraftRepository } from '@renderer/services/composerDraftRepository';
 import { isOrdinaryTeamTab } from '@renderer/types/tabs';
 import {
+  TEAM_LAUNCH_STARTING_MESSAGE,
+  TEAM_LAUNCH_UNCONFIRMED_MESSAGE,
+} from '@renderer/utils/memberLaunchFailureReasonText';
+import {
   buildOpenCodeRuntimeDeliveryDiagnostics,
   isOpenCodeRuntimeDeliveryHardUxFailure,
 } from '@renderer/utils/openCodeRuntimeDeliveryDiagnostics';
@@ -38,6 +44,7 @@ import {
   buildTaskChangeRequestOptions,
   canDisplayTaskChangesForOptions,
 } from '@renderer/utils/taskChangeRequest';
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { IpcError, unwrapIpc } from '@renderer/utils/unwrapIpc';
 import { DEFAULT_TEAM_GRAPH_LAYOUT_MODE } from '@shared/constants/teamGraphLayoutMode';
 import { DEFAULT_TOOL_APPROVAL_SETTINGS } from '@shared/types/team';
@@ -51,12 +58,27 @@ import { calculateTaskImplementationDuration } from '@shared/utils/taskWorkDurat
 import { buildTeamGraphDefaultLayoutSeed } from '@shared/utils/teamGraphDefaultLayout';
 
 import { createHostTeamFromDialog } from '../team/createHostTeamFromDialog';
+import { notifyHostLaunchFinished } from '../team/hostLaunchNotifications';
 import { createOpenTeamTabAction } from '../team/openTeamTabNavigation';
+import {
+  addPendingProvisioningRun,
+  createHostResumeCardAction,
+  holdFailedResumeProgress,
+  isPendingProvisioningRunId,
+  isUnknownLaunchOutcome,
+  presentFailedResume,
+  removePendingProvisioningRun,
+  stopHostResume,
+  stopHostResumeRun,
+} from '../team/pendingProvisioningRun';
+import { removeTeamMember } from '../team/removeTeamMember';
+import { retryHostReadCrossing } from '../team/retryHostReadCrossing';
 import {
   holdSelectTeamLoadForProvisioning,
   isSelectedTeamLoadStillCurrent,
   isSelectTeamLoadInFlight,
   recoverCancelledTeamSelection,
+  recoverReadyProjectSelection,
   type SelectTeamLoadOptions,
   settleLatchedSelectTeamLoad,
 } from '../team/selectTeamLoadLatch';
@@ -180,7 +202,7 @@ import {
 import {
   isActiveProvisioningState,
   isTerminalProvisioningState,
-  shouldIgnoreProvisioningProgressRegression,
+  shouldIgnoreProgressRegression,
 } from '../team/teamProvisioningStateRules';
 import {
   clearAllTeamRefreshBurstDiagnostics,
@@ -375,8 +397,11 @@ const inFlightTeamsFetchRequests = new ScopedReadRequests<void>(() => undefined)
 const inFlightMemberSpawnStatusRequests = new ScopedReadRequests<void>(() => undefined);
 const inFlightTeamAgentRuntimeRequests = new ScopedReadRequests<void>(() => undefined);
 const pendingTeamPendingReplyRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const TEAMS_REFRESH_RETRY_MS = 3000;
+let teamsRefreshRetryTimer: ReturnType<typeof setTimeout> | undefined;
 let latestTeamsFetchRequestId = 0,
-  deletedTasksFetchId = 0;
+  deletedTasksFetchId = 0,
+  consecutiveTeamsFetchFailures = 0;
 let inFlightGlobalTasksRefresh: Promise<void> | null = null;
 let inFlightGlobalTasksRefreshScope: ContextRequestScope | null = null;
 let pendingTeamsRefreshScope: ContextRequestScope | null = null;
@@ -818,10 +843,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function isPendingProvisioningRunId(runId: string): boolean {
-  return runId.startsWith('pending:');
-}
-
 function isUnknownProvisioningRunError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return message.includes('Unknown runId');
@@ -900,10 +921,12 @@ function fetchTeamDataPhysical(
   options?: TeamGetDataOptions
 ): Promise<TeamViewSnapshot> {
   const normalizedOptions = normalizeTeamGetDataOptions(options);
-  return withTimeout(
-    unwrapIpc('team:getData', () => readTeamData(teamName, normalizedOptions)),
-    TEAM_GET_DATA_TIMEOUT_MS,
-    getTeamDataRequestLabel(teamName, normalizedOptions)
+  return retryHostReadCrossing(() =>
+    withTimeout(
+      unwrapIpc('team:getData', () => readTeamData(teamName, normalizedOptions)),
+      TEAM_GET_DATA_TIMEOUT_MS,
+      getTeamDataRequestLabel(teamName, normalizedOptions)
+    )
   );
 }
 
@@ -1490,7 +1513,12 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
   }) => Promise<void>;
   fetchAllTasks: (options?: { afterChange?: boolean }) => Promise<void>;
   openTeamsTab: (projectPath?: string) => void;
-  openTeamTab: (teamName: string, projectPath?: string) => void;
+  openTeamTab: (
+    teamName: string,
+    projectPath?: string,
+    /** registryVerified: projectPath comes from the team's context registry, so it may be registered. */
+    options?: { registryVerified?: boolean }
+  ) => void;
   clearKanbanFilter: () => void;
   ensureTeamGraphSlotAssignments: (
     teamName: string,
@@ -1630,6 +1658,8 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
   getProvisioningStatus: (runId: string) => Promise<TeamProvisioningProgress>;
   clearMissingProvisioningRun: (runId: string) => void;
   onProvisioningProgress: (progress: TeamProvisioningProgress) => void;
+  /** Shows the launch card at once for a Host resume; the returned settle ends it, keeping the card a while if wanted. */
+  beginHostResume: ReturnType<typeof createHostResumeCardAction>;
   subscribeProvisioningProgress: () => void;
   unsubscribeProvisioningProgress: () => void;
   pendingApprovals: ToolApprovalRequest[];
@@ -1988,6 +2018,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     const requestScope = captureContextRequestScope(get);
     const requestId = ++latestTeamsFetchRequestId;
     const read = async (): Promise<void> => {
+      clearTimeout(teamsRefreshRetryTimer);
       const noticesAtStart = get().teamManagementNoticeByTeam;
       // Only show loading spinner on initial load — avoids flickering when refreshing
       const isInitialLoad = get().teams.length === 0;
@@ -1996,10 +2027,12 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       }
       try {
         const { items: teams, unavailable } = normalizeTeamAggregateRead(
-          await withTimeout(
-            unwrapIpc('team:list', () => api.teams.list()),
-            TEAM_FETCH_TIMEOUT_MS,
-            'fetchTeams'
+          await retryHostReadCrossing(() =>
+            withTimeout(
+              unwrapIpc('team:list', () => api.teams.list()),
+              TEAM_FETCH_TIMEOUT_MS,
+              'fetchTeams'
+            )
           )
         );
         if (
@@ -2008,6 +2041,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         ) {
           return;
         }
+        consecutiveTeamsFetchFailures = 0;
         // Atomic update: set teams AND clean up provisioning snapshots in one call
         // to prevent any render cycle with duplicate cards.
         set((state) => {
@@ -2085,7 +2119,17 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         ) {
           return;
         }
-        // On refresh failure, keep existing teams visible
+        // A loaded list survives one failed refresh silently; the error shows on the second in a row.
+        consecutiveTeamsFetchFailures += 1;
+        if (get().teams.length > 0 && consecutiveTeamsFetchFailures < 2) {
+          set({ teamsLoading: false });
+          // Refreshes follow events only, so one retry keeps a stale list from hanging silently.
+          teamsRefreshRetryTimer = setTimeout(
+            () => void get().fetchTeams(),
+            TEAMS_REFRESH_RETRY_MS
+          );
+          return;
+        }
         set({
           teamsLoading: false,
           teamsError:
@@ -2149,10 +2193,12 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         const oldTasks = get().globalTasks;
         try {
           const { items: tasks, unavailable } = normalizeTeamAggregateRead(
-            await withTimeout(
-              unwrapIpc('team:getAllTasks', () => api.teams.getAllTasks()),
-              TEAM_FETCH_TIMEOUT_MS,
-              'fetchAllTasks'
+            await retryHostReadCrossing(() =>
+              withTimeout(
+                unwrapIpc('team:getAllTasks', () => api.teams.getAllTasks()),
+                TEAM_FETCH_TIMEOUT_MS,
+                'fetchAllTasks'
+              )
             )
           );
           if (!isContextRequestScopeCurrent(get, requestScope)) {
@@ -2949,7 +2995,13 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         }
 
         // Sync tab label with the team's display name from config.
-        const displayName = committedTeamData.config.name || teamName;
+        // Host teams store their technical id as config.name; prefer the summary name then.
+        const configName = committedTeamData.config.name;
+        const displayName = resolveTeamDisplayName(
+          teamName,
+          configName !== teamName ? configName : undefined,
+          get().teamByName[teamName]?.displayName
+        );
         const allTabs = get().getAllPaneTabs();
         const relatedTabs = allTabs.filter(
           (tab) => (isOrdinaryTeamTab(tab) || tab.type === 'graph') && tab.teamName === teamName
@@ -3082,7 +3134,12 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       if (existingSelectedTeamData) {
         set({
           selectedTeamLoading: false,
-          selectedTeamData: existingSelectedTeamData,
+          selectedTeamData: withoutStoppedHostRuntime(existingSelectedTeamData, message),
+          teamDataCacheByName: withoutStoppedHostCache(
+            get().teamDataCacheByName,
+            teamName,
+            message
+          ),
           selectedTeamError: isHostReadUnavailable(teamName, message, isElectronMode())
             ? message
             : null,
@@ -3335,10 +3392,13 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       // Retain only the closed Host presentation errors for explicit recovery.
       if (get().selectedTeamData) {
         logger.debug(`refreshTeamData(${teamName}) preserving existing data after transient error`);
-        set({
+        set((state) => ({
           selectedTeamLoading: false,
+          selectedTeamData:
+            state.selectedTeamData && withoutStoppedHostRuntime(state.selectedTeamData, msg),
+          teamDataCacheByName: withoutStoppedHostCache(state.teamDataCacheByName, teamName, msg),
           selectedTeamError: isHostReadUnavailable(teamName, msg, isElectronMode()) ? msg : null,
-        });
+        }));
         return;
       }
       set({ selectedTeamLoading: false, selectedTeamError: msg });
@@ -3941,8 +4001,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
   },
 
   removeMember: async (teamName: string, memberName: string) => {
-    await unwrapIpc('team:removeMember', () => api.teams.removeMember(teamName, memberName));
-    await get().refreshTeamData(teamName);
+    await removeTeamMember(get, teamName, memberName);
   },
 
   restoreMember: async (teamName: string, memberName: string) => {
@@ -4135,7 +4194,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
           runId: pendingRunId,
           teamName: request.teamName,
           state: 'spawning',
-          message: 'Starting agent runtime process...',
+          message: TEAM_LAUNCH_STARTING_MESSAGE,
           startedAt: floor,
           updatedAt: floor,
         },
@@ -4283,6 +4342,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
   },
 
   launchTeam: async (request: TeamLaunchRequest, dispatch?: typeof api.teams.launchTeam) => {
+    stopHostResume(request.teamName);
     // Host API property access returns a fresh launchTeam closure.
     const isDefaultDispatcher = dispatch === undefined;
     const launch = dispatch ?? api.teams.launchTeam;
@@ -4314,23 +4374,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     }));
 
     const pendingRunId = `pending:${request.teamName}:${attemptId}`;
-    set((state) => ({
-      provisioningRuns: {
-        ...state.provisioningRuns,
-        [pendingRunId]: {
-          runId: pendingRunId,
-          teamName: request.teamName,
-          state: 'spawning',
-          message: 'Starting agent runtime process...',
-          startedAt: floor,
-          updatedAt: floor,
-        },
-      },
-      currentProvisioningRunIdByTeam: {
-        ...state.currentProvisioningRunIdByTeam,
-        [request.teamName]: pendingRunId,
-      },
-    }));
+    set((state) => addPendingProvisioningRun(state, request.teamName, pendingRunId, floor));
     const previousLaunchParams = get().launchParamsByTeam[request.teamName];
     const optimisticLaunchParams = buildLaunchParamsFromRuntimeRequest(
       request,
@@ -4374,10 +4418,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         throw new Error('The project context changed or the launch was superseded. Try again.');
       }
       const response = await unwrapIpc('team:launch', () => launch(request));
-      if (response.launchStatus === 'unconfirmed')
-        throw new Error(
-          'Team saved. Launch was not confirmed. Check this team before launching again.'
-        );
+      if (response.launchStatus === 'unconfirmed') throw new Error(TEAM_LAUNCH_UNCONFIRMED_MESSAGE);
       responseRunId = response.runId;
       if (
         !isContextRequestScopeCurrent(get, requestScope) ||
@@ -4434,13 +4475,15 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       const isCurrentAttempt = teamProvisioningAttemptTracker.finish(request.teamName, attemptId);
       set((state) => {
         if (!isContextRequestScopeCurrent(get, requestScope)) return {};
-        const failedAttemptCleanup = collectFailedProvisioningAttemptCleanup(
-          state,
-          request.teamName,
-          pendingRunId,
-          floor,
-          isCurrentAttempt
-        );
+        const failedAttemptCleanup = isUnknownLaunchOutcome(error)
+          ? removePendingProvisioningRun(state, request.teamName, pendingRunId)
+          : collectFailedProvisioningAttemptCleanup(
+              state,
+              request.teamName,
+              pendingRunId,
+              floor,
+              isCurrentAttempt
+            );
         const nextLaunchParamsByTeam = { ...state.launchParamsByTeam };
         if (
           isCurrentAttempt &&
@@ -4491,12 +4534,17 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
   },
 
   cancelProvisioning: async (runId: string) => {
-    await unwrapIpc('team:cancelProvisioning', () => api.teams.cancelProvisioning(runId));
+    const run = stopHostResumeRun(runId);
+    await unwrapIpc('team:cancelProvisioning', () => api.teams.cancelProvisioning(run));
   },
 
-  onProvisioningProgress: (progress: TeamProvisioningProgress) => {
+  beginHostResume: createHostResumeCardAction(get, set),
+
+  onProvisioningProgress: (reported: TeamProvisioningProgress) => {
+    let progress = reported;
     const verifiedOwners = hostProjectProgressOwners(progress);
     if (verifiedOwners === null) return;
+    const held = verifiedOwners !== undefined && holdFailedResumeProgress(progress);
     if (isTeamRunIgnored(get().ignoredProvisioningRunIds, progress.runId, progress.teamName)) {
       return;
     }
@@ -4523,9 +4571,12 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       );
       if (hostProvisioningMemberSnapshot(progress) !== members) return;
     }
+    if (held) return;
+    progress = presentFailedResume(progress, members);
 
     const currentRunId = get().currentProvisioningRunIdByTeam[progress.teamName];
     const existingProgress = get().provisioningRuns[progress.runId];
+    const replacedState = currentRunId && get().provisioningRuns[currentRunId]?.state;
     const becameConfigReady =
       progress.configReady === true && existingProgress?.configReady !== true;
     const isDuplicateProgress =
@@ -4537,7 +4588,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     if (
       existingProgress &&
       currentRunId === progress.runId &&
-      shouldIgnoreProvisioningProgressRegression(existingProgress.state, progress.state)
+      shouldIgnoreProgressRegression(existingProgress, progress)
     ) {
       return;
     }
@@ -4641,9 +4692,17 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     let hydratedVisibleTeam = false;
     if (isCanonicalRun && isTerminalProvisioningState(progress.state)) {
       recordTeamLaunchTerminalProgress(progress, selectTeamDataForName(get(), progress.teamName));
+      notifyHostLaunchFinished(progress, replacedState, get());
     }
 
-    if (isCanonicalRun && becameConfigReady) {
+    if (
+      isCanonicalRun &&
+      (currentRunId !== progress.runId || existingProgress?.state !== 'ready')
+    ) {
+      hydratedVisibleTeam = recoverReadyProjectSelection(get(), progress, verifiedOwners);
+    }
+
+    if (isCanonicalRun && becameConfigReady && !hydratedVisibleTeam) {
       const state = get();
       if (isVisibleInActiveTeamSurface(state, progress.teamName)) {
         const willSelectTeam =

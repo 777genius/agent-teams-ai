@@ -2,7 +2,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { RuntimeOwnerError } from './contracts.js';
 import { normalizeBinding, runtimeDigest } from './identity.js';
 import { normalizeOpenConfig } from './sessionState.js';
+import { settledRuntimeWork } from './settledRuntimeInput.js';
 import { prepareSessionOpen, openFreshRuntimeMemberSession } from './prepareSessionOpen.js';
+import { registerMemberCheckWrap, runMemberCheck } from './memberCheckWrap.js';
 import type { OpenConfig } from '@agent-teams/provider-session-contracts';
 import type { CheckpointCoordinator } from './CheckpointCoordinator.js';
 import type { CheckpointPayload, RestoreSessionRequest } from './checkpointContracts.js';
@@ -274,6 +276,9 @@ export class RuntimeOpenPreparation {
       reference: request.reference,
       binding: normalizeBinding(request.binding),
       config: normalizeOpenConfig(request.config),
+      ...(request.sourceConfigRevision === undefined
+        ? {}
+        : { sourceConfigRevision: request.sourceConfigRevision }),
     };
     const config = { ...selected.config, checkpointRef: selected.reference };
     return this.run(
@@ -349,16 +354,12 @@ export class RuntimeOpenPreparation {
         record.custody !== 'released' ||
         record.nativeReady ||
         (record.phase === 'closed' && !record.sealed) ||
-        record.control ||
+        !settledRuntimeWork(record) ||
         (record.phase === 'unopened' &&
           (record.config !== null ||
             record.openFingerprint !== null ||
             record.sessionRef !== undefined ||
             record.closeClaimed)) ||
-        record.inputs.some(
-          (input) => !['terminal', 'cancelled', 'rejected', 'not-sent'].includes(input.phase)
-        ) ||
-        record.interactions.some((interaction) => interaction.phase !== 'resolved') ||
         record.checkpoints?.some((checkpoint) => checkpoint.status === 'capturing')
       )
         held();
@@ -593,6 +594,7 @@ export class RuntimeOpenPreparation {
       const prepared = prepare?.call(this.options.driverFactory, config, {
         binding: structuredClone(binding),
         assertCurrent: pending.assertCurrent,
+        wrapMemberCheck: (wrap) => registerMemberCheckWrap(pending, wrap),
         retainSettlement: (dependency) => {
           if (pending.preparationDone) throw new RuntimeOwnerError('hold');
           pending.dependencies.add(dependency);
@@ -644,7 +646,9 @@ export class RuntimeOpenPreparation {
     attempt?: LaunchAttemptPair
   ): LaunchAttemptPhase | undefined {
     if (pending.commitTransaction) return this.check(pending, pending.commitTransaction, attempt);
-    return this.options.store.fenced(pending.binding, (tx) => this.check(pending, tx, attempt));
+    return this.options.store.fenced(pending.binding, (tx) =>
+      runMemberCheck(pending, () => this.check(pending, tx, attempt))
+    );
   }
 
   private check(

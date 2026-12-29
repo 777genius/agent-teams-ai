@@ -165,4 +165,19 @@ describe('Host progress observation cadence', () => {
     expect(f.reads.configuration).toBe(2);
     expect(f.progress).toHaveLength(1);
   });
+
+  it('reads an idle handle on the next cycle for a progress subscriber that joined during its read', async () => {
+    const f = fixture();
+    const release = f.gateConfiguration();
+    await vi.advanceTimersByTimeAsync(0);
+    // The running read finds no launch, but it predates the new subscriber.
+    const joined: TeamProvisioningProgress[] = [];
+    stops.push(f.watch.subscribeProgress((_event, value) => joined.push(value)));
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    f.start();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(f.reads.configuration).toBe(2);
+    expect(joined).toHaveLength(1);
+  });
 });

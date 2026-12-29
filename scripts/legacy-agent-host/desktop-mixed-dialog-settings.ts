@@ -88,7 +88,7 @@ export async function configureMixedCreateSettings(cdp: UiCdpPort, ui: Controls)
     '[data-testid="create-team-page"] button[aria-label*=" provider,"]',
     'original explicit lead model'
   );
-  if (!(await cdp.evaluate(`Boolean(document.querySelector('[data-testid="create-team-page"] #lead-effort'))`)))
+  if (!(await cdp.evaluate(`(()=>{const effort=document.querySelector('[data-testid="create-team-page"] #lead-effort');return Boolean(effort&&!effort.closest('[hidden]'))})()`)))
     await ui.click(
       '[data-testid="create-team-page"] button[aria-label*=" provider,"]',
       'expand original lead model'
@@ -115,7 +115,7 @@ export async function configureMixedCreateSettings(cdp: UiCdpPort, ui: Controls)
   await ui.scrollTo(leadSelector, 'original configured lead model toggle');
   await ui.click(leadSelector, 'collapse original configured lead model');
   await ui.waitRead(
-    `!document.querySelector('[data-testid="create-team-page"] #lead-effort')`,
+    `Boolean(document.querySelector('[data-testid="create-team-page"] #lead-effort')?.closest('[hidden]'))`,
     'original lead model accordion closed'
   );
   assert.equal(await cdp.evaluate(leadIdentity), true, 'collapsed original lead binding retained');
@@ -153,8 +153,8 @@ export async function configureMixedCreateSettings(cdp: UiCdpPort, ui: Controls)
     mixedDescription,
     'original team description'
   );
-  await ui.scrollTo('[data-testid="create-team-page"] button[title="blue"]', 'original blue Team color');
-  await ui.click('[data-testid="create-team-page"] button[title="blue"]', 'original blue Team color');
+  await ui.scrollTo('[data-testid="create-team-page"] button[aria-label="blue"]', 'original blue Team color');
+  await ui.click('[data-testid="create-team-page"] button[aria-label="blue"]', 'original blue Team color');
 }
 
 /** Check configured intent independently of effective provider recipes. */
@@ -164,7 +164,7 @@ export function assertMixedSavedSettings(
   openCodeModel: string,
   description = mixedDescription
 ) {
-  const settings = record(state.savedSettings);
+  const { allowExperimentalLocalModels, ...settings } = record(state.savedSettings);
   for (const [name, value] of Object.entries({
     cwd: workspace,
     prompt: 'NATIVE_TEAM_ONE',
@@ -178,8 +178,8 @@ export function assertMixedSavedSettings(
     color: 'blue',
   }))
     assert.equal(settings[name], value, 'saved ' + name);
-  assert.ok(settings.allowExperimentalLocalModels === undefined ||
-    settings.allowExperimentalLocalModels === false, 'original experimental override remains disabled');
+  assert.ok(allowExperimentalLocalModels === undefined ||
+    allowExperimentalLocalModels === false, 'original experimental override remains disabled');
   assert.equal(settings.worktree, undefined, 'lead worktree remains unselected');
   assert.ok(
     settings.extraCliArgs === undefined || settings.extraCliArgs === '',
@@ -209,71 +209,36 @@ export function assertMixedSavedSettings(
 /** Read original Launch controls and its original JSON editor; never inject renderer state. */
 export async function assertMixedLaunchHydration(
   cdp: UiCdpPort,
-  ui: Controls,
-  openCodeModel: string
+  ui: Controls
 ) {
   // The original Launch form unmounts these controls while its optional section is closed.
   // Open it before inspecting the roster/lead on every first/reopened/stopped readback.
   await expand(cdp, ui, 'Optional launch settings');
+  // A per-project Launch shows the shared roster read-only (no member rows); the saved roster is asserted from owner state.
   await ui.waitRead(
-    `(() => {const rows=[...document.querySelectorAll('[role="dialog"] [data-role="member-row"] input[aria-label^="Member "]')];return rows.length===2&&rows[0].value==='bob'&&rows[1].value==='carol';})()`,
-    'both original saved provider rows hydrate after expanding their section'
+    `(() => {const dialog=document.querySelector('[role="dialog"]');return Boolean(dialog)&&dialog.textContent.includes('The team roster is shared across projects')&&dialog.querySelectorAll('[data-role="member-row"]').length===0;})()`,
+    'original Launch shows the shared roster read-only'
   );
-  const lead = '[role="dialog"] button[aria-label*=" provider,"][aria-label*="Opus 4.6"]';
-  await ui.waitRead(
-    `Boolean(document.querySelector(${desktopJsLiteral(lead)}))`,
-    'saved lead model hydrated'
-  );
-  if (!(await cdp.evaluate(`Boolean(document.querySelector('[role="dialog"] #lead-effort'))`))) {
-    await ui.scrollTo(lead, 'saved lead model controls');
-    await ui.click(lead, 'expand saved lead model controls');
-  }
-  await ui.waitRead(
-    `document.querySelector('[role="dialog"] #lead-effort')?.textContent.trim()==='Medium'`,
-    'saved lead effort hydrated'
-  );
-  assert.equal(
-    await cdp.evaluate(
-      `document.querySelector('[role="dialog"] #lead-limit-context')?.getAttribute('data-state')`
-    ),
-    'checked'
-  );
+  // Lead model, effort and limits come from the saved roster on a first per-project Launch.
   await expand(cdp, ui, 'Optional launch settings');
   await ui.waitRead(
     `document.querySelector('[role="dialog"] #dialog-prompt')?.value==='NATIVE_TEAM_ONE'`,
     'saved initial prompt hydrated'
   );
-  assert.equal(
-    await cdp.evaluate(
-      `document.querySelector('[role="dialog"] #dialog-skip-permissions')?.getAttribute('data-state')`
-    ),
-    'checked'
-  );
-  assert.equal(
-    await cdp.evaluate(
-      `document.querySelector('[role="dialog"] #launch-fast-mode')?.textContent.trim()`
-    ),
-    'Off'
-  );
-  await ui.scrollTo('[role="dialog"] button[aria-label="Edit as JSON"]', 'original hydrated roster JSON');
-  await ui.click('[role="dialog"] button[aria-label="Edit as JSON"]', 'read original hydrated roster JSON');
-  const text = await ui.waitRead(
-    `document.querySelector('[role="dialog"] .cm-editor .cm-content')?.textContent`,
-    'original roster JSON value'
-  );
-  const rows = JSON.parse(String(text)) as unknown[];
-  assert.equal(rows.length, 2);
-  for (const expected of mixedConfiguredMembers) {
-    const actual = rows.map(record).find((row) => row.name === expected.name);
-    assert(actual);
-    if (expected.name === 'carol') assert.equal(actual.model, openCodeModel,
-      'hydrated Carol retains the original materialized Default A');
-    for (const [key, value] of Object.entries(expected))
-      assert.deepEqual(actual[key], value, expected.name + ' hydrated ' + key);
+  return { prompt: 'NATIVE_TEAM_ONE', rosterReadOnly: true };
+}
+
+/** A first project execution needs a fresh permission choice in the original Launch dialog. */
+export async function observeMixedProjectLaunchPermissions(ui: Controls, enable: boolean) {
+  const selector = '[role="dialog"] #dialog-skip-permissions';
+  const state = `document.querySelector(${desktopJsLiteral(selector)})?.getAttribute('data-state')`;
+  await ui.waitRead(`${state}==='unchecked'`, 'first project Launch starts with manual permissions');
+  if (enable) {
+    await ui.scrollTo(selector, 'original mixed Launch permission control');
+    await ui.click(selector, 'explicitly enable automatic permissions for the TEST project');
+    await ui.waitRead(`${state}==='checked'`, 'explicit TEST project permission choice retained');
   }
-  await ui.scrollTo('[role="dialog"] button', 'original roster JSON close control', 'Hide JSON');
-  await ui.click('[role="dialog"] button', 'close original roster JSON', 'Hide JSON');
-  return { prompt: 'NATIVE_TEAM_ONE', members: rows };
+  return { initiallyChecked: false, checkedBeforeSubmit: enable };
 }
 
 /** Passive DOM evidence only; no app action or provider invocation. */
@@ -290,3 +255,16 @@ export async function finishMixedProgressObservation(cdp: UiCdpPort) {
     `(()=>{window.__TEST_mixedProgressObserver?.disconnect();return window.__TEST_mixedProgress??[]})()`
   );
 }
+
+/** Diagnostics only (no secrets, no replay): what the Launch dialog shows when no new model preflight arrived. */
+export const readMixedLaunchDialogDiagnostics = (cdp: UiCdpPort) => cdp.evaluate(`(() => {
+  const dialog = document.querySelector('[role="dialog"]');
+  if (!dialog) return null;
+  return {
+    text: dialog.textContent.replace(/\\s+/g, ' ').slice(0, 4000),
+    buttons: [...dialog.querySelectorAll('button')].slice(0, 64).map(button => ({
+      text: button.textContent.trim().slice(0, 60), label: button.getAttribute('aria-label'), disabled: button.disabled })),
+    providerControls: [...dialog.querySelectorAll('[aria-label*=" provider,"]')].slice(0, 16)
+      .map(element => element.getAttribute('aria-label'))
+  };
+})()`).catch((reason: unknown) => ({ unavailable: String(reason).slice(0, 200) }));

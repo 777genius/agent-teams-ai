@@ -53,6 +53,45 @@ export function claudeSessionExists(namespace: string, cwd: string, sessionId: s
   }
 }
 
+/**
+ * Positive proof that the selected namespace holds no transcript for this native session.
+ * Any unreadable, oversized or ambiguous layout is not proof of absence.
+ */
+export function claudeSessionAbsent(namespace: string, sessionId: string): boolean {
+  if (!/^[a-zA-Z0-9-]+$/.test(sessionId) || !directory(namespace)) return false;
+  const projects = join(namespace, 'projects');
+  try {
+    lstatSync(projects);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+  if (!directory(projects)) return false;
+  try {
+    const rows = readdirSync(projects, { withFileTypes: true });
+    if (rows.length > MAX_PROJECTS) return false;
+    for (const row of rows) {
+      if (!row.isDirectory()) {
+        if (row.isSymbolicLink()) return false;
+        continue;
+      }
+      if (!transcriptAbsent(join(projects, row.name), sessionId)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function transcriptAbsent(project: string, sessionId: string): boolean {
+  if (!directory(project)) return false;
+  try {
+    lstatSync(join(project, `${sessionId}.jsonl`));
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+
 function selectedTranscript(path: string, cwd: string, sessionId: string): boolean {
   if (realpathSync(path) !== path) return false;
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));

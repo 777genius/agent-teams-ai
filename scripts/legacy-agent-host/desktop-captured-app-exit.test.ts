@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import './desktop-native-quit-command-snapshot.test.mjs';
 import { cleanupCapturedDesktopApp } from './desktop-captured-app.ts';
+import { readProcessBirth, sameChildAfterAncestryRead } from './desktop-child-identity.ts';
+import { observeDesktopGroupLiveness } from './desktop-group-liveness.ts';
 
 test('requested Quit lets the original child report its natural exit before the cleanup census', {
   skip: process.platform === 'win32' ? 'The original Desktop group observer is POSIX-only' : false,
@@ -112,6 +114,7 @@ async function failedLaunchHostHandoff(captureFails: boolean, descendantRemains 
     const { runDesktopLaunchUiSmoke, cleanupCapturedDesktopApp, fixture, evidence, group } = env;
     return async () => {
       let hostPid, thrown, cleanup;
+      const custody = undefined;
       const cdp = {}, app = { pid: group, exitCode: 0, signalCode: null }, appIdentity = 'TEST original child';
       const packedRelaunchMode = false, checkpointUpgrade = undefined, conversationModel = undefined;
       const codexResumeModel = undefined, openCodeLifecycleModel = { observations: [], failures: [] };
@@ -159,4 +162,57 @@ test('Launch Host observation cannot clear a remaining descendant or renew the o
   assert.equal(f.now, 3100, '100ms original yield plus the unchanged 3000ms shared observation allowance');
   assert.deepEqual(f.cleanup.remaining, [f.descendant]);
   assert.equal(f.cleanup.cleanupFailure, 'captured leader absent; retain cleanup debt without signaling');
+});
+
+test('unanswered-CDP liveness keeps only group state, CPU time and executable basenames', async () => {
+  const samples = [
+    ['  700   1   700 Ss    0:01.20 /private/TEST app/node',
+      '  701 700   700 R     0:10.00 /Applications/TEST.app/Contents/MacOS/Electron',
+      '  702 701   700 S     0:00.50 /TEST/Electron Helper (Renderer).app/Contents/MacOS/Electron Helper (Renderer)',
+      '  703 701   700 S     0:00.00 /TEST/bin/node', '  900   1   900 R    00:00:09 other'].join('\n'),
+    ['  700   1   700 Ss    0:01.20 /private/TEST app/node',
+      '  701 700   700 R     0:10.97 /Applications/TEST.app/Contents/MacOS/Electron',
+      '  702 701   700 S     0:00.52 /TEST/Electron Helper (Renderer).app/Contents/MacOS/Electron Helper (Renderer)',
+      '  703 701   700 S     0:00.00 /TEST/bin/node', '  704 701   700 S  1-00:00:01 git', 'malformed'].join('\n'),
+  ];
+  const value = await observeDesktopGroupLiveness(700, { windowMs: 1, read: () => samples.shift()! });
+  assert.equal(value.count, 5); assert.equal(value.overflow, false);
+  assert.deepEqual((value.members as Record<string, unknown>[]).map(row => [row.pid, row.ppid, row.executable, row.state, row.cpuMsInWindow]), [
+    [700, 1, 'node', 'Ss', 0], [701, 700, 'Electron', 'R', 970],
+    [702, 701, 'Electron Helper (Renderer)', 'S', 20], [703, 701, 'node', 'S', 0], [704, 701, 'git', 'S', null],
+  ]);
+  assert.ok(!JSON.stringify(value).includes('/'), 'no executable path is retained');
+  assert.deepEqual(await observeDesktopGroupLiveness(0), { unavailable: 'invalid-group' });
+  assert.deepEqual(await observeDesktopGroupLiveness(700, { windowMs: 1, read: () => { throw new Error('TEST ps'); } }),
+    { unavailable: 'liveness-read-failed' });
+});
+
+test('unanswered-CDP liveness reads an actual busy group member', {
+  skip: process.platform === 'win32' ? 'The original Desktop group observer is POSIX-only' : false,
+  timeout: 10_000,
+}, async (t) => {
+  const busy = spawn(process.execPath, ['-e', 'for(;;){}'], { detached: true, stdio: 'ignore' });
+  t.after(() => { try { process.kill(-busy.pid!, 'SIGKILL'); } catch { /* already absent */ } });
+  assert.ok(busy.pid);
+  const value = await observeDesktopGroupLiveness(busy.pid, { windowMs: 500 });
+  const rows = value.members as Record<string, unknown>[];
+  assert.equal(rows.length, 1); assert.equal(rows[0]!.pid, busy.pid); assert.equal(rows[0]!.ppid, process.pid);
+  assert.equal(typeof rows[0]!.state, 'string'); assert.equal(typeof rows[0]!.cpuMsInWindow, 'number');
+});
+
+test('a child that exited between birth reads is skipped, a changed birth still fails', () => {
+  assert.equal(sameChildAfterAncestryRead('Mon Dec 25 07:00:00 2026', undefined), false);
+  assert.equal(sameChildAfterAncestryRead('Mon Dec 25 07:00:00 2026', 'Mon Dec 25 07:00:00 2026'), true);
+  assert.throws(
+    () => sameChildAfterAncestryRead('Mon Dec 25 07:00:00 2026', 'Mon Dec 25 07:00:01 2026'),
+    /same original child/
+  );
+});
+
+test('process birth is undefined only for an absent pid; empty or failed reads of a live pid throw', () => {
+  assert.equal(readProcessBirth(1, () => true, () => 'Mon Dec 25 07:00:00 2026'), 'Mon Dec 25 07:00:00 2026');
+  assert.equal(readProcessBirth(1, () => false, () => ''), undefined);
+  assert.equal(readProcessBirth(1, () => false, () => { throw new Error('gone'); }), undefined);
+  assert.throws(() => readProcessBirth(1, () => true, () => ''), /empty process start time/);
+  assert.throws(() => readProcessBirth(1, () => true, () => { throw new Error('ps failed'); }), /ps failed/);
 });

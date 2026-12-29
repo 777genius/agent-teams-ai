@@ -1383,7 +1383,7 @@ test('oversized comment composition preserves original Owner ordering: ' + scena
   );
   const backendSource = await readFile(new URL('./desktop-backend-smoke.ts', import.meta.url), 'utf8');
   const beforeSpawnFirst = '  const unopenedCrossTeamPolicies = await verifyDesktopProofFixtureBeforeSpawn(fixture, {';
-  const beforeSpawnLast = '  if (startupDiagnosticMode || mixedMode)';
+  const beforeSpawnLast = '  if (startupDiagnosticMode || mixedMode ||';
   assert.equal(backendSource.split(beforeSpawnFirst).length, 2);
   assert.equal(backendSource.split(beforeSpawnLast).length, 2);
   const beforeSpawnBody = stripTypeScriptTypes(backendSource.slice(
@@ -2521,7 +2521,7 @@ function originalSidebarRevealFixture(t: import('node:test').TestContext, visibl
   const originalKey = JSON.stringify(['TEST team "quoted" \\ name', 'TEST-task']);
   const state = { top: visible ? 200 : 900, key: originalKey, subject, duplicate: false,
     ownerCurrent: true, covered: false, hitRow: false, wheels: 0, rowPresses: 0, rowReleases: 0,
-    dialogPresses: 0, dialogReleases: 0, dialogOpen: false };
+    dialogPresses: 0, dialogReleases: 0, dialogOpen: false, expectedDialogMatches: false, expectedDialogPending: false };
   const refusal = new Error('TEST original sidebar owner revoked');
   const commands: Record<string, unknown>[] = [], steps: Record<string, unknown>[] = [], reads: string[] = [];
   const hooks: { afterRead?(kind: string): void; afterInput?(type: string): void } = {};
@@ -2565,7 +2565,7 @@ function originalSidebarRevealFixture(t: import('node:test').TestContext, visibl
             if (state.covered) return {};
             return y >= 80 && y <= 680 && y >= state.top && y <= state.top + 60 ? (state.hitRow ? row : span) : null;
           } },
-        window: { __TEST_desktopInputEvents: [] },
+        window: { __TEST_desktopInputEvents: [], expectedOpenTeamDialog: state.expectedDialogPending ? null : state.expectedDialogMatches ? dialog : {} },
       });
       reads.push(kind); hooks.afterRead?.(kind); return value;
     },
@@ -2600,6 +2600,43 @@ for (const visible of [false, true]) {
     } finally { t.mock.restoreAll(); t.mock.timers.reset(); }
   });
 }
+
+test('original sidebar waits for its scoped Open team dialog before clicking once', { timeout: 5000 }, async t => {
+  const f = originalSidebarRevealFixture(t, true);
+  let staleReads = 0;
+  f.hooks.afterInput = type => {
+    if (type === 'mouseMoved' && f.state.dialogOpen)
+      assert.ok(f.state.expectedDialogMatches, 'a visible Open team button cannot qualify the wrong dialog');
+  };
+  f.hooks.afterRead = kind => {
+    if (kind !== 'dialog' || f.state.expectedDialogMatches) return;
+    assert.equal(f.state.dialogPresses, 0, 'a visible Open team button cannot qualify the wrong dialog');
+    if (++staleReads === 2) f.state.expectedDialogMatches = true;
+  };
+  try {
+    await f.ui.clickSidebar(f.subject, { expectedOpenTeamDialog: 'window.expectedOpenTeamDialog' });
+    assert.equal(staleReads, 2);
+    assert.deepEqual([f.state.rowPresses, f.state.rowReleases, f.state.dialogPresses, f.state.dialogReleases], [1, 1, 1, 1]);
+  } finally { t.mock.restoreAll(); t.mock.timers.reset(); }
+});
+
+test('original sidebar re-reads a pending scoped Open team dialog at its final read and clicks once', { timeout: 5000 }, async t => {
+  const f = originalSidebarRevealFixture(t, true);
+  f.state.expectedDialogMatches = true;
+  let dialogReads = 0, pendingReads = 0;
+  f.hooks.afterRead = kind => {
+    // A pending expected dialog returns null before any button query.
+    if (f.state.expectedDialogPending) { pendingReads++; f.state.expectedDialogPending = false; return; }
+    if (kind !== 'dialog') return;
+    // Initial, after-hover and two stable samples qualify the target; the final read sees it pending once.
+    if (++dialogReads === 4) f.state.expectedDialogPending = true;
+  };
+  try {
+    await f.ui.clickSidebar(f.subject, { expectedOpenTeamDialog: 'window.expectedOpenTeamDialog' });
+    assert.equal(pendingReads, 1);
+    assert.deepEqual([f.state.rowPresses, f.state.rowReleases, f.state.dialogPresses, f.state.dialogReleases], [1, 1, 1, 1]);
+  } finally { t.mock.restoreAll(); t.mock.timers.reset(); }
+});
 
 test('original sidebar retains whole-row hit eligibility for a wrapped subject', { timeout: 5000 }, async t => {
   const f = originalSidebarRevealFixture(t, true); f.state.hitRow = true;
@@ -2918,7 +2955,7 @@ function originalOwnerAvailability(teamCount = 3) {
     command: { operation: 'task.create', payload: { subject: task.subject } },
     effects: { taskId: task.id }, result: { id: task.id } } };
   const controls = { active: true, invalidateAfterRead: false, targets: 1, notices: 1,
-    visible: true, loadedLabel: true, unknownCount: true, refresh: true };
+    visible: true, title: true, incompleteHint: true, refresh: true };
   const noticeOverrides: Record<string, string> = {}, actions: string[] = [], reads: string[] = [];
   const screenshotBoundary = new Error('TEST original first availability screenshot boundary');
   const evidence: OwnerAvailabilityRow = {};
@@ -2930,12 +2967,12 @@ function originalOwnerAvailability(teamCount = 3) {
       const attributes: Record<string, string> = { 'data-state': 'partial',
         'data-team-count': String(unavailable.filter(entry => entry.kind === 'team').length),
         'data-owner-count': String(unavailable.filter(entry => entry.kind === 'owner').length),
-        'data-loaded-count': String(state.teams.length) };
+        'data-loaded-count': String(state.teams.length),
+        'aria-label': controls.title ? 'Not everything loaded' : 'TEST other title' };
       return noticeOverrides[name] ?? attributes[name];
     },
-    get textContent() { return controls.unknownCount ? 'Team count unknown' : 'TEST known count'; },
+    get textContent() { return controls.incompleteHint ? 'TEST list may be incomplete' : 'TEST complete list'; },
     querySelectorAll(selector: string) {
-      if (selector === '*') return controls.loadedLabel ? [{ textContent: state.teams.length + ' loaded' }] : [];
       assert.equal(selector, 'button');
       return [{ textContent: 'Refresh', disabled: !controls.refresh }];
     },
@@ -3035,8 +3072,8 @@ test('original owner availability refuses foreign identities and preserves its e
     ['notice owner count', f => { f.noticeOverrides['data-owner-count'] = '0'; }],
     ['notice loaded count', f => { f.noticeOverrides['data-loaded-count'] = '0'; }],
     ['notice visibility', f => { f.controls.visible = false; }],
-    ['loaded label', f => { f.controls.loadedLabel = false; }],
-    ['unknown-count label', f => { f.controls.unknownCount = false; }],
+    ['title', f => { f.controls.title = false; }],
+    ['incomplete hint', f => { f.controls.incompleteHint = false; }],
     ['Refresh admission', f => { f.controls.refresh = false; }],
     ['context', f => { f.state.activeContextId = 'TEST-other-context'; }],
     ['original post-read epoch', f => { f.controls.invalidateAfterRead = true; }],
@@ -3092,7 +3129,7 @@ function ownerAvailabilityFixture() {
   const observed = { contextId: 'TEST-context', loaded: 1, unavailable, targets: 1,
     healthy: { teamName: hostTeamSelectionKey(bPublic.handle.handleId), ownerResourceRef: ownerB },
     notice: { state: 'partial', teams: 3, owners: 1, loaded: 1, visible: true,
-      loadedLabel: true, unknownCount: true, refresh: true } };
+      title: true, incompleteHint: true, refresh: true } };
   const steps: string[] = [], checkpoint = new Error('TEST first availability screenshot checkpoint');
   let screenshots = 0;
   const task = { id: 'TEST-task', subject: 'TEST healthy B Task', status: 'pending' };
@@ -5102,6 +5139,7 @@ test('finite V2 P11 admission rejects mixed selectors before any fixture or proc
     return actual();
   };
   assert.equal(await select({}), false); assert.equal(await select(allowed), true);
+  assert.equal(await select({ ...allowed, LEGACY_DESKTOP_DEV_NODE: '/TEST-node' }), true);
   const finiteHeap = { ...allowed, LEGACY_DESKTOP_TEST_FINITE_HEAP_1536: '1' };
   assert.equal(await select(finiteHeap), true);
   for (const context of [allowed, finiteHeap]) for (const override of [{ LEGACY_DESKTOP_FINITE_V2_MEMBERSHIP: 'yes' }, { LEGACY_DESKTOP_BACKEND_GO: '0' },
@@ -5109,6 +5147,7 @@ test('finite V2 P11 admission rejects mixed selectors before any fixture or proc
     { LEGACY_DESKTOP_OPENCODE_GENERATION: 'v1' }, { LEGACY_DESKTOP_EMULATED_ONLY: '1' },
     { LEGACY_DESKTOP_CLAUDE_PATH: '/TEST-unselected' }, { LEGACY_DESKTOP_CODEX_PATH: '/TEST-unselected' },
     { LEGACY_DESKTOP_PACKED_CAPTURE_PATH: '/TEST-other.json' }, { LEGACY_DESKTOP_TEST_FINITE_HEAP_8192: '1' },
+    { LEGACY_DESKTOP_DEV_NODE_EXTRA: '/TEST-node' },
     { OPENCODE_V2_EMBEDDED_GRAPH: undefined },
     { OPENCODE_V2_EMBEDDED_BUN_SHA256: 'bad' }])
     await assert.rejects(select({ ...context, ...override }), assert.AssertionError);
@@ -5762,10 +5801,10 @@ test('actual native setup refuses missing duplicate or reused original Host fact
   }
 });
 
-test('standalone actual global metadata retains its default CDP override without selecting a setup window', { timeout: 5000 }, async () => {
+test('standalone actual global metadata uses the 90s cold catalog CDP budget without selecting a setup window', { timeout: 5000 }, async () => {
   const clock = { now: 0 }, f = await originalNativeSetupWindow({ clock, onStep() { clock.now += 200_000; } });
   assert.deepEqual(await f.global(), { captured: f.globalCaptured, source: f.globalSource, runtimeDigest: 'TEST-runtime-digest' });
-  assert.deepEqual(f.calls, [{ step: 'global-catalog', timeoutMs: undefined }]);
+  assert.deepEqual(f.calls, [{ step: 'global-catalog', timeoutMs: 90_000 }]);
   assert.deepEqual(f.trace, ['guard', 'global-catalog', 'guard', 'global-source', 'global-lineage', 'global-digest']);
   assert.deepEqual(f.countsOfPreparation(), { arms: 0, disarms: 0 }); assert.deepEqual(f.evidence, {});
 });
@@ -6291,8 +6330,9 @@ test('offline Runtime census treats only the absent store root as empty and reta
 
 test('History failure text projection is closed, bounded and preserves ambiguous observations', () => {
   const secret = 'TEST-private-value https://TEST-private.example/token /TEST-secret/path';
-  const held = 'Stopped Team import held: source-unreadable. Reopen Launch to recover the original import.';
-  const native = 'Legacy native ownership is not proven released. This Team cannot be imported yet.';
+  const copy = JSON.parse(readFileSync(new URL('../../src/features/localization/renderer/locales/en/team.json', import.meta.url), 'utf8')).stoppedImport;
+  const held: string = copy.held.sourceUnreadable;
+  const native: string = copy.liveProcess.generic;
   const body = 'Team Launch unavailable\n' + held + '\n' + secret;
   const original = body;
   const result = projectHistoryScheduleImportFailure(body);
@@ -6302,9 +6342,10 @@ test('History failure text projection is closed, bounded and preserves ambiguous
   assert.equal(result.atomicWithFailedWait, false);
   assert.equal(result.establishesCauseOrEffects, false);
   assert.equal(body, original);
-  assert.equal(projectHistoryScheduleImportFailure(native).message, 'import:native-custody-unverified');
+  for (const variant of Object.values<string>(copy.liveProcess))
+    assert.equal(projectHistoryScheduleImportFailure(variant).message, 'import:native-custody-unverified');
   assert.equal(projectHistoryScheduleImportFailure(held + '\n' + native).message, 'unknown');
-  assert.equal(projectHistoryScheduleImportFailure('Stopped Team import held: ' + secret).message, 'unknown');
+  assert.equal(projectHistoryScheduleImportFailure(held.slice(0, -8) + secret).message, 'unknown');
   const boundary = held + ' '.repeat(64 * 1024 - held.length);
   assert.equal(projectHistoryScheduleImportFailure(boundary).message, 'import:source-unreadable');
   const overflow = projectHistoryScheduleImportFailure(boundary + ' ');
@@ -6317,7 +6358,7 @@ test('History failure text projection is closed, bounded and preserves ambiguous
     assert.equal(missing.message, 'unknown');
   }
   for (const value of [result, overflow, projectHistoryScheduleImportFailure(held + '\n' + native)]) {
-    assert.doesNotMatch(JSON.stringify(value), /TEST-private|https:|\/TEST-secret|Stopped Team import held/);
+    assert.doesNotMatch(JSON.stringify(value), /TEST-private|https:|\/TEST-secret|couldn't be read/);
     assert.ok(Buffer.byteLength(JSON.stringify(value)) <= 512);
   }
 });

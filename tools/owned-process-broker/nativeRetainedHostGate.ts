@@ -40,7 +40,7 @@ function failureRead(value: unknown): Record<string, JsonValue> {
     phase: closed(state.phase, ['unopened', 'opening', 'allocated', 'closing', 'closed', 'held']),
     custody: closed(state.custody, ['owned', 'released', 'unknown']),
     diagnostic: state.diagnostic === undefined ? 'absent' : closed(state.diagnostic,
-      ['open-unknown', 'observe-ended', 'observe-failed', 'readiness-unavailable', 'close-unknown']),
+      ['open-unknown', 'open-refused', 'observe-ended', 'observe-failed', 'readiness-unavailable', 'close-unknown']),
     nativeReady: typeof state.nativeReady === 'boolean' ? state.nativeReady : null,
     attached: typeof state.attached === 'boolean' ? state.attached : null,
     sealed: typeof state.sealed === 'boolean' ? state.sealed : null };

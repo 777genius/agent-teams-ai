@@ -1825,3 +1825,137 @@ cases must therefore execute; an environment-based skip cannot qualify this
 step. Existing workflow-policy tests pass 31/31 with zero skips; the parsed
 original shell passes syntax validation. The existing job timeout, model oracle,
 original launch/Stop/cold-history assertions and source-freeze inputs stay intact.
+
+### Owner decision, 2026-12-17: retained launch removed
+
+Per the [owner decision](stage-1-legacy-host.md#старый-fork-только-по-флагу--решение-владельца-от-17-декабря-2026),
+the legacy fork runs only with explicit `AGENT_TEAMS_BACKEND=legacy`. The Host-mode
+retained launch path, the retained V1 + Host V2 coexistence CI job and the HEA
+`emulated-retained-original-ui` lane were removed. Earlier entries that require
+retained coexistence or retained-original verification are superseded and no
+longer gate this PR. OpenCode V1/V2 Install/Update/Repair source selection is
+verified by the Host-only `opencode-source-selection-desktop` job, which Full
+qualification requires.
+
+### Continuation on December 27
+
+The local continuation preserves the previously unpushed integration
+`eb84a584298` and reconciles it with main `ac812f818ef0` in `3d778ea2067`.
+The merge brings in upstream landing changes. GitHub PR #982 still points to
+`db263b98ed1f`.
+
+On Hetzner, the isolated runtime tree passed all 355 launch-matrix cases with
+`81de81a8f4d`'s test synchronization and passed root typecheck. The fast-lint
+baseline and the patched test file each reported 197 existing explicit-any
+diagnostics. Formatting passed. A separate `dev:mcp` launch under Xvfb loaded
+the Agent Teams AI renderer at the owned local CDP port in a fresh profile,
+using the Linux fixture sandbox setting. This is Desktop startup evidence.
+
+The run35 mixed V2 receipt records two original metadata owners under the same
+Host before any runtime allocation, for global and project source. The fixture
+now correlates both physical and diagnostic identities and keeps the original
+three-runtime, isolated Restart, Stop and Quit requirements. The 47 focused
+fixture tests and Host scripts typecheck passed on Hetzner. The full native
+journey remains open.
+
+At `81de81a8f4d`, blocked Host responses allocated encoded frames outside
+the priority byte budget. Review reproduced 7,357,012 bytes of ArrayBuffers
+against 2,097,152 bytes configured. The change defers the Buffer until FIFO
+admission while preserving immediate frame validation. The same sample
+retained 1,827,190 bytes with the correction. The regression failed against
+the old queue. All four Host queue tests and the Host scripts typecheck pass.
+
+Windows local-model probe run `52071597394` verifies a narrow fixture commit
+that waits through transient read-only Host snapshots within existing
+deadlines and retains closed custody diagnostics on provisioning failure.
+All 61 focused helper and diagnostics tests passed on Hetzner. Native
+Restart remains subject to the Windows run.
+
+The three-leg macOS diagnostic `52072848056` used application source
+`19900028e22`. Codex source selection showed that dev PATH shadowed the pinned
+A alias with the sentinel. The fixture now preserves the exact alias prefix;
+the direct resolver reproduced the old refusal and selected A after the change.
+Mixed V2 recognized both original metadata owners, then observed outstanding
+preflight resources during the strict census. The fixture now waits for the
+existing release record within the same window.
+
+The native V2 Review fixture starts the MCP receipt window after the original
+bootstrap claim, joined through the persisted admission receipt. The pinned
+pre-cutover donor at `175f7b7b23a` supplies the original native stopped history;
+the Host candidate still owns import and Launch. Mac diagnostic
+`52075569949` exercises those two changes plus the Codex and Mixed V2 updates
+on application source `5078c60097b`.
+
+Windows run `52074108780` admitted native prepare with 257 ms left and held the
+operation after the absolute deadline. The previous trace showed ordinary
+read bursts near custody RPC completions. The Restart fixture now defers
+the full census until original provisioning is ready and drains issued reads
+before polling again. The focused helper suite passed 21 cases. Native Restart
+and the required Full qualification remain open.
+
+The cross-team F08 macOS diagnostic passed in job `161011407962` on
+`19900028e22`, including the original source task navigation and stale-response
+checks. Windows backpressure is under native test in run `52075880337` on
+`5e5bddaa382`.
+
+V2 Review and cold readback passed macOS job `161020051901` on
+`5078c60097b`. The same run confirmed A version 0.162.0 and Update availability
+for Codex. The renderer had marked the freshly read model-only catalog stale.
+The reconciliation fix preserves only the current scoped, exact-ready catalog
+and keeps launch disabled. All 76 renderer reconciliation tests passed.
+
+The Windows backpressure run `52075880337` completed native prepare before the
+cutoff. Host then reached the original absolute deadline while constructing
+resume for the affected member. Resume was never sent and Restart remains
+unverified. The deadline and custody checks are unchanged.
+
+Run `52078211970` confirmed Codex A and its fresh scoped catalog. The next
+assertion still queried npm's moving `latest` tag. The fixture now checks the
+qualified B version and retains both pinned integrity checks. The legacy donor
+passed Create, Stop and Quit; Host import and cold read passed. The remaining
+Launch step now reopens the imported card by its verified Host selection key.
+
+Windows run `52079115405` encountered a superseded launch status read before
+Restart. The fixture now retries that exact transient read. The trace also
+records a late prepare with 1,323 ms remaining and 2,947 ms spent. It has no
+resume-builder cutoff sample and does not establish where the budget was spent.
+
+The existing Stage 1 canary now runs the three shared fixture suites once.
+The matrix still runs all native scenarios and the conditional Codex suite.
+The Hetzner `dev:mcp` renderer fixture preserved the new scoped model-only
+catalog, with authentication and team launch both false.
+
+The mixed V2 run on `fa86ab9c247` completed preflight release, retained both
+metadata owners and captured all three project members. The fixture then
+expected automatic permissions despite the intentional manual default for a
+first project execution. It now explicitly makes the scoped TEST choice in
+the original Launch dialog. All 27 focused tests passed on Hetzner;
+native mixed V2 is being checked in run `52082856653` on `b26ed294879`.
+
+Windows run `52081843730` passed the superseded-read boundary and disconnected
+at `launch-commit` before root capture. It produced no resume timing sample.
+Other allocations in the same receipt completed Prepare and Resume, so the
+failure does not identify a single reproducible expensive phase.
+
+Mac run `52081430285` passed the stopped donor, imported Host Launch, tool,
+Stop and reload assertions, then failed the final sentinel census. The same
+run's Codex case issued the original Update once and durably published the
+pinned B runtime. CDP stopped responding before post-update UI verification.
+Both native legs still require a passing receipt.
+
+The broad Hetzner Host run finished with 4,531 passed, six skipped and one
+failed out of 4,538. Its original source archive lacked Git metadata, so the
+Linux goal-preflight case failed before provider discovery. That same case
+and its companion passed when rerun with the exact checkout metadata. This
+does not constitute a green rerun of the full suite.
+
+The Codex Update stall was reproduced on Hetzner in a disposable real Electron
+`dev:mcp` session. The stock update dialog stopped answering a 6-second CDP
+heartbeat during a burst of 2,348 synthetic progress events, and renderer timers
+were delayed by 26.66 seconds. The same fixture handled a coalesced burst of
+229 events with 2.553 seconds maximum CDP delay. The downloader now emits progress
+at most once per 125 ms during streaming, plus the exact final byte snapshot
+when needed. Every original chunk still checks the captured owner. All 48
+installer tests and root typecheck passed. No native Update was performed by
+this diagnostic. The corrected Codex and legacy donor workflows are under
+macOS verification in run `52084466900` on source `9c4f8dab605`.

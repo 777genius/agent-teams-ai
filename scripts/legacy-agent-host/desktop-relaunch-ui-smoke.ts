@@ -72,6 +72,7 @@ export async function runDesktopRelaunchUiSmoke(cdp: UiCdpPort, options: {
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 4 });
   await cdp.send('Input.insertText', { text: 'NATIVE_TEAM_TWO' });
   await ui.waitRead(`document.querySelector('[role="dialog"] #dialog-prompt')?.value==='NATIVE_TEAM_TWO'`, 'fresh launch prompt typed');
+  await ui.waitRead(`document.querySelector('[role="dialog"][data-host-launch-plan]')?.getAttribute('data-host-launch-plan')==='fresh'`, 'edited prompt applies through an ordinary Launch');
   await ui.scrollTo('[role="dialog"] button', 'visible original second Launch team control', 'Launch team');
   await ui.click('[role="dialog"] button', 'submit original fresh Launch team exactly once', 'Launch team');
   await ui.waitRead(`!document.querySelector('[role="dialog"] #dialog-prompt')`, 'fresh launch dialog closes', 60000);

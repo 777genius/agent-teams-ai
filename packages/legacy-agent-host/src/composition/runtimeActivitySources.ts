@@ -1,6 +1,7 @@
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
+import { restorePredecessor } from '../team-launch/restoreRecipe.js';
 import { readMemberProfilePairs } from './createMemberEntry.js';
 import { displayVerdict } from './displayReadCache.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
@@ -98,7 +99,8 @@ function readCurrentEntryActivitySources(
   for (const row of selected.restorations) {
     if (row.member.memberId !== entry.binding.memberId) continue;
     if (!row.member.binding || !row.member.restore) fail();
-    add(row.member.restore.sourceBinding, row.member.binding, true);
+    // A replaced failed change keeps its history; it may never have opened, so its record is optional.
+    add(restorePredecessor(row)!, row.member.binding, true);
     required.add(runtimeDigest(row.member.restore.sourceBinding));
   }
   for (const row of selected.actions) {

@@ -35,6 +35,32 @@ Keep an in-progress PR as a **Draft**. Main CI already runs fast feedback
 `Full qualification` for merge. Mark the PR **Ready for review** when it
 is ready to run full or scope-selected qualification.
 
+Draft feedback runs the existing `typecheck:workspace` and `lint:fast` scripts
+through the Foundation `ci-feedback` profile, concurrently on the same runner.
+The plan tests require both tasks; a failed or missing Foundation step cannot
+support metadata continuity. Native checks, selectors and the full gate remain
+repository-owned. Foundation is pinned to an exact release that satisfies the
+repository's three-day dependency release-age policy.
+
+The OpenCode Windows packaged workflow selects the original V1 and V2 path
+scopes from the immutable PR diff. When both apply it packages the app once,
+then runs both native scenarios in separate disposable profiles on that runner.
+A diff that cannot be read or contains an unclassified path runs both; manual and reusable calls retain
+their explicit mode. The old V2 wrapper is retired, but its original paths,
+V2 scenario and failure evidence remain. This reduces duplicate packaging and
+runner allocation; sequential scenarios can take longer than parallel runners.
+If the first scenario fails, the next one still runs on the same package when
+no process from the package or the failed profile survived, so its result is
+not lost. When a process survived or the failed profile is unknown, process
+retirement is not proven and the next scenario is reported as not run. The job
+fails when any selected scenario fails or does not run, and
+`packaged-failure-mode.json` lists every failed scenario. A hung scenario can
+still exhaust the 75 minute job budget before the next one starts.
+For example, PR #982 [V1](https://github.com/777genius/agent-teams-ai/actions/runs/49618396979)
+and [V2](https://github.com/777genius/agent-teams-ai/actions/runs/49618395488)
+packaged separately for 6m24s and 8m49s respectively; both runs later failed
+qualification. These are baseline observations, not a measured speedup.
+
 CodeQL, Codex runtime installation, public runtime bootstrap, OpenCode desktop
 and packaged E2E, Anthropic-compatible packaged E2E and the three-OS Teams
 creation page Electron E2E defer automatic PR jobs while the PR is draft.
@@ -51,6 +77,41 @@ run regardless of draft state. Keep `ci:full` for forcing full change scope on a
 ready PR; it does not turn a draft into a merge-qualified PR. Do not use
 `[skip ci]`: it suppresses the workflow that reports the required merge check.
 There is no line-count-based bypass for small changes to runtime or shared code.
+
+## Intel macOS lanes
+
+Decision (owner, 2026-12-18): `macos-15-intel` (darwin-x64) jobs are not run on
+`pull_request` and are not part of PR aggregators. On PR #982 they were 45% of
+macOS runner time, regularly hit their job budgets and often waited for a
+runner. `scripts/ci/intel-mac-lane-policy.mjs` is the only decision point,
+called through `.github/workflows/intel-mac-lane-policy.yml`:
+
+| Event                                     | darwin-x64 lanes |
+| ----------------------------------------- | ---------------- |
+| `pull_request` without label              | Not scheduled    |
+| `pull_request` with `ci:intel`            | Run and required |
+| `schedule` (nightly), `workflow_dispatch` | Run and required |
+| Any other or unknown event                | Run and required |
+
+Affected lanes: packaged smoke, Host process fixtures, Embedded V2.1.4
+original Host, public runtime bootstrap and native OpenCode app lifecycle.
+`packaged full gate` reads the same event and requires exactly the selected
+platforms, so a required Intel lane can never be dropped silently. Adding
+`ci:intel` re-runs Electron packaged CI at once; the other workflows read the
+label on the next push or can be dispatched manually. Release and signing
+builds (`release.yml`, `macos-signing-qualification.yml`) and the manual Mac
+updater workflows keep darwin-x64 unconditionally. Of the five Intel workflows only
+`runtime-bootstrap-smoke.yml` also runs on a path-filtered `push` to main.
+
+`release.yml` does not build until each of the five workflows has a green
+`schedule` or `workflow_dispatch` run on the release commit
+(`scripts/ci/intel-mac-release-coverage.mjs`). Nightly runs cover only the main
+head, so for any other release commit run them with
+`gh workflow run <workflow>.yml --ref release/macos-signing` first.
+`test/workflows/intelMacLanePolicy.test.ts` fails if a PR workflow schedules an
+Intel job outside this policy or the release gate misses one of them.
+
+Before pushing any workflow change, run `node --test test/scripts/ciOptionalWorkflows.test.mts scripts/ci/*policy*.test.mts`, `pnpm vitest run test/workflows test/scripts` and `actionlint`: CI only runs the workflow contract tests inside the `plan` job, and a red `plan` skips every job that needs it.
 
 ## Run supersession
 
@@ -79,8 +140,9 @@ Explicit variants:
   the metadata and postmerge proofs never cross a cancelled run on the same
   head, so a later edit or the post-merge main run would repeat full CI.
   Title/body edit runs stay cheap instead (see above).
-- `Electron packaged CI` runs only for PRs and isolates only title/body edits;
-  a base change runs its code checks and supersedes older ones.
+- `Electron packaged CI` isolates only title/body PR edits; a base change runs
+  its code checks and supersedes older ones. Its nightly and manual runs exist
+  for [Intel macOS lanes](#intel-macos-lanes) and never cancel.
 - Landing deployment keeps one cancelling group per ref, so a newer push or
   dispatch cancels an older deployment that is still queued or running. A
   manual re-run of an older run deploys its original commit, so do not re-run
@@ -152,3 +214,42 @@ already used by Host Emulated Acceptance: app stdout/stderr, the two durable
 log rotations and Runtime session JSON. No new read, RPC, replay or product
 behavior is introduced. Their later capture cannot prove atomic cleanup
 at the original failure; the real scenario remains unqualified.
+
+## Manual check first, long E2E lines second
+
+Before debugging a long Desktop E2E line (for example `Host OpenCode V1 and V2
+source selection Desktop`), check the product behavior by hand with `dev:mcp`
+in an isolated profile (own HOME/XDG/userData/tmp; on Hetzner under
+`/srv/workers/<name>`; never the real `~/.claude` or app data). A line that
+stays red only because of harness drift may be frozen with a note here and
+re-enabled once `dev:mcp` confirms the product works. Freezing a required job
+needs an explicit owner decision; do not disable it silently.
+
+Current note: the V1 source-selection line has had its harness repaired up to
+the final Stop/history steps. If it is still red after wave 6.6 and `dev:mcp`
+confirms Create, reply, Stop and history work, freeze it here and re-enable it
+when the harness is stable. Do not spend more than one agent pass on it.
+
+## Fast local loop
+
+Check a commit in minutes on the warm Linux checkout before waiting for CI:
+
+```bash
+scripts/dev/fastcheck.sh <git-ref-or-sha> [T0|T1|T2]   # default T1
+```
+
+The script pushes the commit over ssh into a private bare repo on the host (never to GitHub), runs it in a throwaway worktree with `node_modules` hardlinked from the warm checkout, and removes the worktree afterwards. Nothing is installed or built on the Mac. `pnpm install` runs only when `pnpm-lock.yaml` or `patches/` differ. Up to 3 runs share the host, each in its own worktree.
+
+| Tier | Runs                                                                                                                      | Typical time |
+| ---- | ------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| T0   | `typecheck`, `typecheck:legacy-host-scripts`, `guard:source-file-size`, `guard:team-provisioning-architecture`            | ~35 s        |
+| T1   | T0 + `vitest related` for files changed against the base, plus Host, controller, MCP and ledger tests of changed packages | ~2 min       |
+| T2   | T1 + `vitest run test/workflows test/scripts`, `node --test test/scripts`, `actionlint` for changed workflows             | ~4 min       |
+
+Branch rule: the base is `integration/pr982`, and every agent starts from it. The script prints the SHA, the base and how many commits it is ahead, and refuses a commit that does not descend from the base unless `--any` is passed. `FASTCHECK_BASE=<ref>` changes the base for a single run.
+
+When to use what:
+
+- Fast loop: after each commit, before handing over a SHA.
+- CI waves: when a batch from `integration/pr982` is pushed to the PR, for the full matrix (Windows, macOS, packaged, long E2E).
+- `dev:mcp` on the Mac: for product flows (Create, Add, reply, Stop, history) that need the real UI.

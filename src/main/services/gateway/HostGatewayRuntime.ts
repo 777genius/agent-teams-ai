@@ -34,6 +34,7 @@ import { withHostGatewaySavedCreation } from './HostGatewaySavedCreation';
 import {
   createHostGatewayTeamOwnership,
   createRosterCaptureObserver,
+  hostTeamHasSavedGatewaySettings,
   observeHostRosterLaunch,
   readHostLaunchConfiguration,
   selectHostGatewayMembers,
@@ -90,7 +91,11 @@ export function createHostGatewayRuntime(deps: {
     string,
     {
       count: number;
-      classification?: { fingerprint: string; required: boolean; current(): void };
+      classification?: {
+        fingerprint: string;
+        required: boolean;
+        current(created?: readonly string[]): void;
+      };
     }
   >();
   const metadataOperation = createHostMetadataOperation(deps.onRecoveryFailure);
@@ -116,7 +121,7 @@ export function createHostGatewayRuntime(deps: {
     metadata,
     metadataOperation,
     originalRows,
-    required: async (operation, members) => {
+    required: async (operation, members, created) => {
       const classified = preparing.get(operationKey(operation, 'launch'))?.classification;
       if (!classified) return requiresManagedSource(members);
       if (
@@ -128,7 +133,8 @@ export function createHostGatewayRuntime(deps: {
         })
       )
         throw new Error('The original Host creation classification changed.');
-      classified.current();
+      // The catalog may differ from the classification only by this Create's own bindings.
+      classified.current(created);
       return classified.required;
     },
   });
@@ -403,6 +409,7 @@ export function createHostGatewayRuntime(deps: {
         await metadataOperation(false, () => reconcile(operation));
       return result;
     }
+    if (!(await hostTeamHasSavedGatewaySettings(operation, deps.captureHost))) return dispatch();
     const fingerprint = digest({
       handle: operation.handle,
       method: operation.method,

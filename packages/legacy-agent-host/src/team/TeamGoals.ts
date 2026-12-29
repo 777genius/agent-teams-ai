@@ -27,6 +27,7 @@ import type {
   GoalRecord,
   GoalStatus,
 } from './goalContracts.js';
+import { applyGoalControl, goalExpired as expired } from './goalControl.js';
 import {
   validateGoalControl,
   validateGoalOptions,
@@ -34,7 +35,12 @@ import {
   validateGoalRecord,
   validateGoalSource,
 } from './validateGoal.js';
-import { proposeGoal, reconcileGoalCandidate, createGoalReadAccess } from './goalCompletion.js';
+import {
+  createGoalReadAccess,
+  goalAllowsSuccessor,
+  proposeGoal,
+  reconcileGoalCandidate,
+} from './goalCompletion.js';
 import { GoalProposalHold } from './goalProposalHold.js';
 import type {
   GoalWorkSyncAuthorityProof,
@@ -42,9 +48,6 @@ import type {
 } from '../work-sync/commandContracts.js';
 import { inspectGoalWaits } from '../work-sync/inspectGoalWaits.js';
 import { goalContinuationCurrent } from './goalContinuationCurrent.js';
-
-const expired = (goal: GoalRecord) =>
-  goal.deadlineReached === true || Date.now() >= Date.parse(goal.deadlineAt);
 
 /** A bounded objective on the existing Team owner. No delivery queue or Runtime ownership. */
 export class TeamGoals {
@@ -123,7 +126,8 @@ export class TeamGoals {
     return this.options.store.fenced(() => {
       this.options.authorize(principalId, 'read');
       const goal = this.state().autonomousGoal;
-      return goal && this.status(goal);
+      // A closed goal is history only: no status card, no lead objective, a new goal may start.
+      return goal && !goal.closed ? this.status(goal) : undefined;
     });
   }
 
@@ -148,14 +152,33 @@ export class TeamGoals {
       ...(goal.disposition === 'accepted' && goal.proposal
         ? { resultMessageId: goal.proposal.resultMessageId, published: goal.published === true }
         : {}),
-      ...(goal.disposition === 'stopped' && !elapsed && used < goal.attemptLimit
+      ...(goal.disposition === 'stopped' && !goal.closed && !elapsed && used < goal.attemptLimit
         ? { canResume: true }
         : {}),
+      ...(goal.closed ? { closed: true } : {}),
     };
   }
 
   objective(): string {
     return this.reads.objective();
+  }
+
+  /** The original human request of the current goal. Close waits until Runtime settles it. */
+  rootIntake(): { inputId: string; binding: RuntimeMemberBinding; admitted: boolean } | undefined {
+    return this.options.store.fenced(() => {
+      const goal = this.state().autonomousGoal;
+      if (!goal) return undefined;
+      const root = readProductCommand(this.options.store, goal.rootCommandId);
+      const deliveryId = root?.effects.deliveryId;
+      const intent =
+        deliveryId && this.options.store.read<DeliveryIntent>(`outbox/${deliveryId}.json`);
+      if (!intent) throw new TeamOwnerError('hold');
+      return {
+        inputId: intent.inputId,
+        binding: memberBinding(intent.binding),
+        admitted: intent.phase !== 'not_admitted',
+      };
+    });
   }
 
   /** Immutable original association remains readable after expiry, Stop or finalization. */
@@ -320,7 +343,7 @@ export class TeamGoals {
         throw new TeamOwnerError('forbidden');
       const old = this.state().autonomousGoal;
       const goalId = effectId('goal', this.options.state().binding.teamId, command.commandId);
-      if (old && old.goalId !== goalId && !(old.disposition === 'accepted' && old.published))
+      if (old && old.goalId !== goalId && !goalAllowsSuccessor(old))
         throw new TeamOwnerError('conflict');
       if (!this.canStart()) throw new TeamOwnerError('hold');
       return { goalId, revision: 1, kind: 'intake' };
@@ -370,7 +393,7 @@ export class TeamGoals {
     // Mutating an already scoped task keeps its notification provenance even for human review.
     if ('taskId' in command.payload) {
       const goal = this.state().autonomousGoal;
-      if (goal && this.taskIds(goal).has(command.payload.taskId))
+      if (goal && !goal.closed && this.taskIds(goal).has(command.payload.taskId))
         return { goalId: goal.goalId, revision: goal.revision, kind: 'task' };
     }
     return undefined;
@@ -388,8 +411,7 @@ export class TeamGoals {
       throw new TeamOwnerError('hold');
     const current = this.state().autonomousGoal;
     if (current?.goalId === receipt.goal.goalId) return;
-    if (current && !(current.disposition === 'accepted' && current.published))
-      throw new TeamOwnerError('conflict');
+    if (!goalAllowsSuccessor(current)) throw new TeamOwnerError('conflict');
     this.save({
       goalId: receipt.goal.goalId,
       revision: receipt.goal.revision,
@@ -546,6 +568,11 @@ export class TeamGoals {
     });
   }
 
+  /**
+   * `ready` is the composition's proof for the action: the original lead for Resume, the settled
+   * original human request for Close. Replays read the current goal only: once a successor goal
+   * replaced a closed one, an old control receipt is gone and its replay is a conflict.
+   */
   control(principalId: string, control: GoalControl, ready = false): GoalStatus {
     validateGoalControl(control);
     return this.options.store.fenced(() => {
@@ -561,49 +588,15 @@ export class TeamGoals {
         if (prior.fingerprint !== fingerprint) throw new TeamOwnerError('conflict');
         return structuredClone(prior.result);
       }
+      // A closed goal is no longer shown; any new control on it is stale.
+      if (goal.closed) throw new TeamOwnerError('conflict');
       const controlsUsed = Object.keys(goal.controls ?? {}).length;
-      if (controlsUsed >= 256 || (controlsUsed >= 255 && control.action !== 'stop'))
-        throw new TeamOwnerError('hold'); // Reserve the last original receipt for stopping automatic work.
-      if (control.action === 'stop') {
-        if (goal.disposition !== 'accepted') {
-          goal.disposition = 'stopped';
-          goal.reason = 'stopped-by-user';
-        }
-      } else if (control.action === 'resume') {
-        if (
-          !ready ||
-          goal.disposition !== 'stopped' ||
-          expired(goal) ||
-          Object.keys(goal.debits).length >= goal.attemptLimit
-        )
-          throw new TeamOwnerError('hold');
-        goal.disposition = 'active';
-        delete goal.reason;
-        delete goal.proposal;
-      } else {
-        if (
-          goal.disposition === 'accepted' ||
-          (control.deadlineAt === undefined && control.attemptLimit === undefined)
-        )
-          throw new TeamOwnerError('invalid');
-        if (control.deadlineAt !== undefined) {
-          if (
-            Date.parse(control.deadlineAt) < Date.parse(goal.deadlineAt) ||
-            Date.parse(control.deadlineAt) > Date.now() + 24 * 3600000
-          )
-            throw new TeamOwnerError('invalid');
-          if (
-            Date.parse(control.deadlineAt) > Date.parse(goal.deadlineAt) &&
-            Date.parse(control.deadlineAt) > Date.now()
-          )
-            delete goal.deadlineReached;
-          goal.deadlineAt = control.deadlineAt;
-        }
-        if (control.attemptLimit !== undefined) {
-          if (control.attemptLimit < goal.attemptLimit) throw new TeamOwnerError('invalid');
-          goal.attemptLimit = control.attemptLimit;
-        }
-      }
+      if (
+        controlsUsed >= 256 ||
+        (controlsUsed >= 255 && control.action !== 'stop' && control.action !== 'close')
+      )
+        throw new TeamOwnerError('hold'); // Reserve the last original receipt for a final Stop or Close.
+      applyGoalControl(goal, control, ready);
       const result = this.status(goal);
       (goal.controls ??= {})[key] = { fingerprint, result };
       this.save(goal);

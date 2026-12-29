@@ -25,9 +25,6 @@ export class CrossTeamOutbox {
   appendIfNotRecent(...args: Parameters<PortableOutbox['appendIfNotRecent']>) {
     return this.delegate.appendIfNotRecent(...args);
   }
-  markRuntimeDeliveryRequired(...args: Parameters<PortableOutbox['markRuntimeDeliveryRequired']>) {
-    return this.delegate.markRuntimeDeliveryRequired(...args);
-  }
   markRuntimeDeliveryAccepted(...args: Parameters<PortableOutbox['markRuntimeDeliveryAccepted']>) {
     return this.delegate.markRuntimeDeliveryAccepted(...args);
   }

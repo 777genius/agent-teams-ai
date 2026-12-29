@@ -8,6 +8,7 @@ import {
   readSync,
   realpathSync,
 } from 'node:fs';
+import { userInfo } from 'node:os';
 import { dirname, isAbsolute, join, parse as parsePath, resolve, sep } from 'node:path';
 
 import { getNodeValue, parseTree } from 'jsonc-parser';
@@ -21,6 +22,7 @@ import { ManagementCommandError } from '../../management/commandRecords.js';
 import { deriveProtectedMaterialFingerprint } from '../../management/deriveProtectedMaterialFingerprint.js';
 import { managementDigest, managementValuesEqual } from '../../management/identity.js';
 import { secretFingerprintKdfSchema, secretFingerprintsEqual } from '../../management/secretFingerprint.js';
+import { passCheck, verificationInterval } from '../fs/verificationPass.js';
 
 import type { Node as JsoncNode, ParseError } from 'jsonc-parser';
 import type {
@@ -83,7 +85,7 @@ function sources(input: Input, scope: 'global' | 'project') {
   const files = [...global.filter((path) => !project.includes(path)), ...project];
   const inline = value('OPENCODE_CONFIG_CONTENT');
   return { files, projectStart: files.length - project.length, inline,
-    rawInline: value('OPENCODE_CONFIG_CONTENT', false) };
+    rawInline: value('OPENCODE_CONFIG_CONTENT', false), home, xdg, configDir: value('OPENCODE_CONFIG_DIR') };
 }
 
 /** Read-only donor paths may contain links; their original mapping belongs to the capture. */
@@ -232,6 +234,66 @@ function merge(base: Config, override: Config): Config {
       ];
     })
   );
+}
+
+/** System-managed OpenCode files; they load after inline and project data and cannot be isolated. */
+export function openCodeManagedConfigurationPaths(environment: Readonly<Record<string, string>>): string[] {
+  const system = process.platform === 'win32' ? join(environment.ProgramData || 'C:\\ProgramData', 'opencode')
+    : process.platform === 'darwin' ? '/Library/Application Support/opencode' : '/etc/opencode';
+  const managed = ['opencode.json', 'opencode.jsonc'].map((name) => join(system, name));
+  if (process.platform === 'darwin') {
+    let username: string;
+    try { username = userInfo().username || 'user'; } catch { username = 'user'; }
+    managed.push(join('/Library/Managed Preferences', username, 'ai.opencode.managed.plist'),
+      '/Library/Managed Preferences/ai.opencode.managed.plist');
+  }
+  return managed;
+}
+
+const present = (path: string) => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+};
+
+/**
+ * Provider ids of every non-project layer OpenCode merges. HOME/XDG `config.json`/`opencode.json[c]`,
+ * OPENCODE_CONFIG and inline content are read; layers this module cannot read the same way
+ * (OPENCODE_CONFIG_DIR, ~/.opencode, the legacy TOML `config`, managed files) throw when present, so
+ * callers fail closed. Any unreadable or unparsable layer throws too. OPENCODE_TEST_* variables
+ * (for example OPENCODE_TEST_HOME, OPENCODE_TEST_MANAGED_CONFIG_DIR) relocate layers, so they refuse.
+ *
+ * Accepted gap: the organization config of an active OpenCode account lives in the native database
+ * and is deep-merged after inline and project data. It is not read here; a project entry with the same
+ * id is merged with it rather than replaced, so its fields can combine with the project endpoint.
+ */
+export function nonProjectOpenCodeProviderIds(input: Input): ReadonlySet<string> {
+  const { files, inline, home, xdg, configDir } = sources(input, 'global');
+  const roots = [...new Set([join(home!, '.config'), xdg!])].map((root) => resolve(root, 'opencode'));
+  if (
+    configDir ||
+    Object.keys(input.environment).some((key) => key.toUpperCase().startsWith('OPENCODE_TEST_')) ||
+    ['opencode.json', 'opencode.jsonc'].some((name) => present(join(home!, '.opencode', name))) ||
+    roots.some((root) => present(join(root, 'config'))) ||
+    openCodeManagedConfigurationPaths(input.environment).some(present)
+  )
+    invalid();
+  const ids = new Set<string>();
+  const add = (config: Config) => {
+    if (config.provider === undefined) return;
+    if (!record(config.provider)) invalid();
+    for (const id of Object.keys(config.provider)) ids.add(id);
+  };
+  for (const path of [...roots.map((root) => join(root, 'config.json')), ...files]) {
+    const { bytes } = readSource(path);
+    if (bytes !== undefined) add(parse(bytes));
+  }
+  if (inline) add(parse(inline));
+  return ids;
 }
 
 /** The historical witness is private transient comparison material unless an actual old original owns it. */
@@ -389,13 +451,20 @@ export class PreparedOpenCodeConfigurationSource {
     const unchanged = () => managementValuesEqual(inputValue(raw), input) &&
       managementValuesEqual(descriptor, originalDescriptor) &&
       managementValuesEqual(expected ?? null, originalReference ?? null);
+    // captured.isCurrent() brackets its read of the original files with an owner check on both
+    // sides, so a separate owner check next to it would add nothing: only in-memory comparisons run
+    // between them. Both checks are physical on the first read of a verification pass; later reads
+    // in the same pass may share that pass's owner verdict (verificationPass.ts).
+    // isCurrent() turns every failure, including an error thrown by ownerCurrent itself or by a
+    // file read, into `false`, so stable() reports all of them as a configuration change.
     const stable = () => {
-      if (!ownerCurrent() || !unchanged() || !captured.isCurrent()) changed();
-      if (!ownerCurrent() || !unchanged()) changed();
+      if (!unchanged() || !captured.isCurrent()) changed();
+      if (!unchanged()) changed();
     };
+    // assertPreparing is foreign: the closing check after it never joins an earlier observation.
     const current = () => {
       stable();
-      try { checkVoid(assertPreparing); } finally { stable(); }
+      try { checkVoid(assertPreparing); } finally { verificationInterval(); stable(); }
     };
     current();
     const proof = await deriveProtectedMaterialFingerprint(material, originalDescriptor, current);
@@ -427,17 +496,22 @@ export class PreparedOpenCodeConfigurationSource {
     if (typeof this !== 'object' || this === null || !(#source in this) ||
         !managementValuesEqual(inputValue(raw), this.#input) ||
         !managementValuesEqual(expected, this.#reference) || scope !== this.#reference.scope) changed();
-    const current = () => {
+    // One verdict per verification pass; outside a pass every call observes again. Both
+    // #assertCurrent() calls read the original files physically, before and after the owner check.
+    const current = (): void => passCheck(current, () => {
       this.#assertCurrent();
       if (!ownerCurrent() || !managementValuesEqual(inputValue(raw), this.#input) ||
           !managementValuesEqual(expected, this.#reference)) changed();
       this.#assertCurrent();
       if (!managementValuesEqual(inputValue(raw), this.#input) ||
           !managementValuesEqual(expected, this.#reference)) changed();
-    };
+    });
     const isCurrent = () => { try { current(); return true; } catch { return false; } };
-    if (inspectCaptured !== undefined) current();
-    inspectCaptured?.(this.#source.read());
+    if (inspectCaptured !== undefined) {
+      current();
+      inspectCaptured(this.#source.read());
+      verificationInterval(); // Foreign inspection: the closing check observes the originals again.
+    }
     current();
     return Object.freeze({
       reference: structuredClone(this.#reference),

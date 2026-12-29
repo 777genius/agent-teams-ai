@@ -248,7 +248,8 @@ export function parseBackendTeamOperation(
       return parseRosterReplacement(value);
     case 'team.launch.probe.start':
     case 'team.launch.probe.read':
-    case 'team.launch.probe.cancel': {
+    case 'team.launch.probe.cancel':
+    case 'team.launch.probe.status': {
       return launchModelSelection(value);
     }
     case 'team.launch.read': {

@@ -4,7 +4,7 @@ import { managementDigest } from '../../management/identity.js';
 import { NATIVE_IMAGE_MIME_TYPES } from '../../attachments/mimeTypes.js';
 import { capturedMcpSourceCurrent } from '../../mcp-catalog/capturedSource.js';
 import { qualifiedCodexProtocolRevision } from '../../composition/runtimeSourceQualification.js';
-import { codexMcpPolicy } from './codexMcpPolicy.js';
+import { codexIsolatedMcpPolicyArgs, codexMcpPolicy } from './codexMcpPolicy.js';
 import {
   capturedNativeProcessFactory,
   capturedRuntimeTransportCurrent,
@@ -16,7 +16,6 @@ import { initialContextDigest } from '../../team-launch/context.js';
 import {
   codexModelOptionArgs,
   captureCodexExtraArgs,
-  codexMcpPolicyArgs,
   createCodexDriverFactory,
 } from '@agent-teams/provider-implementations/codex';
 
@@ -69,7 +68,7 @@ export function codexLaunchArguments(context: MemberProviderContext): string[] {
         : {}
     ),
     ...(context.profile.provider === 'codex' && context.profile.capturedMcpServers !== undefined
-      ? codexMcpPolicyArgs(codexMcpPolicy(context.profile, context.endpoint, required)!)
+      ? codexIsolatedMcpPolicyArgs(codexMcpPolicy(context.profile, context.endpoint, required)!)
       : []),
     ...Object.entries(
       context.profile.provider === 'codex' && context.profile.capturedMcpServers !== undefined
@@ -81,6 +80,27 @@ export function codexLaunchArguments(context: MemberProviderContext): string[] {
     'stdio://',
     ...captureCodexExtraArgs(context.profile.extraArgs),
   ];
+}
+
+/**
+ * Everything the native thread cannot see about its own launch: executable, arguments (which name the
+ * API) and environment. The effort is compared separately; the Team URL and token are new every launch.
+ */
+export function codexLaunchBinding(context: MemberProviderContext): string {
+  if (context.profile.provider !== 'codex') throw new Error('Invalid Codex profile');
+  const nativeOptions = { ...context.profile.nativeOptions };
+  delete nativeOptions.reasoningEffort;
+  const environment = { ...context.profile.environment };
+  delete environment[TEAM_TOKEN_ENV];
+  return managementDigest({
+    executable: context.profile.executable,
+    arguments: codexLaunchArguments({
+      ...context,
+      profile: { ...context.profile, nativeOptions },
+      endpoint: { ...context.endpoint, url: 'http://127.0.0.1/' },
+    }),
+    environment,
+  });
 }
 
 /** Selected Codex process custody plus public D; no native protocol implementation. */
@@ -238,7 +258,9 @@ export function createCodexMemberProvider(
   const mcpSourceCurrent = () =>
     readinessObservation.measure(2, () => capturedMcpSourceCurrent(profile) &&
       capturedRuntimeTransportCurrent(profile, context.runtimeTransport));
-  if (profile.provider !== 'codex') throw new Error('Invalid Codex profile');
+  const restored = context.restored?.profile;
+  if (profile.provider !== 'codex' || (restored && restored.provider !== 'codex'))
+    throw new Error('Invalid Codex profile');
   qualifiedCodexProtocolRevision(profile.protocolRevision);
   if (!mcpSourceCurrent()) throw new Error('Captured MCP source changed');
   const extraArgs = captureCodexExtraArgs(profile.extraArgs);
@@ -315,6 +337,12 @@ export function createCodexMemberProvider(
   const required = createTeamMcpTools(context.connection)
     .list()
     .map((tool) => tool.name);
+  // The native driver keeps its feed open after the app-server pipe ends. Surface the lost
+  // process as the end of observation so the Runtime owner marks the session and its inputs.
+  let resolveTransportEnded: () => void = () => {};
+  const transportEnded = new Promise<'ended'>((resolve) => {
+    resolveTransportEnded = () => setImmediate(() => resolve('ended'));
+  });
   const native = createCodexDriverFactory({
     capabilities: ['text', 'tools'],
     resolveConfiguration: async (request): Promise<CodexDriverConfig | undefined> => {
@@ -344,13 +372,27 @@ export function createCodexMemberProvider(
           generation: profile.generation,
         },
         configRevision: profile.configRevision,
+        // Recorded in every checkpoint, so a later Restore may prove an unchanged launch.
+        launchBinding: codexLaunchBinding({ ...context, profile: captured }),
+        ...(restored
+          ? {
+              restoreSelection: {
+                configRevision: restored.configRevision,
+                model: restored.model,
+                ...(restored.nativeOptions.reasoningEffort === undefined
+                  ? {}
+                  : { effort: restored.nativeOptions.reasoningEffort }),
+                ...(context.attachments ? { attachments: context.restored!.attachments } : {}),
+              },
+            }
+          : {}),
         protocolRevision: profile.protocolRevision,
         ...(evidence ? { capture: evidence } : {}),
         ...(context.attachments ? { attachments: context.attachments } : {}),
         ...(context.promptSuggestions ? { promptSuggestions: context.promptSuggestions } : {}),
         trustedBinding: `${context.endpoint.binding.backendId}/${context.endpoint.binding.teamId}/${context.endpoint.binding.runId}/${profile.memberId}`,
         accountBinding: profile.accountBinding,
-        transport: codexByteTransport(child),
+        transport: codexByteTransport(child, () => resolveTransportEnded()),
         initialize: {
           clientInfo: { name: 'legacy-agent-host', version: '0.1.0' },
           capabilities: { experimentalApi: true },
@@ -397,9 +439,16 @@ export function createCodexMemberProvider(
           sessionRef: source.sessionRef,
           submit: (input) => source.submit(input),
           async *observe() {
-            for await (const event of source.observe()) {
-              yield event;
-              context.onProgress();
+            const events = source.observe()[Symbol.asyncIterator]();
+            try {
+              for (;;) {
+                const next = await Promise.race([events.next(), transportEnded]);
+                if (next === 'ended' || next.done) return;
+                yield next.value;
+                context.onProgress();
+              }
+            } finally {
+              void events.return?.();
             }
           },
           respondToInteraction: (reference, reply) => source.respondToInteraction(reference, reply),

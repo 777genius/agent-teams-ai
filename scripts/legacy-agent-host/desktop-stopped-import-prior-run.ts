@@ -1,12 +1,12 @@
+import { desktopDevNode } from './desktop-dev-node.ts';
+import { prepareDonorSavedPackageManager } from './desktop-donor-saved-producer.ts';
 // Source preparation only. The existing desktop smoke owns all import/Launch acceptance.
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream, lstatSync, readFileSync, writeFileSync } from 'node:fs';
-import { chmod, copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { chmod, copyFile, lstat, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
-import { basename, dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import type { ChildProcess, SpawnOptions } from 'node:child_process';
+import { dirname, join, resolve } from 'node:path';
+import { runControlledPriorRun } from './desktop-stopped-import-controlled-prior-run.ts';
 import {
   LEGACY_IMPORT_TEAM,
   CURRENT_LEGACY_SOURCE_PROMPT,
@@ -37,14 +37,9 @@ import {
 import { createDesktopUiControls, desktopJsLiteral as literal } from './desktop-ui-controls.ts';
 import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
 import { desktopProofSources } from './desktop-proof-sources.ts';
-import { fileDigest } from './desktop-backend-fixture.ts';
-import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
+import { fileDigest, type prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
+import { observeDesktopGroupLiveness } from './desktop-group-liveness.ts';
 import type { startNativeTeamModel } from '../../packages/legacy-agent-host/tests/fixtures/native-claude-team/model.ts';
-
-// These are existing Main owners, loaded by the installed tsx source loader only for fixture setup.
-// Their aliases/Node sources are outside the standalone Host script compiler's public closure.
-const mainModule = (path: string): Promise<Record<string, unknown>> =>
-  import(pathToFileURL(join(import.meta.dirname, '../../src/main', path)).href);
 
 type Row = Record<string, unknown>;
 const row = (value: unknown): Row => {
@@ -54,18 +49,20 @@ const row = (value: unknown): Row => {
 const read = async (path: string) => row(JSON.parse(await readFile(path, 'utf8')));
 const tick = () => new Promise<void>((done) => setTimeout(done, 100));
 
-/** Reuse the stopped-import journey with genuine current UI records and its original Stop owner. */
+/** Reuse the stopped-import journey with genuine pre-cutover UI records and its original Stop owner. */
 export async function produceDesktopCurrentStoppedTeam(options: {
   repo: string;
   fixture: Awaited<ReturnType<typeof prepareDesktopBackendFixture>>;
   cdpLibrary: DesktopCdpLibrary;
   model: Awaited<ReturnType<typeof startNativeTeamModel>>;
   evidence: Row;
-}): Promise<void> {
+}): Promise<{ assertAbsent(): void }> {
   const { fixture, model } = options;
   assert.equal(process.env.LEGACY_DESKTOP_STOPPED_IMPORT_LAUNCH, '1');
   assert.equal(process.env.LEGACY_DESKTOP_DONOR_SAVED_ONLY ?? '', '');
-  const inputs = await captureCurrentStoppedSourceInputs(options.repo, fixture.node);
+  const donorPath = process.env.LEGACY_DESKTOP_NATIVE_DONOR_PATH;
+  assert.ok(donorPath, 'frozen native Stop donor required');
+  const inputs = await captureCurrentStoppedSourceInputs(donorPath, fixture.node);
   assert.equal(await portOccupied(), false);
   assert.deepEqual(selectedDesktopRuntime(inputs.runtime.path), [], 'no earlier selected runtime');
   const team = join(fixture.root, 'claude/teams', LEGACY_IMPORT_TEAM);
@@ -74,13 +71,19 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     { code: 'ENOENT' },
     'source is created only by its original UI'
   );
-  const bin = join(fixture.root, 'current-source-bin');
-  await mkdir(bin, { mode: 0o700 });
-  for (const name of ['pnpm', 'shell-env', 'codex', 'opencode', 'gemini', 'terminal-daemon']) {
+  const donorPackageManager = await prepareDonorSavedPackageManager({
+    root: fixture.root, donorRoot: inputs.root, node: fixture.node, runtimePath: inputs.runtime.path,
+    pnpmStubSha256: fixture.pins.pnpmStubSha256, sentinelSha256: fixture.pins.sentinelSha256,
+    shellProbeSha256: fixture.pins.shellProbeSha256,
+  });
+  const { bin } = donorPackageManager;
+  for (const name of ['opencode', 'gemini', 'terminal-daemon']) {
     await copyFile(join(fixture.root, 'bin', name), join(bin, name));
     await chmod(join(bin, name), 0o700);
   }
-  const env: NodeJS.ProcessEnv = {
+  const devNode = desktopDevNode(process.env.LEGACY_DESKTOP_DEV_NODE);
+  const runtimeCache = process.env.LEGACY_DESKTOP_CURRENT_RUNTIME_CACHE;
+  const env: Record<string, string> = {
     HOME: join(fixture.root, 'home'),
     CFFIXED_USER_HOME: join(fixture.root, 'home'),
     XDG_CONFIG_HOME: join(fixture.root, 'config'),
@@ -90,7 +93,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     MAC_CHROMIUM_TMPDIR: join(fixture.root, 'tmp'),
     PATH: [
       bin,
-      dirname(fixture.node),
+      dirname(devNode),
       '/usr/local/bin',
       '/opt/homebrew/bin',
       '/usr/bin',
@@ -98,7 +101,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       '/usr/sbin',
       '/sbin',
     ].join(':'),
-    SHELL: join(bin, 'shell-env'),
+    SHELL: join(fixture.root, 'bin/shell-env'),
     TERM: 'dumb',
     NO_COLOR: '1',
     NODE_ENV: 'development',
@@ -110,7 +113,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     CODEX_HOME: join(fixture.root, 'config/codex'),
     OPENCODE_CONFIG_DIR: join(fixture.root, 'config/opencode'),
     CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: inputs.runtime.path,
-    CLAUDE_DEV_RUNTIME_CACHE_ROOT: process.env.LEGACY_DESKTOP_CURRENT_RUNTIME_CACHE,
+    ...(runtimeCache === undefined ? {} : { CLAUDE_DEV_RUNTIME_CACHE_ROOT: runtimeCache }),
     CLAUDE_DEV_RUNTIME_DISABLE_GH: '1',
     NODE_BINARY: fixture.node,
     pnpm_config_verify_deps_before_run: 'warn',
@@ -128,7 +131,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       producer: inputs,
       steps,
       scope:
-        'Current frontend creates shared-history solo Claude, one local text turn, original Stop, UI Task and ordinary Quit before Host import',
+        'Pinned pre-cutover frontend creates shared-history solo Claude, one local text turn, original Stop, UI Task and ordinary Quit before Host import',
       excluded: [
         'donor4a native history',
         'vendor authentication',
@@ -144,12 +147,17 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     mode: 0o600,
   });
   const invocation = [
-    fixture.node,
+    devNode,
     fixture.packageManager.entry,
     'dev:mcp',
     '--remoteDebuggingPort',
     String(selectedCdpPort),
   ];
+  // The old frontend should discover no Codex; preserve the consumer's sentinel for its own epoch.
+  const vendorCodex = join(fixture.root, 'claude/local/node_modules/.bin/codex');
+  const heldVendorCodex = join(bin, 'consumer-codex-sentinel');
+  assert.equal(await fileDigest(vendorCodex), fixture.pins.sentinelSha256);
+  await rename(vendorCodex, heldVendorCodex);
   const app = spawn(invocation[0]!, invocation.slice(1), {
     cwd: inputs.root,
     env,
@@ -163,6 +171,25 @@ export async function produceDesktopCurrentStoppedTeam(options: {
   let cdp: DesktopCdpPort | undefined,
     seed: Omit<CurrentNativeStoppedImportSeed, 'priorRun'> | undefined;
   const native = captureDesktopNativeExecutable(inputs.runtime.path, group);
+  const readAppIdentity = () =>
+    execFileSync('/bin/ps', ['-p', String(group), '-o', 'lstart=,command='], {
+      encoding: 'utf8',
+      timeout: 3000,
+    }).trim();
+  const assertAppLive = () => {
+    assert.equal(app.exitCode, null);
+    assert.equal(app.signalCode, null);
+    assert.ok(groupMembers(group).some((entry) => entry.pid === group && entry.ppid === process.pid));
+    assert.equal(readAppIdentity(), appIdentity);
+  };
+  const assertAbsent = () => {
+    assert.equal(app.exitCode, 0);
+    assert.equal(app.signalCode, null);
+    assert.deepEqual(groupMembers(group), []);
+    assert.equal(processTable().some((entry) => entry.pid === group), false);
+    assert.deepEqual(native.remaining(), []);
+    assert.deepEqual(selectedDesktopRuntime(inputs.runtime.path), []);
+  };
   app.once('error', () => {
     spawnError = true;
   });
@@ -170,33 +197,31 @@ export async function produceDesktopCurrentStoppedTeam(options: {
   app.stderr.pipe(log, { end: false });
   try {
     assert.ok(group > 0);
-    appIdentity = execFileSync('/bin/ps', ['-p', String(group), '-o', 'lstart=,command='], {
-      encoding: 'utf8',
-      timeout: 3000,
-    }).trim();
+    appIdentity = readAppIdentity();
     proof.app = { pid: group, processGroup: group, identity: appIdentity, invocation };
-    cdp = (
-      await connectCapturedDesktopApp({
-        app,
-        group,
-        spawnError: () => spawnError,
-        packed: undefined,
-        cdpLibrary: options.cdpLibrary,
-        evidence: proof,
-      })
-    ).cdp;
+    // The donor predates the dev supervisor and owns Electron in its launcher group.
+    const connected = await connectCapturedDesktopApp({
+      app,
+      group,
+      spawnError: () => spawnError,
+      packed: undefined,
+      cdpLibrary: options.cdpLibrary,
+      evidence: proof,
+    });
+    cdp = connected.cdp;
     const renderer = cdp;
+    assertAppLive();
+    const rendererPid = assertOwnedCdpListener(group);
+    const rendererCommand = command(rendererPid);
     assert.ok(
-      groupMembers(group).some(
-        (entry) =>
-          command(entry.pid) === inputs.electron.path ||
-          command(entry.pid).startsWith(inputs.electron.path + ' ')
-      ),
+      rendererCommand === inputs.electron.path || rendererCommand.startsWith(inputs.electron.path + ' '),
       'selected original Electron'
     );
+    proof.donorCodexAvailabilitySha256 = await fileDigest(donorPackageManager.receiptPath);
     proof.bundles = await compiledBundleHashes(join(inputs.root, 'dist-electron'));
     const assertOriginal = () => {
-      assertOwnedCdpListener(group);
+      assertAppLive();
+      assert.equal(assertOwnedCdpListener(group), rendererPid);
       native.observe();
       assert.deepEqual(model.failures, []);
     };
@@ -264,7 +289,15 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     );
     phase = 'create-launch';
     await ui.scrollTo(page + ' button', 'current original Create', 'Create');
-    await ui.click(page + ' button', 'create and launch one current solo Team', 'Create');
+    try {
+      await ui.click(page + ' button', 'create and launch one current solo Team', 'Create');
+    } catch (error) {
+      // Passive diagnostic: which Create gates held the button (the dialog already exposes them).
+      const gates = await renderer.evaluate(
+        `(() => {const b=[...document.querySelectorAll('${page} button[data-submit-gates]')][0];return b?{gates:b.getAttribute('data-submit-gates'),submit:b.getAttribute('data-submit-state'),prepare:b.getAttribute('data-prepare-state'),disabled:b.disabled}:null})()`
+      ).catch(() => null);
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; Create gates: ${JSON.stringify(gates)}`, { cause: error });
+    }
     await ui.waitRead(`!document.querySelector('${page}')`, 'current Create completes', 90_000);
     const poll = async <T>(
       observe: () => Promise<T>,
@@ -408,6 +441,7 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     assert.equal(row(diagnostics.canonicalNodeRead).proofParseable, true);
     proof.originalStopDiagnostics = diagnostics;
     proof.sourceTask = task;
+    assertOriginal();
     assert.ok(
       !groupMembers(group).some(
         (entry) => command(entry.pid) === fixture.node + ' ' + fixture.hostEntry
@@ -425,16 +459,8 @@ export async function produceDesktopCurrentStoppedTeam(options: {
         selectedDesktopRuntime(inputs.runtime.path).length)
     )
       await tick();
-    assert.equal(app.exitCode, 0);
-    assert.equal(app.signalCode, null);
-    assert.deepEqual(groupMembers(group), []);
-    assert.equal(
-      processTable().some((entry) => entry.pid === group),
-      false
-    );
+    assertAbsent();
     assert.equal(await portOccupied(), false);
-    assert.deepEqual(native.remaining(), []);
-    assert.deepEqual(selectedDesktopRuntime(inputs.runtime.path), []);
     proof.nativeChildren = { captured: native.captured(), remaining: [], unmatched: [] };
     proof.ordinaryQuit = {
       requestedOnce: true,
@@ -519,13 +545,14 @@ export async function produceDesktopCurrentStoppedTeam(options: {
         model, captured: native.captured(), steps,
       });
     } catch { failureObservation = { phase, source: { kind: 'unclassified', frames: [] } }; }
+    if (/^Error: CDP command timed out: /u.test(String(error))) proof.failureLiveness = await observeDesktopGroupLiveness(group);
     proof.failure = error instanceof Error ? error.message.slice(0, 4000) : 'current source failed';
     throw error;
   } finally {
     if (cdp && !quitRequested && app.exitCode === null && app.signalCode === null) {
       quitRequested = true;
       try {
-        assertOwnedCdpListener(group);
+        assertAppLive(); assertOwnedCdpListener(group);
         await cdp.evaluate('window.electronAPI.windowControls.close()');
       } catch {
         /* Captured original cleanup follows. */
@@ -541,6 +568,15 @@ export async function produceDesktopCurrentStoppedTeam(options: {
       hostPid: undefined,
       packedRelaunchMode: false,
     });
+    try {
+      await assert.rejects(lstat(vendorCodex), { code: 'ENOENT' });
+      await rename(heldVendorCodex, vendorCodex);
+      assert.equal(await fileDigest(vendorCodex), fixture.pins.sentinelSha256);
+      assertAbsent();
+    } catch (error) {
+      proof.status = 'INCOMPLETE';
+      proof.donorCleanupFailure = error instanceof Error ? error.message : 'donor cleanup failed';
+    }
     proof.cleanup = cleanup;
     const nativeChildrenAfterCleanup = {
       captured: native.captured(),
@@ -610,191 +646,9 @@ export async function produceDesktopCurrentStoppedTeam(options: {
     ),
     { mode: 0o600, flag: 'wx' }
   );
+  return { assertAbsent };
 }
 
-async function runControlledPriorRun(rootInput: string, readOnly: boolean): Promise<void> {
-  const processOwner = await mainModule('utils/childProcess.ts');
-  const stopOwner = await mainModule('services/team/provisioning/LegacyNativeStopRelease.ts');
-  const pathOwner = await mainModule('utils/pathDecoder.ts');
-  const launchOwner = await mainModule('services/team/TeamLaunchStateStore.ts');
-  for (const [module, names] of [
-    [processOwner, ['spawnCli', 'killProcessTreeAndWait']],
-    [stopOwner, ['captureLegacyNativeStop', 'readLegacyNativeStopRelease']],
-    [pathOwner, ['setClaudeBasePathOverride']],
-    [launchOwner, ['TeamLaunchStateStore']],
-  ] as const)
-    for (const name of names) assert.equal(typeof module[name], 'function');
-  const spawnCli = processOwner.spawnCli as (
-    binary: string,
-    args: string[],
-    options: SpawnOptions
-  ) => ChildProcess;
-  const killProcessTreeAndWait = processOwner.killProcessTreeAndWait as (
-    child: ChildProcess
-  ) => Promise<void>;
-  const setClaudeBasePathOverride = pathOwner.setClaudeBasePathOverride as (path: string) => void;
-  const captureLegacyNativeStop = stopOwner.captureLegacyNativeStop as (
-    root: string,
-    run: {
-      teamName: string;
-      runId: string;
-      detectedSessionId: string;
-      child: ChildProcess;
-      expectedMembers: never[];
-      allEffectiveMembers: never[];
-      mixedSecondaryLanes: never[];
-      request: { providerId: string; members: never[] };
-    },
-    current: () => boolean
-  ) => { complete(): Record<string, unknown> | null } | null;
-  const readLegacyNativeStopRelease = stopOwner.readLegacyNativeStopRelease as (
-    root: string,
-    team: string
-  ) => unknown;
-  const TeamLaunchStateStore = launchOwner.TeamLaunchStateStore as new () => {
-    beginStop(teamName: string): Promise<unknown>;
-    markStopped(teamName: string, authority: unknown, proof: unknown): Promise<void>;
-  };
-
-  const root = resolve(rootInput);
-  assert.match(basename(root), /^TEST-desktop-backend-[A-Za-z0-9]+$/);
-  assert.equal(process.env.CLAUDE_ROOT, join(root, 'claude'));
-  assert.equal(process.env.HOME, join(root, 'home'));
-  setClaudeBasePathOverride(join(root, 'claude'));
-  assert.notEqual(process.platform, 'win32');
-  const team = join(root, 'claude/teams', LEGACY_IMPORT_TEAM);
-  const identity = lstatSync(team);
-  assert.ok(identity.isDirectory() && !identity.isSymbolicLink());
-  const current = () => {
-    const now = lstatSync(team);
-    return now.dev === identity.dev && now.ino === identity.ino && !now.isSymbolicLink();
-  };
-  if (readOnly) {
-    const marker = JSON.parse(readFileSync(join(team, 'launch-stopped.json'), 'utf8'));
-    const censusOwner = await mainModule('services/team/provisioning/LegacyNativeStopCensus.ts');
-    const parse = stopOwner.parseLegacyNativeStopRelease as (
-      value: unknown
-    ) => Record<string, unknown> | null;
-    const census = censusOwner.readLegacyNativeCensus as (
-      directory: string,
-      target: unknown
-    ) => unknown;
-    const parsed = parse(marker.nativeRelease);
-    let currentCensus: unknown;
-    try {
-      currentCensus = parsed ? census(team, parsed.target) : { error: 'unparseable-proof' };
-    } catch (error) {
-      currentCensus = { error: error instanceof Error ? error.message : String(error) };
-    }
-    process.stdout.write(
-      JSON.stringify({
-        nodeVersion: process.versions.node,
-        canonicalReleaseCurrent: readLegacyNativeStopRelease(team, LEGACY_IMPORT_TEAM) !== null,
-        proofParseable: parsed !== null,
-        proofCensus: parsed?.census,
-        currentCensus,
-      })
-    );
-  } else {
-    const write = (file: string, value: unknown) =>
-      writeFileSync(join(team, file), JSON.stringify(value), { mode: 0o600 });
-    const meta = JSON.parse(readFileSync(join(team, 'team.meta.json'), 'utf8'));
-    const backupIdentityId = randomUUID();
-    const sourceRunId = `TEST-prior-run-${randomUUID()}`;
-    const sourceSessionId = `TEST-synthetic-source-session-${randomUUID()}`;
-    write('config.json', {
-      name: LEGACY_IMPORT_TEAM,
-      _backupIdentityId: backupIdentityId,
-      leadAgentId: `team-lead@${LEGACY_IMPORT_TEAM}`,
-      leadSessionId: sourceSessionId,
-      members: [{ name: 'team-lead', agentType: 'team-lead', providerId: 'anthropic' }],
-    });
-    const configBeforeStopSha256 = createHash('sha256')
-      .update(readFileSync(join(team, 'config.json')))
-      .digest('hex');
-    write('members.meta.json', { version: 1, members: [] });
-    write('launch-state.json', {
-      version: 2,
-      teamName: LEGACY_IMPORT_TEAM,
-      publicationRunId: sourceRunId,
-      leadSessionId: sourceSessionId,
-      expectedMembers: [],
-      members: {},
-    });
-    write('launch-freshness.json', {
-      version: 1,
-      teamName: LEGACY_IMPORT_TEAM,
-      kind: 'launch',
-      runId: sourceRunId,
-    });
-    // A real source-owned child supplies custody proof. No source provider inference or native history is fabricated.
-    const child = spawnCli(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
-      cwd: root,
-      env: { HOME: process.env.HOME, PATH: process.env.PATH },
-      detached: true,
-      stdio: 'ignore',
-    });
-    let stopped = false;
-    try {
-      const captured = captureLegacyNativeStop(
-        join(root, 'claude/teams'),
-        {
-          teamName: LEGACY_IMPORT_TEAM,
-          runId: sourceRunId,
-          detectedSessionId: sourceSessionId,
-          child,
-          expectedMembers: [],
-          allEffectiveMembers: [],
-          mixedSecondaryLanes: [],
-          request: { providerId: 'anthropic', members: [] },
-        },
-        current
-      );
-      assert.ok(captured, 'existing source owner captures the actual child identity before Stop');
-      assert.equal(captured.complete(), null, 'a live captured child is not a release witness');
-      const store = new TeamLaunchStateStore();
-      const authority = await store.beginStop(LEGACY_IMPORT_TEAM);
-      await killProcessTreeAndWait(child);
-      stopped = true;
-      const proof = captured.complete();
-      assert.ok(proof, 'existing process owner confirms physical exit before publication');
-      await store.markStopped(LEGACY_IMPORT_TEAM, authority, proof);
-      assert.deepEqual(readLegacyNativeStopRelease(team, LEGACY_IMPORT_TEAM), proof);
-      assert.equal(
-        JSON.parse(readFileSync(join(team, 'config.json'), 'utf8'))._backupIdentityId,
-        backupIdentityId
-      );
-      assert.equal(
-        createHash('sha256')
-          .update(readFileSync(join(team, 'config.json')))
-          .digest('hex'),
-        configBeforeStopSha256
-      );
-      const evidence = {
-        scope:
-          'Synthetic solo legacy product/run records with an actual source-owned TEST Node child and existing captured Stop publication; no old provider inference',
-        sourceRunId,
-        sourceSessionId,
-        sourceNativeInputs: 0,
-        backupIdentityId,
-        configBeforeStopSha256,
-        savedSettings: meta,
-        proof,
-        childExit: { exitCode: child.exitCode, signalCode: child.signalCode },
-      };
-      writeFileSync(
-        join(root, 'stopped-import-prior-run.json'),
-        JSON.stringify(evidence, null, 2),
-        {
-          mode: 0o600,
-          flag: 'wx',
-        }
-      );
-    } finally {
-      if (!stopped) await killProcessTreeAndWait(child);
-    }
-  }
-}
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename)
   await runControlledPriorRun(process.argv[2]!, process.argv[3] === '--read-only');

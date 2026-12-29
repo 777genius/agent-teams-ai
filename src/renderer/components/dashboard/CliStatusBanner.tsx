@@ -122,6 +122,7 @@ import {
 } from './providerDashboardRateLimits';
 import {
   getRuntimeInstallLabel,
+  isOpenCodeRuntimeActionBusy,
   isRuntimeInstalling,
   shouldShowOpenCodeInstallAction,
   shouldShowOpenCodeRuntimeError,
@@ -895,6 +896,12 @@ const InstalledBanner = ({
   );
   const showCollapseControl = !inline && visibleProviders.length > 0;
   const showExpandedContent = inline || !providersCollapsed;
+  const openCodeInstallInFlight = useStore((s) => s.openCodeRuntimeInstallInFlight === true);
+  const openCodeRuntimeActionBusy = isOpenCodeRuntimeActionBusy(
+    openCodeRuntimeStatus,
+    openCodeRuntimeStatusLoading,
+    openCodeInstallInFlight
+  );
   const openCodeRuntimeInstalling = isRuntimeInstalling(
     openCodeRuntimeStatus,
     openCodeRuntimeStatusLoading
@@ -1413,7 +1420,7 @@ const InstalledBanner = ({
                     {provider.providerId === 'opencode' ? (
                       <OpenCodeV2InstallAction
                         status={openCodeRuntimeStatus}
-                        busy={openCodeRuntimeInstalling}
+                        busy={openCodeRuntimeActionBusy}
                         onInstall={onOpenCodeInstall}
                       />
                     ) : null}
@@ -1421,12 +1428,12 @@ const InstalledBanner = ({
                       provider,
                       showSkeleton,
                       openCodeRuntimeStatus,
-                      openCodeRuntimeStatusLoading
+                      openCodeRuntimeActionBusy
                     ) ? (
                       <button
                         type="button"
                         onClick={() => onOpenCodeInstall()}
-                        disabled={openCodeRuntimeInstalling}
+                        disabled={openCodeRuntimeActionBusy}
                         className="flex items-center gap-1 rounded-md border px-2 py-[3px] text-[10px] font-medium transition-colors hover:bg-white/5 disabled:opacity-50"
                         style={{
                           borderColor: 'rgba(34, 197, 94, 0.34)',
@@ -1438,7 +1445,7 @@ const InstalledBanner = ({
                           t('cliStatus.runtimeInstall.openCodeTitle')
                         }
                       >
-                        {openCodeRuntimeInstalling ? (
+                        {openCodeRuntimeActionBusy ? (
                           <Loader2 className="size-3 animate-spin" />
                         ) : (
                           <Download className="size-3" />

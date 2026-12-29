@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { performance } from 'node:perf_hooks';
 import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { protectedRuntimeSourceRecordSchema, protectedRuntimeSourceRevision } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
@@ -9,6 +10,7 @@ import { storedModelProbeSchema } from '../../packages/legacy-agent-host/dist/ma
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { launchReadinessSchema } from '../../packages/legacy-agent-host/dist/team-launch/launchReadiness.js';
+import { replaceRosterPayloadSchema } from '../../packages/legacy-agent-host/dist/team/rosterSchema.js';
 import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 import type { ProcessFact } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
@@ -17,12 +19,13 @@ import { fileDigest } from './desktop-backend-fixture.ts';
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
 import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
 import { checked, replace } from './desktop-mixed-dialog-settings.ts';
-import { mixedDesktopTeamName, readMixedLiveMembershipIdentity } from './desktop-mixed-native-fixture.ts';
+import { MIXED_OPENCODE_V2_REQUEST_MS, mixedDesktopTeamName, readMixedLiveMembershipIdentity } from './desktop-mixed-native-fixture.ts';
 import type { DesktopLiveMemberSelection, DesktopMixedModels } from './desktop-mixed-native-fixture.ts';
 import { readDesktopFiniteMembershipPeers, desktopFiniteMembershipProcesses } from './desktop-live-membership-controlled.ts';
 import type { DesktopFiniteMembership } from './desktop-live-membership-controlled.ts';
 import { readDesktopLiveMembershipPayload } from './desktop-live-membership-selection.ts';
 import { readDesktopMembershipFile as read, readDesktopMembershipPublication } from './desktop-live-membership-file.ts';
+import { observeDesktopMembershipPoll } from './desktop-live-membership-poll-observation.ts';
 import { assertDesktopMembershipCensus, captureDesktopMembershipCensus, captureDesktopMembershipRuntimes } from './desktop-live-membership-census.ts';
 import type { DesktopMembershipCensus, DesktopMembershipRuntimeSelection } from './desktop-live-membership-census.ts';
 import { createDesktopLinuxMetadataBirthReader, createDesktopMetadataBirthCensus } from './desktop-metadata-birth-census.ts';
@@ -34,6 +37,7 @@ import { captureDesktopSourceMetadataLineage, desktopMetadataProfileHash, deskto
 import type { DesktopSourceMetadataLineage } from './desktop-opencode-metadata-lineage.ts';
 import { revealDesktopReply } from './desktop-reply-visibility.ts';
 import { createDesktopUiControls, desktopJsLiteral as literal } from './desktop-ui-controls.ts';
+import { desktopExactRunReadyExpression } from './desktop-run-readiness.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead, type DesktopProjectBindingCapture } from './desktop-created-project-selection.ts';
 
@@ -101,7 +105,7 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
   const recipe = (provider: Provider) => {
     const selected = templates.filter(row => row.provider === provider); assert.equal(selected.length, 1); return selected[0]!;
   };
-  // The fixture also retains a workspace-other profile. Select the original
+  // The fixture also retains a project grant on the same profile. Select the original
   // global grant before matching its complete management identity.
   const metadataGrants = rows(descriptor.management).filter(row => row.runtimeId === 'opencode' &&
     row.contextId === 'local' && row.projectPath === null);
@@ -341,7 +345,10 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       literal(create + ' [data-role="member-row"] input[aria-label^="Member "]') +
       ')];return rows.length===1&&rows[0].value==="bob"})()', 'one original Codex teammate');
     const initialLaunchDeadline = v2 ? Date.now() + 90_000 : undefined;
-    if (v2) await poll(sourceProfiles, sources => {
+    // Host publishes the global and the project source as two atomic index replacements while this
+    // poll reads; a descriptor retired by the second publication is discarded, never used as proof.
+    if (v2) await poll(() => readDesktopMembershipPublication(sourceProfiles), sources => {
+      if (sources === undefined) return false;
       const selected = sources.records.filter(row => row.grant.runtimeId === 'opencode');
       return selected.length === 2 && selected.some(row => row.grant.projectPath === null) &&
         selected.some(row => row.grant.projectPath === workspace);
@@ -410,12 +417,33 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     assert.equal(projectSelection.logical.binding.handleId, handleId);
     const executionOwner = projectSelection.owner, executionHandleId = projectSelection.execution.binding.handleId;
     assert.equal(ownerDirectory, logicalDirectory); ownerDirectory = join(projectSelection.executionRoot, '.host-owner');
+    // A live edit of a running project copy is one logical definition edit fanned out to that copy:
+    // the logical roster is the original one, less members the copy removed, plus members it added.
+    // Copies may carry their own member ids, so the copy's members are matched by name.
+    const definitionMember = (row: Record<string, unknown>) => ({ name: row.name, role: row.role,
+      ...(row.settings === undefined ? {} : { settings: row.settings }) });
+    const logicalRoster = async () => {
+      const logical = rows((await logicalOwner()).members), execution = await owner(), original = rows(saved.members);
+      const current = new Set(rows(execution.members).map(row => row.name));
+      const removed = new Set(rows(execution.removedMembers ?? []).map(row => row.name).filter(name => !current.has(name)));
+      const originalNames = new Set(original.map(row => row.name));
+      const expected = [...original.filter(row => !removed.has(row.name)),
+        ...rows(execution.members).filter(row => !originalNames.has(row.name))].map(definitionMember);
+      const originalIds = original.filter(row => !removed.has(row.name)).map(row => [row.name, row.memberId]);
+      return { logical: logical.map(definitionMember), expected,
+        keptIds: originalIds.every(([name, id]) => logical.find(row => row.name === name)?.memberId === id) };
+    };
     const assertLogicalDefinition = async () => {
       const logical = await logicalOwner(); assert.deepEqual(logical.binding, saved.binding);
       assert.equal(record(logical.savedSettings).projectContextMode, 'per_project');
       assert.equal(record(logical.savedSettings).cwd, workspace); assert.deepEqual(logical.runtimeCaptures ?? [], []);
-      assert.deepEqual(logical.members, saved.members); assert.deepEqual(logical.grants, saved.grants);
-      assert.deepEqual(logical.savedSettings, saved.savedSettings);
+      let roster = await logicalRoster();
+      try {
+        roster = await poll(logicalRoster, value => value.keptIds && isDeepStrictEqual(value.logical, value.expected),
+          'logical definition follows the project copy roster', Date.now() + 30_000);
+      } catch { roster = await logicalRoster(); /* The assertions below name the difference. */ }
+      assert.deepEqual(roster.logical, roster.expected); assert.equal(roster.keptIds, true, 'original logical member ids are kept');
+      assert.deepEqual(logical.grants, saved.grants); assert.deepEqual(logical.savedSettings, saved.savedSettings);
     };
     await assertLogicalDefinition();
     const capture = rows(launched.runtimeCaptures)[0]!, launchId = text(capture.launchId);
@@ -424,7 +452,7 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     assert.equal(rows(capture.members).length, 2);
     const launch = () => read(join(ownerDirectory, 'launches', runtimeDigest(launchId) + '.json'));
     const sessions = async () => (await readDesktopNativeStopSessions(fixture.root)).filter(row => record(row.binding).runId === launchId);
-    await ui.waitRead('/Team is ready\\.|Team launched/.test(document.body.innerText)', 'original two-member native readiness', 90_000);
+    await ui.waitRead(desktopExactRunReadyExpression(launchId), 'original two-member native readiness', 90_000);
     const initialSessions = await poll(sessions, value => value.length === 2 && value.every(row =>
       row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true && row.sealed === false), 'two original native sessions ready');
     for (const row of initialSessions) assert.deepEqual(row.inputs, []);
@@ -448,9 +476,14 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     };
     const commandAfter = async (before: Row, kind: 'add' | 'remove' | 'restore') => {
       const prior = rows(before.rosterCommands ?? []).map(row => row.commandId);
-      const state = await poll(() => readDesktopMembershipPublication(owner), value => value !== undefined &&
+      const priorSet = new Set(prior);
+      const state = await poll(() => readDesktopMembershipPublication(owner).then(value => {
+        proof.membershipPoll = { operation: kind, ...observeDesktopMembershipPoll(value, priorSet) }; return value;
+      }), value => value !== undefined &&
         rows(value.rosterCommands ?? []).some(row => !prior.includes(row.commandId) && row.liveMembership !== undefined &&
-          record(row.liveMembership).phase === 'completed'), 'original ' + kind + ' completes');
+          record(row.liveMembership).phase === 'completed'), 'original ' + kind + ' completes',
+        // A V2 Add/Restore probes readiness and opens the member inside its one roster request.
+        Date.now() + (kind !== 'remove' && models.openCodeProviderId === 'test-local' ? MIXED_OPENCODE_V2_REQUEST_MS + 10_000 : 90_000));
       assert.ok(state);
       const commands = rows(state.rosterCommands).filter(row => !prior.includes(row.commandId));
       assert.equal(commands.length, 1); const command = commands[0]!, decision = record(command.liveMembership);
@@ -493,7 +526,9 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       assert.equal(probe.readinessScope.actionDigest, runtimeDigest({ commandId: target.commandId, context }));
       const originalPayload = readDesktopLiveMembershipPayload(target.commandId,
         { input: decision.input, requestDigest: decision.requestDigest, capture: view });
-      assert.equal(probe.readinessScope.selectionDigest, runtimeDigest({ payload: originalPayload, capture: view }));
+      // The Host digests the schema-canonical payload and the capture as its owner stores it.
+      assert.equal(probe.readinessScope.selectionDigest,
+        runtimeDigest({ payload: replaceRosterPayloadSchema.parse(originalPayload), capture: view }));
       assert.equal(probe.readinessScope.rosterRevision, record(decision.input).expectedRevision);
       assert.equal(consumer.cutoff, reference.expiresAt);
       assert.ok(reference.expiresAt <= probe.readinessScope.cutoff);

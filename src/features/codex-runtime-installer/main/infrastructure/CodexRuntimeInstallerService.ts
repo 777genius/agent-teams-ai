@@ -58,6 +58,7 @@ const MAX_UNPACKED_BYTES = 650 * 1024 * 1024;
 // deadline aborts healthy downloads on ordinary slower connections, so package
 // downloads time out only after a full minute without network progress.
 const PACKAGE_DOWNLOAD_IDLE_TIMEOUT_MS = 60_000;
+const PACKAGE_PROGRESS_INTERVAL_MS = 125;
 
 interface CodexRuntimeManifest {
   schemaVersion: 1;
@@ -275,7 +276,8 @@ export function verifyCodexRuntimePackageIntegrity(buffer: Buffer, integrity: st
 
 async function downloadTarball(
   url: string,
-  onProgress: (progress: CodexRuntimeInstallProgress) => void
+  onProgress: (progress: CodexRuntimeInstallProgress) => void,
+  assertCurrent?: () => void
 ): Promise<Buffer> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -297,6 +299,22 @@ async function downloadTarball(
 
     const chunks: Buffer[] = [];
     let downloadedBytes = 0;
+    let lastReportedBytes = 0;
+    let lastProgressAt = -Infinity;
+    const reportProgress = (now: number): void => {
+      lastProgressAt = now;
+      lastReportedBytes = downloadedBytes;
+      const percent = totalBytes
+        ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
+        : undefined;
+      onProgress({
+        phase: 'downloading',
+        downloadedBytes,
+        totalBytes,
+        percent,
+        detail: percent === undefined ? 'Downloading Codex...' : `Downloading Codex ${percent}%`,
+      });
+    };
     const reader = response.body.getReader();
     while (true) {
       const { done, value } = await reader.read();
@@ -310,18 +328,12 @@ async function downloadTarball(
         throw new Error('Codex package exceeded the maximum allowed download size');
       }
       chunks.push(chunk);
-      onProgress({
-        phase: 'downloading',
-        downloadedBytes,
-        totalBytes,
-        percent: totalBytes
-          ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
-          : undefined,
-        detail: totalBytes
-          ? `Downloading Codex ${Math.round((downloadedBytes / totalBytes) * 100)}%`
-          : 'Downloading Codex...',
-      });
+      // Every chunk still checks the captured owner. Only renderer notifications are coalesced.
+      assertCurrent?.();
+      const now = performance.now();
+      if (now - lastProgressAt >= PACKAGE_PROGRESS_INTERVAL_MS) reportProgress(now);
     }
+    if (downloadedBytes !== lastReportedBytes) reportProgress(performance.now());
     return Buffer.concat(chunks, downloadedBytes);
   } finally {
     if (timer) clearTimeout(timer);
@@ -661,7 +673,7 @@ export class CodexRuntimeInstallerService implements CodexRuntimeInstallerPort {
         detail: `Downloading Codex ${platformMetadata.version}...`,
       });
       const tarball = await checked(() =>
-        downloadTarball(platformMetadata.dist!.tarball!, progress)
+        downloadTarball(platformMetadata.dist!.tarball!, progress, () => captured?.assertCurrent())
       );
       verifyCodexRuntimePackageIntegrity(tarball, platformMetadata.dist!.integrity!);
 

@@ -45,6 +45,15 @@ export const createTeamLaunchPreparationSnapshotSchema = z
       .max(256),
   })
   .strict();
+/**
+ * The one wire of a waiting model probe observation (`team.launch.probe.status` and
+ * `team.creation.probe.status`), never its outcome or evidence. `running: true` means only "read
+ * again later"; anything else requires the full probe read.
+ */
+export const modelProbeWaitingStatusSchema = z
+  .object({ commandId: id, running: z.boolean() })
+  .strict();
+export type ModelProbeWaitingStatus = z.infer<typeof modelProbeWaitingStatusSchema>;
 export type CreateTeamLaunchPreparationInput = z.infer<
   typeof createTeamLaunchPreparationInputSchema
 >;

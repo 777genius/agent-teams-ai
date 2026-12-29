@@ -78,6 +78,8 @@ export interface RestoreSessionRequest {
   reference: string;
   binding: RuntimeBinding;
   config: OpenConfig;
+  /** Host-proven earlier revision when this Restore selects another model or effort. */
+  sourceConfigRevision?: string;
 }
 
 export interface CheckpointCoordinatorOptions {

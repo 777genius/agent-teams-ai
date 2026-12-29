@@ -10,17 +10,18 @@ import { projectTeamSnapshotOntoSummaryIndexes } from './teamSummaryProjection';
 import { getVisibleTeamNamesInAnyPane } from './teamViewVisibility';
 
 import type { AppState } from '../types';
-import type { GlobalTask, TeamTaskWithKanban, TeamViewSnapshot } from '@shared/types';
+import type { GlobalTask, TeamTaskWithKanban } from '@shared/types';
 import type { StoreApi } from 'zustand';
 
 export const TEAM_LIST_REFRESH_THROTTLE_MS = 2000;
 export const GLOBAL_TASKS_REFRESH_THROTTLE_MS = 500;
 export const GLOBAL_TASKS_REFRESH_DURING_LAUNCH_THROTTLE_MS = 5000;
 /**
- * Reconciliation cadence, not a deadline: a visible Host Team's own detail refresh already
- * projects its board, known global tasks and summary, so its invalidations only queue the aggregate
- * list and global task reads at this trailing interval. Any ordinary change, or a board task the
- * global list lacks, pulls them forward.
+ * Reconciliation cadence, not a deadline: a visible Host Team's accepted detail already updates its
+ * board, the global tasks the list knows and the summary fields it states, so its invalidations
+ * only queue the aggregate list and global task reads at this trailing interval. Any ordinary
+ * change, or a board task the global list lacks, pulls them forward. Until then the list row keeps
+ * its member, lead, last-activity and Trash fields (see `projectTeamSnapshotOntoTeamSummary`).
  */
 export const HOST_AGGREGATE_RECONCILE_MS = 12_000;
 const HOST_RECONCILE_REASON_SUFFIX = ':host-reconcile';
@@ -130,21 +131,21 @@ export interface TeamChangeAggregateRefresh {
     reason: string,
     options: { globalTasks: boolean; duringLaunch: boolean; hostDetailOwnsSummary: boolean }
   ): void;
-  /**
-   * Reconciles a visible Host Team's completed detail refresh while its aggregate reads are
-   * deferred: projects the listed summary, and pulls the global task read forward to the ordinary
-   * cadence when the board has a task the global list lacks (new tasks drive notifications).
-   * `previous` is the detail before the refresh: a refresh that accepted no new snapshot (queued
-   * behind a thin read, failed or stale) never projects the older detail over the listed summary.
-   */
-  afterHostDetailRefresh(
-    teamName: string,
-    options: { previous: TeamViewSnapshot | null; duringLaunch: boolean }
-  ): void;
   dispose(): void;
 }
 
-/** Throttled team list and global task reads shared by every team change listener event. */
+/**
+ * Throttled team list and global task reads shared by every team change listener event.
+ *
+ * While a Host change defers them, each detail snapshot the store accepts for a visible Host Team
+ * reconciles them instead: it is projected onto the listed summary, and a board task the global
+ * list lacks pulls the task read forward to the ordinary cadence (new tasks drive notifications).
+ * Acceptance, not the refresh call, is the trigger: a joined read can resolve before the change,
+ * and a queued full read or a refresh another event scheduled can publish it later. A board the
+ * store accepted before the change is checked for unlisted tasks once, when the change defers the
+ * task read. A refresh that accepts no new snapshot never projects older detail over the listed
+ * summary.
+ */
 export function createTeamChangeAggregateRefresh(
   store: Pick<StoreApi<AppState>, 'getState' | 'setState' | 'subscribe'>,
   duringLaunch: (teamName: string) => boolean
@@ -154,27 +155,30 @@ export function createTeamChangeAggregateRefresh(
     'fetchAllTasks',
     () => void store.getState().fetchAllTasks({ afterChange: true })
   );
-  // A joined detail read can finish before a queued full read publishes the new task.
   const unsubscribe = store.subscribe((state, previous) => {
-    if (!tasks.isDeferred || state.teamDataCacheByName === previous.teamDataCacheByName) return;
+    if (
+      (!teams.isDeferred && !tasks.isDeferred) ||
+      state.teamDataCacheByName === previous.teamDataCacheByName
+    )
+      return;
     for (const teamName of getVisibleTeamNamesInAnyPane(state)) {
       if (!isHostTeamSelectionKey(teamName)) continue;
-      const board = state.teamDataCacheByName[teamName]?.tasks;
-      if (board && board !== previous.teamDataCacheByName[teamName]?.tasks) {
-        afterHostTasksChanged(teamName, board, duringLaunch(teamName));
+      const data = state.teamDataCacheByName[teamName];
+      const before = previous.teamDataCacheByName[teamName];
+      if (!data || data === before) continue;
+      if (teams.isDeferred) {
+        const patch = projectTeamSnapshotOntoSummaryIndexes(store.getState(), teamName, data);
+        if (Object.keys(patch).length > 0) store.setState(patch);
       }
+      if (data.tasks !== before?.tasks) afterHostTasksChanged(teamName, data.tasks);
     }
   });
-  function afterHostTasksChanged(
-    teamName: string,
-    board: readonly TeamTaskWithKanban[],
-    duringLaunch: boolean
-  ): void {
+  function afterHostTasksChanged(teamName: string, board: readonly TeamTaskWithKanban[]): void {
     if (tasks.isDeferred && hasUnlistedTask(store.getState().globalTasks, teamName, board)) {
       tasks.request(
         teamName,
         'event:config' + HOST_UNLISTED_TASK_REASON_SUFFIX,
-        globalTasksDelay(duringLaunch),
+        globalTasksDelay(duringLaunch(teamName)),
         false
       );
     }
@@ -185,21 +189,20 @@ export function createTeamChangeAggregateRefresh(
       if (hostDetailOwnsSummary) {
         const deferredReason = reason + HOST_RECONCILE_REASON_SUFFIX;
         teams.request(teamName, deferredReason, HOST_AGGREGATE_RECONCILE_MS, true);
-        if (globalTasks) tasks.request(teamName, deferredReason, HOST_AGGREGATE_RECONCILE_MS, true);
+        if (globalTasks) {
+          tasks.request(teamName, deferredReason, HOST_AGGREGATE_RECONCILE_MS, true);
+          // A board accepted before this change has no later acceptance to observe: an unchanged
+          // refresh keeps the same snapshot. Its unlisted task still needs the ordinary read.
+          if (teamName)
+            afterHostTasksChanged(
+              teamName,
+              selectTeamDataForName(store.getState(), teamName)?.tasks ?? []
+            );
+        }
         return;
       }
       teams.request(teamName, reason, TEAM_LIST_REFRESH_THROTTLE_MS, false);
       if (globalTasks) tasks.request(teamName, reason, globalTasksDelay(duringLaunch), false);
-    },
-    afterHostDetailRefresh(teamName, { previous, duringLaunch }) {
-      const state = store.getState();
-      const data = selectTeamDataForName(state, teamName);
-      if (!data) return;
-      if (data !== previous) {
-        const patch = projectTeamSnapshotOntoSummaryIndexes(state, teamName, data);
-        if (Object.keys(patch).length > 0) store.setState(patch);
-      }
-      afterHostTasksChanged(teamName, data.tasks, duringLaunch);
     },
     dispose() {
       unsubscribe();

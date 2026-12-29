@@ -13,7 +13,11 @@ import {
 } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
-import { HostBackendRetryAction, isHostReadUnavailable } from '@features/agent-backend/renderer';
+import {
+  HostBackendRetryAction,
+  isHostReadUnavailable,
+  isHostUnavailableError,
+} from '@features/agent-backend/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { PrMonitorAction } from '@features/pr-monitor/renderer';
 import {
@@ -83,6 +87,7 @@ import {
   buildTaskChangeRequestOptions,
   type TaskChangeRequestOptions,
 } from '@renderer/utils/taskChangeRequest';
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { isLeadMember } from '@shared/utils/leadDetection';
 import { deriveTaskDisplayId, formatTaskDisplayLabel } from '@shared/utils/taskIdentity';
 import {
@@ -150,6 +155,7 @@ import {
 } from './TeamDetailLazyDialogs';
 import { TeamOfflineStatusBanner } from './TeamOfflineStatusBanner';
 import { TeamStatusBadge } from './TeamStatusBadge';
+import { TeamUnknownStatusBanner } from './TeamUnknownStatusBanner';
 import { useTeamStopControl } from './useTeamStopControl';
 
 import type { MemberSettingsRelaunchDraft } from '@features/team-provisioning/renderer';
@@ -2663,6 +2669,13 @@ export const TeamDetailView = memo(function TeamDetailView({
       isThisTabActive={isThisTabActive}
     />
   );
+  const provisioningBanner = (
+    <TeamProvisioningBanner
+      teamName={teamName}
+      logicalTeamName={logicalTeamName}
+      runtimeTeamName={provisioningRuntimeTeamName}
+    />
+  );
   const renderBody = (): React.JSX.Element => {
     if ((loading && !data) || (data && data.teamName !== teamName)) {
       return (
@@ -2676,6 +2689,7 @@ export const TeamDetailView = memo(function TeamDetailView({
           isLight={isLight}
           contentRef={contentRef}
           provisioningBannerRef={provisioningBannerRef}
+          provisioningBanner={provisioningBanner}
         />
       );
     }
@@ -2687,13 +2701,7 @@ export const TeamDetailView = memo(function TeamDetailView({
 
       return (
         <div className="size-full overflow-auto p-6">
-          <div ref={provisioningBannerRef}>
-            <TeamProvisioningBanner
-              teamName={teamName}
-              logicalTeamName={logicalTeamName}
-              runtimeTeamName={provisioningRuntimeTeamName}
-            />
-          </div>
+          <div ref={provisioningBannerRef}>{provisioningBanner}</div>
           <div className="flex min-h-[calc(100vh-12rem)] items-center justify-center">
             <div className="max-w-md text-center">
               <p className="text-sm font-medium text-text">{t('detail.draft.title')}</p>
@@ -2728,10 +2736,14 @@ export const TeamDetailView = memo(function TeamDetailView({
 
     if (error && !(data && isHostReadUnavailable(teamName, error, isElectronMode()))) {
       return (
-        <div className="flex size-full items-center justify-center p-6">
-          <div className="text-center">
+        <div className="flex size-full flex-col p-6">
+          <div ref={provisioningBannerRef}>{provisioningBanner}</div>
+          <div className="m-auto text-center">
             <p className="text-sm font-medium text-red-400">{t('detail.loadFailed')}</p>
-            <p className="mt-2 text-xs text-[var(--color-text-muted)]">{error}</p>
+            {/* A stopped Host is explained by the Restart banner above; no internal marker. */}
+            {isHostUnavailableError(error) ? null : (
+              <p className="mt-2 text-xs text-[var(--color-text-muted)]">{error}</p>
+            )}
           </div>
         </div>
       );
@@ -2740,13 +2752,7 @@ export const TeamDetailView = memo(function TeamDetailView({
     if (!data) {
       return (
         <div className="size-full overflow-auto p-4">
-          <div ref={provisioningBannerRef}>
-            <TeamProvisioningBanner
-              teamName={teamName}
-              logicalTeamName={logicalTeamName}
-              runtimeTeamName={provisioningRuntimeTeamName}
-            />
-          </div>
+          <div ref={provisioningBannerRef}>{provisioningBanner}</div>
           <div className="flex flex-1 items-center justify-center p-6 text-sm text-[var(--color-text-muted)]">
             {t('detail.waitingForProvisioning')}
           </div>
@@ -2998,6 +3004,14 @@ export const TeamDetailView = memo(function TeamDetailView({
                 </div>
               </div>
 
+              {!retainedHistory &&
+              data.isAlive === undefined &&
+              isHostTeamSelectionKey(teamName) &&
+              !isTeamProvisioning ? (
+                <TeamUnknownStatusBanner
+                  onRecheck={() => refreshTeamData(teamName, { withDedup: false })}
+                />
+              ) : null}
               {!retainedHistory && data.isAlive === false && !isTeamProvisioning ? (
                 <TeamOfflineStatusBanner
                   teamName={teamName}
@@ -3005,13 +3019,7 @@ export const TeamDetailView = memo(function TeamDetailView({
                 />
               ) : null}
 
-              <div ref={provisioningBannerRef}>
-                <TeamProvisioningBanner
-                  teamName={teamName}
-                  logicalTeamName={logicalTeamName}
-                  runtimeTeamName={provisioningRuntimeTeamName}
-                />
-              </div>
+              <div ref={provisioningBannerRef}>{provisioningBanner}</div>
 
               {data.warnings?.some((warning) => warning.toLowerCase().includes('kanban')) ? (
                 <div className="mb-3 rounded-md border border-[var(--step-warning-border)] bg-[var(--step-warning-bg)] px-3 py-2 text-xs text-[var(--step-warning-text)]">
@@ -3357,7 +3365,13 @@ export const TeamDetailView = memo(function TeamDetailView({
                 <EditTeamDialog
                   open
                   teamName={teamName}
-                  currentName={data.config.name}
+                  currentName={resolveTeamDisplayName(
+                    teamName,
+                    teamDisplayName,
+                    teamSummaryDisplayName,
+                    data.config.name
+                  )}
+                  savedDisplayName={data.hostSavedDisplayName}
                   currentDescription={data.config.description ?? ''}
                   currentColor={data.config.color ?? ''}
                   currentMembers={membersWithLiveBranches.filter((m) => !isLeadMember(m))}
@@ -3402,6 +3416,7 @@ export const TeamDetailView = memo(function TeamDetailView({
                   open={addMemberDialogOpen}
                   teamName={isHostTeamSelectionKey(logicalTeamName) ? logicalTeamName : teamName}
                   displayName={logicalTeamName ? data.config.name : undefined}
+                  teamLabel={teamDisplayName ?? data.config.name}
                   existingNames={membersWithLiveBranches.map((m) => m.name)}
                   existingMembers={membersWithLiveBranches}
                   projectPath={data.config.projectPath}
@@ -3439,7 +3454,14 @@ export const TeamDetailView = memo(function TeamDetailView({
                     <DialogHeader>
                       <DialogTitle>{t('list.moveToTrash.title')}</DialogTitle>
                       <DialogDescription>
-                        {t('list.moveToTrash.message', { teamName: data.config.name })}
+                        {t('list.moveToTrash.message', {
+                          teamName: resolveTeamDisplayName(
+                            teamName,
+                            teamDisplayName,
+                            teamSummaryDisplayName,
+                            data.config.name
+                          ),
+                        })}
                       </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
@@ -3610,7 +3632,7 @@ export const TeamDetailView = memo(function TeamDetailView({
   const isDraftTeamView = error === 'TEAM_DRAFT';
   const launchDialogDefaultProjectPath = isDraftTeamView
     ? useStore.getState().teamByName[teamName]?.projectPath
-    : data?.config.projectPath;
+    : data?.config.projectPath || useStore.getState().teamByName[teamName]?.projectPath;
 
   return (
     <>
@@ -3654,7 +3676,6 @@ export const TeamDetailView = memo(function TeamDetailView({
             onLaunch={handleLaunchDialogSubmit}
             onRelaunch={handleRelaunchDialogSubmit}
             memberSettingsDraft={launchDialogState.memberSettingsDraft}
-            retainedLegacyLaunch={launchDialogState.retainedLegacyLaunch}
             validateMemberSettings={validateMemberSettingsRelaunch}
           />
         </Suspense>

@@ -21,6 +21,8 @@ export function useCreatedTeamLaunchReadiness(input: {
   connectionContextToken?: string;
   checks: readonly ProvisioningProviderCheck[];
   fence: ReturnType<typeof createProviderSubmissionFence>;
+  /** The Host refuses a Create without its current proof, so none may be submitted before it. */
+  hostSelected?: boolean;
 }) {
   const sourceContext = useStore((state) =>
     JSON.stringify([
@@ -44,7 +46,7 @@ export function useCreatedTeamLaunchReadiness(input: {
   // The Host grants a proof only for its own bounded window and never renews a completed one for
   // the same preparation. A lapsed proof on an unchanged draft therefore starts a new preparation.
   const [proofExpiry, setProofExpiry] = useState(Infinity);
-  const renewal = useHostProofRenewal({
+  const { count: renewal, renewIfExhausted } = useHostProofRenewal({
     active: input.open,
     expiresAt: proofExpiry,
     resetKey: draftScope,
@@ -141,6 +143,7 @@ export function useCreatedTeamLaunchReadiness(input: {
     draftSignature,
     qualifyPlan,
     runPreflight,
+    renewIfExhausted,
     get readiness() {
       return latest.current === draftSignature
         ? currentCreatedTeamReadiness(scope, input.checks, Date.now())
@@ -150,7 +153,7 @@ export function useCreatedTeamLaunchReadiness(input: {
       return (
         input.open &&
         (latest.current !== draftSignature ||
-          (observedHost.current.required &&
+          ((observedHost.current.required || input.hostSelected === true) &&
             !currentCreatedTeamReadiness(scope, input.checks, Date.now())))
       );
     },

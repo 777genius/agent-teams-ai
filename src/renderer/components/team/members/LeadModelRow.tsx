@@ -140,7 +140,7 @@ export const LeadModelRow = ({
       !gatewayBindings.isDetachStaged?.(item)
   );
   const modelButtonLabel = nativeGetTok
-    ? `GetTok · ${model.trim()}`
+    ? `Agent Teams AI · ${model.trim()}`
     : model.trim()
       ? getProviderScopedTeamModelLabel(providerId, model.trim())
       : resolvedDefault
@@ -200,7 +200,7 @@ export const LeadModelRow = ({
   }, [nativeGetTok, syncModelsWithTeammates, onSyncModelsWithTeammatesChange]);
 
   const syncDisabledExplanation =
-    'GetTok requires a separate model and funding for each participant.';
+    'Agent Teams AI subscription requires a separate model and funding for each participant.';
   const syncModelControl = (
     <div className="flex min-w-0 items-center gap-2">
       <Checkbox

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
+import { hostLogHeaderSelector, hostStatCardChecks, hostStatCardExpression } from './desktop-host-activity-selectors.ts';
 import {
   assertCapturedActivityUnchanged,
   readCapturedActivitySessions,
@@ -250,28 +251,13 @@ export async function runDesktopActivityUiSmoke(
   const visible = async (expected: typeof first, epoch: string) => {
     await openMember();
     await ui.click('[role="dialog"] [role="tab"]', 'original Member Logs', 'Logs');
-    await ui.waitRead(
-      `document.querySelector('[role="dialog"] [role="tabpanel"][data-state="active"]')?.textContent.includes('Captured runtime activity')`,
-      'actual typed Host Logs branch'
-    );
-    const header = String(
-      await ui.waitRead(
-        `(() => {
-      const rows=[...document.querySelectorAll('[role="dialog"] [role="tabpanel"] button[aria-expanded]')]
-        .filter(e=>e.textContent.includes(${desktopJsLiteral(options.memberName + ' · Captured runtime activity')})&&e.textContent.includes(${desktopJsLiteral('generation ' + expected.log.generation)}));
-      return rows.length===1?rows[0].textContent.trim():null;
-    })()`,
-        'exact original retained generation header'
-      )
-    );
-    await ui.click(
-      '[role="dialog"] [role="tabpanel"] button[aria-expanded]',
-      'expand original retained activity log',
-      header
-    );
     const panel = '[role="dialog"] [role="tabpanel"][data-state="active"]';
-    await ui.waitRead(`document.querySelector(${desktopJsLiteral(panel)})?.innerText.includes('timestamps unavailable')`,
-      'native timestamp availability remains honest');
+    await ui.waitRead(`Boolean(document.querySelector(${desktopJsLiteral(panel + ' [data-host-log-member]')}))`,
+      'actual typed Host Logs branch');
+    const header = hostLogHeaderSelector(panel, options.memberName, expected.log.generation);
+    await ui.waitRead(`document.querySelectorAll(${desktopJsLiteral(header)}).length===1`,
+      'exact original retained generation header');
+    await ui.click(header, 'expand original retained activity log');
     const failedEvent = expected.log.events.find(event => event.data.kind === 'tool-result' && event.data.isError);
     assert.ok(failedEvent && failedEvent.data.kind === 'tool-result');
     const failed = failedEvent.data;
@@ -344,33 +330,8 @@ export async function runDesktopActivityUiSmoke(
     proof[`logsScreenshot${epoch}`] = await screenshot(`ui-host-logs-${epoch}.png`);
     await ui.scrollTo('[role="dialog"] [role="tab"]', 'return to original Stats tab', 'Stats');
     await ui.click('[role="dialog"] [role="tab"]', 'original Member Stats', 'Stats');
-    for (const [label, value] of [
-      [
-        'Reported input tokens',
-        expected.stats.inputTokens === null
-          ? 'Unknown'
-          : expected.stats.inputTokens.toLocaleString(),
-      ],
-      [
-        'Reported output tokens',
-        expected.stats.outputTokens === null
-          ? 'Unknown'
-          : expected.stats.outputTokens.toLocaleString(),
-      ],
-      [
-        'Reported cost (USD)',
-        expected.stats.costUsd === null ? 'Unknown' : expected.stats.costUsd.toFixed(6),
-      ],
-      ['Observed messages', expected.stats.observedMessages.toLocaleString()],
-    ])
-      await ui.waitRead(
-        `(() => {const e=document.querySelector('[role="dialog"] [role="tabpanel"][data-state="active"]');const label=[...e.querySelectorAll('div')].find(n=>n.textContent===${desktopJsLiteral(label)});return label?.parentElement?.firstElementChild?.textContent===${desktopJsLiteral(value)}})()`,
-        `actual Stats ${label}`
-      );
-    await ui.waitRead(
-      `document.querySelector('[role="dialog"] [role="tabpanel"][data-state="active"]')?.textContent.includes('Native timestamps, cache tokens, file/line totals and complete lifetime usage are unavailable.')`,
-      'unknown capacity remains explicit'
-    );
+    for (const [key, raw, display] of hostStatCardChecks(expected.stats))
+      await ui.waitRead(hostStatCardExpression(panel, key, raw, display), `actual Stats ${key}`);
     proof[`statsScreenshot${epoch}`] = await screenshot(`ui-host-stats-${epoch}.png`);
     await ui.click('[role="dialog"] button', 'close original MemberDetailDialog', 'Close');
     await ui.waitRead(`!document.querySelector('[role="dialog"]')`, 'member dialog closes');

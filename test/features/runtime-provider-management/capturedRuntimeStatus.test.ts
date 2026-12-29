@@ -213,7 +213,7 @@ it('the original V2 catalog supplies engine availability without a CLI path or m
     v2Support: 'ready',
   });
   expect(f.capture).toHaveBeenCalledWith(null);
-  expect(f.request).toHaveBeenCalledExactlyOnceWith('catalog', {});
+  expect(f.request).toHaveBeenCalledExactlyOnceWith('catalog', { runtimeOnly: true });
   const seed = createCapturedRuntimeProviderStatusClient({
     capture: f.capture,
     readHealth: f.readHealth,
@@ -255,7 +255,7 @@ it('the explicit successful native V1 catalog retains availability without inven
     source: 'captured-host',
     state: 'ready',
   });
-  expect(f.request).toHaveBeenCalledExactlyOnceWith('catalog', {});
+  expect(f.request).toHaveBeenCalledExactlyOnceWith('catalog', { runtimeOnly: true });
   expect(resolveLatestOpenCodeVersion).not.toHaveBeenCalled();
 });
 
@@ -303,7 +303,7 @@ it('current source status accepts its first captured configuration and fences a 
     v2Support: 'ready',
   });
   expect(f.capture).toHaveBeenCalledExactlyOnceWith(null);
-  expect(f.request).toHaveBeenCalledExactlyOnceWith('catalog', {});
+  expect(f.request).toHaveBeenCalledExactlyOnceWith('catalog', { runtimeOnly: true });
   expect(current).toHaveBeenCalledTimes(2);
   expect(resolveLatestOpenCodeVersion).toHaveBeenCalledExactlyOnceWith('2.0.21');
   expect(canManagedInstallChangeOpenCodeRuntime({ ...status!, source: 'captured-host' })).toBe(

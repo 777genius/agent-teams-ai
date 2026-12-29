@@ -2,6 +2,8 @@
 
 Status: in progress. This is a continuation of the existing Stage 1 work.
 
+Note, 2026-12-17: per the [owner decision](stage-1-legacy-host.md#старый-fork-только-по-флагу--решение-владельца-от-17-декабря-2026), the retained launch path, the retained V1/V2 coexistence CI job and the HEA `emulated-retained-original-ui` lane were removed. Entries below that use them as verification are historical. OpenCode V1/V2 source selection is verified by the Host-only `opencode-source-selection-desktop` job.
+
 ### M01 / M15 — Complete the original Alice/Bob Create selector (P5 / P8)
 
 Baseline: main `314f7aff`; current J3 `0e590dde`. Alice Linux run `48710589499`, job `149732599457`, tested merge `b09f625364ca195f12085001f99d108db48dfd04` (the established J3 tree). The original peer flow stopped at `UI read timed out: original Create; no mutation retry`, after 293 completed owner/read observations and without a mutation retry. The preceding real CLI→Electron IPC/provider-header check and 35 peer-fixture controls passed; they do not qualify the later peer flow. Artifact `16487574605`, 6,033 bytes, has uploader SHA256 `8d4b2d3926b162ad89da729f0a1ad0587f9f80ec404cd684ef61da82a7ca9ec8`. Its ZIP is unread, and the failed run did not expose the current primary-button caption or other target condition.

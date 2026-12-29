@@ -17,13 +17,14 @@ import { readScheduledRunCapture } from '../../packages/legacy-agent-host/dist/c
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
 import { resolveRuntimeRecipe } from '../../packages/legacy-agent-host/dist/composition/runtimeRecipe.js';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
-import { prepareMainWindowsRuntimeSource } from '../../src/features/agent-backend/main/infrastructure/CapturedWindowsRuntimeSources';
+import { prepareMainWindowsRuntimeSource } from '../../src/features/agent-backend/main/infrastructure/capturedWindowsRuntimeSourceOwners';
 import { capturedRuntimeSourceGrant } from '../../src/features/agent-backend/main/infrastructure/capturedRuntimeSourceGrant';
-import { loadDesktopBackendDescriptor } from '../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
+import { loadRetainedDesktopBackendDescriptor } from '../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
 import { createNativeGateEvents } from './nativeGateEvents';
 import { fileHash } from './nativeEmulatedProfile';
 import { finiteSourceProbe, prepareEmulatedSourceProfile } from './nativeEmulatedSourceProfile';
 import { nativeEmulatedSourceCold } from './nativeEmulatedSourceCold';
+import { sourcePublicationFailure } from './nativeSourcePublicationDiagnostic';
 import {
   readEmulatedSourceActionProbe,
   observeEmulatedSourcePeerReadiness,
@@ -90,9 +91,11 @@ export async function nativeEmulatedSourceScenario(
     writeFileSync(path, configuration, { mode: 0o600, flag: 'wx' });
     fixture.pins.push({ path, sha256: fileHash(path) });
   }
-  const descriptor = await loadDesktopBackendDescriptor(fixture.descriptorSelection);
+  // Fresh OpenCode source authority requires the retained descriptor as its issuer, as in Main.
+  const retained = await loadRetainedDesktopBackendDescriptor(fixture.descriptorSelection);
+  const descriptor = retained.descriptor;
   const selected = descriptor.management![0]!,
-    grant = capturedRuntimeSourceGrant(descriptor, selected);
+    grant = capturedRuntimeSourceGrant(descriptor, selected, retained);
   const events = createNativeGateEvents(),
     observedChildren: ChildProcess[] = [];
   const track = (child: ChildProcess) => observedChildren.push(child);
@@ -125,6 +128,7 @@ export async function nativeEmulatedSourceScenario(
   const open = createEmulatedSourceEpoch({
     fixture,
     descriptor,
+    ...(provider === 'opencode' ? { issuer: retained } : {}),
     selected,
     grant,
     provider,
@@ -197,6 +201,8 @@ export async function nativeEmulatedSourceScenario(
         beforeEntries = entries().length,
         pending = { ...first.pending };
       const result = await first.sources.publish(input);
+      const failure = sourcePublicationFailure(image, result);
+      if (failure) evidence.publicationFailure = failure;
       assert.equal(result.phase, 'published');
       assert.ok(result.selection);
       const jobs = first.jobs.slice(before),
@@ -227,6 +233,8 @@ export async function nativeEmulatedSourceScenario(
       fixture,
       descriptor,
       provider,
+      // Windows custody stages each launch for about 30 s before the native member is ready.
+      ...(process.platform === 'win32' ? { readinessBudgetMs: 90_000 } : {}),
       diagnosticLaunches,
       evidence,
       sourceRef,
@@ -449,7 +457,12 @@ export async function nativeEmulatedSourceScenario(
           budgetCapture.memberId,
           scheduled.config.providerId
         );
-        assert.equal(runtimeDigest(recipe), budgetCapture.recipeDigest);
+        // A capture with a recipe identity holds a Host-keyed fingerprint (salt plus private profile material),
+        // which the Host itself verifies; only an unkeyed legacy capture is a plain runtime digest.
+        if (budgetCapture.recipeIdentity) {
+          assert.match(budgetCapture.recipeDigest, /^[a-f0-9]{64}$/);
+          assert.notEqual(budgetCapture.recipeDigest, runtimeDigest(recipe));
+        } else assert.equal(runtimeDigest(recipe), budgetCapture.recipeDigest);
         // Functional observation uses the captured recipe ceiling, not a product latency requirement.
         standaloneDeadline = standaloneStarted + recipe.limits.timeoutMs;
       }
@@ -497,7 +510,9 @@ export async function nativeEmulatedSourceScenario(
             return completed.phase === 'completed';
           },
           'Original standalone completion',
-          undefined,
+          // Without a captured Codex recipe ceiling a Windows standalone run includes custody staging
+          // and outlives the generic 15 s budget; elsewhere the original relative default stays.
+          process.platform === 'win32' ? 90_000 : undefined,
           standaloneDeadline
         );
       } finally {

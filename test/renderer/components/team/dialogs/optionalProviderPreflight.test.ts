@@ -348,6 +348,12 @@ describe('optional provider preflight skip', () => {
       )
     ).toEqual(['codex']);
   });
+  it('shows no provider as checking while the dialog will not start a preflight', () => {
+    // A stopped Host team continuing its checkpoint never runs a model check, so an
+    // idle preflight must not leave its providers "Checking" forever.
+    expect(getPendingProviderPreflightIds('idle', ['anthropic'], [], false)).toEqual([]);
+    expect(getPendingProviderPreflightIds('idle', ['anthropic'], [])).toEqual(['anthropic']);
+  });
   it('keeps shallow compatibility checking until its remaining deep work finishes', () => {
     expect(
       getPendingProviderPreflightIds(

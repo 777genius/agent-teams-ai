@@ -9,7 +9,6 @@
  */
 
 import { applyAgentTeamsIdentityEnv } from '@main/services/identity/AgentTeamsIdentityStore';
-import { readOriginalRuntimeScope } from '@main/services/runtime/OriginalRuntimeScope';
 import { buildMergedCliPath } from '@main/utils/cliPathMerge';
 import { createManagedGitEnv } from '@main/utils/managedGit';
 import { getAutoDetectedClaudeBasePath, getClaudeBasePath } from '@main/utils/pathDecoder';
@@ -17,7 +16,7 @@ import { getCachedShellEnv, getShellPreferredHome } from '@main/utils/shellEnv';
 import { userInfo } from 'os';
 
 export function buildEnrichedEnv(binaryPath?: string | null): NodeJS.ProcessEnv {
-  const processEnv = readOriginalRuntimeScope()?.processEnv ?? process.env;
+  const processEnv = process.env;
   const shellEnv = getCachedShellEnv();
   const home = getShellPreferredHome();
   let osUsername = '';

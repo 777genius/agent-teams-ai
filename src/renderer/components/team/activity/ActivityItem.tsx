@@ -88,7 +88,7 @@ import {
   parseQualifiedRecipient,
   parseStructuredAgentMessageCached,
 } from './activityMessagePresentation';
-import { getCommandOutputSummary } from './activityMessagePreview';
+import { getCommandOutputSummary, previewRepeatsExpandedBody } from './activityMessagePreview';
 import {
   isDirectParticipantSender,
   parseIdlePeerSummaryRoute,
@@ -1369,7 +1369,9 @@ export const ActivityItem = memo(
                   className="min-w-0 flex-1 truncate text-xs"
                   style={{ color: CARD_TEXT_LIGHT }}
                 >
-                  {summaryContent}
+                  {previewRepeatsExpandedBody(isExpanded, rawSummary, strippedText)
+                    ? null
+                    : summaryContent}
                 </span>
               ) : (
                 <span className="min-w-0 flex-1" aria-hidden />

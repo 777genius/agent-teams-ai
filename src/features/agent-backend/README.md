@@ -161,8 +161,8 @@ joins a connection read already in flight from the same context and receives its
 own copy. Nothing is cached after a read settles. An observer never inherits
 another caller's failure or `hold`/`shutting-down` refusal, and never joins a read
 that started before a write: every renderer write (an `invoke` operation outside
-`BACKEND_READ_OPERATIONS`, a Team write method, a retained launch choice or a
-stopped import) invalidates the shared read before and after it runs. Action
+`BACKEND_READ_OPERATIONS`, a Team write method or a stopped import)
+invalidates the shared read before and after it runs. Action
 targets and checks after a read never observe; they call `getConnections()`.
 Main mirrors this with `CoalescedBindingDiscovery`: renderer discovery stays
 fresh and joinable, the attention poll observes, and facade writes and newly
@@ -301,18 +301,22 @@ durable business log, Native identity or source of business authority.
 cannot replace accepted state, including a Team read awaiting Runtime observations.
 Local mutations and Stop invalidate reads crossing dispatch/outcome boundaries;
 unknown outcomes are never replayed. An operation counts as a read only if
-`BACKEND_READ_OPERATIONS` lists it, meaning it changes nothing on Desktop Main
-or the Host. Lookups and reads that can finish, settle or prepare work are
-effects. `BACKEND_TEAM_READ_PRESERVING_EFFECTS` names the few effects that end
-connection reads but keep Team read ordering. The classification test keeps the
-reviewed effect list and fails typechecking for an unclassified operation. Merged list/task responses check their original
-observations again before returning. Subscribers deduplicate source events, preserve
-current-context/unsubscribe fences and rehydrate a new listener without discarding
-the existing source cursor. Independent handles keep working through a read outage.
-Rehydration is per subscriber: a new `onTeamChange` listener receives its own
-`resync` invalidation for every handle, and a new `onProvisioningProgress`
-listener its own current projection. The running cycle continues, and existing
-subscribers are neither re-notified nor forced to resynchronize.
+`BACKEND_READ_OPERATIONS` lists it, meaning its own request changes nothing on
+Desktop Main or the Host; the contract names the exceptions, such as recovery
+an Owner read finishes first. Lookups and reads that can finish, settle or
+prepare work are effects. `BACKEND_TEAM_READ_PRESERVING_EFFECTS` names the few
+effects that end connection reads but keep Team read ordering. The
+classification test keeps the reviewed effect list and fails typechecking for an
+unclassified operation. Merged list/task responses check their original
+observations again before returning. Subscribers deduplicate source events,
+preserve current-context/unsubscribe fences and rehydrate a new listener without
+discarding the existing source cursor. Independent handles keep working through
+a read outage. Rehydration is per subscriber: a new `onTeamChange` listener
+receives its own `resync` invalidation for every handle, and a new
+`onProvisioningProgress` listener its own current projection on the next cycle,
+without the idle wait of unlaunched handles, even if it joined during their
+configuration read. The running cycle continues, and existing subscribers are
+neither re-notified nor forced to resynchronize.
 
 [Native v3 proof](../../../docs/plans/provider-migration/evidence/p5-team-read-feed-handoff.json)
 qualifies this Team product conversation and the ordinary Claude Composer/Task/
@@ -500,53 +504,81 @@ private paths, while canonical product metadata retains paths for existing
 archive/import support. D receives ordered references and resolves exact bytes
 through its private attachment port; storage alone is not native delivery.
 
-## Explicit original runtime for existing legacy Teams
+## Existing legacy Teams in Host mode
 
-An existing raw legacy Team can retain its original runtime while a Host is
-configured. Ordinary stopped Launch first uses the detached import conversation.
-A known `native-custody-unverified` refusal can offer the visible **Use original
-runtime for this team** choice. That choice grants no import or native release
-proof. A member-settings relaunch draft explicitly selects its original runtime
-before import so its original member and saved-settings fingerprints remain valid.
-A live legacy relaunch first confirms **Stop and configure original runtime**,
-stops the captured original run once, then rereads stopped Team data and unchanged
-draft fingerprints before opening the existing Launch dialog.
+Owner decision of 2026-12-17: the legacy fork orchestrator runs only when the app
+starts with explicit `AGENT_TEAMS_BACKEND=legacy`. By default, and in every CI,
+E2E and test run, Teams launch only through the selected Host. Host mode never
+starts the fork, including for an existing legacy Team; the former temporary
+original-runtime Launch choice was removed.
 
-`RetainedLegacyLaunchCoordinator` binds an ephemeral opaque choice to the physical
-source, original service/data context, account, environment and configuration.
-Detached import publication and final original Launch admission use the same
-source queue, including direct service entry points. Private original installer,
-account, model and management ports supply dialog readiness and preparation;
-failed original reads clear readiness instead of consulting the selected Host.
-The capability is never stored in Team settings, roster data or launch history.
+Ordinary stopped Launch of a raw legacy Team uses the detached import conversation
+(`stoppedImport` / `importStoppedLegacyTeam`) and then opens the imported Host Team.
+If that Team is still running under the legacy runtime, the Launch dialog asks the
+user to stop it first or restart the app with `AGENT_TEAMS_BACKEND=legacy`. Import
+holds are shown in plain language from the `team:stoppedImport` catalog; reason codes
+stay in diagnostics only. A
+member-settings relaunch of a not yet imported legacy Team holds the same way and
+asks for one ordinary Launch first. None of these holds dispatches a Launch. Stop
+of a live legacy Team remains available in Host mode.
 
-Project changes require the visible **Use this project** action. `rebind` captures
-fresh original ports under the same source fence and projects the new working
-directory into the saved request without changing the archive. Owned roster and
-Launch operations retain the original compare-and-swap checks and exact Main
-write witnesses. Connection/authentication mutations remain outside this temporary
-Launch choice; its captured management port exposes the original read/cancel work.
+Owner decision of 2026-12-18: existing Teams of earlier versions import as they
+are, without stop markers, a native release proof or any user action. The only
+guard is liveness (`src/main/services/team/provisioning/LegacyTeamLiveProcess.ts`):
+import holds with `native-custody-unverified` while a process carries
+`--team-name <team>`, while another instance of this app runs (it may own the
+lead, whose argv does not name the Team), or while the process table cannot be
+read. It only reads the process table, asynchronously and once per import; it never
+starts, signals or writes. Before an import can reach Host, Main notes the Host import
+record it will use (command and Host store) in its own app data
+(`stopped-import-published/`, never in the Team's files). A later legacy Launch with
+`AGENT_TEAMS_BACKEND=legacy` refuses the Team with `imported-to-host` while that record
+exists in the Host store (`hasStoppedImportRecord`), whatever the import outcome was, so
+the original and its Host copy do not run side by side. A note whose import never reached
+Host is removed on that Launch and the original launches as before; an unreadable note, or
+a Host store without its imports directory, refuses and keeps the note. Task attachments the controller stored inside the Team directory
+(`task-attachments/`) import like the app-data ones, and every attachment keeps its exact
+bytes (a `.json` attachment is never parsed or rewritten). Sent cross-team messages
+(`sent-cross-team.json`) archive as history whatever their rows hold: a stopped Team has
+nothing in flight, and released versions did not record delivery. Launch
+state, stop markers, WorkSync files, a missing `team.meta.json` or
+`members.meta.json` (settings then come from `config.json`) and a missing tasks
+directory do not hold. Unknown Team files stay in the source and are not
+transported. Known false hold: an orphaned process of this app's executable
+reparented to init, or helpers that do not descend from the main process
+(AppImage launchers). Known gap: the app takes no single-instance lock, so a
+second install with another executable is not recognised; a lead it runs is not
+detected, its teammates are.
 
-The app shell supplies the original API getter to the public renderer
-`openRetainedLegacyLaunch` entrypoint. It runs only when creating a new intent;
-recovery and cleanup keep the captured transport.
+One Team is one card. The original files stay in place after an import, so the Host record
+names its original (`importedFrom`: legacy roots and Team name). Team, Task, attention and
+organization lists show only the Host Team, also after it was permanently deleted in Host;
+organization placements made under the legacy name follow it. Known limits:
+- Changes made to the original after its import (for example after going back to an older
+  version) are not visible in Host mode; Host shows its own copy.
+- The original is matched by roots and name, not by the physical directory. A Team that was
+  deleted and created again under the same name in an older version stays hidden in Host mode.
+  Its files are untouched, and it is visible with `AGENT_TEAMS_BACKEND=legacy`. Matching the
+  directory identity instead would bring back every duplicate card after a backup restore or a
+  move to another disk or computer, with cards that Host refuses to import again.
+- An organization edited in Host mode is saved with the Host Team; an older version shows that
+  placement as not found.
 
-Open and rebind requests carry stable renderer intent IDs. A lost response retains
-the same transport and intent for explicit recovery. `closeIntent` can cancel an
-allocation whose scope ID was never received, while closing an old choice cannot
-close its replacement. Unknown candidate cleanup and unknown Team effects retain
-their Main reservation independently of the bounded cancellation-history cache.
-Context changes, dialog unmount and stale completions use the captured cleanup
-owner. They never switch to ambient transport or retry a native dispatch.
+Host keeps every import record and every staged snapshot (`FileStoppedSnapshotResolver`);
+nothing deletes them, so their count is bounded by `MAX_HOST_TEAMS`. List reads keep
+an in-memory summary per record keyed by its file identity (device, inode, size,
+mtime, ctime): the file is stat'ed on every read, a changed file is verified in full
+again, refusals are never kept, and only operations that need the files (attachment
+reads, publication) read a record in full. One record that no longer verifies is listed
+held by its name; the other Teams keep working. A record without a readable name moves
+to `imports/.unreadable/<name>.<sha256>.json` with its bytes and blocks nothing.
 
-The Electron `emulated-retained-original-ui` lane starts with an explicitly labeled
-TEST archive that has no native release receipt. It exercises the visible original
-choice, private readiness, one finite Launch/reply, original Main Stop and process
-absence. Main alone writes its lifecycle metadata. The fixture and validator do
-not qualify a historical donor frontend, real Claude/Codex execution, native session
-adoption, Windows release or multi-member migration. Unit and transport tests cover
-scope replacement, cancellation, source/account races and stale settings; actual
-Desktop acceptance requires a successful artifact from the current commit.
+`StoppedSourceOperationQueue` serializes import publication per physical source and
+seals at shutdown. Direct legacy service launches pass through
+`LegacyLaunchAdmission` (`src/main/services/runtime/LegacyLaunchAdmission.ts`):
+while a Host is selected it refuses them with reason `not-eligible`, and in the
+explicit legacy mode child spawns of an admitted launch stop once its admission is
+no longer current.
 
 ## Team session history
 
@@ -572,3 +604,7 @@ and lookup behavior, including records written before the optional failure guard
 existed. An uncertain result stops the bulk action; it does not create a new
 command or claim that the selected replacement is ready. Ordinary manual Restart
 keeps its existing behavior and returns the shared typed restart result.
+
+## Create form: known limits
+
+- A project by a symlink path in Host mode requires entering its real path; main stores the path as entered.

@@ -37,5 +37,5 @@ export function assertToken(token: NativeTokenResult, installationId: string) {
     !CAPABILITIES.every((capability) => token.connection.capabilities.includes(capability)) ||
     !Number.isFinite(Date.parse(token.expiresAt))
   )
-    throw new Error('GetTok client permissions are incompatible.');
+    throw new Error('Agent Teams AI subscription client permissions are incompatible.');
 }

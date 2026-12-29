@@ -1,15 +1,22 @@
 import { HOST_GAP_METHOD } from './contracts.js';
+import { watchWriteStall } from './writeStall.js';
 
 import type {
   HostCloseReason,
   HostLimits,
+  HostTransportFailure,
   RpcNotification,
   RpcRequest,
   RpcResponse,
 } from './contracts.js';
+import type { WriteStallWatch } from './writeStall.js';
 import type { Writable } from 'node:stream';
 
-/** One in-flight write; bounded priority/data budgets never await a producer. */
+interface ResponseTicket {
+  wake: () => void;
+}
+
+/** One in-flight write; control/data budgets never await a producer; only completed responses wait FIFO for space. */
 export class HostOutput {
   private priority: { frame: Buffer; control: boolean }[] = [];
   private data: Buffer[] = [];
@@ -18,12 +25,13 @@ export class HostOutput {
   private dropped = 0;
   private writing = false;
   private stopped = false;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private stall: WriteStallWatch | undefined;
+  private responseQueue: ResponseTicket[] = [];
 
   constructor(
     private readonly output: Writable,
     private readonly limits: HostLimits,
-    private readonly fail: (reason: HostCloseReason) => void,
+    private readonly fail: (reason: HostCloseReason, failure?: HostTransportFailure) => void,
     private readonly privateCapacity?: () => void
   ) {}
 
@@ -38,12 +46,57 @@ export class HostOutput {
       this.priority.length >= this.limits.maxPriorityMessages ||
       this.priorityBytes + frame.length > this.limits.maxPriorityBytes
     ) {
-      this.fail('priority_overflow');
+      this.failPriority(frame?.length);
       return false;
     }
     this.priority.push({ frame, control: true });
     this.priorityBytes += frame.length;
     this.pump();
+    return true;
+  }
+
+  /**
+   * Response admission. A completed handler result waits for queue space instead of failing the
+   * Host: a slow reader is still fail-closed by the write-stall watchdog, but a brief reader delay
+   * must not turn several finite replies into `priority_overflow`. A reply that can never be
+   * encoded still fails closed immediately. Known limit: many in-flight large replies can hold work-lane
+   * slots while the reader is slow; callers then see a deadline refusal (fail-closed), not a Host close.
+   */
+  async sendResponse(message: RpcResponse, maxFrameBytes = this.limits.maxFrameBytes): Promise<boolean> {
+    if (this.stopped) return false;
+    let serialized = this.serialize(message, maxFrameBytes);
+    if (this.stopped) return false;
+    const frameBytes = serialized?.frameBytes;
+    if (!serialized || frameBytes === undefined || frameBytes > this.limits.maxPriorityBytes) {
+      // A frame above the whole budget could never be admitted.
+      this.failPriority(frameBytes);
+      return false;
+    }
+    const fits = (): boolean =>
+      this.priority.length < this.limits.maxPriorityMessages &&
+      this.priorityBytes + frameBytes <= this.limits.maxPriorityBytes;
+    if (this.responseQueue.length > 0 || !fits()) {
+      // Keep only the completed JSON value and its byte count while waiting. Encode the wire
+      // frame when it fits, so blocked responses don't allocate outside the priority budget.
+      serialized = undefined;
+      const ticket: ResponseTicket = { wake: () => undefined };
+      this.responseQueue.push(ticket);
+      while (!this.stopped && (this.responseQueue[0] !== ticket || !fits()))
+        await new Promise<void>((resolve) => { ticket.wake = resolve; });
+      if (this.stopped) return false;
+      serialized = this.serialize(message, maxFrameBytes);
+      if (this.stopped) return false;
+      if (serialized?.frameBytes !== frameBytes || !fits()) {
+        this.failPriority(serialized?.frameBytes);
+        return false;
+      }
+      this.responseQueue.shift();
+    }
+    const frame = Buffer.from(serialized.text + '\n');
+    this.priority.push({ frame, control: true });
+    this.priorityBytes += frame.length;
+    this.pump();
+    this.responseQueue[0]?.wake();
     return true;
   }
 
@@ -64,7 +117,7 @@ export class HostOutput {
       this.limits.maxPriorityMessages - (control ? 0 : this.limits.reservedControlRequests);
     const bytes = this.limits.maxPriorityBytes - (control ? 0 : this.limits.maxFrameBytes);
     if (!frame || this.priority.length >= count || this.priorityBytes + frame.length > bytes) {
-      if (control) this.fail('priority_overflow');
+      if (control) this.failPriority(frame?.length);
       return false;
     }
     this.priority.push({ frame, control });
@@ -95,10 +148,12 @@ export class HostOutput {
 
   stop(): void {
     this.stopped = true;
-    if (this.timer) clearTimeout(this.timer);
+    this.stall?.stop();
     this.priority = [];
     this.data = [];
     this.priorityBytes = this.dataBytes = this.dropped = 0;
+    for (const ticket of this.responseQueue) ticket.wake();
+    this.responseQueue = [];
   }
 
   private encode(
@@ -106,21 +161,47 @@ export class HostOutput {
     maxFrameBytes = this.limits.maxFrameBytes
   ): Buffer | undefined {
     try {
-      const text = JSON.stringify(message);
-      if (Buffer.byteLength(text) > Math.min(maxFrameBytes, this.limits.maxFrameBytes))
-        return undefined;
-      return Buffer.from(`${text}\n`);
+      const serialized = this.serialize(message, maxFrameBytes);
+      return serialized && Buffer.from(serialized.text + '\n');
     } catch {
       return undefined;
     }
+  }
+
+  private serialize(
+    message: RpcResponse | RpcNotification | RpcRequest,
+    maxFrameBytes: number
+  ): { text: string; frameBytes: number } | undefined {
+    try {
+      const text = JSON.stringify(message);
+      const bytes = Buffer.byteLength(text);
+      if (bytes <= Math.min(maxFrameBytes, this.limits.maxFrameBytes))
+        return { text, frameBytes: bytes + 1 };
+    } catch {
+      return undefined;
+    }
+  }
+
+  private failPriority(frameBytes: number | undefined): void {
+    this.failWith('priority_overflow', frameBytes === undefined ? 'unencodable-frame'
+      : this.priority.length >= this.limits.maxPriorityMessages ? 'priority-count' : 'priority-bytes',
+    frameBytes === undefined ? {} : { frameBytes });
+  }
+
+  private failWith(reason: HostTransportFailure['reason'], cause: HostTransportFailure['cause'],
+    extra: Pick<HostTransportFailure, 'frameBytes' | 'stalledMs'> = {}): void {
+    this.fail(reason, { reason, cause, queuedFrames: this.priority.length + this.data.length,
+      queuedBytes: this.priorityBytes + this.dataBytes, ...extra });
   }
 
   private pump(): void {
     if (this.stopped || this.writing) return;
     const control = this.priority.findIndex((entry) => entry.control);
     let frame: Buffer | undefined = this.priority.splice(control < 0 ? 0 : control, 1)[0]?.frame;
-    if (frame) this.priorityBytes -= frame.length;
-    else if (this.dropped > 0) {
+    if (frame) {
+      this.priorityBytes -= frame.length;
+      this.responseQueue[0]?.wake();
+    } else if (this.dropped > 0) {
       frame = this.encode({
         jsonrpc: '2.0',
         method: HOST_GAP_METHOD,
@@ -133,21 +214,27 @@ export class HostOutput {
     }
     if (!frame) return;
     this.writing = true;
-    this.timer = setTimeout(() => this.fail('write_timeout'), this.limits.writeTimeoutMs);
+    const frameBytes = frame.length;
     try {
       this.output.write(frame, (error) => {
-        if (this.timer) clearTimeout(this.timer);
-        this.timer = undefined;
+        this.stall?.stop();
+        this.stall = undefined;
         this.writing = false;
         if (this.stopped) return;
-        if (error) this.fail('output_error');
+        if (error) this.failWith('output_error', 'stream-error');
         else {
           this.pump();
           this.privateCapacity?.();
         }
       });
     } catch {
-      this.fail('output_error');
+      this.failWith('output_error', 'stream-error');
+      return;
     }
+    // Same rule as the Desktop writer: only a lack of write progress in our responsive time.
+    if (!this.stopped && this.writing)
+      this.stall = watchWriteStall(this.output, this.limits.writeTimeoutMs, (stalledMs) =>
+        this.failWith('write_timeout', 'reader-stalled', { frameBytes, stalledMs })
+      );
   }
 }

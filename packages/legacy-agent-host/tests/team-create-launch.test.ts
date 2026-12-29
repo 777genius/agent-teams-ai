@@ -28,6 +28,7 @@ import { admitRegistryTeamNamespace } from '../dist/adapters/team-registry/admit
 import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { CreateTeamLaunchCoordinator } from '../dist/composition/CreateTeamLaunchCoordinator.js';
+import { CreateTeamCaptureCache } from '../dist/composition/createTeamCaptureCache.js';
 import { HostTeamProjectContexts } from '../dist/team-project-context/HostTeamProjectContexts.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
@@ -688,6 +689,56 @@ test('published source is shared by Create preflight and launch, while retained 
   } finally { await f.close(); }
 });
 
+// Regression: Desktop polled the full verified read every 200 ms while a group ran, and each one
+// re-verified the whole protected draft, saturating the Host main thread during Create.
+test('a waiting Create status observes only the running original group and re-verifies no draft', async (t) => {
+  const f = await fixture();
+  try {
+    const started = await f.coordinator.prepare('start', f.input);
+    const commandId = started.probes[0]!.commandId;
+    assert.equal(started.probes[0]!.phase, 'running');
+    const original = f.store.read(commandId);
+    // The full read's draft verification: its protected capture (peek), the whole draft/source
+    // re-check (prepareModels), the provider target and the original replay.
+    const verifications = [
+      t.mock.method(CreateTeamCaptureCache.prototype, 'peek'),
+      t.mock.method(CreateTeamLaunchCoordinator.prototype as unknown as {
+        prepareModels(...args: unknown[]): unknown;
+      }, 'prepareModels'),
+      t.mock.method(f.modelReadiness, 'prepareProfileTarget'),
+      t.mock.method(ModelProbeOwner.prototype, 'startPrepared'),
+    ];
+    for (let poll = 0; poll < 25; poll++)
+      assert.deepEqual(f.coordinator.status(commandId, f.input), { commandId, running: true });
+    // Waiting polls recapture and re-verify no draft, source or provider target and change nothing.
+    assert.deepEqual(verifications.map((mock) => mock.mock.callCount()), [0, 0, 0, 0]);
+    assert.deepEqual(f.store.read(commandId), original);
+    assert.equal(f.spends(), 1);
+    // The full read still re-verifies all of them; it alone may project an outcome.
+    assert.equal((await f.coordinator.prepare('read', f.input)).probes[0]!.phase, 'running');
+    assert.ok(verifications.every((mock) => mock.mock.callCount() > 0));
+    // Only an exact original command of this exact preparation is observable.
+    assert.throws(() => f.coordinator.status('TEST-other-command', f.input), { code: 'invalid' });
+    const other = structuredClone(f.input);
+    other.preparationId = 'TEST-other-preparation';
+    assert.throws(() => f.coordinator.status(commandId, other), { code: 'invalid' });
+    const changed = structuredClone(f.input);
+    changed.draft.savedSettings.prompt = 'TEST-foreign-intent';
+    assert.throws(() => f.coordinator.status(commandId, changed), { code: 'conflict' });
+    // The status admits only a creation context this Host profile serves, like the full read.
+    const foreign = structuredClone(f.input);
+    foreign.draft.contextId = 'TEST-foreign-context';
+    assert.throws(() => f.coordinator.status(commandId, foreign), { code: 'forbidden' });
+    await f.green();
+    // A finished original is never "running"; only the full read reports its outcome.
+    assert.deepEqual(f.coordinator.status(commandId, f.input), { commandId, running: false });
+    assert.equal((await f.coordinator.prepare('read', f.input)).ready, true);
+    assert.equal(f.spends(), 1);
+    f.invalidate();
+    assert.throws(() => f.coordinator.status(commandId, f.input), { code: 'hold' });
+  } finally { await f.close(); }
+});
+
 test('source publication invalidates old Create proof but exact cancellation still settles its original intent', async () => {
   const f = await fixture(true);
   try {
@@ -1322,7 +1373,7 @@ test('Host creation methods reject a foreign captured owner without any native a
       }) + '\n'
     );
     await frames.next();
-    for (const method of ['prepare', 'probe.read', 'probe.cancel', 'submit', 'lookup']) {
+    for (const method of ['prepare', 'probe.read', 'probe.status', 'probe.cancel', 'submit', 'lookup']) {
       input.write(
         JSON.stringify({
           jsonrpc: '2.0',

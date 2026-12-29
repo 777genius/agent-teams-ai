@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { it as test } from 'vitest';
 
 import { createPreparationTimingRecorder } from '../../../packages/legacy-agent-host/src/diagnostics/preparationTiming';
+import { noteTeamAuthorityLock } from '../../../packages/legacy-agent-host/src/diagnostics/teamAuthorityCounters';
 import { createCapturedHostDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/createCapturedHostDiagnostics';
 import { decodeClaudeCloseDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics';
 import { createHostPreparationTimingDecoder } from '../../../src/features/agent-backend/main/infrastructure/decodeHostPreparationTiming';
@@ -144,6 +145,43 @@ test('authority sub-spans are bounded, inclusive and preserve nested accounting'
     ordinal: 1, stage: 'account', edge: 'enter', atMs: 28, elapsedMs: 18,
     authorityCount: 1, authorityTotalMs: 18, authorityMaxMs: 18, partsMs: [5, 7, 6],
   }]);
+});
+
+test('Team authority locks count only inside this preparation authority checks', () => {
+  const lines: string[] = [], records: HostPreparationTiming[] = [];
+  let now = 10;
+  const timing = createPreparationTimingRecorder({
+    enabled: true, now: () => now, write: (line) => lines.push(line),
+  }).begin()!;
+  noteTeamAuthorityLock(); // Outside any authority check of this preparation.
+  timing.mark('entry', 'enter');
+  const first = timing.beginAuthority();
+  noteTeamAuthorityLock();
+  const nested = timing.beginAuthority();
+  noteTeamAuthorityLock();
+  nested?.();
+  now = 14;
+  first?.();
+  const second = timing.beginAuthority();
+  now = 16;
+  second?.();
+  timing.mark('account', 'enter');
+  const decode = createHostPreparationTimingDecoder((row) => { records.push(row); });
+  for (const line of lines) {
+    assert.ok(Buffer.byteLength(line) <= 256);
+    decode(line.trimEnd());
+  }
+  assert.deepEqual(records, [
+    { ordinal: 1, stage: 'entry', edge: 'enter', atMs: 10, elapsedMs: 0,
+      authorityCount: 0, authorityTotalMs: 0, authorityMaxMs: 0 },
+    { ordinal: 1, stage: 'account', edge: 'enter', atMs: 16, elapsedMs: 6,
+      authorityCount: 2, authorityTotalMs: 6, authorityMaxMs: 4, teamLocks: 2 },
+  ]);
+  const rejected: HostPreparationTiming[] = [];
+  const strict = createHostPreparationTimingDecoder((row) => { rejected.push(row); });
+  for (const teamLocks of [0, 1.5, -1, '2', 1_000_001]) strict(frame({ ...valid, teamLocks }).trimEnd());
+  strict(frame({ ...valid, authorityCount: 0, authorityTotalMs: 0, authorityMaxMs: 0, teamLocks: 1 }).trimEnd());
+  assert.deepEqual(rejected, []);
 });
 
 test('bounded management startup records distinguish process launch and poll settlement', () => {

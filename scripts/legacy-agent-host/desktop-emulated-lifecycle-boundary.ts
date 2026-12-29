@@ -16,27 +16,28 @@ import { bounded } from './desktop-proof-bounds.ts';
 import { json, record } from './desktop-resume-records.ts';
 import { attachRendererDiagnostics } from './desktop-team-ui-smoke.ts';
 import type { ChildProcess } from 'node:child_process';
+import type { DesktopDevCustody } from './desktop-dev-custody.ts';
 import type { DesktopCdpLibrary, DesktopCdpPort } from './desktop-captured-app.ts';
 import type { EmulatedLifecycleFixture, EmulatedLifecycleRow } from './desktop-emulated-lifecycle-records.ts';
 
 /** Real app/Host retirement and a second captured Electron epoch; never a renderer-only reload. */
 export async function restartDesktopEmulatedRuntimeApp(options: {
-  app: ChildProcess; cdp: DesktopCdpPort; group: number; fixture: EmulatedLifecycleFixture;
+  app: ChildProcess; cdp: DesktopCdpPort; group: number; custody?: DesktopDevCustody; fixture: EmulatedLifecycleFixture;
   repo: string; mode: string; evidence: EmulatedLifecycleRow; cdpLibrary: DesktopCdpLibrary;
   markQuitRequested(): void;
-  adoptRenderer(cdp: DesktopCdpPort | undefined, hostPid?: number): void;
+  adoptRenderer(cdp: DesktopCdpPort | undefined, hostPid?: number, custody?: DesktopDevCustody): void;
   spawnNext(fixture: EmulatedLifecycleFixture): { app: ChildProcess; group: number; identity: string;
-    invocation: readonly string[]; spawnError(): boolean };
+    invocation: readonly string[]; spawnError(): boolean; custody?: DesktopDevCustody };
 }): Promise<DesktopCdpPort> {
   const { app, cdp, group, fixture, repo, mode, evidence, cdpLibrary } = options;
   if (mode === FINITE_IMPORT_MODE && finiteMixedSavedImportSelected()) return restartFiniteMixedImport(options);
   assert.equal(mode, 'emulated-claude-lifecycle-ui');
   assert.equal(fixture.emulatedRuntime.provider, 'claude'); assert.equal(fixture.emulatedRuntime.variant, 'lifecycle');
   await verifyDesktopEmulatedRuntimeFixture(fixture);
-  assertOwnedCdpListener(group);
+  options.custody?.assertLive(); assertOwnedCdpListener(group);
   const hosts = groupMembers(group).filter(row => command(row.pid) === `${fixture.node} ${fixture.hostEntry}`);
   assert.equal(hosts.length, 1); const originalHost = hosts[0]!;
-  options.adoptRenderer(cdp, originalHost.pid);
+  options.adoptRenderer(cdp, originalHost.pid, options.custody);
   const before = await readDesktopNativeStopSessions(fixture.root);
   const sources = before.filter(row => lifecycleRows(row.inputs).length > 0);
   assert.equal(sources.length, 1);
@@ -68,11 +69,11 @@ export async function restartDesktopEmulatedRuntimeApp(options: {
   }
   proof.epoch1BundleSnapshot = { directory, files: bundlePins };
   const quit: EmulatedLifecycleRow = { attempted: true }; proof.firstQuit = quit;
-  options.markQuitRequested();
+  options.custody?.assertLive(); options.markQuitRequested();
   try { await bounded(cdp.evaluate('window.electronAPI.windowControls.close()'), 3000, 'original finite-peer cold-boundary Quit'); quit.reply = 'acknowledged'; }
   catch (error) { quit.reply = 'unconfirmed'; quit.reason = /timed out/i.test(String(error)) ? 'timeout' : 'closed-or-rejected'; }
   const deadline = Date.now() + 30_000;
-  while (Date.now() < deadline && (app.exitCode === null || groupMembers(group).length))
+  while (Date.now() < deadline && (app.exitCode === null || groupMembers(group).length || (options.custody && groupMembers(options.custody.launcherGroup).length)))
     await new Promise<void>(resolve => setTimeout(resolve, 100));
   assert.equal(app.exitCode, 0); assert.equal(app.signalCode, null);
   assert.deepEqual(groupMembers(group), []); assert.equal(processTable().some(row => row.pid === originalHost.pid), false);
@@ -101,19 +102,21 @@ export async function restartDesktopEmulatedRuntimeApp(options: {
   await bounded(cdp.close(), 3000, 'disconnect original finite-peer renderer'); options.adoptRenderer(undefined);
   assert.equal(await portOccupied(), false); await verifyDesktopEmulatedRuntimeFixture(fixture);
   const second: EmulatedLifecycleRow = { status: 'INCOMPLETE' }; proof.secondEpoch = second;
+  options.custody?.assertAbsent();
   const next = options.spawnNext(fixture);
   assert.ok(next.group > 0 && next.group !== group);
   second.app = { pid: next.app.pid, processGroup: next.group, identity: next.identity, invocation: next.invocation };
   const connected = await connectCapturedDesktopApp({ app: next.app, group: next.group,
-    spawnError: next.spawnError, packed: undefined, cdpLibrary, evidence: second });
-  options.adoptRenderer(connected.cdp);
+    custody: next.custody, spawnError: next.spawnError, packed: undefined, cdpLibrary, evidence: second });
+  options.adoptRenderer(connected.cdp, undefined, next.custody);
   await attachRendererDiagnostics(connected.cdp, String(connected.target.url), second, {
     remainingMs: connected.startupBudgetMs - (performance.now() - connected.startupStarted),
-    assertOwnedRenderer: () => assertOwnedCdpListener(next.group) });
-  await verifyCapturedDesktopBinding({ cdp: connected.cdp, group: next.group, mode, fixture, evidence: second, repo, packed: undefined });
-  const currentHosts = groupMembers(next.group).filter(row => command(row.pid) === `${fixture.node} ${fixture.hostEntry}`);
+    assertOwnedRenderer: () => { next.custody?.assertLive(); assertOwnedCdpListener(connected.group); } });
+  next.custody?.assertLive();
+  await verifyCapturedDesktopBinding({ cdp: connected.cdp, group: connected.group, custody: next.custody, mode, fixture, evidence: second, repo, packed: undefined });
+  const currentHosts = groupMembers(connected.group).filter(row => command(row.pid) === `${fixture.node} ${fixture.hostEntry}`);
   assert.equal(currentHosts.length, 1); assert.notEqual(currentHosts[0]!.pid, originalHost.pid);
-  options.adoptRenderer(connected.cdp, currentHosts[0]!.pid); second.host = currentHosts[0];
+  options.adoptRenderer(connected.cdp, currentHosts[0]!.pid, next.custody); second.host = currentHosts[0];
   assert.deepEqual(await readDesktopNativeStopSessions(fixture.root), afterQuit);
   assert.deepEqual(await readEmulatedLifecycleProduct(fixture), product);
   const cold = await readEmulatedClaudeCheckpoint(fixture, source);
@@ -147,9 +150,10 @@ async function restartFiniteMixedImport(options: Parameters<typeof restartDeskto
   assertNoRuntimeLaunches(initialEffects);
   const inputs = initialEffects.filter(row => row.event === 'input' && row.marker !== 'TEST_MODEL_PROBE');
   assert.deepEqual(inputs, []);
-  assertOwnedCdpListener(group); await verifyDesktopEmulatedRuntimeFixture(fixture);
+  options.custody?.assertLive(); assertOwnedCdpListener(group); await verifyDesktopEmulatedRuntimeFixture(fixture);
   const hosts = groupMembers(group).filter(row => command(row.pid) === `${fixture.node} ${fixture.hostEntry}`);
   assert.equal(hosts.length, 1); const originalHost = hosts[0]!;
+  options.custody?.assertLive();
   const discovery = record(await cdp.evaluate('window.electronAPI.agentBackend.getConnections()'));
   assert.equal(discovery.state, 'ready'); const bindings = lifecycleRows(discovery.bindings);
   assert.equal(bindings.length, 2);
@@ -161,11 +165,11 @@ async function restartFiniteMixedImport(options: Parameters<typeof restartDeskto
     scope: 'Guarded original app Quit, writer/peer release, different captured Main/Host epoch and saved product readback',
     firstEpoch: { app: evidence.app, host: originalHost, bindings }, beforeQuitProduct: before };
   evidence.finiteImportColdBoundary = proof;
-  options.markQuitRequested();
+  options.custody?.assertLive(); options.markQuitRequested();
   try { await bounded(cdp.evaluate('window.electronAPI.windowControls.close()'), 3000, 'mixed saved-source cold Quit'); }
   catch { /* Physical exit/release below are authoritative, never an unconfirmed transport acknowledgement. */ }
   const deadline = Date.now() + 30_000;
-  while (Date.now() < deadline && (app.exitCode === null || groupMembers(group).length))
+  while (Date.now() < deadline && (app.exitCode === null || groupMembers(group).length || (options.custody && groupMembers(options.custody.launcherGroup).length)))
     await new Promise<void>(done => setTimeout(done, 100));
   assert.equal(app.exitCode, 0); assert.equal(app.signalCode, null); assert.deepEqual(groupMembers(group), []);
   assert.equal(processTable().some(row => row.pid === originalHost.pid), false);
@@ -177,21 +181,23 @@ async function restartFiniteMixedImport(options: Parameters<typeof restartDeskto
     originalGroupAbsent: true, hostAbsent: true, writerLockReleased: true, peers: cleanup };
   await bounded(cdp.close(), 3000, 'disconnect original mixed-source renderer'); options.adoptRenderer(undefined);
   assert.equal(await portOccupied(), false);
+  options.custody?.assertAbsent();
   const next = options.spawnNext(fixture); assert.ok(next.group > 0 && next.group !== group);
   const second: EmulatedLifecycleRow = { status: 'INCOMPLETE', app: { pid: next.app.pid,
     processGroup: next.group, identity: next.identity, invocation: next.invocation } }; proof.secondEpoch = second;
   const connected = await connectCapturedDesktopApp({ app: next.app, group: next.group,
-    spawnError: next.spawnError, packed: undefined, cdpLibrary, evidence: second });
-  options.adoptRenderer(connected.cdp);
+    custody: next.custody, spawnError: next.spawnError, packed: undefined, cdpLibrary, evidence: second });
+  options.adoptRenderer(connected.cdp, undefined, next.custody);
   await attachRendererDiagnostics(connected.cdp, String(connected.target.url), second, {
     remainingMs: connected.startupBudgetMs - (performance.now() - connected.startupStarted),
-    assertOwnedRenderer: () => assertOwnedCdpListener(next.group) });
-  await verifyCapturedDesktopBinding({ cdp: connected.cdp, group: next.group, mode, fixture,
+    assertOwnedRenderer: () => { next.custody?.assertLive(); assertOwnedCdpListener(connected.group); } });
+  next.custody?.assertLive();
+  await verifyCapturedDesktopBinding({ cdp: connected.cdp, group: connected.group, custody: next.custody, mode, fixture,
     evidence: second, repo, packed: undefined, savedTeamBindings: { handleId, original: bindings } });
-  const currentHosts = groupMembers(next.group).filter(row => command(row.pid) === `${fixture.node} ${fixture.hostEntry}`);
+  const currentHosts = groupMembers(connected.group).filter(row => command(row.pid) === `${fixture.node} ${fixture.hostEntry}`);
   assert.equal(currentHosts.length, 1); assert.notEqual(currentHosts[0]!.pid, originalHost.pid);
   assert.notEqual(currentHosts[0]!.ppid, originalHost.ppid, 'the cold Host belongs to a different original Main');
-  options.adoptRenderer(connected.cdp, currentHosts[0]!.pid); second.host = currentHosts[0];
+  options.adoptRenderer(connected.cdp, currentHosts[0]!.pid, next.custody); second.host = currentHosts[0];
   assert.deepEqual(second.compiledBundleHashesAfterStartup, bundlePins);
   assert.deepEqual(await readFiniteMixedImportedProduct(fixture.root, seed), before);
   assert.deepEqual(await stoppedImportSourceBytes(fixture.root, seed.roots as string[]), seed.before);

@@ -59,6 +59,7 @@ import {
   clearDesktopHostTeamOperations,
   requireDesktopHostTeamOperations,
 } from '../composition/DesktopHostTeamOperations';
+import { agentBackendDirectory } from '../composition/hostRootDirectory';
 import { reportCreateCheckRefusal } from '../composition/reportCreateCheckRefusal';
 export { configureDesktopHostTeamOperations } from '../composition/DesktopHostTeamOperations';
 import { createLegacySourceWriteAdmissionPolicy } from '../composition/legacySourceWriteAdmission';
@@ -149,13 +150,6 @@ export function captureDesktopAgentBackendHttpScope() {
     isCurrent: () => active === original && contextSelection?.isCurrent() === true,
     importStoppedTeam: (request: unknown) =>
       stoppedTeams.import(
-        original,
-        contextId,
-        request,
-        () => active === original && contextSelection.isCurrent()
-      ),
-    retainedLegacyLaunch: (request: unknown) =>
-      stoppedTeams.retained(
         original,
         contextId,
         request,
@@ -318,6 +312,7 @@ export async function prepareDesktopCreatedTeam(
   cwd?: string
 ): Promise<TeamProvisioningPrepareResult> {
   let stage: 'capture' | 'draft' | 'prepare' = 'capture';
+  const startedAt = performance.now();
   try {
     const scope = captureCreationScope(event);
     stage = 'draft';
@@ -333,7 +328,7 @@ export async function prepareDesktopCreatedTeam(
       context.connectionContextToken
     );
   } catch (error) {
-    reportCreateCheckRefusal(stage, error);
+    reportCreateCheckRefusal(stage, error, performance.now() - startedAt);
     return {
       ready: false,
       message:
@@ -362,6 +357,7 @@ export async function createDesktopCapturedTeam(
       request,
     });
   } catch (error) {
+    reportCreateCheckRefusal(submitted ? 'submit' : 'create', error);
     if (!submitted) throw new TeamCreationRefusal('unavailable', 'not-dispatched');
     throw error;
   }
@@ -510,8 +506,9 @@ export function getDesktopCodexFeatures(preferredAuthMode?: () => CodexAccountAu
       );
       return Object.freeze({ ...target, originalContextId: contextId });
     },
+    // This store accepts its directory only by its real path; userData may be a symlink.
     new FileCodexAuthIntentStore(
-      join(original.userDataPath, 'agent-backend', 'codex-auth-intents')
+      join(agentBackendDirectory(original.userDataPath), 'codex-auth-intents')
     ),
     preferredAuthMode,
     (targetId, originalContextId) => {
@@ -676,7 +673,6 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
   const removeStoppedTeams = registerDesktopStoppedTeamIpc(options.ipc, stoppedTeams, {
     readShell: () => active,
     captureContext,
-    getMainWindow: options.getMainWindow,
   });
   const removeOperations = registerAgentBackendIpc(
     options.ipc,

@@ -3230,6 +3230,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           prepareCreation: vi.fn(),
           captureCreation: vi.fn().mockRejectedValue(new Error('TEST lost capture ACK')),
           lookupCreation: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(recovered),
+          creationProbeStatus: vi.fn(),
           submitCreation: vi.fn(),
         };
         const register = vi.fn(async () => undefined);
@@ -3370,6 +3371,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           prepareCreation: vi.fn(),
           captureCreation: vi.fn().mockResolvedValue(captured),
           lookupCreation: vi.fn().mockResolvedValue(null),
+          creationProbeStatus: vi.fn(),
           submitCreation,
         },
         router,
@@ -3422,6 +3424,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       prepareCreation: vi.fn(),
       captureCreation: vi.fn().mockResolvedValue(recovered),
       lookupCreation: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(recovered),
+      creationProbeStatus: vi.fn(),
       submitCreation: vi.fn(),
     };
     const register = vi.fn(async () => undefined);

@@ -8,6 +8,7 @@ import {
   teamModelProbeSelectionSchema,
 } from '@agent-teams/legacy-agent-host/team-host/readiness';
 
+import { isLaunchMemberLive } from '../../contracts/launch';
 import { projectLaunchSnapshot } from '../adapters/output/projectLaunchSnapshot';
 import { projectRosterConfiguration } from '../adapters/output/projectRoster';
 import {
@@ -250,19 +251,39 @@ export async function prepareCapturedRuntimeTransport(
       const originalMembers = roster.members
         .filter((member) => member.role === 'member')
         .map((member) => ({ name: member.name, ...member.settings }));
+      const intent = replacement.memberSettingsRelaunch;
+      const edited =
+        intent?.targetKind === 'member' && replacement.members.length === originalMembers.length
+          ? replacement.members.findIndex((member) => member.name === intent.memberName)
+          : -1;
+      // Exactly one live member restarts with its edited settings.
+      const updated =
+        edited >= 0 &&
+        originalMembers[edited].name === replacement.members[edited].name &&
+        replacement.members.every(
+          (member, index) =>
+            (index === edited) !== isDeepStrictEqual(member, originalMembers[index])
+        )
+          ? replacement.members[edited]
+          : undefined;
       const restored =
         added[0] && roster.removedMembers.find((member) => member.name === added[0].name);
-      // Remove and ordinary stopped edits do not prepare new native transport.
-      if (
+      const joined =
         added.length === 1 &&
         isDeepStrictEqual(unchanged, originalMembers) &&
         (!restored || isDeepStrictEqual(added[0], { name: restored.name, ...restored.settings })) &&
-        !replacement.memberSettingsRelaunch &&
+        !intent
+          ? added[0]
+          : undefined;
+      const target = joined ?? updated;
+      // Remove and ordinary stopped edits do not prepare new native transport.
+      if (
+        target &&
         isDeepStrictEqual(replacement.savedSettings ?? roster.savedSettings, roster.savedSettings)
       ) {
         const raw = await readValue('team.launch.read', {});
-        if (raw !== null) {
-          const launch = projectLaunchSnapshot(raw);
+        const launch = raw === null ? undefined : projectLaunchSnapshot(raw);
+        if (launch && (joined || isLaunchMemberLive(launch, lead.memberId))) {
           const query: RuntimeSourceOriginalsInput = {
             kind: 'launch',
             launchId: launch.launchId,
@@ -273,8 +294,8 @@ export async function prepareCapturedRuntimeTransport(
           if (leadSource.provider !== 'opencode') {
             await admit(original);
             await refresh(
-              added[0].providerId ?? leadSource.provider,
-              added[0].cwd ?? leadSource.sourceProjectPath
+              target.providerId ?? leadSource.provider,
+              target.cwd ?? leadSource.sourceProjectPath
             );
             if (!isDeepStrictEqual(await read(query), original)) return held();
           }

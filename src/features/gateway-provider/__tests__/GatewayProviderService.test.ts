@@ -1081,7 +1081,7 @@ describe('GatewayProviderService', () => {
             managedOnly: true,
             submittedManagedRoute: 'gateway-team-lead-000000000000/model-new-team',
           })
-        ).rejects.toThrow('The submitted GetTok lead route changed');
+        ).rejects.toThrow('The submitted Agent Teams AI subscription lead route changed');
       }
       const resolved = await service.resolveMemberConnection(
         'new-team',

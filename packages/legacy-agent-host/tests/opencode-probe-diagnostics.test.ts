@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runInThisContext } from 'node:vm';
 
-import { createOpenCodeProbeDiagnostic } from '../dist/adapters/providers/createClaudeCloseDiagnostic.js';
+import {
+  OpenCodeClientFactory,
+  OpenCodeRequestTimeoutError,
+  isOpenCodeRequestTimeout,
+} from '@agent-teams/provider-implementations/opencode';
+
+import {
+  createOpenCodeProbeDiagnostic,
+  projectOpenCodeNativeFailure,
+} from '../dist/adapters/providers/createClaudeCloseDiagnostic.js';
 import { captureNativeProbeDiagnostics } from './fixtures/opencode-probe-diagnostics.ts';
 
 const prefix = 'legacy-agent-host: opencode-probe ';
@@ -87,4 +97,56 @@ test('each original Host retains at most 256 projected observations and an indep
   assert.equal(second.entries[0]?.epoch, 2);
   Array.prototype.pop.call(first.entries);
   assert.equal(first.entries.length, 256);
+});
+
+test('a client request timeout keeps its Host frame without invoking another stack getter', async () => {
+  // Evaluated under the Host file name the projection accepts, so its frame is the native one.
+  const start = runInThisContext(
+    '(async function start(client) { return await client.getConfig(); })',
+    { filename: '/TEST/OpenCodeManagementHost.js' }
+  ) as (client: unknown) => Promise<unknown>;
+  const exhausted = new OpenCodeClientFactory().create('http://127.0.0.1:1', {
+    remainingMs: () => 0,
+  });
+  const failure = await start(exhausted).then(
+    () => assert.fail('TEST exhausted budget must time out before dispatch'),
+    (error: unknown) => error
+  );
+  assert.ok(isOpenCodeRequestTimeout(failure));
+  assert.notEqual(
+    Object.getPrototypeOf(failure),
+    Error.prototype,
+    'the client deadline is an Error subclass'
+  );
+  const projected = projectOpenCodeNativeFailure('config-poll', failure);
+  assert.deepEqual(
+    { ...projected, column: null },
+    {
+      phase: 'config-poll',
+      code: 'request_timeout',
+      status: null,
+      source: 'OpenCodeManagementHost',
+      line: 1,
+      column: null,
+    }
+  );
+  assert.ok(Number.isSafeInteger(projected.column) && projected.column! > 0);
+
+  let reads = 0;
+  const overridden = new OpenCodeRequestTimeoutError(1, '/config');
+  Object.defineProperty(overridden, 'stack', {
+    get() {
+      reads++;
+      return 'TEST\n    at run (/TEST/OpenCodeManagementHost.js:9:9)';
+    },
+  });
+  assert.deepEqual(projectOpenCodeNativeFailure('config-poll', overridden), {
+    phase: 'config-poll',
+    code: 'request_timeout',
+    status: null,
+    source: null,
+    line: null,
+    column: null,
+  });
+  assert.equal(reads, 0, 'only the shared native stack accessor is invoked');
 });

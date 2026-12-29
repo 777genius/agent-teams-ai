@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { verificationFence } from '../fs/verificationPass.js';
+import { verificationLockFence } from '../fs/verificationPass.js';
 
 const STALE_TIMEOUT_MS = 30_000;
 const ACQUIRE_TIMEOUT_MS = 5_000;
@@ -317,7 +317,7 @@ export function withFileLockSync<T>(
 
   try {
     // A lock fence is a verification boundary: no outer pass observation is reused inside.
-    return verificationFence(fn);
+    return verificationLockFence(fn);
   } finally {
     releaseLock(lockPath, token, owned);
   }

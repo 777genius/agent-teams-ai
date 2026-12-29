@@ -98,6 +98,7 @@ liveDescribe('OpenCode full paid team collaboration', () => {
       const workStartedAt = performance.now();
       let phase = 'setup';
       let initialLaunchStep: FullInitialLaunchStep | null = null;
+      let measuredNativeVersion: string | undefined;
       let cleanupFailure = false;
       let pendingProofWrite = Promise.resolve();
       async function checkpoint(nextPhase: string) {
@@ -199,6 +200,7 @@ liveDescribe('OpenCode full paid team collaboration', () => {
           await fs.copyFile(nodeSource, nodeFixture, constants.COPYFILE_EXCL);
           await fs.chmod(nodeFixture, 0o700);
         }
+        measuredNativeVersion = await measureSelectedNativeVersion(projectPath);
         harness = await createHarness(tempDir, claudeRoot);
         const { svc, bridgeClient } = harness;
         // Neither host nor setup writes these agent-owned artifacts.
@@ -321,7 +323,7 @@ liveDescribe('OpenCode full paid team collaboration', () => {
         assertTranscriptModel(aliceAssignedTranscript, model);
         assertTranscriptSession(aliceAssignedTranscript, snapshot.members.alice.runtimeSessionId);
         const aliceV2Evidence =
-          classifyTeamTranscriptGeneration(aliceAssignedTranscript) === 'v2'
+          classifyTeamTranscriptGeneration(aliceAssignedTranscript, { measuredNativeVersion }) === 'v2'
             ? readV2TeamInvocationEvidence(aliceAssignedTranscript, {
                 teamName, memberName: 'alice', selectedModel: model,
                 ...transcriptBinding(runId, snapshot, 'alice'),
@@ -450,7 +452,7 @@ liveDescribe('OpenCode full paid team collaboration', () => {
           assertTranscriptModel(transcript, model);
           assertTranscriptSession(transcript, snapshot.members[member].runtimeSessionId);
           const v2Evidence =
-            classifyTeamTranscriptGeneration(transcript) === 'v2'
+            classifyTeamTranscriptGeneration(transcript, { measuredNativeVersion }) === 'v2'
               ? readV2TeamInvocationEvidence(transcript, {
                   teamName,
                   memberName: member,
@@ -604,7 +606,7 @@ liveDescribe('OpenCode full paid team collaboration', () => {
             assertTranscriptSession(transcript, relaunched.members[member].runtimeSessionId);
             const calls = successfulTools(transcript);
             const v2Evidence =
-              classifyTeamTranscriptGeneration(transcript) === 'v2'
+              classifyTeamTranscriptGeneration(transcript, { measuredNativeVersion }) === 'v2'
                 ? readV2TeamInvocationEvidence(transcript, {
                     teamName,
                     memberName: member,
@@ -735,6 +737,18 @@ function transcriptBinding(
     laneId: snapshot.members[member]?.laneId ?? '',
     runtimeSessionId: snapshot.members[member]?.runtimeSessionId ?? '',
   };
+}
+
+/** The selected native's own version; the V1 adapter transcript reports none. */
+async function measureSelectedNativeVersion(projectPath: string): Promise<string> {
+  const { stdout } = await promisify(execFile)(
+    requiredEnv('CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH'),
+    ['--version'],
+    { cwd: projectPath, env: process.env, timeout: 20_000, maxBuffer: 4096, encoding: 'utf8' }
+  );
+  const version = /^(?:opencode v)?(\d+\.\d+\.\d+)\r?\n?$/.exec(stdout)?.[1];
+  if (!version) throw new Error('Selected OpenCode native version unavailable');
+  return version;
 }
 
 function requiredEnv(key: string): string {

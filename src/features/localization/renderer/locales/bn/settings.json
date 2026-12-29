@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "আপনার Agent Teams AI সাবস্ক্রিপশন ব্যবহার করুন",
+    "connected": "Agent Teams AI-এর সাথে সংযুক্ত",
     "remainingAllowance": "{{remaining}} {{unit}} বাকি",
+    "signIn": "সাইন ইন",
     "unlimitedAllowance": "সীমাহীন {{unit}}"
   },
   "tabs": {

@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import {
-  useRetainedLegacyAccount,
-  useRetainedLegacyLaunch,
-} from '@features/agent-backend/renderer';
 import { api, isElectronMode } from '@renderer/api';
 import { scheduleStartupIdleTask } from '@renderer/utils/startupIdleTask';
 
@@ -108,8 +104,6 @@ export function useCodexAccountSnapshot(options: {
   cancelChatgptLogin: () => Promise<boolean>;
   logout: () => Promise<boolean>;
 } {
-  const retained = useRetainedLegacyLaunch();
-  const retainedAccount = useRetainedLegacyAccount(options.enabled);
   const electronMode = isElectronMode();
   const [snapshot, setSnapshot] = useState<CodexAccountSnapshotDto | null>(null);
   const [loading, setLoading] = useState(false);
@@ -135,7 +129,7 @@ export function useCodexAccountSnapshot(options: {
   // "Attempted" means settled (success or failure) within the current enabled lifecycle.
   const [initialRefreshAttempted, setInitialRefreshAttempted] = useState(false);
   const [initialRateLimitsAttempted, setInitialRateLimitsAttempted] = useState(false);
-  const enabled = electronMode && options.enabled && !retained;
+  const enabled = electronMode && options.enabled;
   const loginPending =
     snapshot?.login.status === 'pending' || snapshot?.login.status === 'starting';
   const mayPollAccount = options.passivePollingEnabled !== false || loginPending || loading;
@@ -576,47 +570,18 @@ export function useCodexAccountSnapshot(options: {
   const effectiveSnapshot = enabled ? snapshot : null;
   const effectiveError = enabled ? error : null;
 
-  const refuseOriginalAccountChange = useCallback(async () => {
-    setError('Close Launch before changing the original runtime connection, then reopen it.');
-    return false;
-  }, []);
-  const {
-    snapshot: originalSnapshot,
-    loading: originalLoading,
-    error: originalError,
-    refresh: originalRefresh,
-  } = retainedAccount;
   return useMemo(
-    () =>
-      retained
-        ? {
-            snapshot: originalSnapshot,
-            loading: originalLoading,
-            error: originalError ?? error,
-            refresh: originalRefresh,
-            rateLimitsLoading: false,
-            startChatgptLogin: refuseOriginalAccountChange,
-            cancelChatgptLogin: refuseOriginalAccountChange,
-            logout: refuseOriginalAccountChange,
-          }
-        : {
-            snapshot: effectiveSnapshot,
-            loading: effectiveLoading,
-            rateLimitsLoading: effectiveRateLimitsLoading,
-            error: effectiveError,
-            refresh,
-            startChatgptLogin: (mode) => runAction(() => api.startCodexChatgptLogin({ mode })),
-            cancelChatgptLogin: () => runAction(() => api.cancelCodexChatgptLogin()),
-            logout: () => runAction(() => api.logoutCodexAccount()),
-          },
+    () => ({
+      snapshot: effectiveSnapshot,
+      loading: effectiveLoading,
+      rateLimitsLoading: effectiveRateLimitsLoading,
+      error: effectiveError,
+      refresh,
+      startChatgptLogin: (mode) => runAction(() => api.startCodexChatgptLogin({ mode })),
+      cancelChatgptLogin: () => runAction(() => api.cancelCodexChatgptLogin()),
+      logout: () => runAction(() => api.logoutCodexAccount()),
+    }),
     [
-      retained,
-      originalSnapshot,
-      originalLoading,
-      originalError,
-      originalRefresh,
-      error,
-      refuseOriginalAccountChange,
       effectiveError,
       effectiveLoading,
       effectiveRateLimitsLoading,

@@ -6,6 +6,7 @@ import { deriveProtectedMaterialFingerprint } from './deriveProtectedMaterialFin
 import type { ManagementTarget } from './commandRecords.js';
 import type { ProviderManagementProfile } from './profile.js';
 import type { SecretFingerprint, SecretFingerprintKdf } from './secretFingerprint.js';
+import { passCheck } from '../adapters/fs/verificationPass.js';
 import type { PreparedRuntimeSourceManagement } from '../composition/runtimeSourceContracts.js';
 
 type Coordinates = { resourceId: string; directories: unknown };
@@ -21,6 +22,8 @@ export class PreparedManagementTarget {
   #sourceOriginal: PreparedRuntimeSourceManagement | undefined;
   #lost = false;
   #observing = 0;
+  /** passGuard key of the current check; a newly retained source original starts a new one. */
+  #check: object = {};
 
   private constructor(
     profile: ProviderManagementProfile,
@@ -135,8 +138,11 @@ export class PreparedManagementTarget {
     if (this.#lost) throw new ManagementCommandError('held');
     if (this.#observing) return;
     try {
-      this.#assertOriginal();
-      this.#sourceOriginal?.assertCurrent();
+      // One verdict per verification pass; every other check observes the originals again.
+      passCheck(this.#check, () => {
+        this.#assertOriginal();
+        this.#sourceOriginal?.assertCurrent();
+      });
     } catch (error) {
       this.#lost = true;
       throw error;
@@ -148,7 +154,10 @@ export class PreparedManagementTarget {
     try {
       this.assertMatches(source.profile);
       source.assertCurrent();
-      this.#sourceOriginal ??= source;
+      if (!this.#sourceOriginal) {
+        this.#sourceOriginal = source;
+        this.#check = {};
+      }
       this.assertCurrent();
       source.assertCurrent();
     } catch (error) {

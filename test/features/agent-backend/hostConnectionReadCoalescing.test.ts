@@ -171,21 +171,18 @@ describe('coalesced renderer connection observation', () => {
     }
   );
 
-  it.each(['retainedLegacyLaunch', 'stoppedImport'] as const)(
-    'fences observers around a %s write',
-    async (method) => {
-      const write = deferred<never>();
-      const f = rendererFixture({ [method]: vi.fn(() => write.promise) });
-      void f.observe().read;
-      const running = (f.backend[method] as (request: unknown) => Promise<unknown>)({});
-      void f.observe().read;
-      expect(f.source.getConnections).toHaveBeenCalledTimes(2);
-      write.resolve({ ok: true } as never);
-      await running;
-      void f.observe().read;
-      expect(f.source.getConnections).toHaveBeenCalledTimes(3);
-    }
-  );
+  it('fences observers around a stoppedImport write', async () => {
+    const write = deferred<never>();
+    const f = rendererFixture({ stoppedImport: vi.fn(() => write.promise) });
+    void f.observe().read;
+    const running = f.backend.stoppedImport!({} as never);
+    void f.observe().read;
+    expect(f.source.getConnections).toHaveBeenCalledTimes(2);
+    write.resolve({ ok: true } as never);
+    await running;
+    void f.observe().read;
+    expect(f.source.getConnections).toHaveBeenCalledTimes(3);
+  });
 
   it('keeps observers coalesced while a read-only operation runs', async () => {
     const f = rendererFixture();

@@ -3,12 +3,12 @@ import {
   initialMixedBusinessTurns,
   mixedInputAccounting,
 } from './desktop-mixed-input-proof.ts';
+import { readMixedProbeJournal } from './desktop-mixed-probe-journal.ts';
+import { mixedRuntimeOpeningDeadline } from './desktop-mixed-process-proof.ts';
 import { runDesktopMixedMemberRestartUiSmoke } from './desktop-mixed-member-restart-ui-smoke.ts';
 import { createMixedProviderSettingsProof } from './desktop-mixed-provider-settings.ts';
 import { runMixedEditTeamUi, mixedEditedDescription } from './desktop-mixed-edit-team-ui.ts';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
-import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
-import { storedModelProbeSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { runDesktopMixedGroupUiSmoke } from './desktop-mixed-group-ui-smoke.ts';
 import assert from 'node:assert/strict';
 import {
@@ -16,22 +16,24 @@ import {
   mixedConfiguredMembers,
   assertMixedSavedSettings,
   assertMixedLaunchHydration,
+  observeMixedProjectLaunchPermissions,
+  readMixedLaunchDialogDiagnostics,
   startMixedProgressObservation,
   finishMixedProgressObservation,
 } from './desktop-mixed-dialog-settings.ts';
-import { constants } from 'node:fs';
-import { lstat, open, opendir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
-import type { ProcessFact } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
-import { command } from './desktop-backend-observations.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
-import { mixedDesktopTeamName } from './desktop-mixed-native-fixture.ts';
+import { MIXED_OPENCODE_V2_OPEN_MS, mixedDesktopTeamName } from './desktop-mixed-native-fixture.ts';
+import { desktopExactRunReadyExpression } from './desktop-run-readiness.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
-import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
+import { captureDesktopOpenCodeLaunchMetadata, observeDesktopOpenCodeMetadata,
+  readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
+import type { DesktopNativeHostSnapshot } from './desktop-opencode-metadata-lineage.ts';
 import { revealDesktopReply } from './desktop-reply-visibility.ts';
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
@@ -43,81 +45,6 @@ const record = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 const read = async (path: string) => record(JSON.parse(await readFile(path, 'utf8')));
-
-
-/** One bounded TEST snapshot after the original failure; never authority or recovery. */
-async function failedColdProbeJournal(root: string, observedAt: number) {
-  const unavailable = { status: 'unavailable' as const, atomic: false as const };
-  try {
-    const directory = join(root, 'hoststore', 'management-commands');
-    const originalDirectory = await lstat(directory);
-    assert.ok(originalDirectory.isDirectory() && !originalDirectory.isSymbolicLink());
-    const rows: Array<{
-      receipt: string; provider: 'claude' | 'codex' | 'opencode';
-      phase: 'running' | 'completed' | 'cancelled' | 'held';
-      resourceHeld: boolean; ok: boolean; expiresInMs: number;
-    }> = [];
-    let entries = 0;
-    for await (const entry of await opendir(directory)) {
-      assert.ok(++entries <= 256, 'bounded original TEST journal');
-      assert.ok(entry.isFile(), 'only original regular TEST receipts');
-      if (/^\.tmp-[a-f0-9-]{36}$/.test(entry.name)) continue;
-      assert.match(entry.name, /^[a-f0-9]{64}\.json$/);
-      const path = join(directory, entry.name);
-      const linkedBefore = await lstat(path);
-      const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-      try {
-        const before = await file.stat();
-        assert.ok(before.isFile() && linkedBefore.isFile() && !linkedBefore.isSymbolicLink());
-        assert.equal(before.dev, linkedBefore.dev);
-        assert.equal(before.ino, linkedBefore.ino);
-        assert.ok(before.size <= 64 * 1024);
-        const bytes = Buffer.alloc(64 * 1024 + 1);
-        let length = 0;
-        while (length < bytes.length) {
-          const read = await file.read(bytes, length, bytes.length - length, null);
-          if (!read.bytesRead) break;
-          length += read.bytesRead;
-        }
-        const after = await file.stat();
-        const linkedAfter = await lstat(path);
-        assert.ok(linkedAfter.isFile() && !linkedAfter.isSymbolicLink());
-        assert.equal(length, before.size);
-        for (const field of ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs'] as const) {
-          assert.equal(after[field], before[field]);
-          assert.equal(linkedAfter[field], before[field]);
-        }
-        const parsed = record(JSON.parse(
-          new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length))
-        ));
-        const { digest, ...body } = parsed;
-        if (body.kind !== 'model.probe') continue;
-        const probe = storedModelProbeSchema.parse(body);
-        assert.equal(digest, managementDigest(body));
-        assert.equal(entry.name, managementDigest(probe.commandId) + '.json');
-        if (!/^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/.test(probe.profileId)) continue;
-        const provider = probe.providerId === 'anthropic' ? 'claude'
-          : probe.providerId === 'codex' ? 'codex'
-          : probe.providerId === 'test-local' || probe.providerId === 'local' ? 'opencode' : null;
-        if (!provider) continue;
-        assert.ok(rows.length < 64, 'bounded original TEST probe rows');
-        const expiresInMs = probe.expiresAt - observedAt;
-        assert.ok(Number.isSafeInteger(expiresInMs));
-        rows.push({ receipt: entry.name.slice(0, -5), provider, phase: probe.phase,
-          resourceHeld: probe.resourceHeld, ok: probe.ok, expiresInMs });
-      } finally {
-        await file.close();
-      }
-    }
-    const currentDirectory = await lstat(directory);
-    assert.ok(currentDirectory.isDirectory() && !currentDirectory.isSymbolicLink());
-    assert.equal(currentDirectory.dev, originalDirectory.dev);
-    assert.equal(currentDirectory.ino, originalDirectory.ino);
-    return { status: 'observed' as const, atomic: false as const, rows };
-  } catch {
-    return unavailable;
-  }
-}
 
 /** All application mutations use original dialog/composer/Stop controls through CDP Input. */
 export async function runDesktopMixedCreateLaunchUiSmoke(
@@ -162,11 +89,12 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   const poll = async <T>(
     observe: () => Promise<T>,
     accepts: (value: T) => boolean,
-    label: string
+    label: string,
+    budgetMs: number | (() => number) = 90_000
   ) => {
-    const until = Date.now() + 90_000;
+    const until = typeof budgetMs === 'number' ? Date.now() + budgetMs : budgetMs;
     let value = await observe();
-    while (!accepts(value) && Date.now() < until) {
+    while (!accepts(value) && Date.now() < (typeof until === 'number' ? until : until())) {
       assertCurrent();
       await new Promise<void>((done) => setTimeout(done, 100));
       value = await observe();
@@ -344,7 +272,8 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     `Boolean(document.querySelector('[role="dialog"]'))`,
     'original mixed Launch form'
   );
-  proof.firstLaunchHydration = await assertMixedLaunchHydration(cdp, ui, settings.defaultModel);
+  proof.firstLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
+  proof.firstLaunchPermissions = await observeMixedProjectLaunchPermissions(ui, false);
   await ui.scrollTo('[role="dialog"] > button', 'original hydrated Launch Close control', 'Close');
   await ui.click(
     '[role="dialog"] > button',
@@ -363,7 +292,8 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   );
   assert.equal(((await ownerState()).runtimeCaptures as unknown[] | undefined)?.length ?? 0, 0);
   await projectUi.click('button', 'reopen original mixed Launch before Submit', 'Launch');
-  proof.reopenedLaunchHydration = await assertMixedLaunchHydration(cdp, ui, settings.defaultModel);
+  proof.reopenedLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
+  proof.reopenedLaunchPermissions = await observeMixedProjectLaunchPermissions(ui, true);
   // Preserve a bounded, credential-free timing trace for each original provider
   // preflight. All three native model checks and the original 90s deadline remain mandatory.
   const preflightStartedAt = performance.now();
@@ -386,8 +316,13 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
       (counts) => counts.every((count, index) =>
         count > probesBeforeLaunch[index]! &&
           count <= (index === 0 ? 9 : 8 + (index === 2 ? models.settingsProbes.expectedCount : 0))),
-      'all3 selected namespaces have actual bounded model preflights'
+      'all3 selected namespaces have actual bounded model preflights',
+      180_000 // run34: Anthropic 21s, Codex 45s sequentially; the OpenCode probe was still running (resource held) at 90s
     );
+  } catch (error) {
+    proof.preflightTimeoutDialog = await readMixedLaunchDialogDiagnostics(cdp);
+    proof.preflightTimeoutCounts = { probesBeforeLaunch, now: modelRows.map((model) => model.probes.length) };
+    throw error;
   } finally {
     // Persist the original fixture's count-only timeline on PASS and INCOMPLETE.
     proof.preflightProbeTimeline = preflightProbeTimeline;
@@ -400,26 +335,32 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   await settings.assertNoExperimentalOverride(cdp);
   settings.observeNative();
   await ui.scrollTo('[role="dialog"] button', 'original mixed Launch team control', 'Launch team');
-  let capturedMetadataChild: ProcessFact | undefined;
+  let originalMetadata: DesktopNativeHostSnapshot | undefined;
   if (process.env.LEGACY_DESKTOP_OPENCODE_GENERATION === 'v2') {
     await ui.waitRead(
       `[...document.querySelectorAll('[role="dialog"] button')].some(e=>e.textContent.trim()==='Launch team'&&!e.disabled)`,
       'all native preflights finish and enable original Launch'
     );
-    capturedMetadataChild = await poll(async () => {
-      const table = processFacts();
-      const hosts = table.filter(value => value.groupId === options.capturedGroup() &&
-        command(value.pid) === `${fixture.node} ${fixture.hostEntry}`);
-      assert.equal(hosts.length, 1);
-      const children = table.filter(value => value.parentPid === hosts[0]!.pid);
-      return children.length === 1 && children[0]!.command === process.env.OPENCODE_V2_EMBEDDED_BUN
-        ? children[0] : undefined;
-    }, value => value !== undefined, 'one original metadata child before any runtime allocation');
-    assert.ok(capturedMetadataChild);
+    const deadline = Date.now() + 90_000;
+    // The model request can arrive before the original preflight closes its native children.
+    await poll(async () => {
+      const journal = await readMixedProbeJournal(fixture.root, Date.now());
+      proof.preLaunchProbeRelease = journal;
+      return journal;
+    }, journal => journal.status === 'observed' && journal.rows.length > 0 &&
+      journal.rows.every(row => !row.resourceHeld && (row.phase === 'completed' || row.phase === 'cancelled')),
+    'original mixed preflights release their native children', deadline - Date.now());
+    const { captured, metadataSources } = await captureDesktopOpenCodeLaunchMetadata(
+      fixture, options.capturedGroup(), workspace,
+      { remainingMs: () => deadline - Date.now(), assertOwnedRenderer: assertCurrent }
+    );
     assert.equal(((await ownerState()).runtimeCaptures as unknown[] | undefined)?.length ?? 0, 0);
-    proof.originalMetadataChildBeforeLaunch = capturedMetadataChild;
+    originalMetadata = captured;
+    proof.originalMetadataBeforeLaunch = captured;
+    proof.metadataSources = metadataSources;
   }
   await startMixedProgressObservation(cdp);
+  const launchSubmitStartedAt = Date.now();
   await ui.click(
     '[role="dialog"] button',
     'submit original mixed Launch once with successful captured readiness',
@@ -449,7 +390,6 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   await projectSelection.assertRun(capture.launchId);
   assert.ok(Array.isArray(capture.members) && capture.members.length === 3);
   proof.capture = capture;
-  assert.equal(record(state.savedSettings).allowExperimentalLocalModels, false);
   const configuredAfterLaunch = assertMixedSavedSettings(
     state, workspace, settings.defaultModel, mixedEditedDescription
   );
@@ -460,7 +400,6 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
       savedSettings: {
         ...configuredBeforeLaunch.savedSettings,
         projectContextMode: 'shared',
-        allowExperimentalLocalModels: false,
       },
     },
     'Launch retains settings and the original disabled override'
@@ -474,16 +413,64 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
           (!selectedBindings || selectedBindings.includes(runtimeDigest(row.binding)))
       )
     );
+  const allocationStartedAt = Date.now();
+  const fallbackDeadline = allocationStartedAt + 90_000;
+  let allocationDeadline = fallbackDeadline;
+  let observeOpening: (() => Promise<number | undefined>) | undefined;
+  if (originalMetadata) {
+    const profile = await read(fixture.profilePath);
+    assert.equal(await fileDigest(fixture.profilePath), fixture.pins.profileSha256);
+    assert.ok(Array.isArray(record(profile.runtime).providerTemplates));
+    const selected = (record(profile.runtime).providerTemplates as unknown[]).map(record)
+      .filter(row => row.provider === 'opencode' && row.nativeGeneration === 'v2');
+    assert.equal(selected.length, 1);
+    const timeoutMs = record(selected[0]!.limits).timeoutMs;
+    assert.ok(typeof timeoutMs === 'number' && Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= MIXED_OPENCODE_V2_OPEN_MS);
+    assert.ok(Array.isArray(state.members));
+    const carol = state.members.map(record).find(member => member.name === 'carol');
+    assert.ok(carol);
+    const deliveries = (capture.members as unknown[]).map(record).filter(member => member.memberId === carol.memberId);
+    assert.equal(deliveries.length, 1);
+    const { teamName: _teamName, ...binding } = record(deliveries[0]!.delivery);
+    assert.equal(binding.runId, capture.launchId);
+    assert.equal(binding.memberId, carol.memberId);
+    const sourceId = runtimeDigest(binding);
+    const path = join(fixture.root, 'hoststore/runtime-events', sourceId + '.json');
+    observeOpening = async () => {
+      const journal = await read(path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return undefined;
+        throw error;
+      });
+      const deadline = journal && mixedRuntimeOpeningDeadline(journal, binding, sourceId, timeoutMs);
+      if (deadline === undefined) return undefined;
+      const openedAt = deadline - timeoutMs;
+      return openedAt >= launchSubmitStartedAt && openedAt <= Date.now() ? deadline : undefined;
+    };
+  }
   const initialSessions = await poll(
-    sessions,
+    async () => {
+      const rows = await sessions();
+      if (observeOpening && Date.now() < fallbackDeadline) {
+        const originalDeadline = await observeOpening();
+        if (originalDeadline !== undefined && Date.now() < fallbackDeadline) {
+          allocationDeadline = originalDeadline;
+          observeOpening = undefined;
+          proof.openCodeAllocationDeadline = originalDeadline;
+        }
+      }
+      return rows;
+    },
     (rows) => rows.length === 3 && rows.every((row) => row.custody === 'owned'),
-    'all3 original native sessions allocated'
+    'all3 original native sessions allocated',
+    () => allocationDeadline
   );
+  assert.ok(Date.now() <= allocationDeadline, 'all3 original native sessions allocated in time');
   await settings.assertCapture(capture, initialSessions);
+  // The aggregate includes the OpenCode V2 lane, whose original open may use its full window.
   await ui.waitRead(
-    `/Team is ready\\.|Team launched/.test(document.body.innerText)`,
+    desktopExactRunReadyExpression(String(capture.launchId)),
     'original UI aggregate native readiness/progress',
-    90_000
+    MIXED_OPENCODE_V2_OPEN_MS
   );
   for (const [provider, name, turn, reply] of [
     ['claude', 'team-lead', 'NATIVE_TEAM_ONE', 'REPLY_NATIVE_ONE'],
@@ -522,7 +509,8 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     await ui.waitRead(
       `document.querySelector('.message-composer-flat-layout textarea')?.value===''&&document.body.innerText.includes(${JSON.stringify(reply)})`,
       `original ${provider} admitted input and visible native reply`,
-      90_000
+      // The first OpenCode V2 turn may open its member cold (about 100 s on the macOS runner).
+      provider === 'opencode' ? MIXED_OPENCODE_V2_OPEN_MS : 90_000
     );
     await revealDesktopReply(cdp, reply, {
       assertOwnedRenderer: assertCurrent,
@@ -557,9 +545,19 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     ),
     'actual lead uses the selected model and effort'
   );
+  let accountingMissing: string[] = [];
   const terminalSessions = await poll(sessions,
-    value => mixedInputAccounting(fixture.root, value, models, initialMixedBusinessTurns).ready,
-    'exact original business and receipt-bound notifications terminal');
+    value => {
+      const accounting = mixedInputAccounting(fixture.root, value, models, initialMixedBusinessTurns);
+      accountingMissing = accounting.missing;
+      return accounting.ready;
+    },
+    'exact original business and receipt-bound notifications terminal',
+    // Notifications include the OpenCode V2 member's turns, which share its cold-open budget.
+    MIXED_OPENCODE_V2_OPEN_MS).catch((error: unknown) => {
+    console.log(JSON.stringify({ kind: 'TEST_MIXED_INPUT_ACCOUNTING', missing: accountingMissing }));
+    throw error;
+  });
   proof.nativeInputAccounting = assertMixedInputAccounting(fixture.root, terminalSessions, models, initialMixedBusinessTurns);
   proof.nativeTerminalInputs = terminalSessions;
   proof.mixedGroup = await runDesktopMixedGroupUiSmoke(cdp, {
@@ -577,7 +575,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     appGroup: options.capturedGroup(),
     node: fixture.node,
     hostEntry: fixture.hostEntry,
-    ...(capturedMetadataChild ? { capturedMetadataChild } : {}),
+    ...(originalMetadata ? { originalMetadata } : {}),
     assertOwnedRenderer: assertCurrent,
     step: (value) => steps.push(value),
   });
@@ -621,11 +619,11 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     restarted.physical.childrenAfter,
     'every captured child identity remains unchanged after the three continuation turns'
   );
-  const managementChild = restarted.physical.managementChild;
-  const children = allHostChildren.filter((child) => child.pid !== managementChild.pid);
+  const { managementChildren } = restarted.physical;
+  const children = allHostChildren.filter((child) => !managementChildren.some((metadata) => child.pid === metadata.pid));
   assert.equal(children.length, 3, 'three exact runtime children, separately from Host management');
   proof.allHostChildrenBeforeStop = allHostChildren;
-  proof.managementChildBeforeStop = managementChild;
+  proof.managementChildrenBeforeStop = managementChildren;
   proof.nativeChildrenBeforeStop = children;
   await ui.scrollTo('button[aria-label="Stop"]', 'visible original whole Team Stop control');
   await ui.click('button[aria-label="Stop"]', 'original whole Team Stop once', 'Stop');
@@ -645,17 +643,15 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     tableAfterStop.find((row) => row.pid === originalHost.pid),
     originalHost
   );
-  assert.deepEqual(
-    tableAfterStop.find((row) => row.pid === managementChild.pid),
-    managementChild,
-    'the original Host management child is separate from stopped Team runtimes'
-  );
-  assert.deepEqual(
-    tableAfterStop.filter((row) => row.parentPid === originalHost.pid),
-    [managementChild],
-    'only the original management child remains under the Host after Team Stop'
-  );
-  proof.managementChildAfterStop = managementChild;
+  const remaining = tableAfterStop.filter((row) => row.parentPid === originalHost.pid);
+  assert.deepEqual(remaining, managementChildren,
+    'only the original Host management children remain after Team Stop');
+  proof.managementChildrenAfterStop = remaining;
+  if (originalMetadata) {
+    const { captured } = await observeDesktopOpenCodeMetadata(fixture, options.capturedGroup(), originalMetadata, 0);
+    assert.deepEqual(captured.children, managementChildren);
+    proof.metadataAfterStop = captured;
+  }
   const timeOrigin = await cdp.evaluate('performance.timeOrigin');
   await cdp.send('Page.reload', { ignoreCache: false });
   await ui.waitRead(
@@ -684,14 +680,13 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     modelRows.map((model) => model.observations.length),
     expectedObservations
   );
-  assert.equal(record(after.savedSettings).allowExperimentalLocalModels, false);
   const configuredAfterStop = assertMixedSavedSettings(
     after, workspace, settings.defaultModel, mixedEditedDescription
   );
   assert.deepEqual(configuredAfterStop, configuredAfterLaunch);
   // Permit a single new TEST probe only after observing the original cold UI boundary.
   // This grants neither a new native business input nor a repeated Launch submission.
-  const nativeClaudeProbeCount = models.beginColdReadbackProbes();
+  const nativeClaudeProbeCount = models.beginColdReadbackProbes(probesBeforeLaunch[0]!);
   proof.nativeClaudeProbeCount = nativeClaudeProbeCount;
   await projectUi.click('button', 'reopen original mixed Launch after Stop/reload', 'Launch');
   try {
@@ -703,7 +698,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   } catch (error) {
     const failure = {
       kind: 'TEST_MIXED_COLD_MODEL_PREFLIGHT',
-      journal: await failedColdProbeJournal(fixture.root, Date.now()),
+      journal: await readMixedProbeJournal(fixture.root, Date.now()),
       providerProbeCounts: modelRows.map((model) => model.probes.length),
       baseline: nativeClaudeProbeCount,
       observed: models.claude.probes.length,
@@ -734,9 +729,7 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
       [...dialog.querySelectorAll('button')].some(button=>
         button.textContent.trim()==='Launch team'&&!button.disabled);
   })()`, 'original cold Launch preflights settled before reading saved settings');
-  proof.stoppedReloadLaunchHydration = await assertMixedLaunchHydration(
-    cdp, ui, settings.defaultModel
-  );
+  proof.stoppedReloadLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
   assert.deepEqual(
     assertMixedSavedSettings(
       await ownerState(), workspace, settings.defaultModel, mixedEditedDescription

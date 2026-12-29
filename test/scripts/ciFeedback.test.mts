@@ -141,6 +141,8 @@ function fixture(shards: 2 | 4 = 2): Map<string, unknown> {
       ? [
           step('Rebuild test SQLite native module for Node'),
           step('Test workspace packages', name === `test (1/${shards})` ? 'success' : 'skipped'),
+          step('Typecheck Host tests', name === `test (1/${shards})` ? 'success' : 'skipped'),
+          step('Test Host shard'),
           step(
             'Test CI scripts and OpenCode proof runner safety',
             name === `test (1/${shards})` ? 'success' : 'skipped'
@@ -603,9 +605,9 @@ test('postmerge metadata normalization refuses executed native work and missing 
   for (const change of ['executed job', 'job identity', 'missing gate', 'duplicate gate', 'executed gate']) {
     const data = metadataFixture();
     const rows = metadataJobs(data);
-    const native = rows.find((item) => item.name === 'Retained OpenCode V1 and Host V2 original Desktop')!;
+    const native = rows.find((item) => item.name === 'Host OpenCode V1 and V2 source selection Desktop')!;
     const steps = rows.find((item) => item.name === 'Metadata CI result')!.steps as JsonObject[];
-    const index = steps.findIndex((step) => step.name === 'Require selected retained V1 and Host V2 native Desktop qualification');
+    const index = steps.findIndex((step) => step.name === 'Require selected Host OpenCode source selection Desktop qualification');
     if (change === 'executed job') native.conclusion = 'success';
     if (change === 'job identity') native.run_attempt = 2;
     if (change === 'missing gate') steps.splice(index, 1);
@@ -762,6 +764,12 @@ test('four-shard reuse denies every missing or unsuccessful shard and skipped ro
     )!;
     rootStep.conclusion = 'skipped';
     assert.equal((await proof(skipped, inputs)).reuse, false, `${name}: skipped root command`);
+    const skippedHost = fixture(4);
+    const hostStep = (job(skippedHost, name).steps as JsonObject[]).find(
+      (step) => step.name === 'Test Host shard'
+    )!;
+    hostStep.conclusion = 'skipped';
+    assert.equal((await proof(skippedHost, inputs)).reuse, false, `${name}: skipped Host shard`);
     const changedImage = fixture(4);
     imageStep(changedImage, name).name = 'CI image proof: ubuntu24.04@20261001.1.0';
     assert.equal((await proof(changedImage, inputs)).reuse, false, `${name}: changed image`);

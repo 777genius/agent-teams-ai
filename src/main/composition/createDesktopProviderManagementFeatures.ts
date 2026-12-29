@@ -20,7 +20,6 @@ import {
   configureDesktopHostTeamOperations,
   getDesktopProviderManagementPort,
 } from '../ipc/agentBackend';
-import { readOriginalRuntimeScope } from '../services/runtime/OriginalRuntimeScope';
 
 import { createHostTeamUsageAliases } from './createHostTeamUsageAliases';
 
@@ -93,18 +92,14 @@ export function createDesktopProviderManagementFeatures(
       safeSendToRenderer(deps.getMainWindow(), RUNTIME_PROVIDER_COMPANION_PROGRESS, event);
     },
   });
-  const resolveOriginalInput = createOpenCodeInputDeclarationResolver(
-    runtimeProviderManagementFeature.loadModels
-  );
   return {
     gatewayProviderRuntime,
     gatewayLaunchRuntime,
     runtimeProviderManagementFeature,
     usageAliases: (legacy: Parameters<typeof createHostTeamUsageAliases>[1]) =>
       createHostTeamUsageAliases(readHostUsageAliases, legacy),
-    resolveOpenCodeInputDeclaration: (...args: Parameters<typeof resolveOriginalInput>) =>
-      (readOriginalRuntimeScope()?.resolveOpenCodeInputDeclaration ?? resolveOriginalInput)(
-        ...args
-      ),
+    resolveOpenCodeInputDeclaration: createOpenCodeInputDeclarationResolver(
+      runtimeProviderManagementFeature.loadModels
+    ),
   };
 }

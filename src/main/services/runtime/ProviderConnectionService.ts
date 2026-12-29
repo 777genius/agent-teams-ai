@@ -33,7 +33,6 @@ import {
 import { captureClaudeConnection } from './captureClaudeConnection';
 import { readClaudeUserAnthropicSettingsAuthEnv } from './claudeUserSettingsEnv';
 import { type CodexLaunchDialect, isCodexExecBinary } from './codexCliBinary';
-import { originalRuntimeProviderConnectionPort } from './OriginalRuntimeScope';
 import { mergeProviderCatalogDisplayAuthority } from './providerCatalogDisplayAuthority';
 import { getExternalRuntimeEnvValue } from './providerRuntimeEnv';
 import { resolveCodexDisplayCatalog } from './resolveCodexDisplayCatalog';
@@ -409,9 +408,7 @@ export class ProviderConnectionService {
   ) {}
 
   static getInstance(): ProviderConnectionService {
-    ProviderConnectionService.instance ??= originalRuntimeProviderConnectionPort(
-      new ProviderConnectionService()
-    );
+    ProviderConnectionService.instance ??= new ProviderConnectionService();
     return ProviderConnectionService.instance;
   }
 

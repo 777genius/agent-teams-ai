@@ -165,6 +165,40 @@ describe('PluginCatalogService', () => {
       await expect(service.getPlugins()).rejects.toThrow('Network error');
     });
 
+    it('retries a transient server error before failing the catalog', async () => {
+      vi.useFakeTimers();
+      try {
+        mockHttpsGet(503, 'unavailable');
+        const mockGet = https.get as ReturnType<typeof vi.fn>;
+        const unavailable = mockGet.getMockImplementation()!;
+        mockHttpsGet(200, JSON.stringify(marketplaceFixture));
+        const available = mockGet.getMockImplementation()!;
+        mockGet.mockImplementationOnce(unavailable).mockImplementation(available);
+
+        const plugins = service.getPlugins();
+        await vi.runAllTimersAsync();
+
+        expect((await plugins).length).toBe(marketplaceFixture.plugins.length);
+        expect(https.get).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('fails the catalog after bounded server error retries', async () => {
+      vi.useFakeTimers();
+      try {
+        mockHttpsGet(503, 'unavailable');
+        const plugins = service.getPlugins();
+        const failure = expect(plugins).rejects.toThrow('HTTP 503 fetching marketplace');
+        await vi.runAllTimersAsync();
+        await failure;
+        expect(https.get).toHaveBeenCalledTimes(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('deduplicates concurrent requests', async () => {
       mockHttpsGet(200, JSON.stringify(marketplaceFixture), {});
 

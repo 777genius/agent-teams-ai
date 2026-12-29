@@ -18,7 +18,10 @@ export function projectLaunchRestorations(record: TeamLaunchRecord) {
     launchId: record.definition.launchId,
     rosterRevision: record.definition.rosterRevision,
     preparations: (record.resumePreparations ?? []).map(
-      ({ fingerprint: _fingerprint, ...group }) => group
+      ({ fingerprint: _fingerprint, members, ...group }) => ({
+        ...group,
+        members: members.map(({ stopCommandId: _stop, ...member }) => member),
+      })
     ),
     restorations: (record.restorations ?? []).map(({ commandId, member }) => ({
       commandId,
@@ -310,6 +313,18 @@ export function projectLaunchRecord(
     if (source.phase === 'closed' || source.sealed) {
       attempt.status = 'failed';
       attempt.reason = 'stopped';
+      continue;
+    }
+    // A lost process ends Runtime observation for good: nativeReady is only set when a session
+    // opens. Report it instead of waiting on a bootstrap that cannot finish. The session stays
+    // owned, so no retry allocates until its custody is released.
+    if (
+      source.phase === 'allocated' &&
+      !source.closeClaimed &&
+      (source.diagnostic === 'observe-ended' || source.diagnostic === 'observe-failed')
+    ) {
+      attempt.status = 'failed';
+      attempt.reason = 'runtime-lost';
       continue;
     }
     if (attempt.status === 'failed' && attempt.reason === 'bootstrap-timeout') continue;

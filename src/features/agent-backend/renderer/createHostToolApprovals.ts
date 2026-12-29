@@ -2,6 +2,7 @@ import { readBackendAttachmentChunk } from '../contracts/attachments';
 import { parseHostTeamSelectionKey } from '../contracts/teamSelection';
 import { readBackendToolApprovalSettings } from '../contracts/toolApprovals';
 
+import { observeConnections } from './coalesceConnectionReads';
 import { HostTeamOperationError } from './createHostTeamMutations';
 import { createHostToolActivity } from './createHostToolActivity';
 import { hostTeamSelectionKey } from './hostTeamRouting';
@@ -319,7 +320,7 @@ export function createHostToolApprovals(options: {
       priorScope = check;
       for (const entry of [...pending.values()])
         if (entry.fact.expiresAt <= Date.now()) forget(entry);
-      const connections = await options.backend.getConnections();
+      const connections = await observeConnections(options.backend);
       if (!active()) return;
       if (connections.state !== 'ready') {
         for (const entry of pending.values()) hide(entry);

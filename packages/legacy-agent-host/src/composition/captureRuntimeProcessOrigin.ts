@@ -53,6 +53,11 @@ import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHo
 export interface RuntimeLauncherSourceOriginal {
   readonly selection: Extract<HostLauncherSourceSelection, { kind: 'runtime-source' }> | undefined;
   assertCurrent(): void;
+  /**
+   * Moves a member-entry original once to the same entry after it adopted `expected`. Everything
+   * else this launcher captured must still be current; otherwise the launcher is lost.
+   */
+  adoptEntryProfile?(expected: RuntimeMemberProfile): void;
   prepare(
     identity: CapturedHostFingerprintIdentity,
     assertPreparing: () => void
@@ -237,7 +242,7 @@ export function captureMemberLauncherSourceSelection(
   const team = entry.team,
     owner = team.owner,
     scope = structuredClone(team.definition.scope);
-  const original = structuredClone({
+  const read = () => ({
     profile: entry.profile,
     baseProfile: entry.baseProfile,
     binding: entry.binding,
@@ -247,24 +252,13 @@ export function captureMemberLauncherSourceSelection(
     liveRosterCapture: entry.liveRosterCapture,
     launchId: team.launchId,
   });
+  let original = structuredClone(read());
   const assertOriginal = () => {
     if (
       entry.team !== team ||
       team.owner !== owner ||
       !isDeepStrictEqual(team.definition.scope, scope) ||
-      !isDeepStrictEqual(
-        {
-          profile: entry.profile,
-          baseProfile: entry.baseProfile,
-          binding: entry.binding,
-          config: entry.config,
-          selection: entry.selection,
-          capture: team.capture,
-          liveRosterCapture: entry.liveRosterCapture,
-          launchId: team.launchId,
-        },
-        original
-      )
+      !isDeepStrictEqual(read(), original)
     )
       throw new RuntimeSourceUnavailable();
   };
@@ -288,7 +282,7 @@ export function captureMemberLauncherSourceSelection(
   const reference = capture?.recipeSources?.find((row) => row.memberId === entry.profile.memberId);
   const member = capture?.members.find((row) => row.memberId === entry.profile.memberId);
   if (reference && !member) throw new RuntimeSourceUnavailable();
-  return captureRecipeLauncherSourceSelection({
+  const launcher = captureRecipeLauncherSourceSelection({
     profile,
     sources,
     reference,
@@ -302,6 +296,32 @@ export function captureMemberLauncherSourceSelection(
     provider: entry.baseProfile.provider,
     assertOriginal,
     assertQualified: qualified,
+  });
+  // A Launch adopts only the member profile, config and selection. The member, its base profile,
+  // binding, capture and launch this source was selected from stay.
+  const fixed = (value: ReturnType<typeof read>) => ({
+    memberId: value.profile.memberId,
+    baseProfile: value.baseProfile,
+    binding: value.binding,
+    capture: value.capture,
+    liveRosterCapture: value.liveRosterCapture,
+    launchId: value.launchId,
+  });
+  let adopted = false;
+  return Object.freeze({
+    ...launcher,
+    adoptEntryProfile(expected: RuntimeMemberProfile) {
+      const next = read();
+      if (
+        adopted ||
+        !isDeepStrictEqual(next.profile, expected) ||
+        !isDeepStrictEqual(fixed(next), fixed(original))
+      )
+        throw new RuntimeSourceUnavailable();
+      adopted = true;
+      original = structuredClone(next);
+      launcher.assertCurrent();
+    },
   });
 }
 

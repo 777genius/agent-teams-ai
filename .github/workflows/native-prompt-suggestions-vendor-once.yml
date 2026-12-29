@@ -388,6 +388,12 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Capture repository Node for Desktop acceptance
+        run: echo "LEGACY_DESKTOP_DEV_NODE=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
           node-version: 24.21.0
           package-manager-cache: false
       - name: Assert macOS ARM64 and exact provider archive before native setup
@@ -664,6 +670,12 @@ jobs:
           ref: ${{ needs.reproduce-source.outputs.verified_consumer_sha || needs.stage-exact-archive.outputs.pinned_sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Capture repository Node for Desktop acceptance
+        run: echo "LEGACY_DESKTOP_DEV_NODE=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24.21.0

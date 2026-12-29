@@ -1,3 +1,8 @@
+import {
+  isCanonicalSettingsLeadMember,
+  isLeadMember,
+} from '@agent-teams/legacy-agent-host/lead-identity';
+
 import { parseReviewFlowSettings } from '../../../features/review-flow/settings.ts';
 
 type Row = Record<string, unknown>;
@@ -29,6 +34,31 @@ export function isLegacySavedTeamConfigName(teamName: string, value: unknown, me
   );
 }
 
+/**
+ * The configuration's leads, found the way the legacy launch finds them: the CLI recorded the lead's
+ * agentType inconsistently ("lead", "orchestrator", "general-purpose"). A configuration that names no
+ * lead takes the one its roster metadata names, else the default. More than one result is ambiguous.
+ */
+export function legacyConfigLeads(config: Row, roster: readonly unknown[] = []): Row[] {
+  const members = ((config.members ?? []) as unknown[]).map(row);
+  const exact = members.filter((member) => member.agentType === 'team-lead');
+  if (exact.length) return exact;
+  const leads = members.filter(
+    (member) =>
+      isLeadMember(member) ||
+      (typeof config.leadAgentId === 'string' && member.agentId === config.leadAgentId)
+  );
+  if (leads.length) return leads;
+  const saved = roster
+    .map(row)
+    .filter((member) => member.removedAt === undefined && isCanonicalSettingsLeadMember(member));
+  return saved.length ? saved : [{ name: 'team-lead' }];
+}
+/** An absent member list is an old configuration; any other non-list is damaged. */
+export function hasLegacyConfigMembers(config: Row): boolean {
+  return config.members === undefined || Array.isArray(config.members);
+}
+
 /** A retained logical lead is product metadata, never evidence of native release. */
 export function isCanonicalLegacySavedDraftLead(teamName: string, member: Row): boolean {
   return (
@@ -55,11 +85,11 @@ export function classifyLegacySavedTeamNativeRecords(
       !Array.isArray(roster.members) ||
       (config &&
         (!isLegacySavedTeamConfigName(teamName, config.name, meta) ||
-          !Array.isArray(config.members)))
+          !hasLegacyConfigMembers(config)))
     )
       return 'unknown';
     const members = roster.members.map(named);
-    const configured = config ? (config.members as unknown[]).map(named) : [];
+    const configured = config ? ((config.members ?? []) as unknown[]).map(named) : [];
     if (
       [members, configured].some(
         (rows) =>
@@ -67,9 +97,7 @@ export function classifyLegacySavedTeamNativeRecords(
       )
     )
       return 'unknown';
-    const leads = config
-      ? configured.filter((member) => member.agentType === 'team-lead')
-      : [{ name: 'team-lead' }];
+    const leads: Row[] = config ? legacyConfigLeads(config, members) : [{ name: 'team-lead' }];
     if (
       leads.length !== 1 ||
       (!config &&

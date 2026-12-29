@@ -419,17 +419,16 @@ try {
     const name = e.getAttribute('aria-label');
     return name === label || name?.startsWith(label + '. ');
   })`;
+  // A collapsed selector stays mounted under a hidden ancestor, so presence alone is not expansion.
+  const limitContextVisible =
+    '(() => { const e=document.querySelector("#lead-limit-context"); return Boolean(e && !e.closest("[hidden]")); })()';
   const selections = [];
   for (const limitContext of [false, true]) {
     const before = await scopedPreflightCount();
     // Context controls live inside the expanded model selector. Each prior
     // iteration collapses it; an initial provider notice may start it open.
-    if (!(await cdp.evaluate<boolean>('Boolean(document.querySelector("#lead-limit-context"))')))
-      await cdp.clickElement(leadTrigger);
-    await cdp.wait(
-      'Boolean(document.querySelector("#lead-limit-context"))',
-      'expanded lead model controls'
-    );
+    if (!(await cdp.evaluate<boolean>(limitContextVisible))) await cdp.clickElement(leadTrigger);
+    await cdp.wait(limitContextVisible, 'expanded lead model controls');
     const contextChanged =
       (await cdp.evaluate<boolean>(
         'document.querySelector("#lead-limit-context")?.getAttribute("aria-checked") === "true"'
@@ -447,10 +446,7 @@ try {
     assert.equal(option.pressed, 'true', 'Inherited Default must remain the selected value');
     assert(option.aria === label || option.aria.startsWith(`${label}. `));
     await cdp.clickElement(leadTrigger);
-    await cdp.wait(
-      '!document.querySelector("#lead-limit-context")',
-      'collapsed lead model controls'
-    );
+    await cdp.wait(`!${limitContextVisible}`, 'collapsed lead model controls');
     await cdp.wait(
       `${leadTrigger}?.getAttribute('aria-label')?.includes(${labelLiteral})`,
       'collapsed inherited accessible name'
@@ -587,9 +583,61 @@ try {
 } catch (error) {
   evidence.error = redact(error instanceof Error ? error.stack : error);
   process.exitCode = 1;
+  try {
+    // TEST-only closed diagnostics: provider status, preflight and launch-hold rows (namespace + message).
+    const rows = readFileSync(path.join(data.userData, 'logs/app-errors.ndjson'), 'utf8').split('\n').flatMap((line) => {
+      try {
+        const row = JSON.parse(line) as { namespace?: unknown; message?: unknown };
+        return typeof row.namespace === 'string' &&
+          /^(?:RuntimeProvider|Preflight|IPC:AgentBackend|Feature:AgentBackendLaunchHold|Host:ClaudeManagement|ClaudeMultimodelBridgeService|IPC:cliInstaller|CliInstallerService)/.test(row.namespace)
+          ? [{ namespace: row.namespace, message: String(row.message ?? '').slice(0, 400) }] : [];
+      } catch { return []; }
+    });
+    evidence.providerDiagnostics = rows.slice(-80);
+  } catch (capture) {
+    evidence.providerDiagnosticsError = String(capture).slice(0, 200);
+  }
   if (cdp) {
     evidence.failureUi = await cdp
       .evaluate('document.querySelector("[data-testid=create-team-page]")?.innerText ?? document.body.innerText')
+      .catch(() => 'renderer unavailable');
+    // TEST-only closed facts: which Anthropic status shape the renderer can read, and its lead row.
+    evidence.rendererAnthropicStatus = await cdp
+      .evaluate(`(async()=>{
+        const facts=(status)=>{const p=status?.providers?.find(x=>x.providerId==='anthropic')??status;
+          if(!p||typeof p!=='object')return null;
+          return {hasDefaultKey:Object.hasOwn(p,'effectiveDefaultModel'),effectiveDefaultModel:p.effectiveDefaultModel??null,
+            backend:p.backend?.kind??null,catalog:p.modelCatalog?.status??null,
+            catalogModels:Array.isArray(p.modelCatalog?.models)?p.modelCatalog.models.length:null,
+            outcome:p.statusCheckOutcome??null,refresh:p.modelCatalogRefreshState??null};};
+        const read=async(fn)=>{try{return facts(await fn());}catch(e){return {error:String(e?.message??e).slice(0,120)};}};
+        const lead=document.querySelector('[data-role="lead-row"] button[aria-label*=" provider,"]')?.getAttribute('aria-label')??null;
+        return {
+          globalFull:await read(()=>window.electronAPI.cliInstaller.getStatus()),
+          globalDeferred:await read(()=>window.electronAPI.cliInstaller.getStatus({providerStatusMode:'defer'})),
+          project:await read(()=>window.electronAPI.cliInstaller.getProviderStatus('anthropic',{projectPath:${JSON.stringify(data.project)}})),
+          storedLeadModel:localStorage.getItem('team:lastSelectedModel:anthropic'),
+          leadRow:lead?lead.slice(0,160):null,
+          // The Create page's own provider-status Map, read from its React hooks (no product hook):
+          createStatus:(()=>{try{
+            const row=document.querySelector('[data-role="lead-row"]');
+            const key=row&&Object.keys(row).find(k=>k.startsWith('__reactFiber$'));
+            for(let fiber=key?row[key]:null,depth=0;fiber&&depth<80;fiber=fiber.return,depth++){
+              for(let hook=fiber.memoizedState,n=0;hook&&typeof hook==='object'&&n<400;hook=hook.next,n++){
+                const value=Array.isArray(hook.memoizedState)?hook.memoizedState[0]:hook.memoizedState;
+                if(value instanceof Map&&value.get('anthropic')?.providerId==='anthropic'){
+                  const p=value.get('anthropic'),c=p.modelCatalog;
+                  const launch=Array.isArray(c?.models)?c.models.map(m=>m.launchModel):[];
+                  return {depth,...facts(p),catalogProvider:c?.providerId??null,
+                    opusInCatalog:launch.some(m=>/opus/i.test(String(m))),
+                    opusInModels:Array.isArray(p.models)&&p.models.some(m=>/opus/i.test(String(m)))};
+                }
+              }
+            }
+            return 'not-found';
+          }catch(e){return 'error:'+String(e?.message??e).slice(0,80);}})(),
+        };
+      })()`)
       .catch(() => 'renderer unavailable');
   }
 } finally {

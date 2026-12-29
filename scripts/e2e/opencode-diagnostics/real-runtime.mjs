@@ -438,6 +438,24 @@ export async function verifyProviderManageDialogs(evaluate, send, reportStage = 
   return verified;
 }
 
+/**
+ * Electron preload → IPC → main → genuine published runtime; a seeded React fixture cannot
+ * fulfil it. Run it while the passive Dashboard is the only reader: once Settings mounts, its own
+ * provider reads queue ahead of this one inside the same native runtime.
+ */
+export async function readRealDirectoryOverIpc(evaluate) {
+  const ipcStarted = performance.now();
+  const observed = await evaluate('(async () => {' +
+    'const bridge = window.electronAPI?.runtimeProviderManagement;' +
+    'if (!bridge?.loadProviderDirectory) return { missingBridge: true };' +
+    'const result = await bridge.loadProviderDirectory({' +
+      'runtimeId: "opencode", summary: true, projectPath: null, query: null,' +
+      'filter: "connected", limit: 100, cursor: null, refresh: false });' +
+    'return { error: result?.error?.code || null, directory: result?.directory || null };' +
+  '})()');
+  return { observed, ipcElapsedMs: Math.round(performance.now() - ipcStarted) };
+}
+
 export async function verifyRealRuntimeElectron({ root, data, evaluate, send, coldDashboard }) {
   assert(data.realRuntime === true, 'Real runtime E2E must not use the fixture shim');
   // Settings has no collapsing shell; the Dashboard keeps its independent preference.
@@ -491,18 +509,7 @@ export async function verifyRealRuntimeElectron({ root, data, evaluate, send, co
     'Real runtime connected count was not shown in the Settings header');
   const headerReadyMs = Math.round(performance.now() - headerStarted);
 
-  // This invokes Electron preload → IPC → main CLI client → genuine published
-  // runtime. It cannot be fulfilled by a seeded React fixture.
-  const ipcStarted = performance.now();
-  const observed = await evaluate('(async () => {' +
-    'const bridge = window.electronAPI?.runtimeProviderManagement;' +
-    'if (!bridge?.loadProviderDirectory) return { missingBridge: true };' +
-    'const result = await bridge.loadProviderDirectory({' +
-      'runtimeId: "opencode", summary: true, projectPath: null, query: null,' +
-      'filter: "connected", limit: 100, cursor: null, refresh: false });' +
-    'return { error: result?.error?.code || null, directory: result?.directory || null };' +
-  '})()');
-  const ipcElapsedMs = Math.round(performance.now() - ipcStarted);
+  const { observed, ipcElapsedMs } = coldDashboard?.ipc ?? await readRealDirectoryOverIpc(evaluate);
   assert(!observed?.missingBridge, 'Runtime provider preload bridge unavailable');
   assert.equal(observed.error, null, 'Genuine runtime IPC directory request failed');
   const count = verifyRealProviderCountResponse(observed.directory);

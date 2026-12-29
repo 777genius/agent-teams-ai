@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "Agent Teams AI aboneliğinizi kullanın",
+    "connected": "Agent Teams AI'a bağlandı",
     "remainingAllowance": "{{remaining}} {{unit}} kaldı",
+    "signIn": "Oturum aç",
     "unlimitedAllowance": "Sınırsız {{unit}}"
   },
   "tabs": {

@@ -33,6 +33,7 @@ import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBi
 import { createTeamMcpTools } from '../dist/mcp/tools.js';
 import { initialContextDigest } from '../dist/team-launch/context.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
+import { leadRuntimeEdit, recordLeadRuntime } from './fixtures/lead-owners.ts';
 import type { Event, Input, Session } from '@agent-teams/provider-session-contracts';
 import type { TestContext } from 'node:test';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
@@ -620,6 +621,26 @@ test('finite MCP create uses original Session DO, same launch and factory; peers
     true,
     'explicit native successor retains the same original active capture'
   );
+});
+
+test('a member created by the lead inherits the model of the last lead restart', async t => {
+  const f = await fixture(t), leadBinding = normalizeBinding(f.contexts[0]!.endpoint.binding);
+  const { model: _model, ...member } = f.input.member;
+  const pending = leadRuntimeEdit(f.team, 'TEST-lead-pending', { model: 'TEST-never' });
+  f.owner.nativeRoster.beginLeadRuntime('human', pending, leadBinding);
+  // The restarting lead has no authority, so no member joins meanwhile.
+  await assert.rejects(async () => f.tool.callAsync('team_member_create', { ...f.input, commandId: 'TEST-during-restart' }),
+    { code: 'forbidden' });
+  assert.equal(f.contexts.length, 2);
+  f.owner.nativeRoster.rejectLeadRuntime('human', pending, leadBinding);
+  recordLeadRuntime(f.team, leadBinding, 'TEST-lead-record', { model: 'TEST-lead-next' });
+  const result = await f.tool.callAsync('team_member_create', { ...f.input, member,
+    expectedRosterRevision: f.team.connection.readRoster().revision });
+  assert.equal(result.isError, undefined, JSON.stringify(result));
+  assert.equal(f.contexts[2]!.profile.model, 'TEST-lead-next');
+  assert.equal(f.contexts[2]!.canAllocate(), true);
+  await f.cold();
+  assert.equal(f.coordinator().hasCurrentCapture('TEST-team'), true);
 });
 
 test('native original metadata survives Header loss without preparing material or granting a runnable entry', async t => {

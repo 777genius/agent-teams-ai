@@ -11,11 +11,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CdpClient } from './comment-notification/cdp.mjs';
+import { readAppLogCensus, readCreateCheckDiagnostics } from './opencode-diagnostics/real-runtime-diagnostics.mjs';
 import { windowsNativeToolchainEnvironment } from './opencode-diagnostics/windows-build-environment.mjs';
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
 import { proveNativeBudgetStop, seedNativeBudgetStopLedger } from './team-budget-stop-native.mjs';
-import { createWindowsProductHostUi, readWindowsHostMemberGeneration } from './windows-product-host-ui.ts';
+import { createWindowsProductHostUi, isRetryableWindowsHostRead, readWindowsHostMemberGeneration } from './windows-product-host-ui.ts';
 import { captureWindowsNativeActor, nativeIdentityCommand, readDefaultWindowsHostSelection,
   sameWindowsExecutable } from './windows-product-native-identity.mjs';
 
@@ -165,7 +166,7 @@ async function wait(label, read, timeoutMs = 180_000) {
       const value = await read();
       if (value) return value;
     } catch (error) {
-      if (!/execution context was destroyed|cannot find.*execution context/i.test(String(error))) throw error;
+      if (!/execution context was destroyed|cannot find.*execution context/i.test(String(error)) && !isRetryableWindowsHostRead(error)) throw error;
       last = error;
     }
     await delay(250);
@@ -503,7 +504,12 @@ async function run() {
   }, 30_000);
   await wait('original active PowerShell tool retired and product IPC reports stopped', async () => {
     const toolAlive = await ownedStillAlive(heldTool);
-    const state = await hostUi.readTeam(originalTeam);
+    let state;
+    // Only while this original Stop is applying may a read cross its mutation boundary.
+    try { state = await hostUi.readTeam(originalTeam); } catch (error) {
+      if (/^(?:Error: )*Host read crossed a mutation boundary$/u.test(String(error).split('\n', 1)[0])) return false;
+      throw error;
+    }
     return !toolAlive && state.alive === false && !state.aliveTeams.includes(originalTeam.key);
   }, 30_000);
   const focus = await mainInspector.evaluate('globalThis.__winProductFocus');
@@ -676,6 +682,11 @@ try {
     stopFailurePidEvidence,
     modelErrors: model?.errors ?? [],
     logTail: log.slice(-3500),
+    // Closed Create refusal codes and app log counts, read before cleanup removes the profile.
+    createChecks: phase === 'real-product-team-create' || phase === 'app-managed-teammate-attach'
+      ? await readCreateCheckDiagnostics(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR,
+        { includeWindowsCustody: true }) : undefined,
+    appLog: await readAppLogCensus(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR),
   }, null, 2) + '\n');
   console.error('TEST_WINDOWS_CONSOLE_FAILURE', JSON.stringify({
     phase, realProductTeammateLaunch: Boolean(originalMember || initialMember),

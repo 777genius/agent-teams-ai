@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { createOpenCodePollDelay } from './openCodePollDelay.js';
 import { types } from 'node:util';
 
 import { ManagementCommandError } from '../../management/commandRecords.js';
@@ -58,6 +59,7 @@ export async function attestOpenCodeV2ModelSelection(
   };
   let reads = 0;
   let firstMissing: OpenCodeCatalogRepeatObservation | undefined;
+  const pause = createOpenCodePollDelay(50);
   for (;;) {
     current();
     if (++reads === 2) observe('catalog-repeat', firstMissing);
@@ -82,8 +84,6 @@ export async function attestOpenCodeV2ModelSelection(
     }
     if (reads === 1 && observePhase) firstMissing = missingSelection(catalog, model);
     // Native plugin/model activation is asynchronous; share the original finite owner budget.
-    await delay(Math.min(50, Math.max(1, options.deadline - Date.now())), undefined, {
-      signal: options.signal,
-    });
+    await delay(pause(options.deadline), undefined, { signal: options.signal });
   }
 }

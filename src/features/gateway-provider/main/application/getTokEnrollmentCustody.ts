@@ -42,7 +42,7 @@ export async function saveGetTokEnrollmentCredentials(
           if (state.enrollment?.attemptId === enrollmentId) state.enrollment.phase = 'unknown';
         })
         .catch(() => undefined);
-      throw new Error('Secure GetTok credential custody is uncertain.');
+      throw new Error('Secure Agent Teams AI subscription credential custody is uncertain.');
     }
     await deps.store
       .mutate((state) => {
@@ -114,6 +114,6 @@ export async function saveGetTokEnrollmentCredentials(
         }
       }
     }
-    throw new Error('Secure GetTok credential storage failed.');
+    throw new Error('Secure Agent Teams AI subscription credential storage failed.');
   }
 }

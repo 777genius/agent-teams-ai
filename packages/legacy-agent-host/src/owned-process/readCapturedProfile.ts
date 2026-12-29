@@ -200,6 +200,7 @@ export interface DesktopBackendDescriptor {
       readonly projectPath: string;
       readonly workContextId: string;
     };
+    readonly importedFrom?: { readonly sourceOwnerId: string; readonly teamName: string };
     readonly members: readonly { readonly memberId: string; readonly label: string }[];
     readonly scope: BackendScope;
   }[];

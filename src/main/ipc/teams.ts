@@ -203,7 +203,7 @@ import { TeamWorktreeGitService } from '../services/team/TeamWorktreeGitService'
 
 import { createPrepareProvisioningHandler } from './teams/createPrepareProvisioningHandler';
 import { waitForOpenCodeRuntimeRelayForUi } from './teams/openCodeRuntimeDeliveryRelayUi';
-import { validateTaskRefs } from './teams/taskReferenceValidation';
+import { createTaskAttachmentReader, validateTaskRefs } from './teams/taskReferenceValidation';
 import {
   deleteLogicalTeamWithContexts,
   isLogicalTeamProcessAlive,
@@ -500,6 +500,7 @@ let permanentDeletionCoordinator: TeamPermanentDeletionTransactionCoordinator | 
 
 const attachmentStore = new TeamAttachmentStore();
 const taskAttachmentStore = new TeamTaskAttachmentStore();
+const readTaskAttachment = createTaskAttachmentReader(taskAttachmentStore, getTeamDataService);
 const teamMetaStore = new TeamMetaStore();
 const worktreeGitService = new TeamWorktreeGitService();
 const teamSoftDeleteRequests = createTeamSoftDeleteRequests();
@@ -4283,7 +4284,8 @@ async function handleShowMessageNotification(
         captured.assertCurrent
       );
       return { success: true, data: undefined };
-    } catch {
+    } catch (error) {
+      logger.warn(`Host ${d.teamEventType} notification dropped: ${getErrorMessage(error)}`);
       return { success: false, error: 'Captured Host notification destination unavailable' };
     }
   }
@@ -4612,9 +4614,8 @@ async function handleGetTaskAttachment(
   if (safeAttId.includes('/') || safeAttId.includes('\\') || safeAttId.includes('..')) {
     return { success: false, error: 'Invalid attachmentId' };
   }
-
   return wrapTeamHandler('getTaskAttachment', () =>
-    taskAttachmentStore.getAttachment(vTeam.value!, vTask.value!, safeAttId, mimeType.trim())
+    readTaskAttachment(vTeam.value!, vTask.value!, safeAttId, mimeType.trim())
   );
 }
 

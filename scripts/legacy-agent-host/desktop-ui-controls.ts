@@ -1,8 +1,10 @@
+import { repairPassiveExpression } from './desktop-repair-passive-observation.ts';
 import assert from 'node:assert/strict';
-import { createDesktopReadWait, projectDesktopSidebarFacts, projectDesktopUnavailableTargetFacts, type DesktopActionTiming } from './desktop-ui-read-observation.ts';
+import { createDesktopReadWait, desktopAnimationFramesExpression, projectDesktopSidebarFacts, projectDesktopUnavailableTargetFacts, type DesktopActionTiming } from './desktop-ui-read-observation.ts';
 import { PROVIDER_LAUNCH_AUTHORITY_MARKER_ATTRIBUTE, PROVIDER_LAUNCH_AUTHORITY_MARKER_LIMIT,
   readProviderLaunchAuthorityMarker, UNKNOWN_PROVIDER_LAUNCH_AUTHORITY_MARKER
 } from '../../src/shared/utils/providerLaunchAuthorityMarker.ts';
+export { desktopAnimationFramesExpression } from './desktop-ui-read-observation.ts';
 
 const literalEscapes: Readonly<Record<string, string>> = {
   '<': '\\u003c',
@@ -22,7 +24,6 @@ export function desktopJsLiteral(value: unknown): string {
   if (typeof serialized !== 'string') throw new TypeError('TEST CDP value is not JSON-serializable');
   return serialized.replace(/[<>\b\f\n\r\t\0\u2028\u2029]/g, (char) => literalEscapes[char]!);
 }
-
 export interface UiCdpPort {
   evaluate(expression: string): Promise<unknown>;
   send(method: string, params?: Record<string, unknown>): Promise<unknown>;
@@ -32,21 +33,6 @@ interface ScrollBeforeClick {
   label: string;
   selector?: string;
   requireCenterHit?: true;
-}
-
-/** Observe two visible renderer frames without changing focus, DOM, or input. */
-export function desktopAnimationFramesExpression(remainingMs: number): string {
-  assert.ok(Number.isFinite(remainingMs) && remainingMs > 0 && remainingMs <= 30_000);
-  return `new Promise(resolve => {
-    if(document.visibilityState!=='visible'){resolve(false);return;}
-    let frame=0,finished=false;
-    const finish=value=>{if(finished)return;finished=true;clearTimeout(timer);cancelAnimationFrame(frame);resolve(value);};
-    const timer=setTimeout(()=>finish(false),${remainingMs});
-    frame=requestAnimationFrame(()=>{
-      if(finished)return;
-      frame=requestAnimationFrame(()=>finish(document.visibilityState==='visible'));
-    });
-  })`;
 }
 const record = (value: unknown): Record<string, unknown> => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
@@ -233,9 +219,10 @@ export function createDesktopUiControls(
     } catch { return null; }
   })()`;
   // Each expression is a read-only DOM lookup returning at most one exact target.
-  const target = (selector: string, text?: DesktopTargetText, requiredContent?: string, createDiagnostics = false): string => `(() => {
+  const target = (selector: string, text?: DesktopTargetText, requiredContent?: string, createDiagnostics = false, expectedDialog?: string): string => `(() => {
+    ${expectedDialog === undefined ? '' : `const expectedDialog=${expectedDialog};if(!expectedDialog)return null;`}
     const elements = [...document.querySelectorAll(${desktopJsLiteral(selector)})].filter(e => {
-      const r=e.getBoundingClientRect(); return r.width>0&&r.height>0${text === undefined ? '' : Array.isArray(text) ? `&&${desktopJsLiteral(text)}.includes(e.textContent.trim())` : `&&e.textContent.trim()===${desktopJsLiteral(text)}`};
+      const r=e.getBoundingClientRect(); return r.width>0&&r.height>0${expectedDialog === undefined ? '' : "&&e.closest('[role=dialog]')===expectedDialog"}${text === undefined ? '' : Array.isArray(text) ? `&&${desktopJsLiteral(text)}.includes(e.textContent.trim())` : `&&e.textContent.trim()===${desktopJsLiteral(text)}`};
     });
     if(elements.length!==1)return {unavailableTarget:true,matches:Math.min(elements.length,256)};${requiredContent === undefined ? '' : `
     if(!elements[0].textContent.includes(${desktopJsLiteral(requiredContent)}))return {unavailableTarget:true,matches:1};`}
@@ -620,7 +607,7 @@ export function createDesktopUiControls(
   };
   const scrollTo = async (
     selector: string, label: string, text?: DesktopTargetText, maxWheelEvents = 12,
-    scrollOptions: { requireCenterHit?: boolean; sidebarTaskKey?: string; observe?(value: unknown): void } = {},
+    scrollOptions: { requireCenterHit?: boolean; sidebarTaskKey?: string; visibleOnly?: boolean; observe?(value: unknown): void; repairRevision?: string } = {},
     preparation?: { deadline: number; remainingWheels: number }
   ): Promise<void> => {
     assert.ok(Number.isSafeInteger(maxWheelEvents) && maxWheelEvents >= 1 && maxWheelEvents <= 32);
@@ -638,8 +625,10 @@ export function createDesktopUiControls(
       const found = record(
         await waitRead(
           `(() => {
-        const rows=[...document.querySelectorAll(${desktopJsLiteral(selector)})]${text === undefined ? '' : Array.isArray(text) ? `.filter(e=>${desktopJsLiteral(text)}.includes(e.textContent.trim()))` : `.filter(e=>e.textContent.trim()===${desktopJsLiteral(text)})`};
+        let rows=[...document.querySelectorAll(${desktopJsLiteral(selector)})]${text === undefined ? '' : Array.isArray(text) ? `.filter(e=>${desktopJsLiteral(text)}.includes(e.textContent.trim()))` : `.filter(e=>e.textContent.trim()===${desktopJsLiteral(text)})`};
+        ${scrollOptions.visibleOnly ? 'rows=rows.filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;});' : ''}
         const facts={matches:Math.min(rows.length,256)};
+        ${scrollOptions.repairRevision === undefined ? '' : repairPassiveExpression(scrollOptions.repairRevision)}
         if(rows.length!==1)return ${scrollOptions.observe ? '{unavailableTarget:true,facts}' : 'null'};
         const e=${scrollOptions.sidebarTaskKey === undefined ? 'rows[0]' : "rows[0].closest('.sidebar-task-item')"},keyMatches=${scrollOptions.sidebarTaskKey === undefined ? 'true' : `e?.getAttribute('data-task-key')===${desktopJsLiteral(scrollOptions.sidebarTaskKey)}`};
         if(!keyMatches)return {unavailableTarget:true,facts:{...facts,keyMatches}};
@@ -707,7 +696,7 @@ export function createDesktopUiControls(
     return {key:found[0].getAttribute('data-task-key')};
   })()`;
   // Subject span selection is exact, and the click targets its ordinary button.
-  const clickSidebar = async (subject: string, readiness?: { waitForRenderFrames: true },
+  const clickSidebar = async (subject: string, readiness?: { waitForRenderFrames?: true; expectedOpenTeamDialog?: string },
     timing?: DesktopActionTiming): Promise<void> => {
     let facts: Record<string, unknown> | undefined;
     const observe = (value: unknown): void => { facts = projectDesktopSidebarFacts(value); };
@@ -790,7 +779,13 @@ export function createDesktopUiControls(
           '({focused:document.hasFocus(),visibility:document.visibilityState,events:window.__TEST_desktopInputEvents})'
         ),
       });
-      await clickExpression(target('[role="dialog"] button', 'Open team'), 'Open team', '[role="dialog"] button', 'Open team', readiness, timing);
+      const openTeam = '[role="dialog"] button';
+      // The expected dialog reads null while its owner is still pending; re-read that final read, never re-click.
+      const openReadiness = readiness?.expectedOpenTeamDialog === undefined
+        ? readiness
+        : { ...readiness, waitForFinalReadiness: true as const };
+      await clickExpression(target(openTeam, 'Open team', undefined, false, readiness?.expectedOpenTeamDialog),
+        'Open team', openTeam, 'Open team', openReadiness, timing);
     } catch (error) {
       try { step({ observation: 'last sidebar target observation before failure', facts: facts ?? null }); } catch { /* Preserve the original failure. */ }
       throw error;

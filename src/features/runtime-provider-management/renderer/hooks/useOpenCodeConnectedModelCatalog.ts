@@ -1,6 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import { api, isElectronMode } from '@renderer/api';
 import { isOpenCodeLocalProviderId } from '@shared/utils/opencodeModelRoute';
 
@@ -74,8 +73,7 @@ export function useOpenCodeConnectedModelCatalog(input: {
   /** Stable within the selected project/status context; success is display-only. */
   onCatalogRecovery?: (receipt: { projectPath: string | null; freshUntil: string | null }) => void;
 }) {
-  const retained = useRetainedLegacyLaunch();
-  const management = useAccountScopedRuntimeProviderManagement(undefined, retained?.management);
+  const management = useAccountScopedRuntimeProviderManagement();
   const [revision, setRevision] = useState(0);
   const lastRefresh = useRef({
     revision,
@@ -83,7 +81,7 @@ export function useOpenCodeConnectedModelCatalog(input: {
     recovery: input.onCatalogRecovery,
   });
   const accountScope = useContext(RuntimeProviderAccountContext);
-  const scope = JSON.stringify([retained?.choice.scopeId ?? accountScope, input.projectPath]);
+  const scope = JSON.stringify([accountScope, input.projectPath]);
   const [state, setState] = useState<CatalogState>({
     scope: '',
     loading: false,

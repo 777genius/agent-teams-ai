@@ -2,6 +2,9 @@ name: Public Runtime Bootstrap Smoke
 
 on:
   workflow_dispatch:
+  # Intel macOS (darwin-x64) coverage outside PRs: docs/ci-qualification.md#intel-macos-lanes.
+  schedule:
+    - cron: '23 2 * * *'
   push:
     branches: [main]
     paths:
@@ -56,23 +59,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/') }}
 
 jobs:
-  bootstrap:
+  intel-policy:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    uses: ./.github/workflows/intel-mac-lane-policy.yml
+    with:
+      matrix-include: |
+        [
+          {"platform": "linux-x64", "runner": "${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}"},
+          {"platform": "win32-x64", "runner": "windows-2022"},
+          {"platform": "darwin-arm64", "runner": "${{ vars.CI_MACOS_ARM_RUNNER || 'namespace-profile-macos-15' }}"},
+          {"platform": "darwin-x64", "runner": "macos-15-intel"}
+        ]
+
+  bootstrap:
+    needs: intel-policy
     name: anonymous bootstrap (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.platform == 'win32-x64' && 45 || 15 }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: linux-x64
-            runner: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
-          - platform: win32-x64
-            runner: windows-2022
-          - platform: darwin-arm64
-            runner: ${{ vars.CI_MACOS_ARM_RUNNER || 'namespace-profile-macos-15' }}
-          - platform: darwin-x64
-            runner: macos-15-intel
+      # Entries: intel-policy.with.matrix-include.
+      matrix: ${{ fromJSON(needs.intel-policy.outputs.matrix) }}
 
     steps:
       - name: Enable Windows long paths

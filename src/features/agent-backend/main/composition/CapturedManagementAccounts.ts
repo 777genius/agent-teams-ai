@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 
-import { assertBackendRequestGuard, BackendRoutingError } from '../application/backendBinding';
+import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
+import { selectDefaultOpenCodeAccount } from '@features/runtime-provider-management';
+
+import {
+  assertBackendRequestGuard,
+  BackendRoutingError,
+  ownerKey,
+} from '../application/backendBinding';
+import { readRetainedDesktopOwnerOriginal } from '../infrastructure/loadDesktopBackendDescriptor';
 
 import type { BackendRequestGuard } from '../application/backendBinding';
 import type { DesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
@@ -55,7 +63,7 @@ export class CapturedManagementAccounts {
     if (!descriptor || this.context.sealed || this.context.state !== 'ready')
       throw new BackendRoutingError('unavailable');
     const path = projectPath === null ? null : resolve(projectPath);
-    return this.rows(contextId, path).map((row) => {
+    const choices = this.rows(contextId, path).map((row) => {
       let token = [...this.selections].find(
         ([, value]) =>
           value.descriptor === descriptor &&
@@ -91,6 +99,10 @@ export class CapturedManagementAccounts {
           : {}),
       };
     });
+    const preferred = this.candidates(choices).length > 1 ? this.preferred(choices) : undefined;
+    return choices.map((choice) =>
+      choice === preferred ? { ...choice, preferred: true } : choice
+    );
   }
 
   async select(
@@ -102,11 +114,10 @@ export class CapturedManagementAccounts {
     const choices = await this.list(contextId, projectPath, guard);
     const path = projectPath === null ? null : resolve(projectPath);
     if (!token) {
-      const available = choices.filter((choice) => !choice.unavailable);
-      const connected = available.filter((choice) => choice.connected);
-      const candidates = connected.length ? connected : available;
-      if (candidates.length !== 1) throw new BackendRoutingError('binding-conflict');
-      token = candidates[0].connectionContextToken;
+      // Binding paths (Create, install, provider changes) use the sole usable account or, with
+      // several, the one saved in Agent Teams. Any other ambiguity is still refused.
+      token = this.preferred(choices)?.connectionContextToken;
+      if (!token) throw new BackendRoutingError('binding-conflict');
     }
     const original = this.selections.get(token);
     if (
@@ -128,5 +139,68 @@ export class CapturedManagementAccounts {
     assertBackendRequestGuard(captured);
     if (this.isBlocked(original.row)) throw new BackendRoutingError('hold');
     return { row: original.row, guard: captured };
+  }
+
+  /**
+   * Account for tokenless read-only status and catalog reads: the sole usable account; with
+   * several, the one saved in Agent Teams (the data home the legacy runtime used), else the
+   * profile's default. Undefined keeps the strict tokenless refusal of `select`. Skills keep the
+   * profile default: their user roots follow that account's real HOME.
+   */
+  async readToken(
+    contextId: string,
+    projectPath: string | null,
+    guard: BackendRequestGuard
+  ): Promise<string | undefined> {
+    const choices = await this.list(contextId, projectPath, guard);
+    const preferred = this.preferred(choices);
+    if (preferred) return preferred.connectionContextToken;
+    const rows = this.candidates(choices).flatMap((choice) => {
+      const row = this.selections.get(choice.connectionContextToken)?.row;
+      return row ? [{ token: choice.connectionContextToken, row }] : [];
+    });
+    const fallback = this.defaultRow(rows.map((entry) => entry.row));
+    return rows.find((entry) => entry.row === fallback)?.token;
+  }
+
+  /** The OpenCode account the default owner's profile launches by default, among `rows`. */
+  defaultRow(rows: readonly Row[]): Row | undefined {
+    const descriptor = this.context.descriptor;
+    const retained = this.context.retainedDescriptor;
+    if (!descriptor || !retained) return undefined;
+    const owner = descriptor.owners.find(
+      (candidate) => ownerKey(candidate) === ownerKey(descriptor.defaultOwner)
+    );
+    const original = owner && readRetainedDesktopOwnerOriginal(retained, owner);
+    if (!original) return undefined;
+    const profile = teamHostProfileSchema.parse(original.profile.value);
+    const template = profile.runtime?.providerTemplates?.find((row) => row.provider === 'opencode');
+    if (!template) return undefined;
+    const seed = profile.management?.find(
+      (row) => row.provider === 'opencode' && row.accountBinding === template.accountBinding
+    );
+    return seed ? rows.find((row) => row.profileId === seed.profileId) : undefined;
+  }
+
+  /** The account used when the user did not choose one (`selectDefaultOpenCodeAccount`). */
+  private preferred(
+    choices: RuntimeProviderAccountChoiceDto[]
+  ): RuntimeProviderAccountChoiceDto | undefined {
+    return selectDefaultOpenCodeAccount(
+      choices.filter((choice) => !choice.unavailable),
+      (choice) => ({
+        connected: choice.connected,
+        savedInAgentTeams:
+          this.selections.get(choice.connectionContextToken)?.row.accountScoped === true,
+      })
+    );
+  }
+
+  private candidates(
+    choices: RuntimeProviderAccountChoiceDto[]
+  ): RuntimeProviderAccountChoiceDto[] {
+    const available = choices.filter((choice) => !choice.unavailable);
+    const connected = available.filter((choice) => choice.connected);
+    return connected.length ? connected : available;
   }
 }

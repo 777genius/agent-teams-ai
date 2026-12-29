@@ -1,5 +1,6 @@
 import { crossTeamInboundRow } from '../cross-team/crossTeamInbound.js';
 import { TeamOwnerError } from './contracts.js';
+import { TeamMessageDeduplicated } from './ports.js';
 import { digest } from './identity.js';
 import { formatTeamMessage } from './formatTeamMessage.js';
 import { commitHostCostReply, validateHostCostCommand } from './hostCostCommand.js';
@@ -20,7 +21,7 @@ export function preflightTeamMessage(
   if (receipt.command.operation !== 'message.send') throw new TeamOwnerError('invalid');
   const payload = receipt.command.payload;
   const content = formatTeamMessage(payload, actor, receipt.effects.messageId,
-    receipt.messageRecipientRole, receipt.crossTeam, receipt.group);
+    receipt.messageRecipientRole, receipt.crossTeam, receipt.group, receipt.leadRoster);
   if (payload.to !== 'user' && !receipt.hostCommand) {
     if (!receipt.deliveryBinding) throw new TeamOwnerError('hold');
     if (!inputPreflight({ binding: receipt.deliveryBinding, content,
@@ -99,8 +100,26 @@ export function commitTeamMessage(
       ? policy.sendGroupMessage?.({ ...row, member: to })
       : receipt.crossTeam
         ? policy.sendCrossTeamMessage?.({ ...row, member: to })
-        : policy.sendMessage(actor, { ...row, member: to });
+        : policy.sendMessage(actor, {
+            ...row,
+            member: to,
+            // The accepted goal result is Host-authored; an earlier agent reply cannot replace it.
+            ...(receipt.goal?.kind === 'result' ? { exactIdentityOnly: true } : {}),
+          });
     if (!applied) throw new TeamOwnerError('hold');
+    // A semantic duplicate returns the earlier row it kept; this message was never written.
+    // The caller settles it as rejected only after proving the product unchanged.
+    if (
+      applied.deduplicated === true &&
+      typeof applied.messageId === 'string' &&
+      applied.messageId !== row.messageId &&
+      !receipt.group &&
+      !receipt.crossTeam
+    )
+      throw new TeamMessageDeduplicated(
+        applied.messageId,
+        typeof applied.deduplicationNotice === 'string' ? applied.deduplicationNotice : undefined
+      );
     if (applied.messageId !== row.messageId || digest(applied.message) !== digest(row))
       throw new TeamOwnerError('hold');
   }

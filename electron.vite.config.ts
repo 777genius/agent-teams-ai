@@ -261,6 +261,12 @@ export default defineConfig({
   },
   renderer: {
     cacheDir: resolve(__dirname, 'node_modules/.vite/electron-renderer'),
+    server: {
+      // index.html reaches both entries only through inline import(), so nothing is
+      // transformed until the window navigates. Warm them when the server listens,
+      // while Electron and Main are still starting.
+      warmup: { clientFiles: ['./main.tsx', './components/splash/splashScene.ts'] },
+    },
     optimizeDeps: {
       // Electron owns the renderer runtime, so dependency prebundling can keep modern syntax.
       // This avoids esbuild trying to downlevel large ESM deps like Radix/CodeMirror/xterm.

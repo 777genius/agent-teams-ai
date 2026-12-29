@@ -337,7 +337,7 @@ describe('Host saved roster and Gateway funding transaction', () => {
           submittedManagedRoute: f.savedA.managedModelRoute,
           ownershipSelection: f.selected.ownershipSelection,
         })
-      ).rejects.toThrow('The submitted GetTok lead route changed');
+      ).rejects.toThrow('The submitted Agent Teams AI subscription lead route changed');
       const binding = (await f.service.listBindings('sandbox'))[0];
       expect(binding).toMatchObject({
         gatewayUsageRef: candidate.gatewayUsageRef,

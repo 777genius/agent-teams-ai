@@ -1,3 +1,4 @@
+import { hostUnavailableError, isHostUnavailableBinding } from '../contracts/connections';
 import { captureHostNotification } from '../contracts/hostNotification';
 import { isHostTeamRunId } from '../contracts/teamRunSelection';
 import { readHostProcessCatalog } from '../core/application/readHostProcessCatalog';
@@ -31,6 +32,7 @@ import {
   hasHostTeamDestination,
   hostTeamSelectionKey,
   isHostTeamSelectionKey,
+  visibleLegacyRows,
 } from './hostTeamRouting';
 import { projectHostRuntimeMembers } from './projectHostRuntimeMembers';
 import { projectHostSavedTeamRequest } from './projectHostSavedTeamRequest';
@@ -156,13 +158,15 @@ export function createHostTeamsApi(
   async function connections(
     check: CurrentScope,
     unavailable?: TeamReadUnavailable[],
-    read = observeConnections
+    read = observeConnections,
+    imported?: Set<string>
   ): Promise<Connection[]> {
     const state = await read(backend);
     current(check);
     if (state.state !== 'ready' && state.state !== 'unconfigured')
       throw new Error('Host teams unavailable');
     unavailable?.push(...(state.unavailableOwners ?? []));
+    state.importedTeams?.forEach((team) => imported?.add(team.teamName));
     return state.bindings;
   }
   async function snapshot(
@@ -182,6 +186,7 @@ export function createHostTeamsApi(
       (binding) => hostTeamSelectionKey(binding.handle.handleId) === key
     );
     if (!connection) throw new Error('Host team unavailable');
+    if (isHostUnavailableBinding(connection)) throw hostUnavailableError();
     return connection;
   }
   // Action targets never join a connection read that started before the action.
@@ -232,9 +237,10 @@ export function createHostTeamsApi(
   async function list() {
     const check = captureScope();
     const unavailable: TeamReadUnavailable[] = [];
+    const imported = new Set<string>();
     const [oldTeams, bindings] = await Promise.all([
       legacy.list(),
-      connections(check, unavailable),
+      connections(check, unavailable, undefined, imported),
     ]);
     if (!Array.isArray(oldTeams)) throw new Error('Unexpected legacy Team aggregate');
     const observed: (() => void)[] = [];
@@ -295,9 +301,8 @@ export function createHostTeamsApi(
     }
     current(check);
     for (const assertCurrent of observed) assertCurrent();
-    // Reserved keys cannot be treated as real legacy filesystem team names.
     const items = [
-      ...oldTeams.filter((team) => !isHostTeamSelectionKey(team.teamName)),
+      ...visibleLegacyRows(oldTeams, imported),
       ...projectHostTeamSummaries(hostTeams, bindings),
     ];
     return unavailable.length ? { items, unavailable } : items;
@@ -305,9 +310,10 @@ export function createHostTeamsApi(
   async function getAllTasks() {
     const check = captureScope();
     const unavailable: TeamReadUnavailable[] = [];
+    const imported = new Set<string>();
     const [oldTasks, bindings] = await Promise.all([
       legacy.getAllTasks(),
-      connections(check, unavailable),
+      connections(check, unavailable, undefined, imported),
     ]);
     if (!Array.isArray(oldTasks)) throw new Error('Unexpected legacy Task aggregate');
     const observed: (() => void)[] = [];
@@ -346,10 +352,7 @@ export function createHostTeamsApi(
     }
     current(check);
     for (const assertCurrent of observed) assertCurrent();
-    const items = [
-      ...oldTasks.filter((task) => !isHostTeamSelectionKey(task.teamName)),
-      ...hostTasks.flat(),
-    ];
+    const items = [...visibleLegacyRows(oldTasks, imported), ...hostTasks.flat()];
     return unavailable.length ? { items, unavailable } : items;
   }
   const reads = {
@@ -398,7 +401,10 @@ export function createHostTeamsApi(
             throw new Error('Host process selection changed');
         }
       );
-      const result = view({ ...snapshot, processes }, connection, stopped ? false : state?.alive);
+      // An accepted launch that is still pending has no attached session yet: it is starting, not unknown.
+      const starting = state?.alive === undefined && state?.launch.status === 'pending';
+      const alive = stopped ? false : starting ? true : state?.alive;
+      const result = view({ ...snapshot, processes }, connection, alive);
       try {
         const configuration = await readHostRosterConfiguration(backend, connection.handle);
         current(check);
@@ -428,7 +434,12 @@ export function createHostTeamsApi(
           capture,
           stoppedWithoutLaunch: stopped,
         });
-        result.config = { ...result.config, members: projected.configMembers };
+        result.config = {
+          ...result.config,
+          // The saved display name, not the connection label (which can be the Host key).
+          name: saved?.displayName ?? result.config.name,
+          members: projected.configMembers,
+        };
         result.members = projected.members;
         if (projected.unavailable)
           result.warnings = [
@@ -436,6 +447,7 @@ export function createHostTeamsApi(
             'Captured runtime settings are unavailable for some team members.',
           ];
         if (saved) {
+          result.hostSavedDisplayName = saved.displayName ?? null;
           result.config = {
             ...result.config,
             projectPath: saved.cwd,
@@ -732,6 +744,19 @@ export function createHostTeamsApi(
             const [old, host] = await Promise.all([legacy.aliveList(), projectRuntime.aliveList()]);
             current(check);
             return [...old.filter((name) => !isHostTeamSelectionKey(name)), ...host];
+          };
+        if (property === 'aliveStates')
+          return async () => {
+            const check = captureScope();
+            const [old, host] = await Promise.all([
+              legacy.aliveList(),
+              projectRuntime.aliveStates(),
+            ]);
+            current(check);
+            return {
+              alive: [...old.filter((name) => !isHostTeamSelectionKey(name)), ...host.alive],
+              unknown: host.unknown,
+            };
           };
         const original = Reflect.get(legacy, property) as unknown;
         if (typeof original !== 'function' && !Object.hasOwn(supported, property)) return original;

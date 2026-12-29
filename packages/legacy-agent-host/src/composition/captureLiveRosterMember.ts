@@ -14,6 +14,7 @@ import {
   liveMemberSeedRecipe as seedRecipe,
   compileLiveRosterMember,
   compileLiveProfile,
+  inheritedLeadSettings,
   liveRosterHostedTeam,
 } from './nativeMemberRuntimeCapture.js';
 export { compileLiveRosterMember, liveRosterTargetTeam } from './nativeMemberRuntimeCapture.js';
@@ -26,11 +27,13 @@ export type { LiveRuntimeCapture } from './liveRuntimeCaptureSchema.js';
 
 import { isDeepStrictEqual } from 'node:util';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
+import { withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
 
 import { TeamLaunchError } from '../team-launch/contracts.js';
 
 import { materializeWorktree } from '../team-launch/materializeWorktree.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { digest as teamDigest } from '../team/identity.js';
 
 import { captureRuntimeMcp } from './captureRuntimeMcp.js';
 import { inheritNativeMemberMcp } from './inheritNativeMemberMcp.js';
@@ -62,6 +65,7 @@ import {
   validateCapturedRuntimeMcpRecipe,
   prepareCapturedRuntimeLauncher,
 } from './capturedRuntimeMcpRecipes.js';
+import { readCodexMcpCatalog } from '../adapters/providers/readCodexMcpCatalog.js';
 import { captureRecipeLauncherSourceSelection } from './captureRuntimeProcessOrigin.js';
 import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
 import type { JsonValue } from '../contracts.js';
@@ -72,6 +76,7 @@ import type {
 } from '../team-launch/liveRosterMembership.js';
 import type { OwnedWorktreeBinding } from '../team-launch/worktreeContracts.js';
 import type { LiveRosterReceipt, LiveRosterCaptureView } from '../team/liveRosterMembership.js';
+import type { TeamSavedSettings } from '../team/rosterContracts.js';
 import type { TeamHostProfile } from './TeamHost.js';
 import type { HostedTeam, MemberEntry, RuntimeMemberPreparation } from './MemberEntry.js';
 import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
@@ -81,6 +86,13 @@ const held = (reason = 'live-roster-capture'): never => {
   throw new TeamLaunchError('hold', reason);
 };
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as JsonValue;
+
+function currentLeadRuntime(captured: TeamSavedSettings, team: HostedTeam, original: LiveRosterReceipt): TeamSavedSettings {
+  const current = team.connection.readRoster().savedSettings;
+  // The settings this edit was admitted with; its Team fence keeps them unchanged until it ends.
+  if (!current || teamDigest(current) !== original.liveMembership.savedSettingsDigest) return held('live-roster-saved-settings');
+  return inheritedLeadSettings(captured, current);
+}
 
 /** Retain the original actual-cwd source before Main policy and before any target Runtime allocation. */
 export async function captureLiveRosterMember(options: {
@@ -100,6 +112,8 @@ export async function captureLiveRosterMember(options: {
   intent: LiveLaunchIntent;
   launch: ReturnType<typeof createLiveRosterLaunch>;
   previousWorktree?: OwnedWorktreeBinding;
+  /** True while a failure could leave a process, worktree or artifact without its release proof. */
+  unsettled(value: boolean): void;
   assertCurrent(): void;
   assertOriginal(): void;
   withAuthority<T>(callback: () => T): T;
@@ -116,7 +130,8 @@ export async function captureLiveRosterMember(options: {
     return held();
   const source =
     team.capture === undefined ? undefined : runtimeCaptureSourceSchema.parse(team.capture);
-  const savedSettings = source?.savedSettings ?? team.definition.savedSettings;
+  const captured = source?.savedSettings ?? team.definition.savedSettings;
+  const savedSettings = captured && currentLeadRuntime(captured, team, original);
   if (!savedSettings) return held('live-roster-saved-settings');
   const member = {
     memberId: delta.targetId,
@@ -245,6 +260,7 @@ export async function captureLiveRosterMember(options: {
   );
   let resolvedTemplate = template;
   if (selectedSource && sourceOwner) {
+    options.unsettled(true);
     const preparing = (sourceOwner.prepareRecipeSelection ?? held()).call(
       sourceOwner,
       selectedSource,
@@ -254,6 +270,7 @@ export async function captureLiveRosterMember(options: {
       stableSource = (await preparing.result).assertCurrent;
     } finally {
       if (!(await preparing.settlement).confirmed) return held();
+      options.unsettled(false);
     }
     current();
     resolvedTemplate = (sourceOwner.resolvePreparedRecipe ?? held()).call(
@@ -291,7 +308,7 @@ export async function captureLiveRosterMember(options: {
     templateDigestIdentity: structuredClone(templateProof.identity),
     previous: intent.previous,
   });
-  current();
+  withPhysicalChecks(current); // Journal write after an await: a closing check.
   launch.seed(intent.commandId, json(seed));
   let workspace = sourceCwd,
     worktree: LiveRuntimeCapture['worktree'];
@@ -320,10 +337,12 @@ export async function captureLiveRosterMember(options: {
       slot: isolated ? { kind: 'member', name: member.memberId } : { kind: 'named', name: named! },
       ...(previous ? { previous } : {}),
     });
-    current();
+    withPhysicalChecks(current); // Journal write after an await: a closing check.
+    options.unsettled(true);
     launch.plan(intent.commandId, plan);
     const binding = await materializeWorktree(plan, git, {
-      assertCurrent: current,
+      // Each worktree effect closes with a physical check, never with the capture's verdict.
+      assertCurrent: () => withPhysicalChecks(current),
       read: () => {
         const receipt = launch.readWorktree(intent.commandId);
         return { plan, ...(receipt ? { receipt } : {}) };
@@ -366,6 +385,8 @@ export async function captureLiveRosterMember(options: {
         })[1]!;
   const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName);
   let launcher: Awaited<ReturnType<typeof prepareCapturedRuntimeLauncher>> | undefined;
+  // A planned worktree stays unsettled until the whole capture is complete.
+  const processUnsettled = (value: boolean) => options.unsettled(value || !!worktree);
   const references = await prepareCapturedRuntimeMcpRecipes({
     store,
     commandId: intent.commandId,
@@ -375,10 +396,25 @@ export async function captureLiveRosterMember(options: {
     profileIdentity: () => baseProof,
     processOrigin: readProcessOrigin,
     captureRuntimeTransport: reference => options.captureRuntimeTransport?.(reference),
+    beforeArtifact: () => options.unsettled(true),
+    readCatalog: async (...args) => {
+      processUnsettled(true);
+      try {
+        const catalog = await readCodexMcpCatalog(...args);
+        processUnsettled(false);
+        return catalog;
+      } catch (error) {
+        // The catalog reader names an unconfirmed stop; every other failure ended its process.
+        if (!options.retainedWindowsLaunch && !(error instanceof Error &&
+            error.message === 'codex.mcp.cleanup-unconfirmed')) processUnsettled(false);
+        throw error;
+      }
+    },
     ...(options.retainedWindowsLaunch
       ? {
           retainedWindowsLaunch: options.retainedWindowsLaunch,
           prepareLauncher: async (_recipe, check) => {
+            processUnsettled(true);
             launcher = await prepareCapturedRuntimeLauncher({
               source: launcherSource,
               identity,
@@ -387,6 +423,7 @@ export async function captureLiveRosterMember(options: {
               assertPreparing: check,
               parentDeadlineMs: intent.cutoff,
             });
+            processUnsettled(false);
           },
           preparedLauncher: () => {
             launcher?.assertCurrent();
@@ -481,7 +518,7 @@ export async function captureLiveRosterMember(options: {
       resolvedTemplate,
     }
   );
-  current();
+  withPhysicalChecks(current); // Journal write after an await: a closing check.
   launch.capture(intent.commandId, json(capture), compiled.expected);
   if (
     !isDeepStrictEqual(

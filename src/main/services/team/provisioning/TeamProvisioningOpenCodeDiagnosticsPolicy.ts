@@ -260,7 +260,9 @@ export function selectOpenCodeModelPreparePrimaryReason(
     return providerDiagnostic;
   }
 
-  const candidates = [...prepare.diagnostics, prepare.reason]
+  // Blocking reasons come first: `diagnostics` starts with informational
+  // readiness notes that must not mask why the gate actually refused.
+  const candidates = [...(prepare.blockingReasons ?? []), ...prepare.diagnostics, prepare.reason]
     .map((entry) => entry?.trim() ?? '')
     .filter(Boolean);
   const timeoutReason = candidates.find(isOpenCodeModelVerificationTimeoutDiagnostic);

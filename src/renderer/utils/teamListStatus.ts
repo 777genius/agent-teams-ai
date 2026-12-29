@@ -1,3 +1,5 @@
+import { isHostTeamRunId } from '@features/agent-backend/contracts';
+
 import type { LeadActivityState, TeamProvisioningProgress, TeamSummary } from '@shared/types';
 
 export type TeamStatus =
@@ -85,6 +87,27 @@ export function resolveTeamStatus(
   }
 
   return aliveKnown ? 'offline' : 'unknown';
+}
+
+/**
+ * A Host team list carries no launch summary. The failed launch the renderer already holds says
+ * the same: how many members did not start.
+ */
+export function withHostLaunchFailure<T extends TeamSummary | null | undefined>(
+  team: T,
+  progress: TeamProvisioningProgress | null
+): T {
+  if (!team || progress?.state !== 'failed' || !isHostTeamRunId(progress.runId)) return team;
+  const members = progress.launchDiagnostics ?? [];
+  const missingMembers = members.flatMap((item) =>
+    item.code !== 'bootstrap_confirmed' && item.memberName ? [item.memberName] : []
+  );
+  return {
+    ...team,
+    partialLaunchFailure: true,
+    missingMembers,
+    expectedMemberCount: members.length,
+  };
 }
 
 export function isTeamListStatusRunning(status: TeamStatus): boolean {

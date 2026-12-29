@@ -296,6 +296,72 @@ test('model probe retains normalized pre-mask failure while its public result an
   }
 });
 
+test('a probe child that exits before initialization names only its closed exit code', async (t) => {
+  const lines = captureManagementDiagnostics(t);
+  const { root, selected } = await profile();
+  try {
+    const stdin = new PassThrough(),
+      stdout = new PassThrough(),
+      stderr = new PassThrough();
+    const stdio: ChildProcessWithoutNullStreams['stdio'] = [stdin, stdout, stderr, null, null];
+    const child = Object.assign(new ChildProcess(), { stdin, stdout, stderr, stdio });
+    let exitCode: number | null = null;
+    Object.defineProperty(child, 'exitCode', { get: () => exitCode });
+    // A Windows loader failure (STATUS_DLL_NOT_FOUND) before the first native frame.
+    stdin.once('data', () => {
+      exitCode = 0xc0000135;
+      stderr.write('TEST private loader text ' + root + '\n');
+      stdout.end();
+      stderr.end();
+      child.emit('exit', exitCode, null);
+      child.emit('close', exitCode, null);
+    });
+    const host = new ClaudeManagementHost(selected, () => true, () => ({
+      launch: () => child,
+      seal: () => {},
+      isRunning: () => false,
+      confirmStopped: async () => true,
+    }));
+    await assert.rejects(host.probe('haiku', new AbortController().signal), { code: 'held' });
+    const observed = lines.map((line) =>
+      JSON.parse(line.slice('legacy-agent-host: claude-management '.length)) as { stage: string; code: string });
+    assert.deepEqual(observed.filter((value) => value.stage === 'host-probe-launch').map((value) => value.code),
+      ['claude.launch.exit-ntstatus-c0000135']);
+    assert.ok(observed.some((value) => value.stage === 'host-probe' && value.code === 'claude.probe.unavailable'));
+    assert.equal(lines.join('').includes(root), false);
+    assert.doesNotMatch(lines.join(''), /TEST private loader text/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a refused probe launch names which request field differed from the selected profile', async (t) => {
+  const lines = captureManagementDiagnostics(t);
+  const { root, selected } = await profile();
+  try {
+    let requested: { command: string } | undefined;
+    const host = new ClaudeManagementHost(selected, () => true, () => ({
+      launch: (request: { command: string }) => {
+        requested = request;
+        throw new Error('Native launch unavailable');
+      },
+      seal: () => {},
+      isRunning: () => false,
+      confirmStopped: async () => true,
+    }));
+    await assert.rejects(host.probe('haiku', new AbortController().signal), { code: 'held' });
+    const launch = lines.map((line) =>
+      JSON.parse(line.slice('legacy-agent-host: claude-management '.length)) as { stage: string; code: string })
+      .filter((value) => value.stage === 'host-probe-launch');
+    assert.ok(requested);
+    assert.deepEqual(launch.map((value) => value.code), [requested.command === selected.executable.path
+      ? 'claude.launch.refused' : 'claude.launch.command-mismatch']);
+    assert.equal(lines.join('').includes(root), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('a boolean native refusal records the actual helper entry and outcome without exposing its stream', async (t) => {
   const lines = captureManagementDiagnostics(t);
   const { root, selected } = await profile();

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
-import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import { buildMemberSettingsRelaunchIntent } from '@features/team-provisioning/renderer';
-import { useStore } from '@renderer/store';
+import { SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE } from '@renderer/utils/memberLaunchFailureReasonText';
 
 import { isHostSavedRequest } from './launchDialogPrefill';
 
@@ -27,7 +26,6 @@ export function useLaunchDialogRosterSubmission(
   open: boolean,
   preparationId: string
 ) {
-  const retained = useRetainedLegacyLaunch();
   const source = useRef<TeamCreateRequest | null>(null);
   const submitted = useRef<{
     commandId: string;
@@ -75,15 +73,6 @@ export function useLaunchDialogRosterSubmission(
           members
         );
     if (props.rosterReadOnly) {
-      if (retained) {
-        await props.validateMemberSettings?.();
-        const original = await retained.read();
-        if (original.teamName !== teamName || original.projectContextMode !== 'per_project')
-          throw new Error('Saved Team configuration unavailable. Close and reopen Launch.');
-        await retained.replaceMembers(teamName, { members: original.members });
-        await useStore.getState().launchTeam(request, retained.launch);
-        return;
-      }
       let launchRequest = request;
       let continuation: Metadata | undefined;
       if (isHostTeamSelectionKey(request.teamName)) {
@@ -93,7 +82,7 @@ export function useLaunchDialogRosterSubmission(
           captured.teamName !== request.teamName ||
           !captured.savedSettingsFingerprint
         )
-          throw new Error('Saved team configuration unavailable. Close and reopen launch.');
+          throw new Error(SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE);
         const commandId = submitted.current?.commandId ?? `launch:${preparationId}`;
         launchRequest = {
           ...request,
@@ -134,20 +123,12 @@ export function useLaunchDialogRosterSubmission(
       await onMembersSaved?.();
       return;
     }
-    if (retained) {
-      await props.validateMemberSettings?.();
-      await retained.replaceMembers(teamName, { members, memberSettingsRelaunch: intent });
-      await onMembersSaved?.({ includeTeamLead: intent?.targetKind === 'lead' });
-      await useStore.getState().launchTeam(request, retained.launch);
-      await onMembersSaved?.();
-      return;
-    }
     let metadata: Metadata | undefined;
     // Selection qualification is checked independently of source availability.
     if (isHostTeamSelectionKey(request.teamName)) {
       const captured = source.current;
       if (!captured || captured.teamName !== request.teamName)
-        throw new Error('Saved team configuration unavailable. Close and reopen launch.');
+        throw new Error(SAVED_TEAM_SETTINGS_UNAVAILABLE_MESSAGE);
       const {
         teamName: _team,
         members: _members,

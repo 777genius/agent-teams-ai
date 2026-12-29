@@ -1,39 +1,41 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { isCrossTeamHistoryWithoutRequiredRuntimeDelivery } from '@agent-teams/legacy-agent-host/cross-team';
 import { readImportBytes } from '@agent-teams/legacy-agent-host/stopped-team-import';
 import { parseReviewFlowSettings } from '@features/review-flow';
 import { peekAutoResumeService } from '@main/services/team/AutoResumeService';
 import {
   classifyLegacySavedTeamNativeRecords,
+  hasLegacyConfigMembers,
   isCanonicalLegacySavedDraftLead,
   isLegacySavedTeamConfigName,
   isLegacySavedTeamProductRecords,
+  legacyConfigLeads,
 } from '@main/services/team/LegacySavedTeamNativeIdentity';
-import { readLegacyNativeStopRelease } from '@main/services/team/provisioning/LegacyNativeStopRelease';
-import {
-  readLegacyEmptyWorkSyncCensus,
-  readLegacyEmptyWorkSyncFailureStage,
-} from '@main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
+import { findLiveLegacyTeamProcess } from '@main/services/team/provisioning/LegacyTeamLiveProcess';
+import { extractTeammateSpecsFromConfig } from '@main/services/team/provisioning/TeamProvisioningConfigMaterialization';
+import { resolveProjectPathFromConfig } from '@main/services/team/TeamConfigReader';
 import { withTeamLaunchStatePublicationLock } from '@main/services/team/TeamLaunchStateStore';
+import { isCanonicalSettingsLeadMember } from '@shared/utils/leadDetection';
+import { createLogger } from '@shared/utils/logger';
+import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
 import { rosterSettings } from '../../adapters/rosterValues';
 import { captureConfiguredHostTeamDraft } from '../../application/createConfiguredHostTeam';
 
-import {
-  rememberLegacyStoppedOwnerFacts,
-  rememberLegacyStoppedSourceBoundary,
-} from './legacyStoppedSourceDiagnostic';
+import { rememberLegacyStoppedSourceBoundary } from './legacyStoppedSourceDiagnostic';
+import { normalizeLegacyRuntimeSettings } from './normalizeLegacyRuntimeSettings';
 
-import type { LegacyStoppedNativeCustodyFacts } from './legacyStoppedSourceDiagnostic';
-import type { LegacyStoppedSourceDiagnosticBoundary } from './retainedLegacyOpenDiagnosticContract';
+import type { LegacyStoppedSourceDiagnosticBoundary } from './legacyStoppedSourceDiagnosticContract';
 import type {
   SnapshotHeader,
   StoppedTeamSource,
 } from '@agent-teams/legacy-agent-host/stopped-team-import';
+import type { LegacyTeamLiveProcessReason } from '@main/services/team/provisioning/LegacyTeamLiveProcess';
 import type { TeamLaunchStateStore } from '@main/services/team/TeamLaunchStateStore';
+
+type LegacyConfigPaths = Parameters<typeof resolveProjectPathFromConfig>[0];
 
 export type LegacyStoppedImportReason =
   | 'source-changed'
@@ -43,7 +45,10 @@ export type LegacyStoppedImportReason =
   | 'source-unreadable'
   | 'delivery-unknown';
 export class LegacyStoppedImportHold extends Error {
-  constructor(readonly reason: LegacyStoppedImportReason) {
+  constructor(
+    readonly reason: LegacyStoppedImportReason,
+    readonly detail?: LegacyTeamLiveProcessReason
+  ) {
     super(reason);
   }
 }
@@ -115,12 +120,18 @@ const memberSettings = [
   'fastMode',
   'mcpPolicy',
 ] as const;
+/** A draft saved without a project keeps cwd as ''; that means "choose at launch", not a roster value. */
+const withoutEmptyCwd = (value: Record<string, unknown>) =>
+  value.cwd === ''
+    ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'cwd'))
+    : value;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const hold = (
   reason: LegacyStoppedImportReason,
-  boundary?: LegacyStoppedSourceDiagnosticBoundary
+  boundary?: LegacyStoppedSourceDiagnosticBoundary,
+  detail?: LegacyTeamLiveProcessReason
 ): never => {
-  const error = new LegacyStoppedImportHold(reason);
+  const error = new LegacyStoppedImportHold(reason, detail);
   if (boundary !== undefined) rememberLegacyStoppedSourceBoundary(error, boundary);
   throw error;
 };
@@ -133,6 +144,31 @@ function pick(source: Record<string, unknown>, keys: readonly string[]) {
     keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]])
   );
 }
+/** Older configurations recorded a member's provider as `provider`; the legacy launch reads both. */
+function withLegacyProvider(member: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...member,
+    providerId: normalizeOptionalTeamProviderId(member.providerId ?? member.provider),
+  };
+}
+/** Names of secrets only: `token`, `OPENAI_API_KEY`, `clientSecret`, never any name with "key" in it. */
+const secretNames = [
+  /(?:^|[_-])(?:token|secret|password|passwd|authorization|credentials?)$/i,
+  /(?:^|[_-])(?:api|access|secret|private)[_-]?key$/i,
+  /(?:Api|Access|Secret|Private)Key$/,
+  /(?:Access|Refresh|Auth|Bearer)Token$/,
+  /(?:Secret|Password|Passwd|Authorization|Credentials?)$/,
+];
+/** The app's own launch proof (`bootstrapProofToken`), recorded for every bootstrapped member. */
+const productProofName = /proof[_-]?token$/i;
+const isSecretName = (key: string): boolean =>
+  secretNames.some((name) => name.test(key)) && !productProofName.test(key);
+/** Counters and flags (`inputTokens: 5`, `hasApiKey: true`) are not secrets; any text may be one. */
+function holdsText(value: unknown): boolean {
+  if (typeof value === 'string') return value.length > 0;
+  if (!value || typeof value !== 'object') return false;
+  return Object.values(value).some(holdsText);
+}
 function privateConfiguration(value: unknown, depth = 0): boolean {
   if (depth > 64) return true;
   if (Array.isArray(value)) return value.some((item) => privateConfiguration(item, depth + 1));
@@ -144,11 +180,12 @@ function privateConfiguration(value: unknown, depth = 0): boolean {
       ) &&
         item !== null &&
         item !== undefined) ||
+      (isSecretName(key) && holdsText(item)) ||
       privateConfiguration(item, depth + 1)
   );
 }
 
-/** Captured existing owners/fences only; missing cold custody evidence stays HOLD. */
+/** Captured existing owners/fences only; a Team with a live process stays HOLD. */
 export function createLegacyStoppedTeamSource(
   selected: CapturedLegacyStoppedSource,
   owners: LegacyStoppedSourceOwners
@@ -168,6 +205,8 @@ export function createLegacyStoppedTeamSource(
         )
       )
     );
+  // Export describes the source twice; once no process was found, reuse that one table read.
+  let noLiveProcess = false;
   return {
     roots: binding.roots,
     fenced: (capture) => {
@@ -181,7 +220,6 @@ export function createLegacyStoppedTeamSource(
     async describe(): Promise<SnapshotHeader> {
       current();
       let boundary: LegacyStoppedSourceDiagnosticBoundary = 'config-read';
-      let nativeCustody: LegacyStoppedNativeCustodyFacts | undefined;
       try {
         let config: Record<string, unknown> | null = null;
         try {
@@ -189,10 +227,53 @@ export function createLegacyStoppedTeamSource(
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         }
+        // Teams created before team.meta.json/members.meta.json existed keep their settings
+        // in config.json only; read them from there, as the legacy runtime does.
+        const readOrFromConfig = (
+          name: string,
+          fromConfig: (value: Record<string, unknown>) => unknown
+        ) => {
+          try {
+            return read(name);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || config === null) throw error;
+            return row(fromConfig(config));
+          }
+        };
         boundary = 'team-meta-read';
-        const meta = read('team.meta.json');
+        const meta = readOrFromConfig('team.meta.json', (value) => ({
+          version: 1,
+          // Same lookup as the legacy runtime (lead path when projectPath is absent); an
+          // empty path leaves the project to be chosen at launch.
+          cwd: resolveProjectPathFromConfig(value as LegacyConfigPaths) ?? '',
+          // Kept only when the configuration recorded it; a missing time is never invented.
+          ...(value.createdAt !== undefined ? { createdAt: value.createdAt } : {}),
+          // Without team.meta.json the configuration name is only a display label.
+          ...(typeof value.name === 'string' &&
+          value.name.length > 0 &&
+          value.name === value.name.trim() &&
+          value.name !== binding.teamName
+            ? { displayName: value.name }
+            : {}),
+          // The lead's own runtime is the only one an old configuration records.
+          ...pick(withLegacyProvider(legacyConfigLeads(value)[0]), [
+            'providerId',
+            'providerBackendId',
+            'model',
+            'effort',
+            'fastMode',
+          ]),
+        }));
         boundary = 'members-meta-read';
-        const roster = read('members.meta.json');
+        const roster = readOrFromConfig('members.meta.json', (value) => ({
+          version: 1,
+          // The teammates the legacy launch itself reads from the configuration.
+          members: hasLegacyConfigMembers(value)
+            ? extractTeammateSpecsFromConfig(JSON.stringify(value)).map((member) => ({
+                ...pick({ ...member }, ['name', ...memberSettings]),
+              }))
+            : value.members,
+        }));
         boundary = 'private-configuration';
         if ([config, meta, roster].some((value) => privateConfiguration(value)))
           return hold('source-unreadable');
@@ -202,20 +283,21 @@ export function createLegacyStoppedTeamSource(
           meta.version !== 1 ||
           roster.version !== 1 ||
           !Array.isArray(roster.members) ||
-          (config !== null && !Array.isArray(config.members))
+          (config !== null && !hasLegacyConfigMembers(config))
         )
           return hold('source-unreadable');
         boundary = 'lead-roster';
         const rosterMembers = roster.members.map(row);
         const members = rosterMembers.filter((member) => member.removedAt === undefined);
         // Actual save-only output has metadata/roster, but no CLI config or native lead.
-        const configMembers = config ? (config.members as unknown[]).map(row) : [];
         const leads = config
-          ? configMembers.filter((member) => member.agentType === 'team-lead')
+          ? legacyConfigLeads(config, rosterMembers).map(withLegacyProvider)
           : [{ name: 'team-lead', ...pick(meta, memberSettings) }];
         if (leads.length !== 1 || typeof leads[0].name !== 'string')
           return hold('source-unreadable');
         const leadName = leads[0].name;
+        // A member or the team without its own provider follows the lead's, as the legacy runtime read it.
+        const teamProvider = meta.providerId ?? leads[0].providerId;
         boundary = 'removed-members';
         const removedMembers = rosterMembers
           .filter((member) => member.removedAt !== undefined)
@@ -231,7 +313,10 @@ export function createLegacyStoppedTeamSource(
               memberId: member.name as string,
               name: member.name as string,
               role: 'member' as const,
-              settings: rosterSettings(pick(member, memberSettings), false),
+              settings: rosterSettings(
+                normalizeLegacyRuntimeSettings(pick(member, memberSettings), teamProvider),
+                false
+              ),
               removedAt: new Date(member.removedAt).toISOString(),
             };
           });
@@ -245,16 +330,20 @@ export function createLegacyStoppedTeamSource(
           )
         )
           return hold('source-unreadable');
-        const nonLead = members.filter((member) => member.name !== leadName);
+        // The legacy launch never starts another lead record as a teammate.
+        const nonLead = members.filter(
+          (member) =>
+            member.name !== leadName && (config === null || !isCanonicalSettingsLeadMember(member))
+        );
         boundary = 'saved-settings';
         const draft = captureConfiguredHostTeamDraft(binding.contextId, {
           teamName: binding.teamName,
           ...pick(config ?? {}, ['description']),
-          ...pick(meta, settings),
+          ...normalizeLegacyRuntimeSettings(pick(meta, settings), teamProvider),
           ...pick(config ?? {}, ['language']),
           members: nonLead.map((member) => ({
             name: member.name,
-            ...pick(member, memberSettings),
+            ...normalizeLegacyRuntimeSettings(pick(member, memberSettings), teamProvider),
           })),
         });
         let reviewFlowSettings: SnapshotHeader['reviewFlowSettings'];
@@ -278,7 +367,11 @@ export function createLegacyStoppedTeamSource(
         });
         if (nativeIdentity === 'unknown') return hold('source-unreadable');
         boundary = 'product-records';
+        // Only a draft is held to the exact saved shape: nothing else shows that it never ran.
+        // A configured Team may carry fields of any earlier version, which the legacy launch
+        // ignores; its live-process check below decides.
         if (
+          config === null &&
           nativeIdentity === 'empty' &&
           !isLegacySavedTeamProductRecords(binding.teamName, { config, meta, roster })
         )
@@ -300,74 +393,40 @@ export function createLegacyStoppedTeamSource(
           Object.values(facts).some((group) =>
             Object.values(group).some((count) => !Number.isSafeInteger(count) || count !== 0)
           )
-        ) {
-          const error = new LegacyStoppedImportHold('owner-active');
-          rememberLegacyStoppedOwnerFacts(error, facts);
-          throw error;
-        }
+        )
+          return hold('owner-active');
         boundary = 'notification-facts';
         const notifications = await owners.data.readStoppedTeamImportNotificationFacts(
           binding.teamName
         );
-        if (!notifications.known || notifications.pending) return hold('delivery-unknown');
-        boundary = 'delivery-outbox';
-        try {
-          const outbox = JSON.parse(
-            new TextDecoder('utf-8', { fatal: true }).decode(
-              readImportBytes(join(team, 'sent-cross-team.json'), 512 * 1024)
-            )
-          );
-          if (!isCrossTeamHistoryWithoutRequiredRuntimeDelivery(outbox, binding.teamName))
-            return hold('delivery-unknown');
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return hold('delivery-unknown');
-        }
+        // An unconfirmed comment notification (a lead or a task owner still has to be told) is
+        // history for a stopped team: nothing can deliver it, and the comment itself lives in the
+        // task and is moved. An unreadable record stays a refusal.
+        if (notifications.known && notifications.pending > 0)
+          createLogger('StoppedTeamImport').diagnostic('Unsent comment notifications are history', {
+            pending: notifications.pending,
+          });
+        if (!notifications.known) return hold('delivery-unknown');
+        // Sent cross-team messages of a stopped Team are history and archive as they are
+        // (owner decision 2026-12-18); released versions did not record their delivery.
         boundary = 'command-facts';
         const command = await owners.data.readStoppedTeamImportCommandFacts(binding.teamName);
         if (!command.known || command.pending) return hold('command-unknown');
         boundary = 'launch-state';
+        // Launch state and stop markers are history, not custody: earlier versions left
+        // any of them behind after a stop. Only a live process keeps the Team (owner
+        // decision 2026-12-18); a saved draft never ran.
         const launch = await owners.launch.readResult(binding.teamName);
-        // Exact original owner release is independent of stopped display or PID liveness.
-        boundary = 'native-release';
-        const nativeRelease = config ? readLegacyNativeStopRelease(team, binding.teamName) : null;
-        let emptyWorkSync: unknown;
-        let emptyWorkSyncStage: LegacyStoppedNativeCustodyFacts['emptyWorkSyncStage'];
-        let firstBlockingArtifact: LegacyStoppedNativeCustodyFacts['firstBlockingArtifact'] =
-          'not-read';
-        if (
-          launch.status !== 'absent' ||
-          (!nativeRelease &&
-            (nativeIdentity !== 'empty' ||
-              readdirSync(team).some((name) => {
-                const blocked =
-                  /^(launch-|bootstrap-|stop-|runtime-|opencode-|\.opencode-runtime|\.member-work-sync|\.bootstrap)/.test(
-                    name
-                  );
-                if (name === '.member-work-sync') {
-                  try {
-                    emptyWorkSync = readLegacyEmptyWorkSyncCensus(team);
-                    return false;
-                  } catch (error) {
-                    emptyWorkSyncStage = readLegacyEmptyWorkSyncFailureStage(error);
-                    // Unknown or changed WorkSync remains the original native custody refusal.
-                  }
-                }
-                if (blocked)
-                  firstBlockingArtifact = name.startsWith('.member-work-sync')
-                    ? 'work-sync'
-                    : 'other-native';
-                return blocked;
-              })))
-        ) {
-          nativeCustody = {
-            launchAbsent: launch.status === 'absent',
-            nativeIdentityEmpty: nativeIdentity === 'empty',
-            originalReleasePresent: Boolean(nativeRelease),
-            firstBlockingArtifact,
-            ...(emptyWorkSyncStage === undefined ? {} : { emptyWorkSyncStage }),
-          };
-          return hold('native-custody-unverified');
+        boundary = 'live-process';
+        const live =
+          config && !noLiveProcess ? await findLiveLegacyTeamProcess(binding.teamName) : null;
+        if (live) {
+          createLogger('StoppedTeamImport').diagnostic('Legacy team process is still running', {
+            reason: live,
+          });
+          return hold('native-custody-unverified', undefined, live);
         }
+        noLiveProcess = true;
         boundary = 'source-roots';
         const gaps: SnapshotHeader['gaps'] = [];
         for (const root of binding.roots) {
@@ -381,7 +440,7 @@ export function createLegacyStoppedTeamSource(
         }
         current();
         boundary = 'snapshot-header';
-        // Each release derives from the checked owner maps, strict command read and absent native census above.
+        // Each release derives from the checked owner maps, strict command read and live-process check above.
         const released = 'released' as const;
         return {
           sourceOwnerId: binding.sourceOwnerId,
@@ -395,8 +454,6 @@ export function createLegacyStoppedTeamSource(
             notifications,
             command,
             launch,
-            nativeRelease,
-            ...(emptyWorkSync === undefined ? {} : { emptyWorkSync }),
           }),
           ...(config === null ? { sourceKind: 'saved-draft' as const } : {}),
           savedSettings: draft.savedSettings,
@@ -406,7 +463,13 @@ export function createLegacyStoppedTeamSource(
               memberId: leadName,
               name: leadName,
               role: 'lead',
-              settings: rosterSettings(pick(lead, memberSettings), true),
+              settings: rosterSettings(
+                normalizeLegacyRuntimeSettings(
+                  withoutEmptyCwd(pick(lead, memberSettings)),
+                  teamProvider
+                ),
+                true
+              ),
             },
             ...draft.members.map((member) => ({
               memberId: member.name,
@@ -431,7 +494,7 @@ export function createLegacyStoppedTeamSource(
         };
       } catch (error) {
         if (error instanceof LegacyStoppedImportHold) {
-          rememberLegacyStoppedSourceBoundary(error, boundary, nativeCustody);
+          rememberLegacyStoppedSourceBoundary(error, boundary);
           throw error;
         }
         return hold('source-unreadable', boundary);

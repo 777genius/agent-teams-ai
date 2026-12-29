@@ -3,8 +3,91 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 import { createDesktopUiControls } from '../legacy-agent-host/desktop-ui-controls.ts';
-import { readWindowsHostMemberGeneration, readWindowsHostRestartGeneration,
-  readWindowsHostTeam, retainWindowsCreateFailure } from './windows-product-host-ui.ts';
+import { isRetryableWindowsHostRead, readWindowsHostMemberGeneration, readWindowsHostRestartGeneration,
+  readWindowsHostTeam, retainWindowsCreateFailure, windowsModelStabilityExpression } from './windows-product-host-ui.ts';
+
+test('only transient Host read errors qualify for waiting', () => {
+  assert.equal(isRetryableWindowsHostRead(new Error(
+    'HostTeamOperationError: Host team operation runtime-unavailable (not-dispatched)')), true);
+  assert.equal(isRetryableWindowsHostRead(new Error(
+    'HostTeamOperationError: Host runtime state unavailable (not-dispatched)\n    at alive')), true);
+  assert.equal(isRetryableWindowsHostRead(new Error('Error: Stale Host product snapshot')), true);
+  assert.equal(isRetryableWindowsHostRead(new Error(
+    'Error: Stale Host launch read\n    at TeamProductReadOrder.ts:32')), true);
+  assert.equal(isRetryableWindowsHostRead(new Error('Stale Host launch read (dispatched)')), false);
+  assert.equal(isRetryableWindowsHostRead(new Error('Host read crossed a mutation boundary')), false);
+  assert.equal(isRetryableWindowsHostRead(new Error('Team context changed')), false);
+  assert.equal(isRetryableWindowsHostRead(new Error('Inconsistent Host product snapshot')), false);
+  assert.equal(isRetryableWindowsHostRead(new Error('HostTeamOperationError: Host runtime state unavailable (dispatched)')), false);
+  assert.equal(isRetryableWindowsHostRead(new Error('Original provisioning ended before Restart')), false);
+});
+
+test('model stability follows the selected grid, not an unrelated provider spinner', () => {
+  let now = 0, x = 10, gridBusy = false, visible = true, duplicate = false;
+  const model = {
+    getClientRects: () => visible ? [{}] : [],
+    getAttribute: () => 'claude-sonnet-4-6',
+    getBoundingClientRect: () => ({ x, y: 20, width: visible ? 100 : 0, height: visible ? 40 : 0 }),
+    closest: () => grid,
+  };
+  const grid = {
+    querySelectorAll: () => [model],
+    matches: () => false,
+    querySelector: () => gridBusy ? {} : null,
+  };
+  const document = { querySelectorAll: () => duplicate ? [model, model] : [model], querySelector: () => ({ unrelatedSpinner: true }) };
+  const context = { document, window: {}, Date: { now: () => now }, Math };
+  const expression = windowsModelStabilityExpression('[data-model-id="claude-sonnet-4-6"]');
+  const read = () => runInNewContext(expression, context);
+  assert.equal(read(), false);
+  now = 300;
+  assert.equal(read(), true, 'an unrelated loading indicator cannot block the selected grid');
+  duplicate = true;
+  assert.equal(read(), false, 'two visible model candidates cannot qualify');
+  duplicate = false;
+  assert.equal(read(), false, 'ambiguity resets stability');
+  now = 600;
+  assert.equal(read(), true);
+  x++;
+  assert.equal(read(), false, 'a geometry change restarts the observation');
+  now = 900;
+  gridBusy = true;
+  assert.equal(read(), false, 'loading inside the selected grid still blocks');
+  gridBusy = false;
+  visible = false;
+  assert.equal(read(), false, 'a hidden or missing target cannot qualify');
+  visible = true;
+  assert.equal(read(), false);
+  now = 1200;
+  assert.equal(read(), true);
+});
+
+test('model scrolling ignores hidden duplicates and refuses two visible targets', async () => {
+  for (const ambiguous of [false, true]) {
+    const scroller = { parentElement: null, scrollHeight: 800, clientHeight: 600,
+      getBoundingClientRect: () => ({ x: 0, top: 0, bottom: 600, width: 800 }) };
+    const card = (visible: boolean) => ({ parentElement: scroller,
+      getBoundingClientRect: () => visible
+        ? { x: 20, y: 100, top: 100, bottom: 140, width: 100, height: 40 }
+        : { x: 0, y: 0, top: 0, bottom: 0, width: 0, height: 0 } });
+    const cards = [card(false), card(true), ...(ambiguous ? [card(true)] : [])];
+    let sends = 0;
+    const ui = createDesktopUiControls({
+      async evaluate(expression) {
+        const result = runInNewContext(expression, { innerWidth: 800, innerHeight: 600,
+          getComputedStyle: () => ({ overflowY: 'auto' }),
+          document: { documentElement: scroller, querySelectorAll: () => cards } });
+        if (result === null) throw new Error('ambiguous target');
+        return result;
+      },
+      async send() { sends++; },
+    }, { assertOwnedRenderer() {}, step() {} });
+    const action = ui.scrollTo('[data-model-id="sonnet"]', 'model', undefined, 12, { visibleOnly: true });
+    if (ambiguous) await assert.rejects(action, /ambiguous target/);
+    else await action;
+    assert.equal(sends, 0, 'no input is dispatched for an already visible or ambiguous target');
+  }
+});
 
 test('native Windows focus observation never enables Chromium focus emulation', async () => {
   const calls: string[] = [];
@@ -54,6 +137,32 @@ test('ordinary Team observation uses only public read operations', async () => {
   assert(!/\.(?:createTeam|addMember|sendMessage|stop)\(/.test(expression));
 });
 
+test('a refused Host read drains already-dispatched siblings before another poll can start', async () => {
+  const refusal = new Error('HostTeamOperationError: Host runtime state unavailable (not-dispatched)');
+  const pendingSibling = Promise.withResolvers<boolean>();
+  const dispatched = Promise.withResolvers<void>();
+  let settled = false;
+  const api = { teams: {
+    getData: async () => snapshot().data,
+    getTeamAgentRuntime: async () => { throw refusal; },
+    processAlive: () => pendingSibling.promise,
+    aliveList: async () => { dispatched.resolve(); return [team.key]; },
+  } };
+  const observed = readWindowsHostTeam({
+    evaluate: async source => await runInNewContext(
+      source.replace("const {api}=await import('/api/index.ts');", ''), { api }),
+  }, team);
+  const rejected = assert.rejects(observed, error => error === refusal).finally(() => { settled = true; });
+  await dispatched.promise;
+  await new Promise<void>(resolve => setImmediate(resolve));
+  try {
+    assert.equal(settled, false);
+  } finally {
+    pendingSibling.resolve(true);
+    await rejected;
+  }
+});
+
 const runtime = (generation: string) => ({ teamName: team.key, runId: 'original-run', members: {
   worker: { alive: true, runtimeGeneration: generation, providerId: 'anthropic',
     runtimeModel: 'claude-sonnet-4-6', cwd: 'C:\\TEST\\original-project' },
@@ -101,6 +210,20 @@ test('failed Create retains only closed button facts and the same error without 
   assert.deepEqual(rows, [{ action: 'create-action-unavailable', schemaVersion: 1,
     status: 'observed', ...createObservation(), authority: { role: 'unknown', v: 1, state: 'unknown' } }]);
   assert(!JSON.stringify(rows).includes(source.privateText));
+});
+
+test('Create failure retains only closed submit-state facts', async () => {
+  const run = async (submit: unknown) => {
+    const rows: unknown[] = [];
+    await assert.rejects(retainWindowsCreateFailure({ evaluate: async () => ({ ...createObservation(), submit }) },
+      { assertOwnedRenderer() {}, step(row) { rows.push(row); } }, new Error('x'), 'create-completion-unavailable'));
+    return (rows[0] as { submit?: unknown }).submit;
+  };
+  assert.deepEqual(await run({ state: 'pending', prepare: 'loading', gates: 'gateway-pending,prepare-loading' }),
+    { state: 'pending', prepare: 'loading', gates: 'gateway-pending,prepare-loading' });
+  assert.deepEqual(await run({ state: 'C:\\Users\\x', prepare: 'idle', gates: '' }),
+    { state: undefined, prepare: 'idle', gates: '' });
+  assert.equal((await run({ state: 'ready', prepare: 'ready', gates: 'PRIVATE path' }) as { gates?: string }).gates, undefined);
 });
 
 test('malformed or oversized observations stay unknown instead of inventing absent buttons', async () => {
@@ -224,7 +347,7 @@ test('same Create DOM sample retains facts when optional notice attributes fail'
     }, get textContent() { throw new Error('PRIVATE text must not be read'); } };
     const notices = mode === 'absent' ? [] : mode === 'multiple' ? [notice, notice] : [notice];
     const page = { querySelectorAll(selector: string) {
-      if (selector === 'button' || selector === '[aria-invalid="true"]') return [];
+      if (selector === 'button' || selector === '[aria-invalid="true"]' || selector === 'button[data-submit-state]') return [];
       if (selector === '#create-team-launch-authority-blocker') return notices;
       assert(['[role="alert"]', 'svg.animate-spin,svg[class~="motion-safe:animate-spin"]'].includes(selector));
       return [{}];
@@ -312,7 +435,7 @@ test('Create aliases reject ambiguous, disabled, covered and unrelated targets b
     [createActionAliases, {}],
     [['Create'], { disabled: true }],
     [['Skip preflight and create'], { covered: true }],
-    [['Creating when checks pass...'], {}],
+    [['Checking the setup, then creating...'], {}],
     [['Creating...'], {}],
     [['Finish team setup'], {}],
     [['Create another team'], {}],
@@ -326,7 +449,7 @@ test('Create aliases reject ambiguous, disabled, covered and unrelated targets b
 });
 
 test('Create alias cannot change to an ineligible caption at the final target read', async () => {
-  const f = createActionFixture(['Create'], { finalLabel: 'Creating when checks pass...' });
+  const f = createActionFixture(['Create'], { finalLabel: 'Checking the setup, then creating...' });
   await assert.rejects(f.ui.click(createActionSelector, 'create original Host Team once', createActionAliases),
     /Original UI target unavailable after ownership check/);
   assert.equal(f.events.filter(e => e.type === 'mousePressed' || e.type === 'mouseReleased').length, 0);

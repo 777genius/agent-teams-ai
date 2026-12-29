@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { parsePreparationEnvelope, selectBoundHostTeam, json } from './teamHostEnvelope.js';
 import { executeTeamModelProbe } from './teamLaunchModelProbe.js';
+import { readTeamModelProbeStatus } from './teamLaunchModelProbeStatus.js';
+import { ActionModelReadinessHeld } from './captureActionModelReadiness.js';
 import { withDisplayRead } from './displayReadCache.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { TeamOwnerError } from '../team/contracts.js';
@@ -20,6 +22,29 @@ function requestsReleasedAbsence(payload: unknown): boolean {
     !Array.isArray(payload) &&
     'requireReleased' in payload
   );
+}
+
+/** Closed provenance for an owner hold that carries no launch reason of its own. */
+function launchHoldOwnerReason(error: unknown, onUnexpected?: () => void): string {
+  if (error instanceof TeamOwnerError) return error.reason ?? 'team-owner';
+  if (error instanceof RuntimeOwnerError) return 'runtime-owner';
+  onUnexpected?.();
+  return 'unexpected';
+}
+
+/** Names only (class, first stack frame): tells which unclassified exception became the closed `unexpected` hold. */
+function writeUnexpectedLaunchDiagnostic(operation: string, error: unknown): void {
+  try {
+    // File basenames and line numbers of the first frames only (directories would be redacted away), plus a closed code.
+    const frames = error instanceof Error
+      ? (error.stack ?? '').split('\n').slice(1).filter(line => !line.includes('node:internal')).slice(0, 5)
+        .map(line => /([^/\\()\s]+:\d+):\d+\)?$/.exec(line)?.[1] ?? null)
+      : null;
+    const name = error instanceof Error ? error.constructor.name : typeof error;
+    const raw = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;
+    const code = typeof raw === 'string' ? raw.slice(0, 40) : null;
+    process.stderr.write(`legacy-agent-host: team-launch-unexpected ${JSON.stringify({ operation, name, code, frames })}\n`);
+  } catch { /* A diagnostic never changes the closed result. */ }
 }
 
 /** Captured launch and original model-readiness routes share the project admission gate. */
@@ -136,7 +161,11 @@ export function createTeamLaunchMethods(options: {
             ok: false,
             code,
             outcome: code === 'hold' ? 'unknown' : 'rejected',
-            ...(error instanceof TeamLaunchError ? { reason: error.reason } : {}),
+            ...(error instanceof TeamLaunchError || error instanceof ActionModelReadinessHeld
+              ? { reason: error.reason }
+              : code === 'hold'
+                ? { reason: launchHoldOwnerReason(error, () => writeUnexpectedLaunchDiagnostic(operation, error)) }
+                : {}),
           };
         }
       },
@@ -144,7 +173,7 @@ export function createTeamLaunchMethods(options: {
   }
 
   if (runtime && management)
-    for (const action of ['start', 'read', 'cancel'] as const) {
+    for (const action of ['start', 'read', 'cancel', 'status'] as const) {
       launchMethods[`team.launch.probe.${action}`] = {
         lane: action === 'start' ? 'work' : 'control',
         async handle(raw): Promise<JsonValue> {
@@ -153,16 +182,22 @@ export function createTeamLaunchMethods(options: {
             const input = parsePreparationEnvelope(raw, `team.launch.probe.${action}`),
               selected = selectBoundHostTeam(input, profile.owner, teams);
             if (!selected) throw new TeamLaunchError('forbidden', 'binding');
+            const request = {
+              runtime: runtime!,
+              management: management!,
+              teamId: selected.definition.binding.teamId,
+              commandId: input.commandId,
+              payload: input.payload,
+            };
+            // A waiting status carries no outcome; the full read alone projects one.
+            if (action === 'status')
+              return { ok: true, value: await readTeamModelProbeStatus(request) };
             return {
               ok: true,
               value: json(
                 await executeTeamModelProbe({
-                  runtime: runtime!,
-                  management: management!,
+                  ...request,
                   action,
-                  teamId: selected.definition.binding.teamId,
-                  commandId: input.commandId,
-                  payload: input.payload,
                   ...(input.localModelReadinessOrigin ? { readiness: {
                     preparation: input.localModelReadinessOrigin, owner: profile.owner,
                     handleId: input.binding.handleId, scope: input.binding.scope,

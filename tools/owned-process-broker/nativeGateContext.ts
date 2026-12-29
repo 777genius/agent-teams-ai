@@ -11,6 +11,59 @@ import type {
 import type { GatePhase, HelperRole } from './nativeGateDiagnostics';
 import type { NativeGateEvents } from './nativeGateEvents';
 
+/** TEST-only observation: closed facts from the original open, never authority or an await. */
+export function createPendingOpenObservation(now: () => number = () => performance.now()) {
+  let started: number | null = null;
+  try { started = now(); } catch { /* Observation only. */ }
+  let state: 'pending' | 'fulfilled' | 'rejected' = 'pending';
+  let ok: boolean | 'unknown' = 'unknown';
+  let code = 'unknown';
+  let settledAtMs: number | null = null;
+  let valueProjection: { phase: string; custody: string; nativeReady: boolean | 'unknown'; diagnostic: string } | null = null;
+  const elapsed = () => {
+    if (started === null) return null;
+    const n = Math.floor(now() - started);
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  };
+  return {
+    fulfilled(response: unknown): void {
+      try {
+        state = 'fulfilled'; settledAtMs = elapsed();
+        if (!response || typeof response !== 'object') return;
+        const okField = Object.getOwnPropertyDescriptor(response, 'ok');
+        const codeField = Object.getOwnPropertyDescriptor(response, 'code');
+        if (okField && 'value' in okField && typeof okField.value === 'boolean') ok = okField.value;
+        if (ok === true) {
+          const valueField = Object.getOwnPropertyDescriptor(response, 'value');
+          const value = valueField && 'value' in valueField ? valueField.value : undefined;
+          if (value && typeof value === 'object' && !Array.isArray(value)) {
+            const own = (key: string): unknown => {
+              const descriptor = Object.getOwnPropertyDescriptor(value, key);
+              return descriptor && 'value' in descriptor ? descriptor.value : undefined;
+            };
+            const phase = own('phase'), custody = own('custody'), nativeReady = own('nativeReady'), diagnostic = own('diagnostic');
+            valueProjection = {
+              phase: typeof phase === 'string' && ['unopened', 'opening', 'allocated', 'closing', 'closed', 'held'].includes(phase) ? phase : 'unknown',
+              custody: typeof custody === 'string' && ['owned', 'released', 'unknown'].includes(custody) ? custody : 'unknown',
+              nativeReady: typeof nativeReady === 'boolean' ? nativeReady : 'unknown',
+              diagnostic: typeof diagnostic === 'string' && ['open-unknown', 'open-refused', 'observe-ended', 'observe-failed', 'readiness-unavailable', 'close-unknown'].includes(diagnostic) ? diagnostic : 'unknown',
+            };
+          }
+        }
+        if (ok === false && codeField && 'value' in codeField && typeof codeField.value === 'string' &&
+          ['invalid', 'conflict', 'forbidden', 'hold', 'busy'].includes(codeField.value)) code = codeField.value;
+      } catch { /* Observation cannot alter the original outcome. */ }
+    },
+    rejected(): void {
+      try { state = 'rejected'; settledAtMs = elapsed(); } catch { /* Observation only. */ }
+    },
+    snapshot() {
+      try { return { state, ok, code, elapsedMs: elapsed(), settledAtMs, valueProjection }; }
+      catch { return { state, ok, code, elapsedMs: null, settledAtMs, valueProjection }; }
+    },
+  };
+}
+
 export function timeout<T>(promise: Promise<T>, ms = 10000): Promise<T> {
   return new Promise((resolvePromise, reject) => {
     const timer = setTimeout(() => reject(new Error('Native gate deadline')), ms);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import net from 'node:net';
 import { constants, existsSync, realpathSync } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
@@ -221,8 +221,8 @@ const windowsProcessQuery =
   "@(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,ExecutablePath | Where-Object CreationDate | ForEach-Object { [pscustomobject]@{pid=[int]$_.ProcessId; parent=[int]$_.ParentProcessId; birth=$_.CreationDate.ToUniversalTime().ToString('o'); executable=$_.ExecutablePath} }) | ConvertTo-Json -Compress";
 const windowsListenerQuery = port =>
   `Get-CimInstance -Namespace 'Root\\StandardCimv2' -ClassName MSFT_NetTCPConnection -Filter "LocalPort = ${port} AND State = 2" | Select-Object -ExpandProperty OwningProcess`;
-export function powershell(script) {
-  return execFileSync(
+function powershellCommand(script) {
+  return [
     path.join(
       process.env.SystemRoot || 'C:\\Windows',
       'System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -233,8 +233,11 @@ export function powershell(script) {
       '-EncodedCommand',
       Buffer.from(`$ErrorActionPreference='Stop'; ${script}`, 'utf16le').toString('base64'),
     ],
-    { encoding: 'utf8', windowsHide: true, timeout: 30000 }
-  );
+  ];
+}
+export function powershell(script) {
+  const [file, args] = powershellCommand(script);
+  return execFileSync(file, args, { encoding: 'utf8', windowsHide: true, timeout: 30000 });
 }
 function assertRequiredProcessPids(requiredPids) {
   assert(
@@ -329,15 +332,22 @@ export function parseUnixProcesses(output) {
       return { pid: Number(m[1]), parent: Number(m[2]), birth: m[3].trim() };
     });
 }
+const windowsCensusQuery =
+  "@(Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{pid=[int]$_.ProcessId; parent=[int]$_.ParentProcessId; birth=$(if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString('o')} else {$null}); executable=$_.ExecutablePath} }) | ConvertTo-Json -Compress";
+/** The same Windows census as processes(), without blocking the caller's event loop. */
+export function windowsProcessesAsync(requiredPids, signal) {
+  assertRequiredProcessPids(requiredPids);
+  const [file, args] = powershellCommand(windowsCensusQuery);
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { encoding: 'utf8', windowsHide: true, timeout: 30000, signal }, (error, stdout) => {
+      if (error) return reject(error);
+      try { resolve(parseWindowsProcesses(stdout, requiredPids)); } catch (parseError) { reject(parseError); }
+    });
+  });
+}
 export function processes(requiredPids = []) {
   assertRequiredProcessPids(requiredPids);
-  if (windows)
-    return parseWindowsProcesses(
-      powershell(
-        "@(Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{pid=[int]$_.ProcessId; parent=[int]$_.ParentProcessId; birth=$(if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString('o')} else {$null}); executable=$_.ExecutablePath} }) | ConvertTo-Json -Compress"
-      ),
-      requiredPids
-    );
+  if (windows) return parseWindowsProcesses(powershell(windowsCensusQuery), requiredPids);
   return parseUnixProcesses(
     execFileSync('ps', ['-eo', 'pid=,ppid=,lstart='], {
       encoding: 'utf8',

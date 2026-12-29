@@ -183,6 +183,34 @@ describe('Host project definition boundary', () => {
       call.operation === 'team.roster.replace')).toHaveLength(1);
   });
 
+  it.each([
+    ['anthropic', true, 'member_restart_started'],
+    ['opencode', true, 'opencode_lane_restart_started'],
+    ['anthropic', false, 'persisted_only'],
+  ] as const)('reports a %s member edit under a live=%s lead as %s', async (providerId, live, effect) => {
+    const f = fixture(), invoke = vi.mocked(f.backend.invoke).getMockImplementation()!;
+    vi.mocked(f.backend.invoke).mockImplementation(async (request) =>
+      request.operation === 'team.launch.read'
+        ? { ok: true, value: { launchId: 'TEST-launch', rosterRevision: revision, status: 'partial', ready: 0, expected: 1,
+            retryCapability: 'same-binding-no-allocation-only', members: [{ memberId: 'TEST-lead', generation: '1',
+              attemptId: 'TEST-attempt', status: live ? 'ready' : 'failed', nativeReady: live, usable: live,
+              controlAvailable: live, noAllocation: false, reason: live ? 'ready' : 'stopped' }] } }
+        : invoke(request));
+    const request = settingsRequest();
+    expect(await f.teams.updateMemberSettings({ ...request, settings: { ...request.settings, providerId } }))
+      .toMatchObject({ outcome: 'completed', effect });
+  });
+
+  it('a rolled back lead change is a terminal result which keeps the earlier settings', async () => {
+    const f = fixture(), invoke = vi.mocked(f.backend.invoke).getMockImplementation()!;
+    vi.mocked(f.backend.invoke).mockImplementation(async (request) => request.operation === 'team.roster.replace'
+      ? { ok: false, code: 'lead-restart-rolled-back', outcome: 'rejected' } : invoke(request));
+    expect(await f.teams.updateMemberSettings({ commandId: 'TEST-lead', idempotencyKey: 'TEST-lead', teamName: key,
+      memberName: 'team-lead', expectedFingerprint: 'c'.repeat(64), targetKind: 'lead',
+      leadRuntime: { model: 'TEST-other', effort: null } })).toMatchObject({ outcome: 'completed',
+      effect: 'lead_restart_rolled_back', currentFingerprint: 'c'.repeat(64) });
+  });
+
   it('conflicting same-command settings calls are refused before any overlapping capture can replace intent', async () => {
     const f = fixture(); let resolve!: () => void;
     const wait = new Promise<void>(done => { resolve = done; });
@@ -214,6 +242,14 @@ describe('Host project definition boundary', () => {
     });
     await expect(prepareHostProjectLaunch({ backend: f.backend, resolve: async () => f.bindings[0] }, launch(), f.current)).rejects.toThrow('project-context-changed');
     expect(vi.mocked(f.backend.invoke).mock.calls.find(([row]) => row.operation === 'team.project-context.prepare')![0].handle).toEqual(rootHandle);
+  });
+
+  it('waits for the child this prepare made to reach the connection list', async () => {
+    const f = fixture();
+    vi.mocked(f.backend.getConnections).mockImplementationOnce(async () => ({ state: 'ready', bindings: [f.bindings[0]] }));
+    const result = await prepareHostProjectLaunch({ backend: f.backend, resolve: async () => f.bindings[0] }, launch(), f.current);
+    expect(result).toMatchObject({ teamName: childKey });
+    expect(f.backend.getConnections).toHaveBeenCalledTimes(2);
   });
 
   it('a child from another owner or original project cannot be adopted after prepare', async () => {

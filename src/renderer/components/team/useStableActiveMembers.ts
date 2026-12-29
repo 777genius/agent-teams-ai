@@ -56,7 +56,19 @@ function areResolvedMembersEqual(
       prevMember.runtimeAdvisory?.retryUntil !== nextMember.runtimeAdvisory?.retryUntil ||
       prevMember.runtimeAdvisory?.retryDelayMs !== nextMember.runtimeAdvisory?.retryDelayMs ||
       prevMember.runtimeAdvisory?.reasonCode !== nextMember.runtimeAdvisory?.reasonCode ||
-      prevMember.runtimeAdvisory?.message !== nextMember.runtimeAdvisory?.message
+      prevMember.runtimeAdvisory?.message !== nextMember.runtimeAdvisory?.message ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.groupChatId !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.groupChatId ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.originalError !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.originalError ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.model !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.model ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.runtimeVersion !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.runtimeVersion ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.deliveryState !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.deliveryState ||
+      prevMember.runtimeAdvisory?.openCodeDelivery?.toolNames?.join(',') !==
+        nextMember.runtimeAdvisory?.openCodeDelivery?.toolNames?.join(',')
     ) {
       return false;
     }

@@ -1,6 +1,9 @@
 {
   "getTok": {
+    "connect": "ใช้การสมัครสมาชิก Agent Teams AI ของคุณ",
+    "connected": "เชื่อมต่อกับ Agent Teams AI แล้ว",
     "remainingAllowance": "เหลือ {{remaining}} {{unit}}",
+    "signIn": "ลงชื่อเข้าใช้",
     "unlimitedAllowance": "{{unit}} ไม่จำกัด"
   },
   "tabs": {

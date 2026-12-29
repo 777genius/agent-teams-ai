@@ -210,7 +210,7 @@ describe('GetTok receipt durability before remote mutations', () => {
       f.store.mutate((state) => {
         state.recipients.pending = pending;
       })
-    ).rejects.toThrow('GetTok state exceeds its limit.');
+    ).rejects.toThrow('Agent Teams AI subscription state exceeds its limit.');
     expect((await f.store.read()).recipients.pending).toBeUndefined();
 
     await f.store.mutate((state) => {
@@ -264,7 +264,7 @@ describe('GetTok receipt durability before remote mutations', () => {
         for (let index = 3140; index < 3170; index++)
           state.recipients[`binding-${index}`] = makeReceipt(index);
       })
-    ).rejects.toThrow('GetTok state exceeds its limit.');
+    ).rejects.toThrow('Agent Teams AI subscription state exceeds its limit.');
     // Closing one grant can lengthen all of its terminal receipt states.
     // That bounded, already-authorized withdrawal must still reach the server.
     await f.controller.disconnect('1');
@@ -322,7 +322,7 @@ describe('GetTok receipt durability before remote mutations', () => {
       f.store.mutate((state) => {
         state.recipients = pending;
       })
-    ).rejects.toThrow('GetTok state exceeds its limit.');
+    ).rejects.toThrow('Agent Teams AI subscription state exceeds its limit.');
     expect((await f.store.read()).recipients).toEqual(baseline.recipients);
 
     const next = receipt(0);
@@ -516,7 +516,7 @@ describe('GetTok receipt durability before remote mutations', () => {
       f.store.mutate((state) => {
         state.recipients.extra = { ...pending, bindingId: 'extra', operationId: 'operation-extra' };
       })
-    ).rejects.toThrow('GetTok state exceeds its limit.');
+    ).rejects.toThrow('Agent Teams AI subscription state exceeds its limit.');
   });
 
   it('leaves authorization recoverable when cancellation cannot confirm a failed exchange receipt', async () => {

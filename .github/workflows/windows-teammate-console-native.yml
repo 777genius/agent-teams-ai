@@ -133,8 +133,16 @@ jobs:
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
       - name: Build captured Host and ledger prerequisites
         run: pnpm --filter @agent-teams/legacy-agent-host build
+      # A cold Vite dependency cache otherwise re-optimizes mid-test, which reloads the renderer.
+      - name: Pre-bundle Desktop renderer dependencies outside the timed startup
+        run: node ./scripts/ci/prebundle-desktop-renderer-deps.mjs
       - name: Ensure Electron installed before GUI startup
         run: node ./scripts/ensure-electron-install.cjs --strict
+      # node-ci skips @electron/rebuild; real Electron loads better-sqlite3 for internal storage (roster reads).
+      - name: Rebuild native modules for Electron
+        env:
+          AGENT_TEAMS_INSTALL_PROFILE: desktop
+        run: node ./scripts/postinstall-electron.cjs
       - name: Stage pinned terminal runtime before GUI startup
         env:
           GH_TOKEN: ${{ github.token }}
@@ -145,6 +153,12 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
+      # dev:mcp also builds and stages the Windows Host broker before it opens CDP. A cold
+      # CMake configure and native build takes about 48s on windows-latest, inside the same
+      # 90s UI startup deadline. Stage it here so startup only reuses the existing build.
+      - name: Stage Windows Host broker before Electron startup
+        timeout-minutes: 10
+        run: node scripts/legacy-agent-host/stage-windows-broker.ts
       - name: Probe real Electron Main OS console inheritance without a vendor
         env:
           TEAMS_CREATE_E2E_ARTIFACT_DIR: ${{ runner.temp }}/windows-console-electron
