@@ -93,6 +93,7 @@
     "vue-i18n": "$vue-i18n",
     "markdown-it": "14.3.3",
     "cross-spawn": "7.1.2",
-    "ws": "8.23.1"
+    "ws": "8.23.1",
+    "node-forge": "1.5.0"
   }
 }
