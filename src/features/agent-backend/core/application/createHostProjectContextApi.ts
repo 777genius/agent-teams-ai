@@ -8,6 +8,8 @@ import type { BackendProjectContextSnapshot } from '../../contracts/projectConte
 import type { TeamLaunchRequest } from '@shared/types/team';
 
 type Connection = BackendConnectionSnapshot['bindings'][number];
+const CHILD_PUBLICATION_ATTEMPTS = 10;
+const CHILD_PUBLICATION_DELAY_MS = 200;
 interface Options {
   backend: AgentBackendApi;
   resolve(key: string, current: () => boolean): Promise<Connection>;
@@ -97,12 +99,20 @@ export async function prepareHostProjectLaunch(
     !/^[a-f0-9]{64}$/.test(prepared.sourceRevision)
   )
     throw new HostTeamOperationError('invalid-result', 'unknown', commandId);
-  const fresh = await options.backend.getConnections();
+  // A copy made by this prepare can reach the connection list a moment after the prepare answers;
+  // wait a bounded time for that one child. Any other difference is refused at once below.
+  let fresh = await options.backend.getConnections();
   check(current, commandId, true);
+  const findChild = () =>
+    fresh.bindings.find((row) => row.handle.handleId === prepared.executionHandle.handleId);
+  for (let attempt = 0; attempt < CHILD_PUBLICATION_ATTEMPTS && !findChild(); attempt++) {
+    if (fresh.state !== 'ready') break;
+    await new Promise((resolve) => setTimeout(resolve, CHILD_PUBLICATION_DELAY_MS));
+    fresh = await options.backend.getConnections();
+    check(current, commandId, true);
+  }
   const root = fresh.bindings.find((row) => row.handle.handleId === original.handle.handleId);
-  const child = fresh.bindings.find(
-    (row) => row.handle.handleId === prepared.executionHandle.handleId
-  );
+  const child = findChild();
   if (
     fresh.state !== 'ready' ||
     !original.ownerResourceRef ||
