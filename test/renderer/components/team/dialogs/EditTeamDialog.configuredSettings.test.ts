@@ -13,6 +13,10 @@ vi.mock('@renderer/api', () => ({
     },
     teams: {
       getSavedRequest: vi.fn(),
+      getMemberSettingsTarget: vi.fn(async () => ({
+        name: 'other',
+        configuredSettingsFingerprint: 'a'.repeat(64),
+      })),
       updateConfig: vi.fn(() => Promise.resolve()),
       replaceMembers: vi.fn(() => Promise.resolve()),
       removeMember: vi.fn(() => Promise.resolve()),
@@ -183,7 +187,8 @@ describe('EditTeamDialog canonical settings', () => {
     teamName = 'sandbox-team',
     strict = false,
     currentLeadPrompt?: string,
-    savedDisplayName?: string | null
+    savedDisplayName?: string | null,
+    isTeamAlive = false
   ) {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
@@ -191,18 +196,19 @@ describe('EditTeamDialog canonical settings', () => {
     const root = createRoot(host);
     const onClose = vi.fn();
     const onSaved = vi.fn();
-    const members = sourceMembers();
+    const members = isTeamAlive ? sourceMembers().slice(0, 1) : sourceMembers();
     const render = async (
       currentMembers = members,
       open = true,
-      nextLeadPrompt = currentLeadPrompt
+      nextLeadPrompt = currentLeadPrompt,
+      nextSavedDisplayName = savedDisplayName
     ) => {
       await act(() => {
         const dialog = React.createElement(EditTeamDialog, {
           open,
           teamName,
           currentName: 'Sandbox',
-          savedDisplayName,
+          savedDisplayName: nextSavedDisplayName,
           currentDescription: '',
           currentColor: 'blue',
           currentLeadPrompt: nextLeadPrompt,
@@ -210,8 +216,11 @@ describe('EditTeamDialog canonical settings', () => {
           onClose,
           onSaved,
           onChangeLeadRuntime: vi.fn(),
-          isTeamAlive: false,
-          leadMember: { name: 'team-lead', providerId: 'opencode' } as ResolvedTeamMember,
+          isTeamAlive,
+          leadMember: {
+            name: 'team-lead',
+            providerId: isTeamAlive ? 'anthropic' : 'opencode',
+          } as ResolvedTeamMember,
         });
         root.render(strict ? React.createElement(React.StrictMode, null, dialog) : dialog);
         return Promise.resolve();
@@ -309,6 +318,35 @@ describe('EditTeamDialog canonical settings', () => {
       ],
     };
   }
+
+  it('rejects a changed saved name after live dialog props refresh', async () => {
+    const saved = {
+      ...hostSource(),
+      displayName: 'host-team:original',
+      members: hostSource().members.slice(0, 1),
+    };
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const { root, host, click, render, members, onClose } = await setup(
+      saved.teamName,
+      false,
+      undefined,
+      saved.displayName,
+      true
+    );
+    try {
+      await click('change-member-role');
+      const changed = { ...saved, displayName: 'host-team:changed' };
+      vi.mocked(api.teams.getSavedRequest).mockResolvedValue(changed);
+      await render(members, true, undefined, changed.displayName);
+      await click('Save');
+      expect(host.textContent).toContain('Team settings changed while this dialog was open');
+      expect(api.teams.updateConfig).not.toHaveBeenCalled();
+      expect(api.teams.removeMember).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      await act(() => Promise.resolve(root.unmount()));
+    }
+  });
 
   it('saves a shared-history imported Host team with a human-readable name', async () => {
     const saved = { ...hostSource(), displayName: 'host-team:TEST-edit-owner' };
