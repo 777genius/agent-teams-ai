@@ -178,6 +178,7 @@ if(argv.length===1&&argv[0]==='--version'){
   const cli = realpathSync(fileURLToPath(new URL('../../packages/legacy-agent-host/dist/cli.js', import.meta.url)));
   const hostEntry = join(root, 'TEST-source-host.mjs');
   const diagnosticPins = ['owned-process/HostWindowsLaunch', 'composition/prepareTeamModelReadiness',
+    'composition/runtimeSourceContracts', 'management/runtimeSourceVerification',
     'diagnostics/modelReadinessTiming', 'composition/createRuntimeMemberProviderFactory',
     'composition/runtimeControlAuthority', 'composition/createRuntimeTeamLaunch', 'composition/captureTeamAccountRead',
     'team/TeamOwner', 'adapters/team/TeamOwnerStore', 'composition/teamRoster', 'composition/RuntimeTeamCoordinator', 'composition/captureMemberProviderAuthority',
