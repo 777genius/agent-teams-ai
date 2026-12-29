@@ -161,6 +161,11 @@ https://github.com/user-attachments/assets/35e27989-726d-4059-8662-bae610e46b42
 ## Installation
 
 [Download from the site.](https://agentteams.live/#download)
+
+<a href="https://agentteams.live/#download">
+  <img width="935" height="484" alt="image" src="https://github.com/user-attachments/assets/cc916666-fed5-42d9-9b6d-84cc4c1b7d35" />
+</a>
+
 No prerequisites - the app can detect installed Claude Code, Codex, and OpenCode runtimes. You can also connect Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, and Kiro from the UI.
 
 <table align="center">
