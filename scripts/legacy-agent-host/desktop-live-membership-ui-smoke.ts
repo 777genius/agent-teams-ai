@@ -9,6 +9,7 @@ import { storedModelProbeSchema } from '../../packages/legacy-agent-host/dist/ma
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { launchReadinessSchema } from '../../packages/legacy-agent-host/dist/team-launch/launchReadiness.js';
+import { replaceRosterPayloadSchema } from '../../packages/legacy-agent-host/dist/team/rosterSchema.js';
 import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 import type { ProcessFact } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
@@ -503,7 +504,9 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       assert.equal(probe.readinessScope.actionDigest, runtimeDigest({ commandId: target.commandId, context }));
       const originalPayload = readDesktopLiveMembershipPayload(target.commandId,
         { input: decision.input, requestDigest: decision.requestDigest, capture: view });
-      assert.equal(probe.readinessScope.selectionDigest, runtimeDigest({ payload: originalPayload, capture: view }));
+      // The Host digests the schema-canonical payload and the capture as its owner stores it.
+      assert.equal(probe.readinessScope.selectionDigest,
+        runtimeDigest({ payload: replaceRosterPayloadSchema.parse(originalPayload), capture: view }));
       assert.equal(probe.readinessScope.rosterRevision, record(decision.input).expectedRevision);
       assert.equal(consumer.cutoff, reference.expiresAt);
       assert.ok(reference.expiresAt <= probe.readinessScope.cutoff);

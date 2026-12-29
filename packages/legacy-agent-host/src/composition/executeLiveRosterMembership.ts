@@ -2,6 +2,7 @@ import { TeamOwnerError } from '../team/contracts.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { digest } from '../team/identity.js';
 import { replaceRosterPayloadSchema, replaceRosterSchema } from '../team/rosterSchema.js';
+import { liveRosterCaptureViewSchema } from '../team/rosterContracts.js';
 import {
   isCurrentCapturedLiveRosterReceipt,
   parseLiveRosterPrivateInput,
@@ -317,7 +318,12 @@ async function prepareModel(
       kind: 'team',
       teamBindingDigest: runtimeDigest(flight.team.definition.binding),
       actionDigest: runtimeDigest({ commandId: flight.input.commandId, context }),
-      selectionDigest: runtimeDigest({ payload: flight.input.payload, capture: captured.view }),
+      // The digest input is the canonical payload and the capture as the owner stores them, so it
+      // does not depend on the key order of Main's wire payload or of the in-memory capture view.
+      selectionDigest: runtimeDigest({
+        payload: replaceRosterPayloadSchema.parse(flight.input.payload),
+        capture: liveRosterCaptureViewSchema.parse(captured.view),
+      }),
       sourceRevision: captured.view.captureDigest,
       rosterRevision: flight.receipt.liveMembership.input.expectedRevision,
       workspace: captured.profile.cwd,

@@ -3,7 +3,7 @@ import { digest as teamDigest } from '../../packages/legacy-agent-host/dist/team
 import { replaceRosterSchema } from '../../packages/legacy-agent-host/dist/team/rosterSchema.js';
 import { parseRosterReplacement } from '../../src/features/agent-backend/main/adapters/rosterValues.ts';
 
-/** Main's finite wire serialization is the probe input; the Host journal adds commandId and schema order. */
+/** Reconstructs Main's finite wire payload from the Host journal, which adds commandId and schema order. */
 export function readDesktopLiveMembershipPayload(commandId: string, decision: {
   input: unknown; requestDigest: unknown; capture: Record<string, unknown>;
 }) {
