@@ -9,7 +9,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
-import { constants, createReadStream, type BigIntStats } from 'node:fs';
+import { constants, createReadStream, writeSync, type BigIntStats } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -3115,10 +3115,12 @@ async function run() {
   } finally {
     // Existing teardown budget, with original PID/birth ownership for every observed native child.
     let teardownFinished = false;
+    // Windows custody stops native children through the broker and needs longer than POSIX
+    // signals; the message is written synchronously because process.exit drops a pending pipe write.
     const cleanupWatchdog = setTimeout(() => {
-      console.error('[project-history-e2e] lingering handles after teardown; exiting harness');
+      writeSync(2, `[project-history-e2e] ${teardownFinished ? 'lingering handles after teardown' : 'teardown budget expired'}; exiting harness\n`);
       process.exit(teardownFinished && success ? 0 : 1);
-    }, 15_000);
+    }, process.platform === 'win32' ? 120_000 : 15_000);
     try { await externalMcpClient?.close(); } catch (error) { cleanupError = error; success = false; }
     try {
       if (nativeProcesses.roots.length) await nativeProcesses.stop();
