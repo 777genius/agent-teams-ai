@@ -8,6 +8,7 @@ export default defineConfig({
       'tools/owned-process-broker/nativeGateEvents.test.ts',
       'tools/owned-process-broker/nativeGateContext.test.ts',
       'tools/owned-process-broker/nativeSourceSelfDigest.test.ts',
+      'tools/owned-process-broker/nativeSourcePublicationDiagnostic.test.ts',
     ],
     testTimeout: 5000,
   },
