@@ -24,7 +24,7 @@ import {
   runtimeSourceIdentitySchema,
   protectedRuntimeSourceInputSchema,
 } from './runtimeSourceContracts.js';
-import { runtimeSourceRecipeMaterial } from './runtimeSourceProcessOrigin.js';
+import { runtimeSourceRecipeMaterial, runtimeSourceSeedMaterial } from './runtimeSourceProcessOrigin.js';
 import type { SourceRecipeIdentity } from './runtimeSourceProcessOrigin.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
@@ -206,7 +206,7 @@ export class PreparedRuntimeSourceSeed {
     const proof = await deriveProtectedMaterialFingerprint(
       {
         domain: 'agent-teams/runtime-source-seed/v2',
-        seed: originalSeed,
+        seed: runtimeSourceSeedMaterial(originalSeed),
       },
       originalDescriptor,
       preparationCurrent
