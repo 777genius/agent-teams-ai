@@ -359,6 +359,7 @@ describe('EditTeamDialog canonical settings', () => {
     vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
     vi.mocked(api.teams.updateConfig).mockImplementationOnce(async () => {
       vi.mocked(api.teams.getSavedRequest).mockResolvedValue({ ...saved, displayName: 'Renamed' });
+      return { name: 'Renamed' };
     });
     vi.mocked(api.teams.updateMemberSettings)
       .mockResolvedValueOnce({ outcome: 'target_conflict' } as never)
