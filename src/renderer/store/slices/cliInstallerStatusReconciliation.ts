@@ -238,7 +238,9 @@ export function reconcileCliProviderSnapshot(
     currentProvider.catalogScope !== incomingProvider.catalogScope &&
     (currentProvider.catalogScope || incomingProvider.catalogScope)
   ) {
-    return revokeProviderLaunchAuthority(incomingProvider);
+    // Another scope's evidence must not merge into this one, but the incoming status is a fresh
+    // read of its own scope: reconcile it as that scope's first read instead of revoking it.
+    return reconcileCliProviderSnapshot(undefined, incomingProvider);
   }
   const mergedProvider = currentProvider
     ? mergeProviderCatalogCache(incomingProvider, currentProvider)

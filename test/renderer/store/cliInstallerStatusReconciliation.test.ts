@@ -144,6 +144,28 @@ describe('cli provider status reconciliation', () => {
     );
     expect(pending.effectiveDefaultModel).toBeNull();
   });
+
+  it('treats a fresh status of another catalog scope like a first read of that scope', () => {
+    // A saved connection changes the captured target, so the same project's next read carries
+    // another scope. Its catalog must not merge with the old one, but it is fresh evidence of its
+    // own scope: revoking it dropped the runtime default and left the Create dialog without one.
+    const compatible = (catalogScope: string) =>
+      provider({
+        effectiveDefaultModel: 'gateway/qwen-default',
+        catalogScope,
+        capabilities: {
+          teamLaunch: false,
+          oneShot: false,
+          extensions: {} as CliProviderStatus['capabilities']['extensions'],
+        },
+        backend: { kind: 'anthropic-compatible', label: 'Anthropic-compatible' },
+      });
+    const first = reconcileCliProviderSnapshot(undefined, compatible('a'.repeat(64)));
+    const next = reconcileCliProviderSnapshot(first, compatible('b'.repeat(64)));
+    expect(next).toEqual(reconcileCliProviderSnapshot(undefined, compatible('b'.repeat(64))));
+    expect(next.effectiveDefaultModel).toBe('gateway/qwen-default');
+    expect(next.capabilities.teamLaunch).toBe(false);
+  });
 });
 
 describe('cli provider status retry', () => {
