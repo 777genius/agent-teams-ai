@@ -358,6 +358,13 @@ export const EditTeamDialog = ({
         )
       );
       if (
+        pendingCommittedSourceSnapshotRef.current !== null &&
+        latestSourceSnapshot !== pendingCommittedSourceSnapshotRef.current
+      ) {
+        setError(t('editTeam.errors.settingsChanged'));
+        return;
+      }
+      if (
         allowedSourceSnapshots.size > 0 &&
         !allowedSourceSnapshots.has(latestSourceSnapshot) &&
         !(
@@ -445,9 +452,25 @@ export const EditTeamDialog = ({
                 changed: liveRuntimeRefreshMemberNames,
                 isCurrent: ownsDialog,
                 onProgress: (done, total) => setLiveProgress({ done, total }),
-                onStepSaved: (_step, saved) => {
+                onStepSaved: (step, saved) => {
                   configSaved = true;
                   committedMembersForSnapshot = saved as ResolvedTeamMember[];
+                  const checkpoint = liveBaselineRef.current;
+                  if (checkpoint) {
+                    liveBaselineRef.current = structuredClone({
+                      ...checkpoint,
+                      ...(step.kind === 'config'
+                        ? {
+                            name: name.trim(),
+                            savedDisplayName: name.trim(),
+                            description: description.trim(),
+                            color: color.trim(),
+                            prompt: checkpoint.prompt !== undefined ? leadPrompt.trim() : undefined,
+                          }
+                        : {}),
+                      members: committedMembersForSnapshot,
+                    });
+                  }
                 },
               });
               membersSaved = true;
