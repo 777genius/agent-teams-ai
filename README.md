@@ -17,13 +17,12 @@
 </p>
 
 <p align="center">
-  Choose the teams and roles, then tell your leads how to work together. They can delegate tasks and coordinate handoffs across teams. Ask them to bring you the result, flag blockers they can't resolve and call on you for the decisions you want to own.<br />
   <sub>Free, open-source desktop app for macOS, Windows and Linux. For coding and broader project work. <strong>300+ models · 200+ LLM providers · Free models with no auth</strong> — no signup, API key or credit card needed to get started. Connect Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Kiro, Z.AI, Xiaomi, MiniMax, Kimi and more.</sub>
 
 <sub>Check also:
 
 - [universal-agent-plugins](https://universal-agent-plugins.com) - Multi-agent CLI to install, update, repair, and remove Agent Plugins 1.0 and Agent Skills across Codex/ChatGPT, Claude, Cursor, Gemini, Copilot, Qoder, Pi, OpenCode, and more. 1,500+ plugins. SDK for universal plugins (hooks, detect, install/manage)
-- [review-router-ai](https://github.com/777genius/review-router-ai) - Fast, cost-effective, secure code review that runs inside your CI/CD using your Claude/Codex/other subscription accounts (pool)/API. Free/self-hosted deployment. Ready github integration. Built using OpenCodeReview. Claude/Codex/OpenRouter/Grok/Kimi/Glm/MiniMax/MiMo...
+- [review-router-ai](https://reviewrouter.org) - Fast, cost-effective, secure code review that runs inside your CI/CD using your Claude/Codex/other subscription accounts (pool)/API. Free/self-hosted deployment. Ready github integration. Built using OpenCodeReview. Claude/Codex/OpenRouter/Grok/Kimi/Glm/MiniMax/MiMo...
 - [agent-notifications](https://agent-notifications.com) - 🔔 Cross-platform smart notifications for Claude/Codex/OpenCode/Cursor/Gemini/Qoder/Pi. Desktop alerts, sounds, click-to-focus, and webhooks. macOS, Linux, and Windows.
 </sub>
 </p>
@@ -332,7 +331,8 @@ For example, give the lead a brief in your own words.
 
 ## Comparison
 
-Research and source limitations for [Meta Muse and OpenAI Dots](docs/research/muse-dots-comparison-2026-12-27.md).
+[Watch on the site.
+](https://agentteams.live/#comparison)
 
 | Feature                             | Agent Teams                                                                                                                                   | Gas Town                                                             | Paperclip                                                                               | Grok Build (formerly Cursor)                                   | Claude Code CLI                                                                    | OpenRig                                                                                   | Grok Bot                                                                                             | Meta Muse                            | OpenAI Dots                                      |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------ |
