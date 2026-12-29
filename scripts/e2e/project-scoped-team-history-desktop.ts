@@ -1326,8 +1326,9 @@ async function ipcOutcome(
  * A scheduled run that cannot dispatch ends only after the dispatcher has waited for
  * the agent to become ready (45 checks, 2 s apart: 90 s and a little more, longer on slow CI
  * runners). Every wait for the final status of such a run must be longer than that.
+ * A hosted Windows runner also spends minutes on the Stop and native launch before it.
  */
-const SCHEDULED_RUN_SETTLE_MS = 180_000;
+const SCHEDULED_RUN_SETTLE_MS = process.platform === 'win32' ? 360_000 : 180_000;
 
 async function clickSelector(selector: string, label: string) {
   assert(cdp);
