@@ -274,7 +274,7 @@ export async function prepareEmulatedProfile(
     // OpenCode runtime.open prepares, launches and opens one native member inside this single request; on
     // hosted Windows runners it takes 13-16 s, so 15 s alone times out. Match the OpenCode source profile
     // budget (emulatedSourceOpenCodeRequestTimeoutMs in nativeEmulatedSourceReadiness.ts).
-    requestTimeoutMs: provider === 'opencode' ? 60_000 : 15000,
+    requestTimeoutMs: provider === 'opencode' ? 170_000 : 15000,
     writeTimeoutMs: 5000,
     shutdownTimeoutMs: 1000,
   };
