@@ -780,8 +780,12 @@ export function createDesktopUiControls(
         ),
       });
       const openTeam = '[role="dialog"] button';
+      // The expected dialog reads null while its owner is still pending; re-read that final read, never re-click.
+      const openReadiness = readiness?.expectedOpenTeamDialog === undefined
+        ? readiness
+        : { ...readiness, waitForFinalReadiness: true as const };
       await clickExpression(target(openTeam, 'Open team', undefined, false, readiness?.expectedOpenTeamDialog),
-        'Open team', openTeam, 'Open team', readiness, timing);
+        'Open team', openTeam, 'Open team', openReadiness, timing);
     } catch (error) {
       try { step({ observation: 'last sidebar target observation before failure', facts: facts ?? null }); } catch { /* Preserve the original failure. */ }
       throw error;
