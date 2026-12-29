@@ -18,8 +18,10 @@ import {
   sortTeamProviderModels,
   type TeamProviderModelOption,
 } from './teamModelCatalog';
+import { isTeamProviderModelCatalogFresh } from './teamModelCatalogFreshness';
 import { extractProviderScopedBaseModel } from './teamModelContext';
 import { getUnsupportedTeamModelRouteReason } from './teamModelLaunchSupport';
+export { isTeamProviderModelCatalogFresh } from './teamModelCatalogFreshness';
 export { OPENCODE_EXTENSION_BOUND_TEAM_LAUNCH_UNAVAILABLE_REASON } from './teamModelLaunchSupport';
 
 import type {
@@ -168,25 +170,6 @@ function hasTeamProviderRuntimeModelTruth(
   }
 
   return providerStatus.models.length > 0 || (providerStatus.modelCatalog?.models.length ?? 0) > 0;
-}
-
-export function isTeamProviderModelCatalogFresh(
-  providerId: SupportedProviderId | undefined,
-  providerStatus?: TeamModelRuntimeProviderStatus | null,
-  nowMs = Date.now()
-): boolean {
-  const catalog = providerStatus?.modelCatalog;
-  if (
-    !providerId ||
-    catalog?.providerId !== providerId ||
-    catalog.status !== 'ready' ||
-    providerStatus?.modelCatalogRefreshState !== 'ready'
-  ) {
-    return false;
-  }
-
-  const staleAtMs = Date.parse(catalog.staleAt);
-  return Number.isFinite(staleAtMs) && staleAtMs > nowMs;
 }
 
 export function isTeamProviderModelCatalogSettled(

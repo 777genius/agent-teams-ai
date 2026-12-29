@@ -44,6 +44,7 @@ import {
   LiveHostTeamEditError,
 } from './applyLiveHostTeamEdit';
 import { createEditTeamHostSubmission } from './editTeamHostSubmission';
+import { advanceLiveEditBaseline } from './editTeamLiveBaseline';
 import {
   applyRemovedMembersToSnapshot,
   buildEditTeamSourceSnapshot,
@@ -53,6 +54,7 @@ import {
 } from './editTeamRuntimeChanges';
 import { getInvalidMemberNamesError } from './editTeamValidation';
 import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
+import { useEditTeamErrorReset } from './useEditTeamErrorReset';
 import { useEditTeamLiveChanges } from './useEditTeamLiveChanges';
 
 import type { LiveHostTeamEditFailure } from './applyLiveHostTeamEdit';
@@ -90,18 +92,6 @@ interface EditTeamDialogProps {
   onClose: () => void;
   onChangeLeadRuntime: () => void;
   onSaved: () => Promise<void> | void;
-}
-
-function useEditTeamErrorReset(
-  setError: (value: string | null) => void,
-  setSaveOutcomeError: (value: string | null) => void,
-  setProjectContextRefused: (value: boolean) => void
-): () => void {
-  return () => {
-    setError(null);
-    setSaveOutcomeError(null);
-    setProjectContextRefused(false);
-  };
 }
 
 export const EditTeamDialog = ({
@@ -455,22 +445,13 @@ export const EditTeamDialog = ({
                 onStepSaved: (step, saved) => {
                   configSaved = true;
                   committedMembersForSnapshot = saved as ResolvedTeamMember[];
-                  const checkpoint = liveBaselineRef.current;
-                  if (checkpoint) {
-                    liveBaselineRef.current = structuredClone({
-                      ...checkpoint,
-                      ...(step.kind === 'config'
-                        ? {
-                            name: name.trim(),
-                            savedDisplayName: name.trim(),
-                            description: description.trim(),
-                            color: color.trim(),
-                            prompt: checkpoint.prompt !== undefined ? leadPrompt.trim() : undefined,
-                          }
-                        : {}),
-                      members: committedMembersForSnapshot,
-                    });
-                  }
+                  if (liveBaselineRef.current)
+                    liveBaselineRef.current = advanceLiveEditBaseline(
+                      liveBaselineRef.current,
+                      step,
+                      { name, description, color, prompt: leadPrompt },
+                      committedMembersForSnapshot
+                    );
                 },
               });
               membersSaved = true;
