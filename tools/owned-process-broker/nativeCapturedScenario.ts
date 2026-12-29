@@ -18,7 +18,8 @@ import type {
 } from '@agent-teams/legacy-agent-host/owned-process';
 import type { RuntimeSourceSummary } from '@agent-teams/legacy-agent-host/runtime-sources';
 import type { JsonValue } from '../../packages/legacy-agent-host/dist/contracts.js';
-import type { loadDesktopBackendDescriptor } from '../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
+import type { loadDesktopBackendDescriptor, RetainedDesktopBackendDescriptor } from '../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
+import { captureDesktopHostSourceInstallation } from '../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
 import type { NativeGateEvents } from './nativeGateEvents';
 import type {
   prepareEmulatedSourceProfile,
@@ -233,6 +234,8 @@ export interface Job {
 export function createEmulatedSourceEpoch(options: {
   fixture: Awaited<ReturnType<typeof prepareEmulatedSourceProfile>>;
   descriptor: Awaited<ReturnType<typeof loadDesktopBackendDescriptor>>;
+  /** As in Main: the retained descriptor installs the Host's fresh OpenCode source authority. */
+  issuer?: RetainedDesktopBackendDescriptor;
   selected: Parameters<typeof capturedRuntimeSourceGrant>[1];
   grant: ReturnType<typeof capturedRuntimeSourceGrant>;
   provider: EmulatedSourceProvider;
@@ -490,7 +493,8 @@ export function createEmulatedSourceEpoch(options: {
         };
       },
     };
-    const client = new CapturedHostClient(fixture.host, observed);
+    const client = new CapturedHostClient(fixture.host, observed, undefined,
+      captureDesktopHostSourceInstallation(options.issuer, selected.owner));
     const current = () => available && foreground;
     const sources = captureRuntimeSources({
       grant,
