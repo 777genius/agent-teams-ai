@@ -1,5 +1,6 @@
 import {
   reconcileCliProviderSnapshot,
+  revokeProviderLaunchAuthority,
   shouldRetryCliProviderStatusCheck,
 } from '@renderer/store/slices/cliInstallerStatusReconciliation';
 import { describe, expect, it } from 'vitest';
@@ -164,6 +165,25 @@ describe('cli provider status reconciliation', () => {
     const next = reconcileCliProviderSnapshot(first, compatible('b'.repeat(64)));
     expect(next).toEqual(reconcileCliProviderSnapshot(undefined, compatible('b'.repeat(64))));
     expect(next.effectiveDefaultModel).toBe('gateway/qwen-default');
+    expect(next.capabilities.teamLaunch).toBe(false);
+  });
+
+  it('still revokes another catalog scope of a provider other than Anthropic', () => {
+    const now = Date.now();
+    const opencode = (catalogScope: string) =>
+      provider({
+        providerId: 'opencode',
+        catalogScope,
+        modelCatalog: {
+          ...catalog!,
+          providerId: 'opencode',
+          fetchedAt: new Date(now - 60_000).toISOString(),
+          staleAt: new Date(now + 3_600_000).toISOString(),
+        },
+      });
+    const first = reconcileCliProviderSnapshot(undefined, opencode('a'.repeat(64)));
+    const next = reconcileCliProviderSnapshot(first, opencode('b'.repeat(64)));
+    expect(next).toEqual(revokeProviderLaunchAuthority(opencode('b'.repeat(64))));
     expect(next.capabilities.teamLaunch).toBe(false);
   });
 });
