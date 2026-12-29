@@ -15,6 +15,7 @@ import type { ProviderManagementProfile } from '../management/profile.js';
 import type { TeamHostProfile } from './TeamHost.js';
 import type { RuntimeSourcePreparationFlight, RuntimeSourceManagementOriginal } from './runtimeSourceContracts.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import { refuseRuntimeSourceAt } from './runtimeSourceRefusalSite.js';
 
 interface RuntimeSourceManagementSelectionPorts {
   profile: TeamHostProfile;
@@ -37,6 +38,7 @@ interface RuntimeSourceManagementSelectionPorts {
 const sourcePreparationHeld = (): never => {
   throw new ManagementCommandError('held');
 };
+const refuse = refuseRuntimeSourceAt;
 
 export function captureManagementRuntimeSourceLauncherSelection(
   ports: RuntimeSourceManagementSelectionPorts,
@@ -113,10 +115,10 @@ export function captureManagementRuntimeSourceLauncherSelection(
   let header: CapturedHostFingerprintIdentity | undefined;
   let readingMaterial = false;
   const rawCurrent = () => {
-    if (lost || types.isProxy(ports)) sourcePreparationHeld();
+    if (lost || types.isProxy(ports)) refuse('sourceLost');
     const currentProfile = Object.getOwnPropertyDescriptor(ports, 'profile');
     if (!currentProfile || !Object.hasOwn(currentProfile, 'value') ||
-        currentProfile.value !== hostProfile) sourcePreparationHeld();
+        currentProfile.value !== hostProfile) refuse('sourceProfile');
     // These aliases may have changed in the last physical guard. Check their descriptors
     // before any raw comparison so a skipped nested guard cannot execute user code.
     assertRuntimeSourcePlainData(coordinates, supplied, hostProfile, seed, record, receipt);
@@ -125,7 +127,7 @@ export function captureManagementRuntimeSourceLauncherSelection(
       !isDeepStrictEqual(supplied, suppliedOriginal) ||
       (index !== undefined && !isDeepStrictEqual(hostProfile.management?.[index], seed)) ||
       (record && !isDeepStrictEqual(selectRuntimeSourceSeed(hostProfile, record.grant, true), seed))
-    ) sourcePreparationHeld();
+    ) refuse('sourceChanged');
   };
   // One stable verdict per verification pass; outside a pass every call observes again.
   const stable = (): void => passCheck(stable, () => {
@@ -177,12 +179,12 @@ export function captureManagementRuntimeSourceLauncherSelection(
         current();
         if (record && receipt) {
           if (receipt.selectionFingerprintKdf !== undefined) {
-            header = ports.captureOriginalFingerprintIdentity?.(receipt) ?? sourcePreparationHeld();
+            header = ports.captureOriginalFingerprintIdentity?.(receipt) ?? refuse('sourceHeader');
             header.assertCurrent();
             if (!isDeepStrictEqual(header.value.fingerprintKdf, receipt.selectionFingerprintKdf))
-              sourcePreparationHeld();
+              refuse('sourceKdf');
           }
-          await (material ?? sourcePreparationHeld()).prepare(current);
+          await (material ?? refuse('sourceMaterial')).prepare(current);
           stable();
           current();
           assertRuntimeSourceQualification(seed, record.candidate);
@@ -190,7 +192,7 @@ export function captureManagementRuntimeSourceLauncherSelection(
             record.candidate.nativeCli &&
             !runtimeSourceNativeIdentityMatches(seed, record.candidate, receipt)
           )
-            sourcePreparationHeld();
+            refuse('nativeIdentity');
         }
         const profile = record
           ? runtimeSourceManagementProfile(
@@ -204,7 +206,7 @@ export function captureManagementRuntimeSourceLauncherSelection(
           suppliedOriginal !== undefined &&
           !isDeepStrictEqual(profile, suppliedOriginal)
         )
-          sourcePreparationHeld();
+          refuse('suppliedProfile');
         const originalProfile = structuredClone(profile);
         const processOrigin = record
           ? runtimeSourceProcessOriginSchema.parse({
