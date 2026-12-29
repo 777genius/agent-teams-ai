@@ -18,6 +18,7 @@ vi.mock('@renderer/api', () => ({
         configuredSettingsFingerprint: 'a'.repeat(64),
       })),
       updateConfig: vi.fn(() => Promise.resolve()),
+      updateMemberSettings: vi.fn(),
       replaceMembers: vi.fn(() => Promise.resolve()),
       removeMember: vi.fn(() => Promise.resolve()),
       restartMember: vi.fn(() => Promise.resolve()),
@@ -201,13 +202,14 @@ describe('EditTeamDialog canonical settings', () => {
       currentMembers = members,
       open = true,
       nextLeadPrompt = currentLeadPrompt,
-      nextSavedDisplayName = savedDisplayName
+      nextSavedDisplayName = savedDisplayName,
+      nextName = 'Sandbox'
     ) => {
       await act(() => {
         const dialog = React.createElement(EditTeamDialog, {
           open,
           teamName,
-          currentName: 'Sandbox',
+          currentName: nextName,
           savedDisplayName: nextSavedDisplayName,
           currentDescription: '',
           currentColor: 'blue',
@@ -343,6 +345,53 @@ describe('EditTeamDialog canonical settings', () => {
       expect(api.teams.updateConfig).not.toHaveBeenCalled();
       expect(api.teams.removeMember).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      await act(() => Promise.resolve(root.unmount()));
+    }
+  });
+
+  it('retries a live member update from a confirmed config checkpoint', async () => {
+    const saved = {
+      ...hostSource(),
+      displayName: 'Sandbox',
+      members: hostSource().members.slice(0, 1),
+    };
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    vi.mocked(api.teams.updateConfig).mockImplementationOnce(async () => {
+      vi.mocked(api.teams.getSavedRequest).mockResolvedValue({ ...saved, displayName: 'Renamed' });
+    });
+    vi.mocked(api.teams.updateMemberSettings)
+      .mockResolvedValueOnce({ outcome: 'target_conflict' } as never)
+      .mockResolvedValueOnce({ outcome: 'completed', effect: 'member_restart_started' } as never);
+    const { root, host, click, render, members, onClose } = await setup(
+      saved.teamName,
+      false,
+      undefined,
+      saved.displayName,
+      true
+    );
+    try {
+      await click('change-member-role');
+      const nameInput = host.querySelector<HTMLInputElement>('#edit-team-name')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          nameInput,
+          'Renamed'
+        );
+        nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await click('Save');
+      expect(api.teams.updateConfig).toHaveBeenCalledOnce();
+      expect(api.teams.updateMemberSettings).toHaveBeenCalledOnce();
+      expect(onClose).not.toHaveBeenCalled();
+      await click('Save');
+      expect(api.teams.updateConfig).toHaveBeenCalledOnce();
+      expect(api.teams.updateMemberSettings).toHaveBeenCalledOnce();
+      await render(members, true, undefined, 'Renamed', 'Renamed');
+      await click('Save');
+      expect(api.teams.updateConfig).toHaveBeenCalledOnce();
+      expect(api.teams.updateMemberSettings).toHaveBeenCalledTimes(2);
+      expect(onClose).toHaveBeenCalledOnce();
     } finally {
       await act(() => Promise.resolve(root.unmount()));
     }
