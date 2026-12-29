@@ -571,6 +571,7 @@ jobs:
           LEGACY_DESKTOP_MIXED_MEMBERSHIP_UI: '1'
           LEGACY_DESKTOP_OPENCODE_GENERATION: v2
           LEGACY_DESKTOP_FINITE_V2_MEMBERSHIP: '1'
+          LEGACY_DESKTOP_HOST_CPU_PROFILE: '1'
         run: |
           set -euo pipefail
           unset LEGACY_DESKTOP_EMULATED_ONLY
@@ -2078,6 +2079,7 @@ jobs:
             ${{ runner.temp }}/TEST-desktop-backend-*/host-profile.json
             ${{ runner.temp }}/TEST-desktop-backend-*/desktop-descriptor.json
             ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/management-commands/*.json
+            ${{ runner.temp }}/TEST-desktop-backend-*/host-cpu/*.cpuprofile
             ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/runtime-sources/index.json
             ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/runtime-sessions/*.json
             ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/teams/*/inboxes/*.json
