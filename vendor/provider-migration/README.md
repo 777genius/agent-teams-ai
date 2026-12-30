@@ -2,11 +2,11 @@
 
 ## Current Host inputs
 
-The package/lockfile select [lead-resume-0b7ee74e](lead-resume-0b7ee74e/README.md). Its exact standalone source commit is recorded beside the archive.
+The package/lockfile select [free-catalog-a75c6ba5](free-catalog-a75c6ba5/README.md). Its exact standalone source commit is recorded beside the archive.
 
 | Package | SHA-256 |
 | --- | --- |
-| Provider implementations, `lead-resume-0b7ee74e` | `0b7ee74e327fe41618c4e800c6554fed4842b7362beda94b053326b3349231bd` |
+| Provider implementations, `free-catalog-a75c6ba5` | `a75c6ba50944a7596827c344b28e2d256f1d4d145c34a333893f73e4a46e8f81` |
 | Session SPI, `v2-media-aad5c2f8` | `0ea08bacd3f19a54c065cfaebbe8ae0fb3a8e6770886402f435a96e97867d2bc` |
 
 Final producer qualification passed on Node 24.21.0/pnpm 11.18.0: both builds/types, 667 source tests and both packed-consumer fixtures. Real OpenCode and joined Desktop E2E qualification are separate.

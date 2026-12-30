@@ -44,6 +44,9 @@ describe('captureDefaultHostOpenCode', () => {
       const { probeOpenCodeBinaryVersion } = await import(
         '@features/runtime-provider-management/main/infrastructure/openCodeVersionDiagnostics'
       );
+      const { captureOpenCodeNativeSelection } = await import(
+        '@features/opencode-runtime-installer/main/infrastructure/captureOpenCodeNativeSelection'
+      );
       const native = await realpath(process.env.TEST_OPENCODE_267_EXECUTABLE!);
       expect((await stat(native)).size).toBeGreaterThan(256 * 1024 * 1024);
       const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-host-opencode-wrapper-')));
@@ -56,6 +59,7 @@ describe('captureDefaultHostOpenCode', () => {
         const engine = getOpenCodeV2EngineVersion('2.6.7');
         expect(engine).toBeTruthy();
         const linuxDelivery = { ...delivery, version: engine!, platform: 'linux' as const, arch: 'x64' as const };
+        let nativeDigest: string | undefined;
         for (const path of [native, wrapper]) {
           const probe = await probeOpenCodeBinaryVersion(path);
           expect(probe.ok).toBe(true);
@@ -68,6 +72,15 @@ describe('captureDefaultHostOpenCode', () => {
           expect(result.opencodePath).toBe('/support/bun');
           expect(result.opencodeProtocolRevision).toBe(engine);
           expect(captureInstalled).toHaveBeenCalledExactlyOnceWith('2.6.7', engine);
+          const selection = await captureOpenCodeNativeSelection(
+            { installed: true, state: 'ready', source: 'path', version: probe.version, binaryPath: path },
+            { nativeGeneration: 'v2', engineVersion: engine } as Parameters<typeof captureOpenCodeNativeSelection>[1],
+            { captureInstalled }
+          );
+          expect(selection.nativeCli.executable.path).toBe(native);
+          expect(selection.nativeCli.executable.sha256).toMatch(/^[a-f0-9]{64}$/);
+          if (nativeDigest) expect(selection.nativeCli.executable.sha256).toBe(nativeDigest);
+          else nativeDigest = selection.nativeCli.executable.sha256;
         }
       } finally {
         await rm(root, { recursive: true, force: true });

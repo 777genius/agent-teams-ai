@@ -22,6 +22,8 @@ export function desktopNodeScriptHeader(node: string): string {
 export interface DesktopOpenCodeSourceSelection {
   readonly packageDirectory: string;
   readonly executable: { readonly path: string; readonly sha256: string };
+  /** Separate sandbox PATH choice; the original native package remains independently pinned. */
+  readonly discoveryExecutable?: string;
   readonly modelUrl: string;
   readonly endpoint: string;
   readonly managementEndpoint: string;
@@ -234,7 +236,7 @@ export function desktopRuntimeSourceEnvironment(environment: Record<string, stri
   for (const name of ['OPENCODE_CLI_PATH', 'CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH', 'OPENCODE_BIN_PATH'])
     delete result[name];
   result.PATH = [join(root, 'bin'), dirname(node),
-    ...(selection.initial === 'path' ? [dirname(selection.executable.path)] : []), '/usr/bin', '/bin'].join(':');
+    ...(selection.initial === 'path' ? [dirname(selection.discoveryExecutable ?? selection.executable.path)] : []), '/usr/bin', '/bin'].join(':');
   result.OPENCODE_DISABLE_AUTOUPDATE = '1';
   result.OPENCODE_DISABLE_MODELS_FETCH = '1';
   return result;

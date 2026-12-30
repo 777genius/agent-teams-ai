@@ -2,7 +2,7 @@ import { createSourceMaintenance } from './desktop-source-maintenance.ts';
 /** Original visible source Install/Update/Repair, four native inputs and same-profile cold history. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { lstat, readdir, readlink, realpath, writeFile } from 'node:fs/promises';
+import { lstat, readFile, readdir, readlink, realpath, stat, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
@@ -94,16 +94,37 @@ export async function runDesktopRuntimeSourceSelection(input: {
   assert.equal(inputs.kind, v2 ? 'TEST_DESKTOP_V2_SOURCE_INPUTS' : 'TEST_DESKTOP_V1_SOURCE_INPUTS');
   assert.equal(inputs.status, 'READY');
   assert.equal(inputs.sourceHead, input.sourceHead);
-  const { original, next, versionA, versionB, versionC, digestA, digestB, release } = sourceSelectionReleases(inputs, v2);
+  const releases = sourceSelectionReleases(inputs, v2);
+  const { original, next, versionB, versionC, digestB, release } = releases;
+  const testNative = process.env.TEST_OPENCODE_1420_NATIVE;
+  const discovery = process.env.TEST_OPENCODE_1420_DISCOVERY;
+  assert.equal(Boolean(testNative), Boolean(discovery));
+  const issue1420 = Boolean(testNative && discovery);
+  assert.ok(!issue1420 || v2, 'large CLI proof requires the V2 fixture');
+  const aPath = issue1420 ? await realpath(testNative!) : text(original.path);
+  const discoveryPath = issue1420 ? await realpath(discovery!) : undefined;
+  const versionA = issue1420 ? '2.6.7' : releases.versionA;
+  const digestA = issue1420 ? await fileDigest(aPath) : releases.digestA;
+  if (issue1420) {
+    assert.ok((await stat(aPath)).size > 256 * 1024 * 1024);
+    assert.equal(basename(aPath), 'opencode');
+    assert.equal(basename(discoveryPath!), 'opencode');
+    if (discoveryPath !== aPath)
+      assert.equal(await readFile(discoveryPath!, 'utf8'), `#!/bin/sh\nexec "${aPath}" "$@"\n`);
+  }
   const engine = v2 ? record(inputs.engine) : undefined, bun = engine && record(engine.bun);
   if (engine) assert.equal(engine.version, '2.1.4');
-  const aPath = text(original.path), packages = text(original.packageDirectory);
+  const originalPath = text(original.path), packages = text(original.packageDirectory);
   const corepack = record(inputs.corepack);
   assert.equal(corepack.version, '0.36.0');
   const immutablePins = [original, record(original.rootManifest), record(original.rootLauncher),
     record(original.nativeManifest), record(v2 ? original.packageLock : inputs.packageLock), corepack,
     ...(v2 ? [next, record(next.rootManifest), record(next.rootLauncher), record(next.nativeManifest),
       record(next.packageLock), bun!, record(engine!.manifest)] : [])];
+  if (issue1420) {
+    immutablePins.push({ path: aPath, sha256: digestA });
+    if (discoveryPath !== aPath) immutablePins.push({ path: discoveryPath!, sha256: await fileDigest(discoveryPath!) });
+  }
   const verifyInputs = async () => {
     input.assertSource();
     for (const pin of immutablePins) {
@@ -163,7 +184,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
   };
   try {
     await save();
-    for (const initial of ['missing', 'path'] as const) {
+    for (const initial of (issue1420 ? ['path'] : ['missing', 'path']) as ('missing' | 'path')[]) {
       await verifyInputs();
       const memberPort = await reservePort(), metadataPort = await reservePort();
       assert.notEqual(memberPort, metadataPort);
@@ -177,7 +198,8 @@ export async function runDesktopRuntimeSourceSelection(input: {
       const endpoint = `http://127.0.0.1:${memberPort}`;
       fixture = await prepareDesktopBackendFixture(input.repo, { pnpmEntry: text(corepack.path),
         seedUiTask: true, seedUiPreferences: true, creation: true,
-        nativeOpenCodeSourceSelection: { packageDirectory: packages, executable: { path: aPath, sha256: digestA },
+        nativeOpenCodeSourceSelection: { packageDirectory: packages, executable: { path: originalPath, sha256: text(original.sha256) },
+          ...(discoveryPath ? { discoveryExecutable: discoveryPath } : {}),
           modelUrl: model.url, endpoint, managementEndpoint: `http://127.0.0.1:${metadataPort}`, initial,
           ...(engine ? { v2: { bunPath: text(bun!.path), bunSha256: hash(bun!.sha256),
             engineDirectory: text(engine.directory) } } : {}) } });
@@ -650,7 +672,32 @@ export async function runDesktopRuntimeSourceSelection(input: {
           await ui.click(refresh, 'one original healthy Create Refresh');
         }
         const selectedA = await selection(versionA, v2 ? 2 : 1); phase.publicationA = selectedA;
+        if (issue1420) {
+          const response = record(await app!.call(`window.electronAPI.runtimeProviderManagement.loadModels(${literal({
+            runtimeId: 'opencode', providerId: 'test-local', projectPath: join(root, 'workspace'), refresh: true,
+          })})`));
+          assert.equal(response.error, undefined); assert.equal(response.runtimeId, 'opencode');
+          const catalog = record(response.models), models = rows(catalog.models);
+          assert.equal(catalog.providerId, 'test-local'); assert.equal(catalog.catalogState, 'fresh');
+          assert.ok(models.some(row => row.providerId === 'test-local' && row.modelId === 'test-local/TEST-model'),
+            'actual Host catalog contains the configured model');
+          phase.catalog = { providerId: catalog.providerId, catalogState: catalog.catalogState,
+            modelCount: models.length, modelId: 'test-local/TEST-model' };
+          const freeResponse = record(await app!.call(`window.electronAPI.runtimeProviderManagement.loadModels(${literal({
+            runtimeId: 'opencode', providerId: 'opencode', projectPath: join(root, 'workspace'), refresh: true,
+          })})`));
+          assert.equal(freeResponse.error, undefined); assert.equal(freeResponse.runtimeId, 'opencode');
+          const freeCatalog = record(freeResponse.models), freeModels = rows(freeCatalog.models);
+          assert.equal(freeCatalog.providerId, 'opencode'); assert.equal(freeCatalog.catalogState, 'fresh');
+          assert.ok(freeModels.some(row => row.providerId === 'opencode' && row.free === true),
+            'actual OpenCode catalog includes a free model');
+          phase.freeCatalog = { providerId: freeCatalog.providerId, catalogState: freeCatalog.catalogState,
+            modelCount: freeModels.length, freeCount: freeModels.filter(row => row.free === true).length };
+        }
         const teamA = await create('test-source-path-a', SOURCE_SELECTION_MARKERS[1], selectedA.selected, !v2);
+        if (issue1420) {
+          phase.stopped = await stop(teamA, 1);
+        } else {
         const aInputs = rows(teamA.runtime.inputs);
         await openSettings();
         await assertOpenCodeNpmLatestCurrent(v2 ? '@opencode/cli' : 'opencode-ai', versionC);
@@ -741,13 +788,14 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.equal(model.observations.length, callsBeforeCold, 'cold readback never replays a native input');
         phase.cold = { originalProfile: true, historyEqual: true, callsBefore: callsBeforeCold,
           callsAfter: model.observations.length, sourceIndex: indexBeforeCold };
+        }
       }
       if (v2) await poll(census, values => values.length === 0, 'original metadata accounted before Quit');
       await observe(); await pins(); await app.close(); app = undefined;
       phase.cleanup = await released(root); await verifyInputs(); phase.status = 'PASS'; await save();
     }
-    assert.deepEqual([...model.markers], [...SOURCE_SELECTION_MARKERS]);
-    assert.equal(model.observations.filter(value => value.marker).length, 4);
+    assert.deepEqual([...model.markers], issue1420 ? [SOURCE_SELECTION_MARKERS[1]] : [...SOURCE_SELECTION_MARKERS]);
+    assert.equal(model.observations.filter(value => value.marker).length, issue1420 ? 1 : 4);
     assert.ok(model.observations.length <= 32);
     assert.ok(model.observations.filter(value => value.marker === null).every(value => value.sourcePreflight));
     assert.deepEqual(model.failures, []);
