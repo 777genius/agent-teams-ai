@@ -194,6 +194,9 @@ describe('bundled runtime smoke contract', () => {
       entrySha256: entry,
     };
     expect(deliveryIdentity(value, 'win32', 'arm64', bun, entry)).toEqual(value);
+    const linux = { ...value, platform: 'linux', arch: 'x64', bunVersion: '1.4.2' };
+    expect(deliveryIdentity(linux, 'linux', 'x64', bun, entry)).toEqual(linux);
+    expect(() => deliveryIdentity({ ...linux, bunVersion: '1.3.11' }, 'linux', 'x64', bun, entry)).toThrow();
     for (const patch of [
       { schema: 2 },
       { platform: 'linux' },
