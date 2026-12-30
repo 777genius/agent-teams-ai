@@ -594,9 +594,21 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     const model = '[role="dialog"] [data-testid="team-model-selector-model-option"][aria-label^="TEST-model"]';
     await ui.waitRead('(()=>{const rows=[...document.querySelectorAll(' + literal(model) + ')];return rows.length===1&&rows[0].getAttribute("aria-disabled")!=="true"})()',
       'one selectable configured TEST-model', 90_000);
-    await ui.scrollTo(model, 'original configured keyed TEST-model'); await ui.click(model, 'select original configured TEST-model');
-    await ui.waitRead('document.querySelector(' + literal(model) + ')?.getAttribute("aria-pressed")==="true"||[...document.querySelectorAll(' + literal(picker) +
-      ')].some(node=>node.getAttribute("aria-label")?.endsWith("/TEST-model"))', 'original TEST-model selection applied');
+    const selectionApplied = 'document.querySelector(' + literal(model) + ')?.getAttribute("aria-pressed")==="true"||[...document.querySelectorAll(' +
+      literal(picker) + ')].some(node=>node.getAttribute("aria-label")?.endsWith("/TEST-model"))';
+    // The model grid can shift once its source panel settles; a click that landed beside the card
+    // selects nothing, and choosing the same model again is idempotent.
+    for (let attempt = 1; ; attempt++) {
+      await ui.scrollTo(model, 'original configured keyed TEST-model');
+      await ui.click(model, attempt === 1 ? 'select original configured TEST-model' : 'reselect original configured TEST-model, attempt ' + attempt);
+      let applied = false;
+      for (const until = Date.now() + 5_000; !applied && Date.now() < until;) {
+        applied = await cdp.evaluate(selectionApplied) === true;
+        if (!applied) await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      if (applied) break;
+      assert.ok(attempt < 3, 'original TEST-model selection applied');
+    }
     assert.equal(models.opencode.probes.length, 0, 'passive keyed inventory does not run a model probe');
     assert.equal(models.opencode.observations.length, 0); await assertPeers(await observe(peerProviders));
     membership.advance('add');
