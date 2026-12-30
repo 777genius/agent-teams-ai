@@ -35,7 +35,7 @@ async function fixture(t: TestContext) {
   const platform = `${process.platform}-${process.arch}`;
   const executable = process.platform === 'win32' ? 'node.exe' : 'node';
   const bunName = process.platform === 'win32' ? 'bun.exe' : 'bun';
-  const bunVersion = process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.3.11';
+  const bunVersion = process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.4.2';
   async function put(name: string, bytes: string | Buffer, executable = false) {
     const file = join(resourcesRoot, name);
     await mkdir(dirname(file), { recursive: true });

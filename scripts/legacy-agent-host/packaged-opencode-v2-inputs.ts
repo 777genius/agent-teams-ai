@@ -177,7 +177,7 @@ export async function readPackagedOpenCodeV2(capture: PackagedOpenCodeV2Capture)
   const entry = await verified(manifest.hostEntry, manifest.hostEntrySha256);
   assert.equal(manifest.bun.path, `native/opencode-v2/${process.platform === 'win32' ? 'bun.exe' : 'bun'}`);
   const bun = await verified(manifest.bun.path, manifest.bun.sha256, true);
-  assert.equal(manifest.bun.version, process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.3.11');
+  assert.equal(manifest.bun.version, process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.4.2');
   assert.equal(manifest.engine.version, '2.1.4');
   assert.equal(manifest.engine.directory, 'native/opencode-v2/engine');
   const engine = await selected(manifest.engine.directory);

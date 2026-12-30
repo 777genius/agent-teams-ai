@@ -17,7 +17,7 @@ const nativeTuple =
   (['darwin', 'win32'].includes(process.platform) && ['arm64', 'x64'].includes(process.arch));
 const tupleOptions = { skip: !nativeTuple };
 const requiredBunVersion =
-  process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.3.11';
+  process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.4.2';
 const progressPhases = ['graph-manifest-verified', 'graph-inventory-indexed', 'graph-census-returned',
   'graph-files-quarter', 'graph-files-half', 'graph-files-three-quarters', 'graph-files-returned'];
 
@@ -264,7 +264,7 @@ test(
     const { directory, selection } = await fixture(t);
     const manifestPath = path.join(directory, 'opencode-v2-engine-manifest.json');
     const original = JSON.parse(await readFile(manifestPath, 'utf8'));
-    for (const otherVersion of ['0.0.1', '1.3.11', '1.4.4', '1.4.3'].filter(
+    for (const otherVersion of ['0.0.1', '1.3.11', '1.4.2', '1.4.4', '1.4.3'].filter(
       (value) => value !== requiredBunVersion
     )) {
       const manifest = JSON.stringify({ ...original, requiredBunVersion: otherVersion });
@@ -275,3 +275,25 @@ test(
     }
   }
 );
+
+test('Linux x64 graph accepts Bun 1.4.2 and rejects the previous delivery pin', async (t) => {
+  const { directory, selection } = await fixture(t);
+  const manifestPath = path.join(directory, 'opencode-v2-engine-manifest.json');
+  const original = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  const arch = Object.getOwnPropertyDescriptor(process, 'arch')!;
+  try {
+    Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
+    Object.defineProperty(process, 'arch', { ...arch, value: 'x64' });
+    const linuxSelection = { ...selection, platform: 'linux', arch: 'x64' };
+    const accepted = JSON.stringify({ ...original, platform: 'linux', arch: 'x64', requiredBunVersion: '1.4.2' });
+    await writeFile(manifestPath, accepted);
+    assert.equal((await verifyOpenCodeV2EmbeddedGraph({ ...linuxSelection, manifestSha256: hash(accepted) })).requiredBunVersion, '1.4.2');
+    const old = JSON.stringify({ ...original, platform: 'linux', arch: 'x64', requiredBunVersion: '1.3.11' });
+    await writeFile(manifestPath, old);
+    await assert.rejects(verifyOpenCodeV2EmbeddedGraph({ ...linuxSelection, manifestSha256: hash(old) }));
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    Object.defineProperty(process, 'arch', arch);
+  }
+});

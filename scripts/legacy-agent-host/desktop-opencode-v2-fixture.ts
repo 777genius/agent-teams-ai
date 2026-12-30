@@ -76,7 +76,7 @@ export async function prepareDesktopOpenCodeV2Recipe(options: {
   const lock: unknown = JSON.parse(await readFile(join(options.repo, 'runtime.lock.json'), 'utf8'));
   const delivery = readOpenCodeV2DeliveryMap(lock)?.[`${process.platform}-${process.arch}`];
   assert.ok(delivery, 'the app ships one exact V2 delivery for this platform');
-  assert.equal(delivery.requiredBunVersion, process.platform === 'darwin' ? '1.4.4' : '1.3.11');
+  assert.equal(delivery.requiredBunVersion, process.platform === 'darwin' ? '1.4.4' : '1.4.2');
   assert.deepEqual(delivery.engineVersions, ['2.1.4']);
   const embedded = {
     directory: selection.engineDirectory,

@@ -43,7 +43,7 @@ test(
     const lock = JSON.parse(await readFile(path.join(repo, 'runtime.lock.json'), 'utf8'));
     const delivery = lock.opencodeV2Delivery?.['linux-x64'];
     assert.equal(lock.version, '0.0.161');
-    assert.equal(delivery?.requiredBunVersion, '1.3.11');
+    assert.equal(delivery?.requiredBunVersion, '1.4.2');
     assert.equal(manifestSha256, delivery.manifest.sha256);
     assert.equal(bunSha256, '45598a2814020c231575487a560e47d397d6902355d7e08171a2e56221a6d675');
     assert.equal(await fileHash(bun), bunSha256);
