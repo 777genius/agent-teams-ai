@@ -66,7 +66,7 @@ test.each([
   const prepared = await prepareMainOpenCodeProbeAccount(profile, input, fingerprintIdentity);
   const probe = createOpenCodeV2ModelProbe(profile, input, () => true, { ...prepared, readiness: {} });
   try {
-    expect(probe.timeoutMs).toBe(90000);
+    expect(probe.timeoutMs).toBe(180000);
     const signal = new AbortController().signal, original = probe.run(signal, deadline);
     expect(probe.run(signal, deadline + 10000), 'repeated run cannot renew its admitted deadline').toBe(original);
     if (scenario.startup === undefined) {
