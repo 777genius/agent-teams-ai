@@ -55,5 +55,5 @@ export function assertWindowsCredentialAcls(paths: readonly string[], file: stri
         PATH: path.win32.join(root, 'System32'), PSModulePath: path.win32.join(psHome, 'Modules'),
         ...(process.env.TEMP ? { TEMP: process.env.TEMP } : {}), ...(process.env.TMP ? { TMP: process.env.TMP } : {}) } });
     validateWindowsCredentialAcls(all, JSON.parse(output) as unknown);
-  } catch { throw new Error('Credential ACL unavailable'); }
+  } catch (error) { console.error('TEST-ACL-ERROR', error instanceof Error ? error.message : typeof error); throw new Error('Credential ACL unavailable'); }
 }

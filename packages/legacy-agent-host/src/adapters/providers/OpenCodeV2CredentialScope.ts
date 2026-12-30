@@ -24,7 +24,7 @@ import type { captureOpenCodeConfigurationSource, OpenCodeConfigurationKeyOrigin
 type Identity = { dev: number; ino: number };
 type AuthStore = Record<string, unknown>;
 const maximum = 2 * 1024 * 1024;
-function held(): never { throw new ManagementCommandError('held'); }
+function held(): never { console.error('TEST-HELD-STACK', new Error().stack); throw new ManagementCommandError('held'); }
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -526,7 +526,7 @@ export class OpenCodeV2CredentialScope {
       if (!keyValue(key)) held();
       this.check();
       return { key, material: { identity: original.identity, bytes: data.toString('hex') } };
-    } catch { return held(); }
+    } catch (error) { console.error('TEST-MANAGED-ERROR', error instanceof Error ? error.stack : typeof error); return held(); }
     finally { if (fd !== undefined) closeSync(fd); }
   }
 
