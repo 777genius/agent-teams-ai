@@ -35,7 +35,7 @@ interface TarConsumer {
 
 /** Resolve the exact installed dependency edge, rather than a convenient root tar. */
 function tarFor(consumer: ReturnType<typeof createRequire>): TarConsumer {
-  assert.equal((consumer('tar/package.json') as { version: string }).version, '8.1.0');
+  assert.equal((consumer('tar/package.json') as { version: string }).version, '8.2.3');
   return consumer('tar') as TarConsumer;
 }
 

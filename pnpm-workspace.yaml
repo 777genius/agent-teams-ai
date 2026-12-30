@@ -20,7 +20,7 @@ minimumReleaseAgeExclude:
   - node-forge@1.6.0
   - tmp@0.2.6
   # Exact stable security fix; retain release-age protection for other tar versions.
-  - tar@8.1.0
+  - tar@8.2.3
 strictPeerDependencies: true
 peerDependencyRules:
   allowedVersions:
@@ -116,7 +116,7 @@ overrides:
   'source-map-js': '1.2.2'
   'srvx': '0.11.13'
   'svgo': '4.1.0'
-  'tar': '8.1.0'
+  'tar': '8.2.3'
   'form-data': '4.0.6'
   'tmp': '0.2.7'
   'undici@6': '6.29.1'
