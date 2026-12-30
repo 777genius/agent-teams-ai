@@ -332,11 +332,7 @@ export class OpenCodeV2ManagementHost {
               modelCount: models.length,
               models: providerId === undefined && !includeModels ? [] : models.map(model => ({
                 modelId: model.id, displayName: model.name, contextTokens: model.contextTokens,
-                // V2 fills absent pricing with zeros. Only the built-in OpenCode provider's
-                // zero quote is used as a free label; third-party zero prices stay unknown.
-                outputTokens: model.outputTokens,
-                free: model.free === true && id !== 'opencode' ? null : model.free ?? null,
-                declaredInputModalities: model.inputModalities,
+                outputTokens: model.outputTokens, free: null, declaredInputModalities: model.inputModalities,
                 variants: model.variants,
               })),
               authMethods: integration?.plainKey ? ['api' as const] : [],

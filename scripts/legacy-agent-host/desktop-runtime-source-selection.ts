@@ -19,6 +19,7 @@ import type { DesktopSourceMetadataLineage } from './desktop-opencode-metadata-l
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { waitFor } from '../e2e/release-updater/cdp.mts';
 import { fileDigest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts'; import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
+import { readFreeSnapshotModel } from './desktop-opencode-free-snapshot.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
 import { readDesktopNativeHostProcesses, readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { choice, own, originalCmdline, projectRuntimeSourceStatus, readJson, reservePort, SnapshotChanged } from './desktop-source-selection-observation.ts';
@@ -205,6 +206,8 @@ export async function runDesktopRuntimeSourceSelection(input: {
             engineDirectory: text(engine.directory) } } : {}) } });
       roots.push(fixture.root);
       const selectedFixture = fixture, root = fixture.root;
+      if (issue1420) assert.deepEqual(await readdir(join(root, 'providers/opencode-v2/data')), [],
+        'fresh TEST account data cannot contain a previously populated model cache');
       const phase: Row = { initial, root, status: 'INCOMPLETE', memberPort, metadataPort,
         profileSha256: fixture.pins.profileSha256, descriptorSha256: fixture.pins.descriptorSha256 };
       namespaces.push(phase);
@@ -388,11 +391,14 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const embedded = selected.candidate.embedded; assert.ok(embedded);
         assert.equal(embedded.version, '2.1.4'); assert.equal(embedded.manifestSha256, hash(engine!.manifestSha256));
         assert.ok(embedded.directory.startsWith(join(root, 'userData/data/runtimes/opencode-v2') + '/'));
-        await verifyOpenCodeV2EmbeddedGraph(embedded);
+        const graph = await verifyOpenCodeV2EmbeddedGraph(embedded);
         const receipt = await readJson(join(dirname(embedded.directory), 'installed.json'), 4096);
         assert.equal(receipt.schemaVersion, 1); assert.equal(receipt.instance, basename(embedded.directory));
         assert.equal(receipt.manifestSha256, embedded.manifestSha256);
-        return { embedded, receipt };
+        const snapshot = issue1420
+          ? await readFreeSnapshotModel(embedded.directory, graph.modulePath, 'big-pickle', embedded.manifestSha256)
+          : undefined;
+        return { embedded, receipt, ...(snapshot ? { snapshot } : {}) };
       };
       const selection = async (version: string | null, count: number) => {
         let indexObserved = false;
@@ -689,10 +695,15 @@ export async function runDesktopRuntimeSourceSelection(input: {
           assert.equal(freeResponse.error, undefined); assert.equal(freeResponse.runtimeId, 'opencode');
           const freeCatalog = record(freeResponse.models), freeModels = rows(freeCatalog.models);
           assert.equal(freeCatalog.providerId, 'opencode'); assert.equal(freeCatalog.catalogState, 'fresh');
-          assert.ok(freeModels.some(row => row.providerId === 'opencode' && row.free === true),
-            'actual OpenCode catalog includes a free model');
+          // The pinned 2.1.4 engine snapshot declares this model free. The V2 API
+          // normalizes missing pricing to zero, so do not infer a free flag from it.
+          const snapshotModel = 'opencode/big-pickle';
+          assert.ok(freeModels.some(row => row.providerId === 'opencode' && row.modelId === snapshotModel),
+            'actual OpenCode catalog includes the pinned snapshot free model');
+          const snapshot = record(record(phase.support).snapshot);
+          assert.equal(snapshot.modelId, 'big-pickle');
           phase.freeCatalog = { providerId: freeCatalog.providerId, catalogState: freeCatalog.catalogState,
-            modelCount: freeModels.length, freeCount: freeModels.filter(row => row.free === true).length };
+            modelCount: freeModels.length, snapshotModel, snapshotSha256: snapshot.sourceSha256 };
         }
         const teamA = await create('test-source-path-a', SOURCE_SELECTION_MARKERS[1], selectedA.selected, !v2);
         if (issue1420) {

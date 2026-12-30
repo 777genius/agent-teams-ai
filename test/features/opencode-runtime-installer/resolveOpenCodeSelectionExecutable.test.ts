@@ -7,7 +7,7 @@ import { it } from 'vitest';
 
 import { resolveOpenCodeSelectionExecutable } from '../../../src/features/opencode-runtime-installer/main/infrastructure/resolveOpenCodeSelectionExecutable.ts';
 
-it('pins the native target of a transparent Linux launcher', async () => {
+it.skipIf(process.platform === 'win32')('pins the native target of a transparent Linux launcher', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-opencode-host-selection-')));
   try {
     const bin = join(root, 'bin');

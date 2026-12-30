@@ -600,13 +600,7 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
           response.writeHead(200, { 'content-type': 'application/json' });
           response.end(JSON.stringify({ pid: process.pid, version: '2.1.4' })); return;
         }
-        if (url.pathname === '/api/model' && mode === 'same-id') data = [
-          { id: 'TEST-free', cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] },
-          { id: 'TEST-paid', cost: [{ input: 0, output: 1, cache: { read: 0, write: 0 } }] },
-          { id: 'TEST-unknown' },
-        ].map(model => ({ ...model, providerID: providerId, name: model.id, enabled: true,
-          limit: { context: 8192, output: 1024 }, capabilities: { tools: true, input: ['text'] }, variants: [] }));
-        else if (url.pathname === '/api/plugin' || url.pathname === '/api/permission/saved' ||
+        if (url.pathname === '/api/plugin' || url.pathname === '/api/permission/saved' ||
             url.pathname === '/api/mcp' || url.pathname === '/api/model') data = [];
         else if (url.pathname === '/api/model/default') data = null;
         else if (url.pathname === '/api/provider') data = mode === 'integration-only' ? [] : [{
@@ -690,8 +684,6 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
                 assert.equal(result.providers[0]!.providerId, providerId);
                 assert.deepEqual(result.providers[0]!.authMethods, accepted ? ['api'] : []);
                 assert.equal(result.providers[0]!.connected, false, 'inventory never proves authentication');
-                if (mode === 'same-id') assert.deepEqual(result.providers[0]!.models.map(model => model.free),
-                  [null, false, null]);
               }
             }
           } else {
