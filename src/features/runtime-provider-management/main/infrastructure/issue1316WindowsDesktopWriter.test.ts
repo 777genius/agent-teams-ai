@@ -25,8 +25,8 @@ describe.skipIf(process.platform !== 'win32')('Windows Desktop writer and Host s
     const scope = providerId + '-' + createHash('sha256').update(path.resolve(configPath)).digest('hex').slice(0, 16);
     expect(path.basename(created.credentialPath)).toMatch(new RegExp('^' + scope + '-[a-f0-9-]+\\.key$'));
     const host = path.join(process.cwd(), 'packages/legacy-agent-host/dist/adapters/providers');
-    const { captureOpenCodeConfigurationSource } = await import(pathToFileURL(path.join(host, 'OpenCodeConfigurationSource.js')).href);
-    const { OpenCodeV2CredentialScope } = await import(pathToFileURL(path.join(host, 'OpenCodeV2CredentialScope.js')).href);
+    const { captureOpenCodeConfigurationSource } = await import(/* @vite-ignore */ pathToFileURL(path.join(host, 'OpenCodeConfigurationSource.js')).href);
+    const { OpenCodeV2CredentialScope } = await import(/* @vite-ignore */ pathToFileURL(path.join(host, 'OpenCodeV2CredentialScope.js')).href);
     const profile = { cwd, accountBinding: 'TEST-account', environment: {
       HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: data,
     } };
