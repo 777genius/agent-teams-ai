@@ -16,7 +16,7 @@ export function validateWindowsCredentialAcls(paths: readonly string[], value: u
   if (paths.length < 2 || rows.length !== paths.length) throw new Error('Credential ACL unavailable');
   let user: string | undefined;
   const readOrCreateDirectory = 1 | 4 | 8 | 32 | 128 | 131072 | 1048576 | 0x80000000 | 0x20000000;
-  console.error("TEST-ACL-SUMMARY", JSON.stringify(rows.map((row, index) => {
+  if (process.env.TEST_ISSUE1316_ACL_DIAGNOSTIC === "1") console.error("TEST-ACL-SUMMARY", JSON.stringify(rows.map((row, index) => {
     const r = row as Snapshot;
     const role = (principal: string) => principal === r.userSid ? "user" : principal === "S-1-5-18" ? "system" :
       principal === "S-1-5-32-544" ? "admins" : principal === installer ? "installer" : "other";

@@ -34,6 +34,8 @@ jobs:
           pnpm --filter @agent-teams/legacy-agent-host typecheck:test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test real Windows ACL and key revocation
+        env:
+          TEST_ISSUE1316_ACL_DIAGNOSTIC: '1'
         id: acl
         continue-on-error: true
         run: node --test packages/legacy-agent-host/tests/opencode-v1-windows-acl.test.ts packages/legacy-agent-host/tests/opencode-v1-windows-native-acl.test.ts
