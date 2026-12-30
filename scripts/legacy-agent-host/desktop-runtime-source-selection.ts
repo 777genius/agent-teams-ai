@@ -2,15 +2,12 @@ import { createSourceMaintenance } from './desktop-source-maintenance.ts';
 /** Original visible source Install/Update/Repair, four native inputs and same-profile cold history. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { lstat, readFile, readdir, readlink, realpath, stat, writeFile } from 'node:fs/promises';
+import { lstat, readdir, readlink, realpath, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import type { RuntimeSourceRecord } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
-import { storedManagementCommandSchema, storedModelProbeCancellationSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
-import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
-import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
+import { deliveryFingerprint, runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { protectedRuntimeSourceFingerprint } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
 import { verifyOpenCodeV2EmbeddedGraph } from '../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeV2EmbeddedGraph.js';
 import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
@@ -31,55 +28,13 @@ import { createDesktopUiControls, desktopJsLiteral as literal } from './desktop-
 import { assertOpenCodeNpmLatestCurrent } from './opencode-v2-next-cli.ts';
 import { hash, record, rows, sourceSelectionReleases, text } from './desktop-source-selection-releases.ts';
 import type { Row } from './desktop-source-selection-releases.ts';
-import type { RuntimeBinding, RuntimeDelivery } from '../../packages/legacy-agent-host/dist/runtime/contracts.js';
+import { binding, birthKey, managementRows, sessionIdentity, sourceIndex } from './desktop-runtime-source-selection-records.ts';
+import type { App, Birth, Fixture } from './desktop-runtime-source-selection-records.ts';
+import { prepareOpenCode1420Inputs } from './desktop-opencode-1420-inputs.ts';
+import type { RuntimeDelivery } from '../../packages/legacy-agent-host/dist/runtime/contracts.js';
 
 type Source = RuntimeSourceRecord;
-type Fixture = Awaited<ReturnType<typeof prepareDesktopBackendFixture>>;
-type App = Awaited<ReturnType<typeof startRetainedOpenCodeApp>>;
-type Birth = ReturnType<typeof linuxProcessIdentity>;
 type Marker = (typeof SOURCE_SELECTION_MARKERS)[number];
-const binding = (value: unknown) => normalizeBinding(record(value) as unknown as RuntimeBinding);
-const birthKey = (value: Birth) => `${value.pid}:${value.birth}`;
-
-async function sourceIndex(root: string, allowMissing = false, observed?: () => void) {
-  const path = join(root, 'hoststore/runtime-sources/index.json');
-  try { await lstat(path); }
-  catch (error) {
-    if (allowMissing && (error as NodeJS.ErrnoException).code === 'ENOENT')
-      return { records: [] as Source[], current: [] as Row[] };
-    throw error;
-  }
-  // The Host decoder owns digest, row schemas, the revision graph and current pointers for both
-  // index generations, including the mixed version 2 graph once a protected source exists.
-  const { records, current }: { records: Source[]; current: Row[] } = decodeRuntimeSourceIndex(await readJson(path)).value;
-  observed?.();
-  return { records, current };
-}
-
-async function managementRows(root: string) {
-  const directory = join(root, 'hoststore/management-commands');
-  const names = await readdir(directory);
-  assert.ok(names.length <= 256, 'bounded original source/probe management journal');
-  const selected = [];
-  for (const name of names.filter(value => /^[a-f0-9]{64}\.json$/.test(value))) {
-    const { digest, ...body } = await readJson(join(directory, name), 4 * 1024 * 1024);
-    assert.equal(digest, managementDigest(body));
-    // Like the Host store, a probe cancellation marker is not a management command.
-    if (body.kind === 'model.probe.cancelled') {
-      const marker = storedModelProbeCancellationSchema.parse(body);
-      assert.equal(name, managementDigest(marker.commandId) + '.json'); continue;
-    }
-    const parsed = storedManagementCommandSchema.parse(body);
-    assert.equal(name, managementDigest(parsed.commandId) + '.json'); selected.push(parsed);
-  }
-  return selected;
-}
-
-function sessionIdentity(session: Row) {
-  return { binding: binding(session.binding), profileId: session.profileId, config: session.config,
-    openFingerprint: session.openFingerprint, sessionRef: session.sessionRef,
-    hostIncarnation: session.hostIncarnation };
-}
 
 export async function runDesktopRuntimeSourceSelection(input: {
   repo: string; sourceHead: string; build: unknown; node: string; receiptPath: string;
@@ -97,23 +52,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
   assert.equal(inputs.sourceHead, input.sourceHead);
   const releases = sourceSelectionReleases(inputs, v2);
   const { original, next, versionB, versionC, digestB, release } = releases;
-  const testNative = process.env.TEST_OPENCODE_1420_NATIVE;
-  const discovery = process.env.TEST_OPENCODE_1420_DISCOVERY;
-  assert.equal(Boolean(testNative), Boolean(discovery));
-  const issue1420 = Boolean(testNative && discovery);
-  assert.ok(!issue1420 || v2, 'large CLI proof requires the V2 fixture');
-  const aPath = issue1420 ? await realpath(testNative!) : text(original.path);
-  const discoveryPath = issue1420 ? await realpath(discovery!) : undefined;
-  const versionA = issue1420 ? '2.6.7' : releases.versionA;
-  const digestA = issue1420 ? await fileDigest(aPath) : releases.digestA;
-  const discoveryDigest = issue1420 && discoveryPath !== aPath ? await fileDigest(discoveryPath!) : digestA;
-  if (issue1420) {
-    assert.ok((await stat(aPath)).size > 256 * 1024 * 1024);
-    assert.equal(basename(aPath), 'opencode');
-    assert.equal(basename(discoveryPath!), 'opencode');
-    if (discoveryPath !== aPath)
-      assert.equal(await readFile(discoveryPath!, 'utf8'), `#!/bin/sh\nexec "${aPath}" "$@"\n`);
-  }
+  const { issue1420, aPath, discoveryPath, versionA, digestA, discoveryDigest, pins: issuePins } = await prepareOpenCode1420Inputs(releases, text(original.path), v2);
   const engine = v2 ? record(inputs.engine) : undefined, bun = engine && record(engine.bun);
   if (engine) assert.equal(engine.version, '2.1.4');
   const originalPath = text(original.path), packages = text(original.packageDirectory);
@@ -123,10 +62,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
     record(original.nativeManifest), record(v2 ? original.packageLock : inputs.packageLock), corepack,
     ...(v2 ? [next, record(next.rootManifest), record(next.rootLauncher), record(next.nativeManifest),
       record(next.packageLock), bun!, record(engine!.manifest)] : [])];
-  if (issue1420) {
-    immutablePins.push({ path: aPath, sha256: digestA });
-    if (discoveryPath !== aPath) immutablePins.push({ path: discoveryPath!, sha256: discoveryDigest });
-  }
+  immutablePins.push(...issuePins);
   const verifyInputs = async () => {
     input.assertSource();
     for (const pin of immutablePins) {

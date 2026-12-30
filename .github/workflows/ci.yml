@@ -652,6 +652,8 @@ jobs:
             scripts/legacy-agent-host/opencode-v2-next-cli.ts \
             scripts/legacy-agent-host/desktop-runtime-source-selection.native.ts \
             scripts/legacy-agent-host/desktop-runtime-source-selection.ts \
+            scripts/legacy-agent-host/desktop-runtime-source-selection-records.ts \
+            scripts/legacy-agent-host/desktop-opencode-1420-inputs.ts \
             scripts/legacy-agent-host/desktop-opencode-free-snapshot.ts \
             scripts/legacy-agent-host/desktop-opencode-free-snapshot.test.ts \
             scripts/legacy-agent-host/desktop-retained-opencode-app.ts \
