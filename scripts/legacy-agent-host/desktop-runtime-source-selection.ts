@@ -565,11 +565,6 @@ export async function runDesktopRuntimeSourceSelection(input: {
           const nativeProvider = `${page} [data-testid="team-model-selector-provider-nav-opencode"]`;
           await ui.scrollTo(nativeProvider, 'original OpenCode provider');
           await ui.click(nativeProvider, 'select original OpenCode provider');
-          const freeFilter = `${page} [data-testid="team-model-selector-opencode-free-only"]`;
-          await ui.scrollTo(freeFilter, 'original free model filter');
-          await ui.click(freeFilter, 'show original free OpenCode models');
-          await ui.waitRead(`document.querySelector(${literal(freeFilter)})?.getAttribute('aria-pressed')==='true'`,
-            'original free model filter is active');
           const search = `${page} [data-testid="team-model-selector-model-search"]`;
           await ui.scrollTo(search, 'original OpenCode model search');
           await ui.click(search, 'focus original OpenCode model search');
