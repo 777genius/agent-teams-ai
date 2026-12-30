@@ -729,8 +729,9 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
       [...dialog.querySelectorAll('button')].some(button=>
         button.textContent.trim()==='Launch team'&&!button.disabled);
   })()`, 'original cold Launch preflights settled before reading saved settings',
-  // A cold V2 preflight re-probes the OpenCode member as the first Launch did.
-  models.openCodeGeneration === 'v2' ? MIXED_OPENCODE_V2_OPEN_MS : 30_000);
+  // A cold V2 preflight checks the Claude, Codex and OpenCode groups one after another, and the
+  // OpenCode V2 group alone may use its whole 180 s window on a loaded runner.
+  models.openCodeGeneration === 'v2' ? MIXED_OPENCODE_V2_OPEN_MS + 120_000 : 30_000);
   proof.stoppedReloadLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
   assert.deepEqual(
     assertMixedSavedSettings(
