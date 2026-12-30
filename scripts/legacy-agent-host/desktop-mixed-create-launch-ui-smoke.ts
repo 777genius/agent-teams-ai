@@ -728,7 +728,9 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     return dialog && dialog.textContent.includes('All selected providers are ready.') &&
       [...dialog.querySelectorAll('button')].some(button=>
         button.textContent.trim()==='Launch team'&&!button.disabled);
-  })()`, 'original cold Launch preflights settled before reading saved settings');
+  })()`, 'original cold Launch preflights settled before reading saved settings',
+  // A cold V2 preflight re-probes the OpenCode member as the first Launch did.
+  models.openCodeGeneration === 'v2' ? MIXED_OPENCODE_V2_OPEN_MS : 30_000);
   proof.stoppedReloadLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
   assert.deepEqual(
     assertMixedSavedSettings(
