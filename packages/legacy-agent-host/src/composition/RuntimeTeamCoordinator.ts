@@ -527,10 +527,7 @@ export class RuntimeTeamCoordinator {
     return this.readViews.launchAdmission(teamId, launchId, commandId);
   }
 
-  readModelReadinessCapture(
-    teamId: string,
-    input: Parameters<TeamLaunchOwner['readModelReadinessCapture']>[0]
-  ) {
+  readModelReadinessCapture(teamId: string, input: Parameters<TeamLaunchOwner['readModelReadinessCapture']>[0]) {
     return this.readViews.modelReadinessCapture(teamId, input);
   }
 
