@@ -446,7 +446,9 @@ test('selected native Desktop acceptance is required by the existing Full qualif
     assert.match(job, new RegExp(`OPENCODE_${generation}_UI_SOURCE_INPUTS_RECEIPT: \\$\\{\\{ runner\\.temp \\}\\}/opencode-source-selection-${generation.toLowerCase()}-inputs\\.json`));
   }
   assert.equal(job.match(/node scripts\/legacy-agent-host\/prepare-opencode-source-selection\.ts/g)?.length, 2);
-  assert.equal(job.match(/dbus-run-session -- node scripts\/e2e\/pr-monitor\/linux-session\.ts --opencode-source-selection/g)?.length, 2);
+  assert.equal(job.match(/dbus-run-session -- node scripts\/e2e\/pr-monitor\/linux-session\.ts --opencode-source-selection/g)?.length, 3);
+  assert.match(job, /for mode in direct wrapper; do/);
+  assert.match(job, /phase\.freeCatalog\.freeCount > 0/);
   const session = readFileSync(new URL('../../scripts/e2e/pr-monitor/linux-session.ts', import.meta.url), 'utf8');
   assert.match(session, /const sourceSelection = process\.argv\.includes\('--opencode-source-selection'\);/);
   assert.match(session,

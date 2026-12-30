@@ -2741,7 +2741,7 @@ jobs:
             needs.plan.outputs.full == 'true' && needs.plan.outputs.reuse == 'false' &&
             ((github.event_name == 'workflow_dispatch' && inputs.stage1_desktop) ||
             (github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository &&
-            (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394)))))
+            (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1437 || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394)))))
           ) ||
           (
             needs.plan.result == 'success' &&
