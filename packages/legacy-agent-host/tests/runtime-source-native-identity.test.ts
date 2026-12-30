@@ -1202,6 +1202,38 @@ test(
   }
 );
 
+test('a version child that exits before its unused stdin closes is still read by stdout and exit code', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  const seed = { provider: 'opencode', cwd: '/TEST-cwd', environment: {},
+    executable: { path: '/TEST-seed', sha256: 'a'.repeat(64) } } as unknown as ConstructorParameters<typeof RuntimeSourceNativeVersion>[0];
+  const candidate = { nativeCli: { executable: { path: '/TEST-candidate', sha256: 'b'.repeat(64) }, version: '1.19.4' },
+    executable: { path: '/TEST-candidate', sha256: 'b'.repeat(64) } } as unknown as ConstructorParameters<typeof RuntimeSourceNativeVersion>[1];
+  const run = async (exitCode: number) => {
+    const port = {
+      launch: () => {
+        const child = Object.assign(new EventEmitter(), {
+          stdout: new PassThrough(), stderr: new PassThrough(),
+          stdin: Object.assign(new EventEmitter(), { end: () => undefined }),
+        });
+        setImmediate(() => {
+          child.stdout.write('1.19.4\n');
+          child.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+          child.emit('close', exitCode);
+        });
+        return child;
+      },
+      seal: () => undefined,
+      confirmStopped: async () => true,
+    };
+    const native = new RuntimeSourceNativeVersion(seed, candidate, () => true, undefined,
+      (() => port) as unknown as ConstructorParameters<typeof RuntimeSourceNativeVersion>[4]);
+    try { return await native.run(); } finally { await native.close(); }
+  };
+  assert.deepEqual(await run(0), { nativeVersion: '1.19.4' });
+  await assert.rejects(run(1), { reason: 'native-outcome-unknown' });
+});
+
 test('clean refused source custody retires after duplicate settlement before a later publication',
   { skip: process.platform === 'win32' ? 'POSIX process fixture' : false, timeout: 10000 },
   async (t) => {

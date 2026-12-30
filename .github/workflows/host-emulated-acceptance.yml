@@ -606,7 +606,8 @@ jobs:
           case "$HOST_EMULATED_LANE:$LEGACY_DESKTOP_PROOF_MODE:$HOST_EMULATED_V2_READBACK_MODE" in
             opencode-v2-review:native-review-ui:native-review-readback-ui|opencode-v2-quit-active:native-quit-ui:native-quit-readback-ui) ;;
             opencode-v2-quit-pending-open:native-quit-ui:native-quit-readback-ui) export LEGACY_DESKTOP_QUIT_SCENARIO=pending-open ;;
-            opencode-v2-resume:native-resume-ui:) export LEGACY_DESKTOP_RESUME_PROVIDER=opencode ;;
+            # The Host CPU profile shows what slows its cold V2 model check on the macOS runner.
+            opencode-v2-resume:native-resume-ui:) export LEGACY_DESKTOP_RESUME_PROVIDER=opencode LEGACY_DESKTOP_HOST_CPU_PROFILE=1 ;;
             opencode-v2-chat-attachments:native-conversation-ui:native-readback-ui) export LEGACY_DESKTOP_CHAT_ATTACHMENTS=1 ;;
             *) printf 'Unsupported original V2 journey selection\n' >&2; exit 1 ;;
           esac

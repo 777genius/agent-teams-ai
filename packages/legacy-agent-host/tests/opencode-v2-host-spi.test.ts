@@ -29,6 +29,9 @@ const { applyLaunchConfiguration } = await import(sourceMode
 const { compileRuntimeMemberProfile } = await import(sourceMode
   ? '../src/composition/runtimeCaptureSource.ts'
   : '../dist/composition/runtimeCaptureSource.js');
+const { withDisplayRead } = await import(sourceMode
+  ? '../src/composition/displayReadCache.ts'
+  : '../dist/composition/displayReadCache.js');
 
 const stopObservationEvent = 'agent-teams:opencode-v2:owner-stop-initiated';
 function observeStops(testContext: TestContext, provider: ReturnType<typeof createOpenCodeV2MemberProvider>) {
@@ -303,6 +306,32 @@ test('V2 accepts prototype data methods while retaining the original owner recei
     assert.equal(await provider.cleanup(), true);
   }
   assert.equal(calls.stop, 1, 'only the captured TEST owner is stopped');
+});
+
+test('V2 shares one successful Host lease verdict within a display read and checks again after it', async () => {
+  const { captured } = owner(true);
+  const input = context();
+  let checks = 0;
+  input.isCurrent = () => { checks++; return true; };
+  const provider = createOpenCodeV2MemberProvider(input, captured);
+  const opened = await provider.factory.open(request());
+  try {
+    checks = 0;
+    withDisplayRead(() => {
+      assert.equal(provider.isReady(), true);
+      provider.initialContextEvidence?.();
+      assert.equal(provider.isReady(), true);
+    });
+    assert.equal(checks, 1, 'one display read observes the captured lease once');
+    assert.equal(provider.isReady(), true);
+    assert.equal(provider.isReady(), true);
+    assert.equal(checks, 3, 'outside a display read every question checks the lease');
+    withDisplayRead(() => assert.equal(provider.isReady(), true));
+    assert.equal(checks, 4, 'a later display read never reuses an earlier verdict');
+  } finally {
+    await opened.driver.close();
+    assert.equal(await provider.cleanup(), true);
+  }
 });
 
 test('V2 policy getter cannot swap native permission or cleanup callbacks before capture', async () => {
