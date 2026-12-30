@@ -43,7 +43,7 @@ import {
   readDesktopV2ManagementPublication,
   readDesktopV2ManagementProbePrefix,
 } from './desktop-opencode-v2-management-records.ts';
-import { waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
+import { OPENCODE_SETTINGS_SCOPE_READY_MS, waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
 import { desktopJsLiteral } from './desktop-ui-controls.ts';
 import {
   captureDesktopSourceMetadataLineage,
@@ -2823,7 +2823,7 @@ test('original V2 Settings readiness does not mistake account navigation for a s
     async waitRead(expression: string, label: string, budget?: number) {
       if (label === 'original application menu') return true;
       assert.equal(label, 'original OpenCode settings ready');
-      assert.equal(budget, 150_000, 'the original readiness budget is unchanged');
+      assert.equal(budget, OPENCODE_SETTINGS_SCOPE_READY_MS, 'the shared Settings readiness budget');
       if (refuse) throw failure;
       for (const state of [
         { present: false, disabled: false, statuses: [] },
