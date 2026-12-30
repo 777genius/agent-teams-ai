@@ -597,7 +597,9 @@ function captureOpenCodeProbeAccountMaterial(
   if (bracket) {
     // The pure configured-key read is inside source capture's closing freshness check.
     // No source effect/await intervenes; future account checks still use nativeCurrent.
-    if (configuration || key || fileProof) held();
+    // Only the selected Desktop-owned V1 file joins here, so a member read keeps
+    // the same credential identity its prepared account captured.
+    if (configuration || (key && key !== initialV1Key) || fileProof) held();
     const target = memberTarget!();
     return {
       source: captured(),
