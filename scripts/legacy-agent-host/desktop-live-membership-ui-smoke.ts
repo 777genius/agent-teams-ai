@@ -373,7 +373,11 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     assert.equal(record(saved.savedSettings).cwd, workspace);
     assert.equal(record(saved.savedSettings).projectContextMode, 'per_project');
     assert.equal(record(saved.savedSettings).providerId, 'anthropic');
-    assert.equal(record(saved.savedSettings).model, finite ? 'TEST-claude-sonnet' : 'claude-opus-4-6');
+    // Without Limit context, Create keeps Opus at its 1M launch form when the catalog offers it.
+    const savedModel = record(saved.savedSettings).model;
+    if (finite) assert.equal(savedModel, 'TEST-claude-sonnet');
+    else assert.ok(savedModel === 'claude-opus-4-6' ||
+      (record(saved.savedSettings).limitContext === false && savedModel === 'claude-opus-4-6[1m]'), 'saved explicit Opus 4.6 choice');
     assert.equal(record(saved.savedSettings).effort, 'medium');
     // Original Create normalizes a blank prompt to an omitted optional field.
     assert.equal(record(saved.savedSettings).prompt, undefined);
