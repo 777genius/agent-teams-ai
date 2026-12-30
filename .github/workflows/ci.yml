@@ -776,6 +776,7 @@ jobs:
             assert.ok(phase.freeCatalog.modelCount > 0);
             assert.equal(phase.freeCatalog.snapshotModel, 'opencode/big-pickle');
             assert.match(phase.freeCatalog.snapshotSha256, /^[a-f0-9]{64}$/);
+            assert.equal(phase.freeModelVisibleAndSelectable, true);
             assert.equal(phase.teams.length, 1);
             assert.equal(phase.teams[0].marker, 'TEST_SOURCE_PATH_A');
           }

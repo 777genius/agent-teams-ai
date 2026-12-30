@@ -560,6 +560,30 @@ export async function runDesktopRuntimeSourceSelection(input: {
       };
       const create = async (name: string, marker: Marker, selected: Source, prepared = false) => {
         if (!prepared) await prepareCreate(name);
+        if (issue1420) {
+          const page = '[data-testid="create-team-page"]';
+          const nativeProvider = `${page} [data-testid="team-model-selector-provider-nav-opencode"]`;
+          await ui.scrollTo(nativeProvider, 'original OpenCode provider');
+          await ui.click(nativeProvider, 'select original OpenCode provider');
+          const freeFilter = `${page} [data-testid="team-model-selector-opencode-free-only"]`;
+          await ui.scrollTo(freeFilter, 'original free model filter');
+          await ui.click(freeFilter, 'show original free OpenCode models');
+          await ui.waitRead(`document.querySelector(${literal(freeFilter)})?.getAttribute('aria-pressed')==='true'`,
+            'original free model filter is active');
+          const search = `${page} [data-testid="team-model-selector-model-search"]`;
+          await ui.scrollTo(search, 'original OpenCode model search');
+          await ui.click(search, 'focus original OpenCode model search');
+          await app!.cdp.send('Input.insertText', { text: 'big-pickle' });
+          const nativeModel = `${page} [data-testid="team-model-selector-model-option"][data-model-id="opencode/big-pickle"]`;
+          await ui.waitRead(`(()=>{const e=document.querySelector(${literal(nativeModel)});return Boolean(e)&&e.getAttribute('aria-disabled')!=='true'})()`,
+            'original OpenCode free model is visible and selectable');
+          await ui.scrollTo(nativeModel, 'original snapshot free model');
+          await ui.click(nativeModel, 'select original snapshot free model');
+          const lead = `${page} button[aria-label*=" provider,"]`;
+          await ui.scrollTo(lead, 'original lead selector after free model');
+          await ui.click(lead, 'reopen original lead selector');
+          phase.freeModelVisibleAndSelectable = true;
+        }
         const provider = '[data-testid="create-team-page"] [data-testid="team-model-selector-provider-nav-local-models"]';
         await ui.scrollTo(provider, 'original Local models provider');
         await ui.click(provider, 'select original Local models provider');
