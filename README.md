@@ -235,15 +235,9 @@ No prerequisites. The app can detect installed Claude Code, Codex, and OpenCode 
 
 <p>
   <a href="https://modelgo.ai/?utm_source=agent-teams&utm_medium=sponsorship&utm_campaign=github&utm_adgroup=readme&aff=8H65L9W3"><img src="landing/public/sponsors/modelgo-en-models.webp" alt="ModelGo — Agent Teams sponsor" /></a>
+  <br />
+  <sub><strong>ModelGo · Sponsor.</strong> One API key for Claude, GPT, Gemini, DeepSeek, and more. Get $0.50 in credits at signup and up to $25 in bonus credits on your first top-up. <a href="https://modelgo.ai/?utm_source=agent-teams&utm_medium=sponsorship&utm_campaign=github&utm_adgroup=readme&aff=8H65L9W3">Get a ModelGo API key</a></sub>
 </p>
-
-**ModelGo · Sponsor**
-
-One API Key, every model. Access Claude, GPT, Gemini, and DeepSeek through a single API.
-
-**Get $0.50 in credits at signup** with no top-up required, plus up to **$25 in bonus credits** on your first top-up.
-
-[Get a ModelGo API key](https://modelgo.ai/?utm_source=agent-teams&utm_medium=sponsorship&utm_campaign=github&utm_adgroup=readme&aff=8H65L9W3)
 
 <p>
   <a href="https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_041&ref=865fd99429754d27b1721c91236ded6d"><img src="https://i.imgur.com/AJN5mpd.png" alt="Sponsor: OpenDesign - low cost models" width="30%" /></a>
