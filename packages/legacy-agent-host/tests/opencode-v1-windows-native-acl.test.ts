@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
-import { protectWindowsTestDirectory } from './fixtures/windows-test-acl.js';
+import { protectWindowsTestDirectory } from './fixtures/windows-test-acl.ts';
 
 test('Windows V1 file requires private ACLs and cannot revive after rotation', { skip: process.platform !== 'win32', timeout: 120_000 }, async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v1-windows-')));
