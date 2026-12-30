@@ -12,6 +12,8 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       PNPM_CONFIG_PACKAGE_IMPORT_METHOD: copy
     steps:
+      - name: Enable Windows long paths
+        run: git config --global core.longpaths true
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
