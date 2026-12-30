@@ -98,3 +98,18 @@ test('V1 managed key refuses an unprotected writable ancestor', { skip: process.
   assert.equal(captured.isCurrent(), false);
   assert.throws(() => scope.captureV1ConfigurationFile(source));
 });
+
+
+test('unqualified Windows and macOS ACL paths refuse managed V1 material', { skip: process.platform !== 'linux' }, t => {
+  const f = fixture(); t.after(f.cleanup);
+  const source = captureOpenCodeConfigurationSource(f.profile);
+  const scope = new OpenCodeV2CredentialScope(f.profile, f.provider, source.isCurrent);
+  const original = Object.getOwnPropertyDescriptor(process, 'platform');
+  assert.ok(original);
+  try {
+    for (const platform of ['win32', 'darwin']) {
+      Object.defineProperty(process, 'platform', { configurable: true, value: platform });
+      assert.throws(() => scope.captureV1ConfigurationFile(source));
+    }
+  } finally { Object.defineProperty(process, 'platform', original); }
+});
