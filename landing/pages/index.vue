@@ -12,6 +12,8 @@ usePageSeo("meta.homeTitle", "meta.homeDescription");
       <SectionDivider :flip="true" />
       <LazyDownloadSection />
       <SectionDivider />
+      <SponsorsSection />
+      <SectionDivider />
       <LazyFeaturesSection :hydrate-on-visible="{ rootMargin: '350px' }" />
       <SectionDivider />
       <LazyComparisonSection :hydrate-on-visible="{ rootMargin: '350px' }" />
@@ -19,8 +21,6 @@ usePageSeo("meta.homeTitle", "meta.homeDescription");
       <LazyPricingSection :hydrate-on-visible="{ rootMargin: '350px' }" />
       <SectionDivider />
       <LazyFAQSection :hydrate-on-visible="{ rootMargin: '350px' }" />
-      <SectionDivider />
-      <SponsorsSection />
       <!-- <LazyTestimonialsSection /> -->
     </div>
   </div>
