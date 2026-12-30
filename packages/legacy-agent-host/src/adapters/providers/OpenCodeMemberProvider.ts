@@ -25,6 +25,7 @@ import {
 } from './nativeLaunchEnvironment.js';
 import { OwnedProcessFacade } from '../../owned-process/processFacade.js';
 import { withProjectOpenCodeProviders } from './projectOpenCodeProviders.js';
+import { captureOpenCodeConfigurationSource } from './OpenCodeConfigurationSource.js';
 import { requiredOpenCodeToolsAllowed } from './openCodeAgentPolicy.js';
 import { reserveLoopbackPort } from './reserveLoopbackPort.js';
 import {
@@ -109,6 +110,31 @@ export function createOpenCodeMemberProvider(
       requiredToolNames,
       ...(plugin ? { plugin } : {}),
     });
+  let selectedFileAccount: typeof context.preparedOpenCodeAccount;
+  // TEST candidate: hand off only an account-bound Desktop-owned reference.
+  // The caller must still qualify its complete runtime authority before allocation.
+  if (profile.environment.OPENCODE_DISABLE_PROJECT_CONFIG === '1' && context.preparedOpenCodeAccount?.credential) {
+    const account = context.preparedOpenCodeAccount;
+    const source = captureOpenCodeConfigurationSource(profile);
+    const providerId = profile.nativeOptions.providerId;
+    const origin = source.selectedKeyOrigin(providerId);
+    if (origin && typeof origin.value === 'string' && origin.value.startsWith('{file:')) {
+      account.assertManagedV1FileReference(origin.value);
+      if (account.selection.providerId !== providerId || !source.isCurrent())
+        throw new Error('OpenCode selected configuration unavailable');
+      const effective = record(record(source.read().provider)[providerId]);
+      const selected = record(record(record(nativeConfig).provider)[providerId]);
+      const originalOptions = record(effective.options), selectedOptions = record(selected.options);
+      if (effective.npm !== '@ai-sdk/openai-compatible' || selected.npm !== effective.npm ||
+          typeof originalOptions.baseURL !== 'string' || typeof selectedOptions.baseURL !== 'string' ||
+          new URL(originalOptions.baseURL).toString() !== new URL(selectedOptions.baseURL).toString())
+        throw new Error('OpenCode selected configuration unavailable');
+      selectedOptions.apiKey = origin.value;
+      account.assertManagedV1FileReference(origin.value);
+      if (!source.isCurrent()) throw new Error('OpenCode selected configuration unavailable');
+      selectedFileAccount = account;
+    }
+  }
   const expectedMcp = structuredClone(nativeConfig.mcp);
   if (policyNonce)
     record(record(expectedMcp[serverName]).headers)['X-Legacy-Mcp-Policy'] = policyNonce;
@@ -592,6 +618,7 @@ export function createOpenCodeMemberProvider(
       ? { prepareRegisteredWindowsProcess: custody.prepareRegisteredWindowsProcess.bind(custody) }
       : {}),
     isReady: () => ready && configurationAccepted && current(),
+    selectedFileCredentialLost: () => !!selectedFileAccount && selectedFileAccount.credential?.isCurrent() === false,
     initialContextEvidence: () =>
       ready && configurationAccepted && current()
         ? {

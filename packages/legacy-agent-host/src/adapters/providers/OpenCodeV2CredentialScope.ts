@@ -71,6 +71,10 @@ class CapturedKey implements CapturedOpenCodeV2Key {
     this.readKey = () => { if (!current()) held(); return read(); };
     Object.freeze(this);
   }
+  static matchesV1ManagedFile(value: unknown, reference: string): boolean {
+    return value instanceof CapturedKey && #material in value && record(value.#material) &&
+      value.#material.kind === 'native-v1-config-file/v1' && value.#material.reference === reference && value.isCurrent();
+  }
   static bind(value: CapturedOpenCodeV2Key, owner: () => boolean): CapturedOpenCodeV2Key {
     if (!(value instanceof CapturedKey) || !(#namespace in value)) held();
     return new CapturedKey(value.#namespace, value.present, owner, value.readKey, value.#material, owner);
@@ -179,6 +183,8 @@ class CapturedKey implements CapturedOpenCodeV2Key {
 }
 
 /** Nominal captured values only; no raw credential material crosses this boundary. */
+export const isCapturedV1ManagedFile = (value: unknown, reference: string): boolean =>
+  CapturedKey.matchesV1ManagedFile(value, reference);
 export const capturedOpenCodeV2KeysEqual = (left: unknown, right: unknown): boolean =>
   CapturedKey.sameMaterial(left, right);
 export const deriveCapturedOpenCodeV2Credential = (
@@ -329,6 +335,7 @@ export class OpenCodeV2CredentialScope {
     modelId: string, cwd: string, preparedAuth?: PreparedOpenCodeV2Credential,
     retained?: RetainedOpenCodeProbeOriginal): DeferredOpenCodeV2FileKey | undefined {
     if (!source.isCurrent()) held();
+    this.assertV1PrivateAncestry();
     const origin = source.selectedKeyOrigin(this.providerId);
     if (!origin || typeof origin.value !== 'string' || !origin.value.includes('{file:') ||
         isOpenCodeV2ManagedFileSpelling(origin.value, this.home)) return undefined;
@@ -355,6 +362,51 @@ export class OpenCodeV2CredentialScope {
         try { preparedAuth.assertBinding(auth); return auth.isCurrent(); }
         catch { return false; }
       } });
+  }
+
+  /** Temporary fail-closed boundary until native ACL qualification exists on other platforms. */
+  private assertV1PrivateAncestry(): void {
+    if (process.platform !== 'linux' || process.getuid === undefined) held();
+    const paths = [join(this.home, '.config', 'opencode', 'agent-teams-credentials')];
+    while (dirname(paths[paths.length - 1]!) !== paths[paths.length - 1])
+      paths.push(dirname(paths[paths.length - 1]!));
+    const stats = paths.map(path => {
+      const stat = lstatSync(path, { bigint: true });
+      if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(path) !== path) held();
+      return stat;
+    });
+    const owner = BigInt(process.getuid());
+    const barrier = (stat: BigIntStats) => stat.uid === owner && (stat.mode & 0o077n) === 0n;
+    for (const [index, stat] of stats.entries()) {
+      const stickySystemAncestor = index > 0 && stat.uid === 0n && (stat.mode & 0o1000n) !== 0n;
+      const unsafe = (stat.uid !== owner && stat.uid !== 0n) ||
+        ((stat.mode & 0o022n) !== 0n && !stickySystemAncestor);
+      if (unsafe && !stats.slice(index + 1).some(barrier)) held();
+    }
+  }
+
+  /** V1 uses an explicit configured key ahead of auth.json; unrelated auth-store
+   * creation must not retire this separately captured selected file. */
+  captureV1ConfigurationFile(source: ReturnType<typeof captureOpenCodeConfigurationSource>): CapturedOpenCodeV2Key {
+    if (!source.isCurrent()) held();
+    const origin = source.selectedKeyOrigin(this.providerId);
+    if (!origin) held();
+    const selected = selectOpenCodeV2ConfigurationKey(origin.value, this.profile.environment);
+    if (selected.apiKey !== undefined || selected.apiKeyFile === undefined) held();
+    const file = this.managedFile(origin, selected.apiKeyFile);
+    const { value: _rawValue, ...sourceOrigin } = origin;
+    const isCurrent = () => {
+      try {
+        if (!source.isCurrent()) return false;
+        this.assertV1PrivateAncestry();
+        const same = managementValuesEqual(this.managedFile(origin, selected.apiKeyFile!).material, file.material);
+        this.assertV1PrivateAncestry();
+        return same && source.isCurrent();
+      } catch { return false; }
+    };
+    if (!isCurrent()) held();
+    return new CapturedKey(namespace(this.profile, this.providerId), true, isCurrent, () => file.key,
+      { kind: 'native-v1-config-file/v1', reference: origin.value, configuration: source.digest, origin: sourceOrigin, file: file.material, key: file.key });
   }
 
   /** Exact selected config key, without publishing or replacing any auth.json entry. */
