@@ -8,7 +8,7 @@ import {
   OpenCodeV2CredentialScope,
   RetainedOpenCodeProbeOriginal,
 } from '../adapters/providers/OpenCodeV2CredentialScope.js';
-import { AcceptedOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
+import { AcceptedOpenCodeV2FileKey, isOpenCodeV2ManagedFileSpelling } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import type { DeferredOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import {
   assertManagementTarget,
@@ -492,9 +492,17 @@ function captureOpenCodeProbeAccountMaterial(
   const raw = bracket ? (capturedConfig ?? held()) : source.read();
   const provider = object(raw.provider) ? raw.provider[input.providerId] : undefined;
   const options = object(provider) && object(provider.options) ? provider.options : {};
+  // V1's initial native bootstrap has no model-check receipt yet. Only the
+  // selected Desktop-owned file source can be bound through the existing key
+  // owner; arbitrary file expressions remain refused by that owner.
+  const managedV1File = profile.nativeGeneration !== 'v2' && typeof options.apiKey === 'string' &&
+    typeof profile.environment.HOME === 'string' &&
+    isOpenCodeV2ManagedFileSpelling(options.apiKey, profile.environment.HOME);
+  const initialV1File = !bracket && !policy && profile.nativeGeneration !== 'v2' &&
+    typeof options.apiKey === 'string' && /^\{file:[^{}]+\}$/u.test(options.apiKey);
   const configuredKey = bracket
     ? capturedConfiguredKey
-    : (policy || profile.nativeGeneration === 'v2') &&
+    : (policy || profile.nativeGeneration === 'v2' || initialV1File) &&
         typeof options.apiKey === 'string' &&
         options.apiKey.includes('{file:')
       ? options.apiKey
@@ -539,7 +547,10 @@ function captureOpenCodeProbeAccountMaterial(
       ? (authKey ??
         new OpenCodeV2CredentialScope(profile, input.providerId, source.isCurrent).capture())
       : undefined;
-  const key = needsKey ? (configuration?.key ?? fallbackKey) : undefined;
+  const initialV1Key = (initialV1File || managedV1File)
+    ? new OpenCodeV2CredentialScope(profile, input.providerId, source.isCurrent).captureV1ConfigurationFile(source)
+    : undefined;
+  const key = initialV1Key ?? (needsKey ? (configuration?.key ?? fallbackKey) : undefined);
   const v2Fallback = profile.nativeGeneration === 'v2' ? fallbackKey : undefined;
   let fileProof: AcceptedOpenCodeV2FileKey | undefined;
   const nativeCurrent = () => {

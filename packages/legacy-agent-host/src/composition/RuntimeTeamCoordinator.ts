@@ -327,6 +327,9 @@ export class RuntimeTeamCoordinator {
                   ))))
           );
         }
+        // A prepared V1 selected-file credential cannot regain authority after revocation.
+        // Reject only unclaimed dispatch work; Runtime owns the durable transition.
+        if (action === 'dispatch' && entry.provider?.selectedFileCredentialLost?.()) return false;
         if (
           intent &&
           (action === 'admit' || action === 'dispatch') &&
