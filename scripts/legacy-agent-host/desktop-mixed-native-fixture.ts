@@ -247,6 +247,7 @@ export async function startDesktopMixedModels(root: () => string, options: {
     allowModelProbes: true,
     nativeModelProbeLimit: 9,
     modelProbePhase: () => claudeProbePhase,
+    coldReadbackProbeLimit: options.nativeGeneration === 'v2' ? 2 : 1,
     mixedGroups: true,
     uiGeneratedMessageIds: true,
     memberName: 'team-lead',

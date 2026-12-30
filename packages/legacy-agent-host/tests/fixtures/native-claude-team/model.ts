@@ -188,6 +188,11 @@ export async function startNativeTeamModel(
     nativeModelProbeLimit?: 8 | 9;
     /** TEST-only boundary advanced after verified Stop/reload by the owning UI test. */
     modelProbePhase?: () => 'native' | 'cold-readback';
+    /**
+     * Cold-readback checks allowed. A mixed V2 preflight checks its provider groups one after
+     * another, so the first Claude proof can expire while the OpenCode V2 group still runs.
+     */
+    coldReadbackProbeLimit?: 1 | 2;
     principalId?: () => string;
     memberName?: 'alice' | 'team-lead';
   } = {}
@@ -522,7 +527,8 @@ export async function startNativeTeamModel(
             !nativeMember &&
               probes.length >= 1 &&
               probes.length <= nativeModelProbeLimit &&
-              !probes.some((probe) => probe.phase === 'cold-readback'),
+              probes.filter((probe) => probe.phase === 'cold-readback').length <
+                (options.coldReadbackProbeLimit ?? 1),
             'finite native cold-readback model probe budget'
           );
         } else {

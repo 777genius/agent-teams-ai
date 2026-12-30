@@ -715,9 +715,11 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     process.stderr.write(JSON.stringify(failure) + '\n');
     throw error;
   }
-  assert.deepEqual(models.claude.probes.slice(nativeClaudeProbeCount), [
-    { phase: 'cold-readback', requestedModel: 'claude-opus-4-6', requestedEffort: 'medium' },
-  ]);
+  // A V2 preflight may renew the Claude proof once after the sequential OpenCode V2 group outlives it.
+  const coldProbes = models.claude.probes.slice(nativeClaudeProbeCount);
+  assert.ok(coldProbes.length === 1 || (models.openCodeGeneration === 'v2' && coldProbes.length === 2));
+  for (const probe of coldProbes) assert.deepEqual(probe,
+    { phase: 'cold-readback', requestedModel: 'claude-opus-4-6', requestedEffort: 'medium' });
   assert.deepEqual(models.claude.failures, []);
   await settings.assertNoExperimentalOverride(cdp);
   // The cold preflight replaces its status panel and moves the optional header.
