@@ -49,6 +49,8 @@ test('V1 selected managed file is bound to the original source and key bytes', t
   assert.equal(key.isCurrent(), false);
   assert.throws(() => key.readKey());
   assert.equal(isCapturedV1ManagedFile(key, f.reference), false);
+  writeFileSync(f.keyPath, 'TEST-first-key', { mode: 0o600 });
+  assert.equal(key.isCurrent(), false, 'the original captured authority cannot be revived after revocation');
 });
 
 test('V1 file handoff refuses arbitrary files and an owner revocation', t => {

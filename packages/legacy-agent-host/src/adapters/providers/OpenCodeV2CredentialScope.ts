@@ -335,7 +335,6 @@ export class OpenCodeV2CredentialScope {
     modelId: string, cwd: string, preparedAuth?: PreparedOpenCodeV2Credential,
     retained?: RetainedOpenCodeProbeOriginal): DeferredOpenCodeV2FileKey | undefined {
     if (!source.isCurrent()) held();
-    this.assertV1PrivateAncestry();
     const origin = source.selectedKeyOrigin(this.providerId);
     if (!origin || typeof origin.value !== 'string' || !origin.value.includes('{file:') ||
         isOpenCodeV2ManagedFileSpelling(origin.value, this.home)) return undefined;
@@ -389,20 +388,26 @@ export class OpenCodeV2CredentialScope {
    * creation must not retire this separately captured selected file. */
   captureV1ConfigurationFile(source: ReturnType<typeof captureOpenCodeConfigurationSource>): CapturedOpenCodeV2Key {
     if (!source.isCurrent()) held();
+    this.assertV1PrivateAncestry();
     const origin = source.selectedKeyOrigin(this.providerId);
     if (!origin) held();
     const selected = selectOpenCodeV2ConfigurationKey(origin.value, this.profile.environment);
     if (selected.apiKey !== undefined || selected.apiKeyFile === undefined) held();
     const file = this.managedFile(origin, selected.apiKeyFile);
     const { value: _rawValue, ...sourceOrigin } = origin;
+    let lost = false;
     const isCurrent = () => {
+      if (lost) return false;
       try {
-        if (!source.isCurrent()) return false;
-        this.assertV1PrivateAncestry();
-        const same = managementValuesEqual(this.managedFile(origin, selected.apiKeyFile!).material, file.material);
-        this.assertV1PrivateAncestry();
-        return same && source.isCurrent();
-      } catch { return false; }
+        if (source.isCurrent()) {
+          this.assertV1PrivateAncestry();
+          const same = managementValuesEqual(this.managedFile(origin, selected.apiKeyFile!).material, file.material);
+          this.assertV1PrivateAncestry();
+          if (same && source.isCurrent()) return true;
+        }
+      } catch { /* A lost selected-source observation cannot regain this original authority. */ }
+      lost = true;
+      return false;
     };
     if (!isCurrent()) held();
     return new CapturedKey(namespace(this.profile, this.providerId), true, isCurrent, () => file.key,
