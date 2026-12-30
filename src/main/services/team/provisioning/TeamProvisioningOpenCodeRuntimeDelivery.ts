@@ -39,6 +39,7 @@ import {
   isCurrentProofMissingRecoveryForegroundMessage,
   isCurrentReviewPickupRequestForegroundMessage,
 } from './TeamProvisioningInboxRelayPolicy';
+import { getOpenCodeForegroundBypassMessageIds } from './TeamProvisioningOpenCodeForegroundBypass';
 import {
   assertOpenCodeRuntimeEvidenceAccepted,
   assertOpenCodeRuntimeMemberSessionAccepted,
@@ -731,18 +732,14 @@ export async function getOpenCodeMemberDeliveryBusyStatus(
   const foregroundMessages = inboxMessages.filter(
     (message) => message.messageKind !== 'member_work_sync_nudge'
   );
-  const agendaSyncRecoveryBypassMessageIds =
-    await ports.getOpenCodeAgendaSyncRecoveryBypassMessageIds({
-      teamName: input.teamName,
-      memberName: input.memberName,
-      workSyncIntent: input.workSyncIntent,
-      taskRefs: input.taskRefs,
-      foregroundMessages,
-    });
+  const bypassMessageIds = await getOpenCodeForegroundBypassMessageIds(
+    { ...input, ...identity, foregroundMessages },
+    ports
+  );
   const blockingForegroundMessages = foregroundMessages.filter((message) => {
     const messageId = typeof message.messageId === 'string' ? message.messageId.trim() : '';
     return (
-      !agendaSyncRecoveryBypassMessageIds.has(messageId) &&
+      !bypassMessageIds.has(messageId) &&
       !isCurrentReviewPickupRequestForegroundMessage(message, input) &&
       !isCurrentProofMissingRecoveryForegroundMessage(message, input)
     );
