@@ -99,6 +99,8 @@ export interface MemberProvider {
   captureRegisteredProcess?(pid: number, registrar: RegistrarBinding): RegisteredProcessCapture;
   prepareRegisteredWindowsProcess?(pid: number, registrar: RegistrarBinding): WindowsServiceIntent;
   isReady(): boolean;
+  /** True only for a permanently revoked selected file credential on this original member. */
+  selectedFileCredentialLost?(): boolean;
   /** Installed exact initial context, acknowledged through successful D native configuration/readiness. */
   initialContextEvidence?(): NativeContextEvidence | undefined;
   /** Composition-only final evidence for Runtime's original closing/owned/idle session. */
