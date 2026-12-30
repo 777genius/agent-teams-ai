@@ -565,7 +565,7 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       await ui.waitRead('document.querySelector(".message-composer-flat-layout textarea")?.value===' + literal(marker), 'original input retained');
       await ui.click('button.message-composer-send-button', 'send one explicit ' + marker, 'Send');
       await ui.waitRead('document.querySelector(".message-composer-flat-layout textarea")?.value===""&&document.body.innerText.includes(' +
-        literal('REPLY_' + marker) + ')', 'real MCP message reply', 90_000);
+        literal('REPLY_' + marker) + ')', 'real MCP message reply', v2 ? MIXED_OPENCODE_V2_REQUEST_MS : 90_000);
       await revealDesktopReply(cdp, 'REPLY_' + marker, { assertOwnedRenderer: current, step });
       const terminal = await poll(sessions, value => {
         const session = value.find(row => runtimeDigest(row.binding) === runtimeDigest(selected.identity.binding));

@@ -206,7 +206,8 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
       const displayed = ids.length === 1 ? ids[0] : headline[0];
       return displayed.textContent?.trim() === ${desktopJsLiteral(value)};
     })()`,
-    'original ' + type + ' default');
+    // A saved default reaches the dialog through the loaded Host's next settings read.
+    'original ' + type + ' default', 150_000);
   const openSettings = async () => {
     await ui.waitRead('Boolean(document.querySelector(\'button[aria-label="More actions"]\'))', 'original application menu');
     await ui.click('button[aria-label="More actions"]', 'original Settings menu');
