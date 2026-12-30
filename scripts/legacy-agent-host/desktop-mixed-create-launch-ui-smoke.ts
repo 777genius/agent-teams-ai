@@ -528,7 +528,9 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   await poll(
     async () => modelRows.map((model) => model.observations.length),
     (counts) => counts.every((count) => count === 8),
-    'all3 original terminal inference requests complete'
+    'all3 original terminal inference requests complete',
+    // The last OpenCode V2 step follows its MCP tool result through the loaded Host.
+    models.openCodeGeneration === 'v2' ? MIXED_OPENCODE_V2_OPEN_MS : 90_000
   );
   for (const model of modelRows) {
     assert.deepEqual(model.failures, []);

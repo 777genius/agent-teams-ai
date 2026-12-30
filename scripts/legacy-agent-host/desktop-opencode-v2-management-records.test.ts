@@ -2788,6 +2788,40 @@ test('planned Quit keeps an exiting Host observed while Linux has already droppe
     }
   }));
 
+test('a planned Quit ends the original epoch when the restarted app owns a new group', () =>
+  withTuple('linux', 'x64', () => {
+    const tree = finiteProcTree();
+    let group = 2;
+    const census = createDesktopMetadataBirthCensus(
+      createDesktopLinuxMetadataBirthReader({ ...tree.options, group: () => group }, tree.io)
+    );
+    const before = census.witness();
+    try {
+      census.expectOriginalQuit();
+      group = 3;
+      census.sample();
+      assert.deepEqual(census.witness(), before);
+      assert.equal(census.close().originalExitObserved, true);
+    } finally {
+      census.close();
+    }
+  }));
+
+test('a new app group before the planned Quit stays a census failure', () =>
+  withTuple('linux', 'x64', () => {
+    const tree = finiteProcTree();
+    let group = 2;
+    const census = createDesktopMetadataBirthCensus(
+      createDesktopLinuxMetadataBirthReader({ ...tree.options, group: () => group }, tree.io)
+    );
+    try {
+      group = 3;
+      assert.throws(() => census.sample(), /one captured app group/);
+    } finally {
+      census.close();
+    }
+  }));
+
 test('an unplanned missing Host executable link stays a census failure', () =>
   withTuple('linux', 'x64', () => {
     const tree = finiteProcTree();

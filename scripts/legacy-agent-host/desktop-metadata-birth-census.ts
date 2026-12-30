@@ -137,6 +137,8 @@ export function createDesktopLinuxMetadataBirthReader(options: {
     const selected = options.group(); assert.ok(Number.isSafeInteger(selected) && selected > 1);
     if (selected === options.previousGroup && group === undefined) return { births: [] };
     if (group === undefined) group = selected;
+    // After the planned Quit the restarted app owns a new group; this epoch's Host has ended with it.
+    if (quitExpected && host && selected !== group) return { births: [] };
     assert.equal(selected, group, 'one captured app group per physical metadata epoch');
     if (!host) {
       const currentAnchor = procIdentity(group); assert.equal(currentAnchor.alive, true); assert.equal(currentAnchor.groupId, group);
