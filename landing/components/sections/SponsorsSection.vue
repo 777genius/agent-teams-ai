@@ -8,6 +8,9 @@ const { baseURL } = useRuntimeConfig().app;
     <div class="sponsors__content">
       <h2>{{ t('sponsorsTitle') }}</h2>
       <div class="sponsors__list">
+        <a href="https://modelgo.ai/?utm_source=agent-teams&amp;utm_medium=sponsorship&amp;utm_campaign=website&amp;utm_adgroup=sponsors&amp;aff=8H65L9W3" rel="noopener" class="sponsors__modelgo-link">
+          <img class="sponsors__modelgo" :src="`${baseURL}sponsors/modelgo-en-models.webp`" alt="Sponsor: ModelGo — one API key for 100+ models" loading="lazy" decoding="async">
+        </a>
         <a href="https://go.open-design.ai/?utm_source=affiliate&amp;utm_medium=creator&amp;utm_campaign=affiliate_evergreen&amp;utm_content=aff_041&amp;ref=865fd99429754d27b1721c91236ded6d" rel="noopener" class="sponsors__opendesign-link">
           <img class="sponsors__opendesign" :src="`${baseURL}sponsors/opendesign-go.jpg`" alt="OpenDesign GO" loading="lazy" decoding="async">
         </a>
@@ -61,6 +64,8 @@ const { baseURL } = useRuntimeConfig().app;
   border-color: #00eaff;
   box-shadow: 0 0 24px rgba(0, 234, 255, .2);
 }
+.sponsors .sponsors__modelgo-link { width: min(100%, 600px); padding: 0; overflow: hidden; }
+.sponsors__modelgo { display: block; width: 100%; height: auto; }
 .sponsors .sponsors__opendesign-link { background: #000; }
 .sponsors__opendesign { display: block; width: 100%; height: auto; }
 .sponsors__bf16 { gap: 14px; color: #fff; font-size: 1.6rem; font-weight: 700; }
