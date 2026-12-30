@@ -1,3 +1,4 @@
+import { LAUNCH_CAPTURE_BUDGET_MS } from '../management/readinessEpoch.js';
 import { z } from 'zod';
 import { runtimeDigest as digest, normalizeBinding } from '../runtime/identity.js';
 import { profileDigestIdentitySchema, sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
@@ -285,7 +286,7 @@ function assertAdmission(record: LiveLaunchRecord, intent: LiveLaunchAdmission):
   // A full history never frees while the team runs; every other refusal below passes with time.
   if (transitionCount(record) + (intent.transitions ?? 1) > 64) fail('live-roster-launch-history-full');
   if (intent.launchId !== record.definition.launchId || transitionCount(record) >= 64 ||
-      intent.cutoff <= Date.now() || intent.cutoff - Date.now() > 170000 ||
+      intent.cutoff <= Date.now() || intent.cutoff - Date.now() > LAUNCH_CAPTURE_BUDGET_MS ||
       (record.liveMembership ?? []).some(row => ['pending', 'captured', 'held'].includes(row.phase)) ||
       record.memberActions?.some(row => !['selected', 'refused'].includes(row.phase)))
     fail('live-roster-launch-admission');

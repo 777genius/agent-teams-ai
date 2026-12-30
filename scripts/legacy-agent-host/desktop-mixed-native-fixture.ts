@@ -28,7 +28,7 @@ import type { DesktopProjectExecutionOwner } from './desktop-created-project-sel
 
 export const MIXED_OPENCODE_V2_OPEN_MS = 180_000;
 /** The generated product Host profile request budget (buildHostProfile.ts); Main caps readiness at 170 s of it. */
-export const MIXED_OPENCODE_V2_REQUEST_MS = 180_000;
+export const MIXED_OPENCODE_V2_REQUEST_MS = 300_000;
 
 /**
  * A live Add or Restore of an OpenCode V2 member runs its native-local readiness probe and the member open
