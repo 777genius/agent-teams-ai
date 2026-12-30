@@ -196,6 +196,9 @@ export function createDesktopLinuxMetadataBirthReader(options: {
           assert.deepEqual({ parentPid: after.parentPid, groupId: after.groupId, birth: after.birth },
             { parentPid: host.parentPid, groupId: host.groupId, birth: host.birth });
           if (!after.alive) return { births: [] };
+          // Linux drops /proc/<pid>/exe as the exiting Host releases its memory, before its state turns Z.
+          // The same birth is still present, so keep it observed; the next sample sees the exit itself.
+          if (missing(error)) return { host: { ...host }, births: [] };
         } catch (again) { if (missing(again)) return { births: [] }; throw again; }
       }
       throw error;

@@ -2768,6 +2768,40 @@ test('planned Quit at the final same-Host read retains births across an observed
     }
   }));
 
+test('planned Quit keeps an exiting Host observed while Linux has already dropped its executable link', () =>
+  withTuple('linux', 'x64', () => {
+    const tree = finiteProcTree();
+    const census = createDesktopMetadataBirthCensus(
+      createDesktopLinuxMetadataBirthReader(tree.options, tree.io)
+    );
+    const before = census.witness();
+    try {
+      census.expectOriginalQuit();
+      tree.links.delete('/proc/10/exe');
+      census.sample();
+      assert.deepEqual(census.witness(), before, 'the same exiting Host birth stays the witness');
+      tree.stat(10, 2, 2, 100, 'Z');
+      census.sample();
+      assert.equal(census.close().originalExitObserved, true);
+    } finally {
+      census.close();
+    }
+  }));
+
+test('an unplanned missing Host executable link stays a census failure', () =>
+  withTuple('linux', 'x64', () => {
+    const tree = finiteProcTree();
+    const census = createDesktopMetadataBirthCensus(
+      createDesktopLinuxMetadataBirthReader(tree.options, tree.io)
+    );
+    try {
+      tree.links.delete('/proc/10/exe');
+      assert.throws(() => census.sample(), /ENOENT|absent|no such/i);
+    } finally {
+      census.close();
+    }
+  }));
+
 test('finite reader tuple restores foreign process descriptors and preserves the production non-Linux refusal', () => {
   const descriptors = () => ({
     platform: Object.getOwnPropertyDescriptor(process, 'platform'),
