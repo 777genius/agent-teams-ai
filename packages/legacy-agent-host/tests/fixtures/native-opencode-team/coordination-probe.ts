@@ -130,7 +130,7 @@ export function captureNativeCoordinationFixture(profile: TeamHostProfile,
         let observed = await manager.startNativeReadiness(input, current, scope);
         admitted = true;
         const deadline = admissionDeadline = observed.expiresAt;
-        assert.ok(deadline > Date.now() && deadline - Date.now() <= 90000);
+        assert.ok(deadline > Date.now() && deadline - Date.now() <= (selected.modelProbeTimeoutMs ?? 90000));
         while (observed.phase === 'running' && Date.now() < deadline) {
           await tick(); signal?.throwIfAborted();
           // read synchronously invokes this fixture's full assertCurrent through assertWriter.
