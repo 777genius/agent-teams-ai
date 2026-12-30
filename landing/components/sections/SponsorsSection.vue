@@ -9,17 +9,16 @@ const modelGoUrl = 'https://modelgo.ai/?utm_source=agent-teams&utm_medium=sponso
     <div class="sponsors__content">
       <h2>{{ t('sponsorsTitle') }}</h2>
       <div class="sponsors__list">
-        <div class="sponsors__modelgo-entry">
+        <figure class="sponsors__modelgo-entry">
           <a :href="modelGoUrl" rel="noopener sponsored" class="sponsors__modelgo-link">
             <img class="sponsors__modelgo" :src="`${baseURL}sponsors/modelgo-en-models.webp`" alt="ModelGo — Agent Teams sponsor" loading="lazy" decoding="async">
           </a>
-          <div class="sponsors__modelgo-caption">
-            <h3>ModelGo · Sponsor</h3>
-            <p>One API Key, every model. Access Claude, GPT, Gemini, and DeepSeek through a single API.</p>
-            <p><strong>Get $0.50 in credits at signup</strong> with no top-up required, plus up to <strong>$25 in bonus credits</strong> on your first top-up.</p>
+          <figcaption class="sponsors__modelgo-caption">
+            <strong>ModelGo · Sponsor.</strong> One API key for Claude, GPT, Gemini, DeepSeek, and more.
+            Get $0.50 in credits at signup and up to $25 in bonus credits on your first top-up.
             <a :href="modelGoUrl" rel="noopener sponsored">Get a ModelGo API key</a>
-          </div>
-        </div>
+          </figcaption>
+        </figure>
         <a href="https://go.open-design.ai/?utm_source=affiliate&amp;utm_medium=creator&amp;utm_campaign=affiliate_evergreen&amp;utm_content=aff_041&amp;ref=865fd99429754d27b1721c91236ded6d" rel="noopener" class="sponsors__opendesign-link">
           <img class="sponsors__opendesign" :src="`${baseURL}sponsors/opendesign-go.jpg`" alt="OpenDesign GO" loading="lazy" decoding="async">
         </a>
@@ -76,11 +75,14 @@ const modelGoUrl = 'https://modelgo.ai/?utm_source=agent-teams&utm_medium=sponso
   border-color: #00eaff;
   box-shadow: 0 0 24px rgba(0, 234, 255, .2);
 }
-.sponsors__modelgo-entry { width: min(100%, 600px); }
-.sponsors__modelgo-link { width: 100%; padding: 0; overflow: hidden; }
-.sponsors__modelgo-caption { margin-top: 12px; text-align: start; }
-.sponsors__modelgo-caption h3 { margin-bottom: 4px; font-size: 1rem; }
-.sponsors__modelgo-caption p { margin-bottom: 6px; }
+.sponsors__modelgo-entry { width: min(100%, 600px); margin: 0; }
+.sponsors__modelgo-link { display: flex; width: 100%; padding: 0; overflow: hidden; }
+.sponsors__modelgo-caption {
+  margin-top: 8px;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  text-align: start;
+}
 .sponsors__modelgo-caption a { color: inherit; text-decoration: underline; }
 .sponsors__modelgo { display: block; width: 100%; height: auto; }
 .sponsors .sponsors__opendesign-link { background: #000; }
