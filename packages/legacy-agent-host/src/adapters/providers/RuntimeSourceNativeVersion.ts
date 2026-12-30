@@ -462,7 +462,9 @@ export class RuntimeSourceNativeVersion implements RuntimeSourceNativeCheck {
         child.once('close', (code: number | null) =>
           finish(code === 0 ? undefined : unknownAt(code === null ? 'runtimeSource.native.signal' : 'runtimeSource.native.exit'))
         );
-        child.stdin.once('error', () => finish(unknownAt('runtimeSource.native.stdin')));
+        // A --version child may print and exit before its unused stdin closes (EPIPE on a hosted
+        // Windows broker pipe). That cannot change the version; stdout and the exit code decide.
+        child.stdin.on('error', () => undefined);
         child.stdin.end();
         if (this.abort.signal.aborted) aborted();
       });
