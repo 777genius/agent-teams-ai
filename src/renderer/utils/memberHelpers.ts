@@ -569,6 +569,8 @@ function formatRuntimeAdvisoryBaseLabel(
         return 'Codex native timeout';
       case 'network_error':
         return 'Network error';
+      case 'output_limit_reached':
+        return 'Output limit reached';
       case 'filesystem_error':
         return 'Disk space error';
       case 'provider_overloaded':
@@ -600,6 +602,8 @@ function formatRuntimeAdvisoryBaseLabel(
       return 'Codex native retry';
     case 'network_error':
       return 'Network retry';
+    case 'output_limit_reached':
+      return 'Output limit retry';
     case 'filesystem_error':
       return 'Disk space retry';
     case 'provider_overloaded':
@@ -667,6 +671,12 @@ function formatRuntimeAdvisoryTitle(
       case 'network_error':
         return appendRuntimeAdvisoryRawMessage(
           'Network or connectivity error.',
+          advisory.message,
+          providerId
+        );
+      case 'output_limit_reached':
+        return appendRuntimeAdvisoryRawMessage(
+          'The response was cut off at the model output limit.',
           advisory.message,
           providerId
         );
@@ -740,6 +750,12 @@ function formatRuntimeAdvisoryTitle(
     case 'network_error':
       return appendRuntimeAdvisoryRawMessage(
         'Network or connectivity issue. SDK is retrying automatically.',
+        advisory.message,
+        providerId
+      );
+    case 'output_limit_reached':
+      return appendRuntimeAdvisoryRawMessage(
+        'The response was cut off at the model output limit. SDK is retrying automatically.',
         advisory.message,
         providerId
       );

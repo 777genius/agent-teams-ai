@@ -351,6 +351,11 @@ const RUNTIME_DIAGNOSTIC_RULES: readonly RuntimeDiagnosticRule[] = [
     generic: true,
   },
   {
+    reasonCode: 'output_limit_reached',
+    tokens: ['reached its output limit'],
+    priority: 75,
+  },
+  {
     reasonCode: 'network_error',
     tokens: [
       'timeout',

@@ -446,28 +446,6 @@ export function getOpenCodeDeliveryPendingReason(input: {
   return record?.lastReason ?? 'opencode_delivery_response_pending';
 }
 
-export function normalizeOpenCodeDeliveryResponseObservation(
-  observation?: OpenCodeDeliveryResponseObservation
-): OpenCodeDeliveryResponseObservation | undefined {
-  if (
-    observation?.state !== 'empty_assistant_turn' ||
-    !observation.deliveredUserMessageId ||
-    observation.assistantMessageId ||
-    observation.latestAssistantPreview?.trim() ||
-    observation.toolCallNames.length > 0 ||
-    observation.visibleMessageToolCallId ||
-    observation.visibleReplyMessageId
-  ) {
-    return observation;
-  }
-
-  return {
-    ...observation,
-    state: 'prompt_delivered_no_assistant_message',
-    reason: 'prompt_delivered_no_assistant_message',
-  };
-}
-
 export function isOpenCodePromptAcceptedByObservation(
   observation?: OpenCodeDeliveryResponseObservation
 ): boolean {

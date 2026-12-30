@@ -6,6 +6,7 @@ import {
 } from './OpenCodeBridgeCommandNames';
 
 import type { OpenCodeExecutionProof } from '../readiness/OpenCodeExecutionProof';
+import type { OpenCodeDeliveryResponseObservation } from './OpenCodeDeliveryResponseContract';
 import type {
   OpenCodeGroupChatRunProof,
   OpenCodeGroupDeliveryEnvelope,
@@ -25,6 +26,11 @@ export const OPEN_CODE_DELIVERY_ACCEPTANCE_CONTRACT_VERSION = 2 as const;
 export const OPEN_CODE_FILE_PARTS_CONTRACT_VERSION = 2 as const;
 export const OPEN_CODE_EXPECTED_BEHAVIOR_FINGERPRINT_SCHEMA_VERSION = 2 as const;
 export type { OpenCodeBridgeCommandName } from './OpenCodeBridgeCommandNames';
+export type {
+  OpenCodeDeliveryResponseObservation,
+  OpenCodeDeliveryResponseState,
+  OpenCodeDeliveryVisibleReplyCorrelation,
+} from './OpenCodeDeliveryResponseContract';
 export type OpenCodeTeamLaunchBridgeState =
   | 'blocked'
   | 'launching'
@@ -222,41 +228,6 @@ export interface OpenCodeSendMessageCommandBody extends OpenCodeGroupDeliveryEnv
   taskRefs?: { taskId: string; displayId: string; teamName: string }[];
   agent?: string;
   noReply?: boolean;
-}
-
-export type OpenCodeDeliveryResponseState =
-  | 'not_observed'
-  | 'pending'
-  | 'prompt_not_indexed'
-  | 'responded_tool_call'
-  | 'responded_visible_message'
-  | 'responded_non_visible_tool'
-  | 'responded_plain_text'
-  | 'permission_blocked'
-  | 'tool_error'
-  | 'empty_assistant_turn'
-  | 'prompt_delivered_no_assistant_message'
-  | 'session_stale'
-  | 'session_error'
-  | 'reconcile_failed';
-
-export type OpenCodeDeliveryVisibleReplyCorrelation =
-  | 'relayOfMessageId'
-  | 'direct_child_message_send'
-  | 'plain_assistant_text';
-
-export interface OpenCodeDeliveryResponseObservation {
-  state: OpenCodeDeliveryResponseState;
-  deliveredUserMessageId: string | null;
-  assistantMessageId: string | null;
-  toolCallNames: string[];
-  visibleMessageToolCallId: string | null;
-  visibleReplyMessageId: string | null;
-  visibleReplyCorrelation: OpenCodeDeliveryVisibleReplyCorrelation | null;
-  visibleReplyMissingRelayOfMessageId?: boolean;
-  latestAssistantPreview: string | null;
-  needsFullHistory?: boolean;
-  reason: string | null;
 }
 
 export interface OpenCodeSendMessageCommandData {

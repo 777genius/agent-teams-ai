@@ -562,6 +562,59 @@ describe('OpenCodeMemberMessageDeliveryService stale-pending guard', () => {
     ).toBeNull();
   });
 
+  it.each([
+    {
+      kind: 'output_limit' as const,
+      reason: 'OpenCode stopped the turn because the model reached its output limit.',
+      reasonCode: 'output_limit_reached',
+    },
+    {
+      kind: 'error' as const,
+      reason: 'Cannot connect to API: ECONNREFUSED: Unable to connect.',
+      reasonCode: 'network_error',
+    },
+  ])(
+    'does not count a tool call as an answer when the turn was interrupted: $kind',
+    async ({ kind, reason, reasonCode }) => {
+      const harness = createHarness({
+        ledgerDir,
+        observe: async () =>
+          observedResult({
+            observation: pendingObservation({
+              state: 'responded_non_visible_tool',
+              toolCallNames: ['task_start'],
+              reason: null,
+              turnInterruption: { kind, assistantMessageId: 'msg_last', reason },
+            }),
+            diagnostics: [],
+          }),
+      });
+      await seedAcceptedPendingRecord(harness.ledger, userMessage, {
+        ageMinutes: 1,
+        toolCallNames: ['task_start'],
+      });
+
+      // The first pass sees a new assistant message and only records it.
+      await expect(harness.service.deliver(TEAM, userMessage)).resolves.toMatchObject({
+        responsePending: true,
+      });
+      await expect(harness.service.deliver(TEAM, userMessage)).resolves.toMatchObject({
+        delivered: false,
+        responseState: 'session_error',
+        ledgerStatus: 'failed_terminal',
+        reason,
+      });
+
+      expect(harness.send).not.toHaveBeenCalled();
+      const [failed] = await harness.ledger.list();
+      const failedAtMs = Date.parse(failed.failedAt ?? '');
+      const decide = (taskProgressAt: number) =>
+        decideOpenCodeRuntimeDeliveryAdvisory({ record: failed, proof: { taskProgressAt } });
+      expect(decide(failedAtMs - 1_000)).toMatchObject({ action: 'surface', reasonCode });
+      expect(decide(failedAtMs + 1_000)).toMatchObject({ action: 'suppress' });
+    }
+  );
+
   it('marks a stale idle user prompt terminal instead of leaving it pending forever', async () => {
     const harness = createHarness({
       ledgerDir,

@@ -321,6 +321,10 @@ export function classifyRuntimeFailure(signal: RuntimeFailureSignal): RuntimeFai
     );
   }
 
+  if (lower.includes('reached its output limit')) {
+    return result('output_limit_reached', 'retry_transient', normalizedDetail, { statusCode });
+  }
+
   if (lower.includes('codex native exec timed out')) {
     return result('codex_native_timeout', 'retry_transient', normalizedDetail, { statusCode });
   }

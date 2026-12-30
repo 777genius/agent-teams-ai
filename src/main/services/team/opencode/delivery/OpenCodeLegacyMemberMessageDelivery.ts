@@ -1,5 +1,5 @@
+import { readOpenCodeDeliveryResponse } from './OpenCodeDeliveryResponseReader';
 import { buildOpenCodePromptBodyText } from './OpenCodeMemberMessageDeliveryPorts';
-import { normalizeOpenCodeDeliveryResponseObservation } from './OpenCodePromptDeliveryReadCommitPolicy';
 
 import type { OpenCodeCommittedBootstrapSessionRecord } from '../store/OpenCodeRuntimeManifestEvidenceReader';
 import type {
@@ -103,9 +103,7 @@ export async function deliverOpenCodeMemberMessageWithoutWatchdog(input: {
       }
     );
   }
-  const responseObservation = normalizeOpenCodeDeliveryResponseObservation(
-    result.responseObservation
-  );
+  const responseObservation = readOpenCodeDeliveryResponse(result);
   input.assertCurrentRun();
   await ports.maybeSyncOpenCodeRuntimePermissionsAfterDelivery({
     teamName,

@@ -28,6 +28,7 @@ import {
   buildOpenCodeBootstrapDeferredDelivery,
   createOpenCodeBootstrapPendingDeliveryWake,
 } from './OpenCodeBootstrapPendingDeliveryWake';
+import { readOpenCodeDeliveryResponse } from './OpenCodeDeliveryResponseReader';
 import {
   markOpenCodeGroupHandoff,
   observedOpenCodeDelivery,
@@ -63,7 +64,6 @@ import {
   isOpenCodeDeliveryRetryablePendingResponse,
   isOpenCodePromptAcceptanceUnknownFailure,
   isOpenCodePromptAcceptedByObservation,
-  normalizeOpenCodeDeliveryResponseObservation,
 } from './OpenCodePromptDeliveryReadCommitPolicy';
 import {
   buildOpenCodeStalePendingPlainTextObservation,
@@ -811,9 +811,7 @@ export class OpenCodeMemberMessageDeliveryService {
           runtimePid: observed.runtimePid,
           reason: 'opencode_delivery_observe_runtime_pid_observed',
         });
-        const responseObservation = normalizeOpenCodeDeliveryResponseObservation(
-          observed.responseObservation
-        );
+        const responseObservation = readOpenCodeDeliveryResponse(observed, ledgerRecord);
         await checkpoint();
         const previousAssistantMessageId = ledgerRecord.observedAssistantMessageId?.trim() ?? '';
         const previousToolCallCount = ledgerRecord.observedToolCallNames.length;
@@ -1277,9 +1275,7 @@ export class OpenCodeMemberMessageDeliveryService {
         }
       );
     }
-    const responseObservation = normalizeOpenCodeDeliveryResponseObservation(
-      result.responseObservation
-    );
+    const responseObservation = readOpenCodeDeliveryResponse(result, ledgerRecord);
     await checkpoint();
     await this.deps.maybeSyncOpenCodeRuntimePermissionsAfterDelivery({
       teamName,

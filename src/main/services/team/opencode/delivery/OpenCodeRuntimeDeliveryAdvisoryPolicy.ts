@@ -201,7 +201,12 @@ export function hasSupersedingOpenCodeRuntimeDeliveryProof(input: {
     return true;
   }
   if (typeof proof.taskProgressAt === 'number' && isPromptTimeEligible(proof.taskProgressAt)) {
-    return true;
+    // Progress made before the turn broke does not prove that the work went on.
+    const brokenAt =
+      input.record.status === 'failed_terminal' && input.record.responseState === 'session_error'
+        ? Date.parse(input.record.failedAt ?? '')
+        : Number.NaN;
+    return !Number.isFinite(brokenAt) || proof.taskProgressAt > brokenAt;
   }
   return false;
 }

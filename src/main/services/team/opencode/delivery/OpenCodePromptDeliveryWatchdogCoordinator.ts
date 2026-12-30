@@ -1,5 +1,6 @@
 import { getErrorMessage as defaultGetErrorMessage } from '@shared/utils/errorHandling';
 
+import { readOpenCodeDeliveryResponse } from './OpenCodeDeliveryResponseReader';
 import { OpenCodePromptDeliveryCancelledError } from './OpenCodePromptDeliveryCancellationGuard';
 import { isOpenCodePromptDeliveryWatchdogRecordTerminal } from './OpenCodePromptDeliveryFollowUpPolicy';
 import {
@@ -18,7 +19,6 @@ import {
   isLegacyOpenCodeMemberWorkSyncReadCommitAllowed,
   isOpenCodeDeliveryResponseReadCommitAllowed,
   isOpenCodeDirectUserPromptDelivery,
-  normalizeOpenCodeDeliveryResponseObservation,
 } from './OpenCodePromptDeliveryReadCommitPolicy';
 import {
   OPENCODE_PROMPT_DELIVERY_OBSERVE_DELAY_MS,
@@ -423,9 +423,7 @@ export class OpenCodePromptDeliveryWatchdogCoordinator {
         reason: 'opencode_delivery_inline_observe_runtime_pid_observed',
       });
       if (!(await stillCurrent())) return { ledgerRecord, visibleReply: null };
-      const observedResponse = normalizeOpenCodeDeliveryResponseObservation(
-        observed.responseObservation
-      );
+      const observedResponse = readOpenCodeDeliveryResponse(observed, ledgerRecord);
       await this.ports.maybeSyncRuntimePermissionsAfterDelivery({
         teamName: input.teamName,
         runId: input.runtimeRunId,

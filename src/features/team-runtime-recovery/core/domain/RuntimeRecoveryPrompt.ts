@@ -41,6 +41,9 @@ export function buildRuntimeRecoveryPrompt(input: {
   return [
     `Automatic runtime recovery after ${input.reasonCode} (attempt ${input.attempt}/${input.maxAttempts}, id ${input.recoveryId}).`,
     taskLabels ? `Affected tasks: ${taskLabels}.` : null,
+    input.reasonCode === 'output_limit_reached'
+      ? 'Your previous response was cut off because it was too long. Work in smaller steps: write large files in several parts.'
+      : null,
     'Before continuing, inspect the current task state, recent transcript, changed files/diff, and any external actions that may already have completed.',
     'Do not blindly repeat commands, tool calls, messages, writes, or external side effects.',
     input.targetKind === 'lead'

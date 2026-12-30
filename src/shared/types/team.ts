@@ -297,6 +297,7 @@ export type RuntimeRecoveryReasonCode =
   | 'auth_error'
   | 'codex_native_timeout'
   | 'network_error'
+  | 'output_limit_reached'
   | 'filesystem_error'
   | 'provider_overloaded'
   | 'protocol_proof_missing'
@@ -759,17 +760,10 @@ export interface MemberRuntimeAdvisory {
   observedAt: string;
   retryUntil?: string;
   retryDelayMs?: number;
-  reasonCode?:
-    | 'quota_exhausted'
-    | 'rate_limited'
-    | 'auth_error'
-    | 'codex_native_timeout'
-    | 'network_error'
-    | 'filesystem_error'
-    | 'provider_overloaded'
-    | 'protocol_proof_missing'
-    | 'backend_error'
-    | 'unknown';
+  reasonCode?: Exclude<
+    RuntimeRecoveryReasonCode,
+    'request_timeout' | 'request_conflict' | 'client_error' | 'user_cancelled'
+  >;
   message?: string;
   statusCode?: number;
   planLimit?: RuntimePlanLimit;

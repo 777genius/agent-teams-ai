@@ -209,15 +209,19 @@ export function isOpenCodePromptDeliveryStalePending(
 
 /**
  * The turn answering an accepted prompt ended on an assistant error, for example
- * because the model provider was unreachable. OpenCode does not resume such a
- * turn, so observing it further only blocks the lane.
+ * because the model provider was unreachable, or was cut at the model output
+ * limit. OpenCode does not resume such a turn, so observing it further only
+ * blocks the lane.
  *
- * The bridge must name this assistant message as the latest failed one. A
+ * The bridge must name this assistant message as the one that ended the turn. A
  * session that is busy or retrying may still continue and is never settled.
  */
 function hasOpenCodeSessionErrorTurnEnded(input: {
   record: OpenCodePromptDeliveryLedgerRecord;
-  observation?: Pick<OpenCodeDeliveryResponseObservation, 'state' | 'assistantMessageId'> | null;
+  observation?: Pick<
+    OpenCodeDeliveryResponseObservation,
+    'state' | 'assistantMessageId' | 'turnInterruption'
+  > | null;
   observedDiagnostics?: readonly string[];
   turnActivity?: { active: boolean } | null;
 }): boolean {
@@ -236,9 +240,10 @@ function hasOpenCodeSessionErrorTurnEnded(input: {
   }
   const diagnostics = (input.observedDiagnostics ?? []).map((diagnostic) => diagnostic.trim());
   return (
-    diagnostics.some((diagnostic) =>
-      diagnostic.startsWith(`Latest assistant message ${assistantMessageId} failed with `)
-    ) &&
+    (input.observation.turnInterruption?.assistantMessageId === assistantMessageId ||
+      diagnostics.some((diagnostic) =>
+        diagnostic.startsWith(`Latest assistant message ${assistantMessageId} failed with `)
+      )) &&
     !diagnostics.some((diagnostic) => /^opencode session status (?:busy|retry)\b/i.test(diagnostic))
   );
 }

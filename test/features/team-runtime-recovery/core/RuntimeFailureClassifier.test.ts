@@ -37,6 +37,12 @@ describe('classifyRuntimeFailure', () => {
     ['API Error: 409 lock timeout', undefined, 'request_conflict', 'retry_transient'],
     ['APIConnectionError: ECONNRESET', undefined, 'network_error', 'retry_transient'],
     ['Codex native exec timed out', undefined, 'codex_native_timeout', 'retry_transient'],
+    [
+      'OpenCode stopped the turn because the model reached its output limit.',
+      undefined,
+      'output_limit_reached',
+      'retry_transient',
+    ],
     ['API Error: 400 invalid request', undefined, 'client_error', 'manual'],
     ['API Error: 404 model not found', undefined, 'client_error', 'manual'],
     ['API Error: 422 invalid input', undefined, 'client_error', 'manual'],
