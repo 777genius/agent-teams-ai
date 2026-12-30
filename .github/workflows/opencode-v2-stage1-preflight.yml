@@ -43,7 +43,52 @@ jobs:
         with:
           node-version-file: .node-version
       - name: Test actual Desktop writer against Host capture
+        id: admin_writer
+        continue-on-error: true
         run: pnpm exec vitest run src/features/runtime-provider-management/main/infrastructure/issue1316WindowsDesktopWriter.test.ts
+      - name: Test Desktop writer and Host capture as a standard Windows user
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'TEST1316' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+          $root = "C:/TEST-1316-$name"
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          $original = (Get-ItemProperty $key -Name AllowDevelopmentWithoutDevLicense).AllowDevelopmentWithoutDevLicense
+          try {
+            $password = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aB3!') -AsPlainText -Force
+            New-LocalUser -Name $name -Password $password -PasswordNeverExpires | Out-Null
+            $account = "$env:COMPUTERNAME\$name"
+            New-Item -ItemType Directory -Path $root -Force | Out-Null
+            & icacls $root /inheritance:r /grant "${account}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to protect TEST log directory' }
+            Set-ItemProperty $key -Name AllowDevelopmentWithoutDevLicense -Value 0
+            $quote = { param($value) "'" + $value.Replace("'", "''") + "'" }
+            $node = (Get-Command node).Source
+            $testScript = @(
+              '$ErrorActionPreference = ''Stop'''
+              '$principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())'
+              'if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw ''TEST process is elevated'' }'
+              "if ((Get-ItemProperty '$key' -Name AllowDevelopmentWithoutDevLicense).AllowDevelopmentWithoutDevLicense -ne 0) { throw 'Developer Mode is enabled' }"
+              '$userRoot = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)'
+              'if (!$userRoot -or $userRoot -match ''runneradmin'') { throw ''TEST user profile was not loaded'' }'
+              '$env:TEMP = Join-Path $userRoot ''AppData\Local\Temp'''
+              '$env:TMP = $env:TEMP'
+              'New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null'
+              'Set-Location ' + (& $quote $env:GITHUB_WORKSPACE)
+              'Write-Host ''Desktop Host writer: elevated=False developerMode=0 separateProfile=True'''
+              '& ' + (& $quote $node) + ' node_modules/vitest/vitest.mjs run src/features/runtime-provider-management/main/infrastructure/issue1316WindowsDesktopWriter.test.ts'
+              'exit $LASTEXITCODE'
+            )
+            $scriptPath = "$root/native-test.ps1"
+            Set-Content -Path $scriptPath -Value $testScript
+            $credential = [pscredential]::new($account, $password)
+            $process = Start-Process (Get-Command pwsh).Source -Credential $credential -LoadUserProfile -Wait -PassThru -ArgumentList @('-NoProfile', '-File', $scriptPath) -RedirectStandardOutput "$root/out.log" -RedirectStandardError "$root/err.log"
+            Get-Content "$root/out.log", "$root/err.log"
+            if ($process.ExitCode -ne 0) { throw "Standard-user writer test failed: $($process.ExitCode)" }
+          } finally {
+            Set-ItemProperty $key -Name AllowDevelopmentWithoutDevLicense -Value $original
+            Remove-LocalUser -Name $name -ErrorAction SilentlyContinue
+          }
       - name: Preserve native ACL failure
-        if: steps.acl.outcome == 'failure'
+        if: steps.acl.outcome == 'failure' || steps.admin_writer.outcome == 'failure'
         run: exit 1
