@@ -588,7 +588,11 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     const local = '[role="dialog"] [data-testid="team-model-selector-provider-nav-local-models"]';
     await ui.scrollTo(local, 'original Local models navigation'); await ui.click(local, 'select original Local models');
     const model = '[role="dialog"] [data-testid="team-model-selector-model-option"][aria-label^="TEST-model"]';
+    await ui.waitRead('(()=>{const rows=[...document.querySelectorAll(' + literal(model) + ')];return rows.length===1&&rows[0].getAttribute("aria-disabled")!=="true"})()',
+      'one selectable configured TEST-model', 90_000);
     await ui.scrollTo(model, 'original configured keyed TEST-model'); await ui.click(model, 'select original configured TEST-model');
+    await ui.waitRead('document.querySelector(' + literal(model) + ')?.getAttribute("aria-pressed")==="true"||[...document.querySelectorAll(' + literal(picker) +
+      ')].some(node=>node.getAttribute("aria-label")?.endsWith("/TEST-model"))', 'original TEST-model selection applied');
     assert.equal(models.opencode.probes.length, 0, 'passive keyed inventory does not run a model probe');
     assert.equal(models.opencode.observations.length, 0); await assertPeers(await observe(peerProviders));
     membership.advance('add');
