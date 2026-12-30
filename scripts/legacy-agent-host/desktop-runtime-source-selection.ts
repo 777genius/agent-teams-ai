@@ -578,6 +578,8 @@ export async function runDesktopRuntimeSourceSelection(input: {
             'original OpenCode free model is visible and selectable');
           await ui.scrollTo(nativeModel, 'original snapshot free model');
           await ui.click(nativeModel, 'select original snapshot free model');
+          await ui.waitRead(`document.querySelector(${literal(nativeModel)})?.getAttribute('aria-pressed')==='true'`,
+            'original Create selection retains the snapshot model');
           const clear = `${page} [data-testid="team-model-selector-model-search-clear"]`;
           await ui.click(clear, 'clear original model search');
           phase.freeModelVisibleAndSelectable = true;
