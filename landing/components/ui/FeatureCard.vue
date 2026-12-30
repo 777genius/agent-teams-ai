@@ -9,6 +9,15 @@ defineProps<{
 
 <template>
   <div class="feature-card" :style="{ '--accent': accent || '#6366f1' }">
+    <BorderGlow
+      overlay
+      aria-hidden="true"
+      background-color="transparent"
+      :fill-opacity="0"
+      glow-color="185 100 70"
+      :border-radius="16"
+      :colors="['#00eaff', '#785cff', '#ff2bff']"
+    />
     <div class="feature-card__header">
       <div class="feature-card__icon-wrap">
         <div class="feature-card__icon-bg" />
@@ -33,6 +42,7 @@ defineProps<{
   height: 100%;
   display: flex;
   flex-direction: column;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
 }
 
 .feature-card__header {
@@ -116,6 +126,14 @@ defineProps<{
 .v-theme--light .feature-card__desc {
   color: #475569;
   opacity: 1;
+}
+
+@media (hover: hover) {
+  .v-theme--dark .feature-card:hover,
+  .v-theme--light .feature-card:hover {
+    border-color: rgba(0, 240, 255, 0.2);
+    box-shadow: 0 8px 32px rgba(0, 240, 255, 0.06);
+  }
 }
 
 @media (max-width: 960px) {

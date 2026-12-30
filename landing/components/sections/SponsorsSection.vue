@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const { t } = useI18n();
 const { baseURL } = useRuntimeConfig().app;
+const modelGoUrl = 'https://modelgo.ai/?utm_source=agent-teams&utm_medium=sponsorship&utm_campaign=website&utm_adgroup=sponsors&aff=8H65L9W3';
 </script>
 
 <template>
@@ -8,9 +9,17 @@ const { baseURL } = useRuntimeConfig().app;
     <div class="sponsors__content">
       <h2>{{ t('sponsorsTitle') }}</h2>
       <div class="sponsors__list">
-        <a href="https://modelgo.ai/?utm_source=agent-teams&amp;utm_medium=sponsorship&amp;utm_campaign=website&amp;utm_adgroup=sponsors&amp;aff=8H65L9W3" rel="noopener" class="sponsors__modelgo-link">
-          <img class="sponsors__modelgo" :src="`${baseURL}sponsors/modelgo-en-models.webp`" alt="Sponsor: ModelGo — one API key for 100+ models" loading="lazy" decoding="async">
-        </a>
+        <div class="sponsors__modelgo-entry">
+          <a :href="modelGoUrl" rel="noopener sponsored" class="sponsors__modelgo-link">
+            <img class="sponsors__modelgo" :src="`${baseURL}sponsors/modelgo-en-models.webp`" alt="ModelGo — Agent Teams sponsor" loading="lazy" decoding="async">
+          </a>
+          <div class="sponsors__modelgo-caption">
+            <h3>ModelGo · Sponsor</h3>
+            <p>One API Key, every model. Access Claude, GPT, Gemini, and DeepSeek through a single API.</p>
+            <p><strong>Get $0.50 in credits at signup</strong> with no top-up required, plus up to <strong>$25 in bonus credits</strong> on your first top-up.</p>
+            <a :href="modelGoUrl" rel="noopener sponsored">Get a ModelGo API key</a>
+          </div>
+        </div>
         <a href="https://go.open-design.ai/?utm_source=affiliate&amp;utm_medium=creator&amp;utm_campaign=affiliate_evergreen&amp;utm_content=aff_041&amp;ref=865fd99429754d27b1721c91236ded6d" rel="noopener" class="sponsors__opendesign-link">
           <img class="sponsors__opendesign" :src="`${baseURL}sponsors/opendesign-go.jpg`" alt="OpenDesign GO" loading="lazy" decoding="async">
         </a>
@@ -45,7 +54,8 @@ const { baseURL } = useRuntimeConfig().app;
 }
 
 /* Logos are displayed on a dark surface to preserve their original colors. */
-.sponsors a {
+.sponsors__list > a,
+.sponsors__modelgo-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -59,12 +69,19 @@ const { baseURL } = useRuntimeConfig().app;
   box-sizing: border-box;
   transition: border-color .2s ease, box-shadow .2s ease;
 }
-.sponsors a:hover,
-.sponsors a:focus-visible {
+.sponsors__list > a:hover,
+.sponsors__list > a:focus-visible,
+.sponsors__modelgo-link:hover,
+.sponsors__modelgo-link:focus-visible {
   border-color: #00eaff;
   box-shadow: 0 0 24px rgba(0, 234, 255, .2);
 }
-.sponsors .sponsors__modelgo-link { width: min(100%, 600px); padding: 0; overflow: hidden; }
+.sponsors__modelgo-entry { width: min(100%, 600px); }
+.sponsors__modelgo-link { width: 100%; padding: 0; overflow: hidden; }
+.sponsors__modelgo-caption { margin-top: 12px; text-align: start; }
+.sponsors__modelgo-caption h3 { margin-bottom: 4px; font-size: 1rem; }
+.sponsors__modelgo-caption p { margin-bottom: 6px; }
+.sponsors__modelgo-caption a { color: inherit; text-decoration: underline; }
 .sponsors__modelgo { display: block; width: 100%; height: auto; }
 .sponsors .sponsors__opendesign-link { background: #000; }
 .sponsors__opendesign { display: block; width: 100%; height: auto; }

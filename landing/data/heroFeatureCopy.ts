@@ -24,7 +24,7 @@ const featureCopy = {
   ru: {
     autonomous: ["Дайте команде цель", "Агенты сами разобьют цель на задачи и начнут работу."],
     kanban: ["Канбан обновляется сам", "Карточки перемещаются, пока агенты пишут и проверяют код, тестируют и помогают друг другу с блокерами."],
-    developers: ["Подключите свои ИИ-инструменты", "Соберите команду из агентов {providers}."],
+    developers: ["Подключите свои ИИ-инструменты", "Соберите команду с {providers}."],
     secure: ["Будьте в курсе", "Подключайтесь через комментарии, подтверждения, личные сообщения и быстрые действия."],
     local: ["Ваш компьютер, ваш код", "Запускайте команды во встроенном терминале и следите за журналами, изменениями файлов и работой каждого агента."],
     reviewing: "Проверяю качество.",
@@ -277,13 +277,47 @@ const featureCopy = {
 
 export const heroFeatureIds = ["autonomous", "kanban", "developers", "secure", "local"] as const;
 
-const providers = ["Claude Code", "Codex", "OpenCode", "Cursor", "SuperGrok", "Copilot", "Z.AI", "MiniMax", "Kiro"];
+const providers = [
+  "Claude Code", "Codex", "OpenCode", "Cursor", "SuperGrok", "GitHub Copilot",
+  "Z.AI", "MiniMax", "Kimi Code", "Xiaomi MiMo", "Kiro",
+];
+const moreProviders = {
+  en: "more",
+  ru: "другими инструментами",
+  zh: "其他工具",
+  es: "otras herramientas",
+  hi: "अन्य टूल",
+  bn: "অন্যান্য টুল",
+  ar: "أدوات أخرى",
+  pt: "outras ferramentas",
+  fr: "d’autres outils",
+  ja: "その他のツール",
+  ko: "그 밖의 도구",
+  ur: "دوسرے ٹولز",
+  id: "perangkat lain",
+  de: "weiteren Werkzeugen",
+  it: "altri strumenti",
+  tr: "diğer araçlar",
+  vi: "các công cụ khác",
+  pl: "innymi narzędziami",
+  fa: "ابزارهای دیگر",
+  th: "เครื่องมืออื่น ๆ",
+  uk: "іншими інструментами",
+  nl: "andere tools",
+  ta: "பிற கருவிகள்",
+  te: "ఇతర సాధనాలు",
+  mr: "इतर साधने",
+  fil: "iba pang tool",
+  ms: "alatan lain",
+  sw: "zana nyingine",
+  ro: "alte instrumente",
+} satisfies Record<LocaleCode, string>;
 
 export function getHeroFeatureCopy(locale: string) {
   const language = locale.toLowerCase().split("-")[0];
   const code = Object.hasOwn(featureCopy, language) ? language as LocaleCode : "en";
   const copy = featureCopy[code];
-  const providerList = new Intl.ListFormat(code).format(providers);
+  const providerList = new Intl.ListFormat(code).format([...providers, moreProviders[code]]);
 
   return {
     cards: heroFeatureIds.map((id) => {
