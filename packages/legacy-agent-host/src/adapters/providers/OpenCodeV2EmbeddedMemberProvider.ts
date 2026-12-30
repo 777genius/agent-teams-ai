@@ -390,6 +390,9 @@ export function createOpenCodeV2EmbeddedMemberProvider(
         config,
         ...(attachments ? { mediaSessionId: nativeSessionId } : {}),
         endpoint: profile.endpoint,
+        // The member open runs within the profile's own deadline; the 120 s server default cut
+        // a healthy embedded start off on a loaded host before that deadline.
+        startupTimeoutMs: Math.min(Math.max(profile.limits.timeoutMs, 120_000), 180_000),
         canAllocate: () => current() && context.canAllocate(),
         canCaptureRegisteredProcess: () =>
           current() && (context.canCaptureRegisteredProcess?.() ?? context.isCurrent()),
