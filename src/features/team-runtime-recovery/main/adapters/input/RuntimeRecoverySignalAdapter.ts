@@ -177,6 +177,9 @@ export class RuntimeRecoverySignalAdapter {
       phase: 'terminal',
       observedAt: input.observedAt,
       detail: input.detail,
+      // These describe the first failure; the new detail must be classified on its own.
+      statusCode: undefined,
+      providerCode: undefined,
       causedByRecoveryMessageId: input.recoveryMessageId,
     });
   }

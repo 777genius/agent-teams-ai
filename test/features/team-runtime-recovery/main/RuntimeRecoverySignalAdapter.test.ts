@@ -1,3 +1,4 @@
+import { classifyRuntimeFailure } from '@features/team-runtime-recovery/core/domain';
 import { RuntimeRecoverySignalAdapter } from '@features/team-runtime-recovery/main';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -154,6 +155,9 @@ describe('RuntimeRecoverySignalAdapter', () => {
         memberName: 'bob',
         targetKind: 'member',
         detail: 'API Error: 529',
+        statusCode: 529,
+        providerCode: 'overloaded_error',
+        retryAfterMs: 30_000,
         providerId: 'opencode',
       },
       reasonCode: 'provider_overloaded',
@@ -183,5 +187,19 @@ describe('RuntimeRecoverySignalAdapter', () => {
       source: 'member_runtime_advisory',
       phase: 'terminal',
     });
+
+    // A different second failure must not be classified by the first one's codes.
+    await adapter.observeRecoveryOutcomeFailure({
+      job,
+      recoveryMessageId: 'recovery-message-1',
+      responseState: 'session_error',
+      detail: 'API Error: 400 invalid request',
+      observedAt: '2026-07-16T10:02:00.000Z',
+    });
+    expect(classifyRuntimeFailure(signals[1])).toMatchObject({
+      reasonCode: 'client_error',
+      disposition: 'manual',
+    });
+    expect(signals[1].retryAfterMs).toBe(30_000);
   });
 });
