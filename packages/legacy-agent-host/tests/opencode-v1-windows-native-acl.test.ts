@@ -10,7 +10,7 @@ import { OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2
 import { protectWindowsTestDirectory } from './fixtures/windows-test-acl.ts';
 
 test('Windows V1 file requires private ACLs and cannot revive after rotation', { skip: process.platform !== 'win32', timeout: 180_000 }, async t => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v1-windows-')));
+  const root = realpathSync(mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'TEST-v1-windows-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   await protectWindowsTestDirectory(root);
   const home = join(root, 'home'), cwd = join(root, 'project'), data = join(root, 'data');
