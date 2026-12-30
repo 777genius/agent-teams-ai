@@ -482,8 +482,9 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       }), value => value !== undefined &&
         rows(value.rosterCommands ?? []).some(row => !prior.includes(row.commandId) && row.liveMembership !== undefined &&
           record(row.liveMembership).phase === 'completed'), 'original ' + kind + ' completes',
-        // A V2 Add/Restore probes readiness and opens the member inside its one roster request.
-        Date.now() + (kind !== 'remove' && models.openCodeProviderId === 'test-local' ? MIXED_OPENCODE_V2_REQUEST_MS + 10_000 : 90_000));
+        // A V2 Add/Restore probes readiness and opens the member inside its one roster request, which
+        // the client allows the product request budget (mixedOwnerClientProfile) for every V2 Team.
+        Date.now() + (kind !== 'remove' && (v2 || models.openCodeProviderId === 'test-local') ? MIXED_OPENCODE_V2_REQUEST_MS + 10_000 : 90_000));
       assert.ok(state);
       const commands = rows(state.rosterCommands).filter(row => !prior.includes(row.commandId));
       assert.equal(commands.length, 1); const command = commands[0]!, decision = record(command.liveMembership);
