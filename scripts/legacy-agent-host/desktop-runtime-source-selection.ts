@@ -106,6 +106,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
   const discoveryPath = issue1420 ? await realpath(discovery!) : undefined;
   const versionA = issue1420 ? '2.6.7' : releases.versionA;
   const digestA = issue1420 ? await fileDigest(aPath) : releases.digestA;
+  const discoveryDigest = issue1420 && discoveryPath !== aPath ? await fileDigest(discoveryPath!) : digestA;
   if (issue1420) {
     assert.ok((await stat(aPath)).size > 256 * 1024 * 1024);
     assert.equal(basename(aPath), 'opencode');
@@ -124,7 +125,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
       record(next.packageLock), bun!, record(engine!.manifest)] : [])];
   if (issue1420) {
     immutablePins.push({ path: aPath, sha256: digestA });
-    if (discoveryPath !== aPath) immutablePins.push({ path: discoveryPath!, sha256: await fileDigest(discoveryPath!) });
+    if (discoveryPath !== aPath) immutablePins.push({ path: discoveryPath!, sha256: discoveryDigest });
   }
   const verifyInputs = async () => {
     input.assertSource();
@@ -142,7 +143,10 @@ export async function runDesktopRuntimeSourceSelection(input: {
   const proof: Row = { kind: 'TEST_NATIVE_OPENCODE_SOURCE_SELECTION_DESKTOP', sourceHead: input.sourceHead,
     generation: v2 ? 'v2' : 'v1', projectInputs,
     platform: 'linux-x64', status: 'INCOMPLETE', build: input.build, inputs, namespaces, steps,
-    businessInputs: [...SOURCE_SELECTION_MARKERS], vendorAuthQualified: false, releaseQualified: false };
+    businessInputs: issue1420 ? [SOURCE_SELECTION_MARKERS[1]] : [...SOURCE_SELECTION_MARKERS],
+    ...(issue1420 ? { issue1420: { discoveryPath, discoverySha256: discoveryDigest,
+      nativePath: aPath, nativeSha256: digestA } } : {}),
+    vendorAuthQualified: false, releaseQualified: false };
   let app: App | undefined, fixture: Fixture | undefined;
   let failure: unknown, passed = false, cleanup = false, epoch = 0;
   const cleanupErrors: string[] = [];

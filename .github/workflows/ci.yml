@@ -761,12 +761,17 @@ jobs:
             assert.equal(receipt.status, 'PASS'); assert.equal(receipt.cleanup, true);
             assert.deepEqual(receipt.cleanupErrors, []); assert.deepEqual(receipt.modelFailures, []);
             assert.equal(receipt.namespaces.length, 1);
+            assert.equal(receipt.issue1420.nativePath, realpathSync(process.env.TEST_OPENCODE_267_EXECUTABLE));
+            assert.match(receipt.issue1420.nativeSha256, /^[a-f0-9]{64}$/);
+            assert.match(receipt.issue1420.discoverySha256, /^[a-f0-9]{64}$/);
+            assert.equal(receipt.issue1420.discoveryPath === receipt.issue1420.nativePath, mode === 'direct');
             const phase = receipt.namespaces[0];
             assert.equal(phase.status, 'PASS');
             const native = phase.publicationA.selected.candidate.nativeCli;
             assert.equal(native.version, '2.6.7');
             assert.equal(native.executable.path, realpathSync(process.env.TEST_OPENCODE_267_EXECUTABLE));
             assert.match(native.executable.sha256, /^[a-f0-9]{64}$/);
+            assert.equal(native.executable.sha256, receipt.issue1420.nativeSha256);
             assert.equal(phase.catalog.providerId, 'test-local');
             assert.equal(phase.catalog.catalogState, 'fresh');
             assert.ok(phase.catalog.modelCount > 0);
