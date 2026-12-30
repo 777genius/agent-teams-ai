@@ -13,6 +13,7 @@ import {
   OPENCODE_PROMPT_DELIVERY_STALE_PENDING_HARD_CAP_MS,
   OPENCODE_PROMPT_DELIVERY_STALE_PENDING_MS,
   OPENCODE_REPLY_OPTIONAL_TURN_END_REASON,
+  OPENCODE_SESSION_ERROR_TURN_END_REASON,
   OPENCODE_STALE_PENDING_EXECUTION_EVIDENCE_REASON,
   OPENCODE_STALE_PENDING_POLICY_CONFIG,
   OPENCODE_STALE_PENDING_TERMINAL_REASON,
@@ -895,5 +896,53 @@ describe('buildOpenCodeStalePendingPlainTextObservation', () => {
       latestAssistantPreview: null,
       reason: OPENCODE_LEAD_PLAIN_TEXT_TURN_END_REASON,
     });
+  });
+});
+
+describe('session error turn end', () => {
+  const REFUSED = 'Cannot connect to API: ECONNREFUSED: Unable to connect.';
+  const FAILED = `Latest assistant message msg_assistant failed with APIError - ${REFUSED}`;
+  const decide = (
+    overrides: Partial<Parameters<typeof decideOpenCodeStalePendingResolution>[0]> = {},
+    recordOverrides: Partial<OpenCodePromptDeliveryLedgerRecord> = {}
+  ) =>
+    decideOpenCodeStalePendingResolution({
+      record: record({
+        responseState: 'session_error',
+        replyRecipient: 'user',
+        lastReason: REFUSED,
+        ...recordOverrides,
+      }),
+      laneKind: 'secondary',
+      observation: { state: 'session_error', assistantMessageId: 'msg_assistant', reason: REFUSED },
+      observedDiagnostics: [FAILED],
+      turnActivity: { active: false, reason: 'turn_idle' },
+      nowMs: NOW_MS,
+      config: POLICY,
+      ...overrides,
+    });
+
+  it('ends the delivery with the runtime error once the failed turn stopped', () => {
+    expect(decide()).toEqual({
+      action: 'fail_terminal',
+      reason: REFUSED,
+      diagnostics: [OPENCODE_SESSION_ERROR_TURN_END_REASON],
+    });
+  });
+
+  it.each([
+    ['the session is busy', { observedDiagnostics: [FAILED, BUSY] }],
+    [
+      'OpenCode is retrying the provider itself',
+      { observedDiagnostics: [FAILED, 'OpenCode session status retry - attempt=2'] },
+    ],
+    ['the turn still progressed', { turnActivity: { active: true, reason: 'x' } }],
+    ['a newer assistant message exists', { observedDiagnostics: [] }],
+  ])('keeps observing while %s', (_label, overrides) => {
+    expect(decide(overrides)).toEqual({ action: 'none' });
+  });
+
+  it('leaves group deliveries to their own rules', () => {
+    expect(decide({}, { groupChatId: 'group-1' })).toEqual({ action: 'none' });
   });
 });

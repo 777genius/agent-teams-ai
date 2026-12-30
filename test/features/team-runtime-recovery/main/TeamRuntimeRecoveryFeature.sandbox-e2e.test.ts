@@ -423,7 +423,13 @@ describe('TeamRuntimeRecoveryFeature sandbox E2E', () => {
     expect(harness.relay).not.toHaveBeenCalled();
   });
 
-  it('chains an OpenCode terminal ledger outcome and completes only on responded proof', async () => {
+  it.each([
+    ['settled in this relay', { delivered: true, accepted: true }],
+    [
+      'already terminal in the ledger',
+      { delivered: false, accepted: false, ledgerStatus: 'failed_terminal' },
+    ],
+  ])('chains an OpenCode outcome %s until responded proof', async (_label, failed) => {
     const harness = await createHarness(['open-agent']);
     roots.push(harness.root);
     const runtimeEntry = harness.snapshot.members['open-agent']!;
@@ -449,8 +455,7 @@ describe('TeamRuntimeRecoveryFeature sandbox E2E', () => {
           kind: 'opencode_member' as const,
           relayed: 1,
           lastDelivery: {
-            delivered: true,
-            accepted: true,
+            ...failed,
             responsePending: false,
             responseState: 'session_error',
             reason: 'API Error: 529 overloaded_error',

@@ -44,6 +44,7 @@ interface RelayResult {
     accepted?: boolean;
     responsePending?: boolean;
     responseState?: string;
+    ledgerStatus?: string;
     reason?: string;
   };
 }
@@ -219,7 +220,8 @@ export function createTeamRuntimeRecoveryFeature(deps: {
           await outcomes.markCompleted({ teamName, recoveryMessageId: job.recoveryMessageId });
         } else if (
           job.signal.providerId === 'opencode' &&
-          relay.lastDelivery?.delivered === true &&
+          (relay.lastDelivery?.delivered === true ||
+            relay.lastDelivery?.ledgerStatus === 'failed_terminal') &&
           relay.lastDelivery.responsePending === false &&
           responseState
         ) {

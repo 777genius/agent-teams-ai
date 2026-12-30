@@ -1,4 +1,5 @@
 import { OPEN_CODE_INFORMATIONAL_NOTICE_REPLY_RECIPIENT } from '../opencode/delivery/OpenCodeDeliveryReplyContract';
+import { terminalOpenCodeDelivery } from '../opencode/delivery/OpenCodeDeliverySnapshots';
 import { OpenCodePromptDeliveryCancelledError } from '../opencode/delivery/OpenCodePromptDeliveryCancellationGuard';
 import {
   hashOpenCodePromptDeliveryPayload,
@@ -554,12 +555,7 @@ async function runOpenCodeMemberInboxRelayWork(
         if (onlyMessageId) {
           result.failed += 1;
           result.lastDelivery = {
-            delivered: false,
-            accepted: false,
-            ledgerStatus: existingRecord.status,
-            ledgerRecordId: existingRecord.id,
-            laneId: memberIdentity.laneId,
-            reason: existingRecord.lastReason ?? 'opencode_prompt_delivery_failed_terminal',
+            ...terminalOpenCodeDelivery(existingRecord, memberIdentity.laneId),
             diagnostics: existingRecord.diagnostics.length
               ? existingRecord.diagnostics
               : [diagnostic],

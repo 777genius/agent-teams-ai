@@ -27,6 +27,7 @@ import {
   OpenCodePromptDeliveryWatchdogCoordinator,
   type OpenCodePromptDeliveryWatchdogCoordinatorPorts,
 } from '../OpenCodePromptDeliveryWatchdogCoordinator';
+import { decideOpenCodeRuntimeDeliveryAdvisory } from '../OpenCodeRuntimeDeliveryAdvisoryPolicy';
 
 import type { OpenCodeTeamRuntimeMessageResult } from '../../../runtime';
 import type { OpenCodeDeliveryResponseObservation } from '../../bridge/OpenCodeBridgeCommandContract';
@@ -512,6 +513,53 @@ describe('OpenCodeMemberMessageDeliveryService stale-pending guard', () => {
     );
     const [record] = await harness.ledger.list();
     expect(record?.status).toBe('accepted');
+  });
+
+  it('frees the lane when the provider was unreachable and the turn ended on that error', async () => {
+    const refused = 'Cannot connect to API: ECONNREFUSED: Unable to connect.';
+    const harness = createHarness({
+      ledgerDir,
+      observe: async () =>
+        observedResult({
+          observation: pendingObservation({
+            state: 'session_error',
+            toolCallNames: [],
+            latestAssistantPreview: refused,
+            reason: refused,
+          }),
+          diagnostics: [`Latest assistant message msg_assistant failed with APIError - ${refused}`],
+        }),
+    });
+    await seedAcceptedPendingRecord(harness.ledger, userMessage, {
+      ageMinutes: 1,
+      toolCallNames: [],
+    });
+
+    // The first pass sees new output (the error itself) and only records it.
+    await expect(harness.service.deliver(TEAM, userMessage)).resolves.toMatchObject({
+      responsePending: true,
+    });
+    await expect(harness.service.deliver(TEAM, userMessage)).resolves.toMatchObject({
+      delivered: false,
+      responsePending: false,
+      responseState: 'session_error',
+      ledgerStatus: 'failed_terminal',
+      reason: refused,
+    });
+
+    expect(harness.send).not.toHaveBeenCalled();
+    const [failed] = await harness.ledger.list();
+    expect(decideOpenCodeRuntimeDeliveryAdvisory({ record: failed })).toMatchObject({
+      action: 'surface',
+      reasonCode: 'network_error',
+    });
+    expect(
+      await harness.ledger.getActiveForMember({
+        teamName: TEAM,
+        memberName: LEAD,
+        laneId: 'primary',
+      })
+    ).toBeNull();
   });
 
   it('marks a stale idle user prompt terminal instead of leaving it pending forever', async () => {
