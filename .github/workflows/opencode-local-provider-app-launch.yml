@@ -37,6 +37,7 @@ jobs:
         run: |
           bun build TEST-runtime-source/src/services/opencode/OpenCodeLocalCredentialFile.ts --target=node --outfile "${{ runner.temp }}/TEST-runtime-credential.mjs"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path -LiteralPath "${{ runner.temp }}/TEST-runtime-credential.mjs")) { throw 'Runtime bundle was not created' }
       - name: Test actual Desktop writer against runtime capture
         env:
           TEST_RUNTIME_CREDENTIAL_MODULE: ${{ runner.temp }}/TEST-runtime-credential.mjs

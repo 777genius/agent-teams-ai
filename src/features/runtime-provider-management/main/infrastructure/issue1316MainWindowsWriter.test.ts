@@ -19,7 +19,7 @@ describe.skipIf(process.platform !== 'win32')('Windows main Desktop writer and s
     expect(await fs.readFile(created.credentialPath, 'utf8')).toBe('TEST-desktop-writer-key');
     const modulePath = process.env.TEST_RUNTIME_CREDENTIAL_MODULE;
     expect(modulePath).toBeTruthy();
-    const { captureOpenCodeLocalCredentialFile } = await import(pathToFileURL(modulePath!).href);
+    const { captureOpenCodeLocalCredentialFile } = await import(/* @vite-ignore */ pathToFileURL(modulePath!).href);
     const key = await captureOpenCodeLocalCredentialFile({ home, configPath, providerId, reference });
     expect(await key.readKey()).toBe('TEST-desktop-writer-key');
   }, 120_000);
