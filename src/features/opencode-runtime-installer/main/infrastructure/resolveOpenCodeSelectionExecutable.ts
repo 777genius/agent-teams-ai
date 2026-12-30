@@ -28,11 +28,14 @@ export async function resolveOpenCodeSelectionExecutable(
     )
       throw new Error('The selected OpenCode executable changed during verification.');
     const text = bytes.subarray(0, bytesRead).toString('utf8');
+    // Exactly a POSIX shell header and one exec line, with an optional final newline.
+    const [header = '', command = '', ...rest] = text.split(/\r?\n/);
+    const exact = rest.length === 0 || (rest.length === 1 && rest[0] === '');
     const match =
-      /^#![ \t]*\/bin\/(?:sh|bash)[ \t]*\r?\n[ \t]*exec[ \t]+(?:"(\/[a-zA-Z0-9_./+@-]+)"|(\/[a-zA-Z0-9_./+@-]+))[ \t]+"\$@"[ \t]*(?:\r?\n)?$/.exec(
-        text
-      );
-    const target = match?.[1] ?? match?.[2];
+      exact && /^#![ \t]*\/bin\/(?:sh|bash)[ \t]*$/.test(header)
+        ? /^[ \t]*exec[ \t]+("?)(\/[\w./+@-]+)\1[ \t]+"\$@"[ \t]*$/.exec(command)
+        : null;
+    const target = match?.[2];
     if (!target || basename(target) !== 'opencode') return path;
     const resolved = await fs.realpath(target);
     if (resolved === path) throw new Error('The selected OpenCode launcher points to itself.');
