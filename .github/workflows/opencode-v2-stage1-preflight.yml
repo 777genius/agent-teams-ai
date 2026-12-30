@@ -35,3 +35,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test real Windows ACL and key revocation
         run: node --test packages/legacy-agent-host/tests/opencode-v1-windows-acl.test.ts packages/legacy-agent-host/tests/opencode-v1-windows-native-acl.test.ts
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - name: Test actual Desktop writer against Host capture
+        run: pnpm exec vitest run src/features/runtime-provider-management/main/infrastructure/issue1316WindowsDesktopWriter.test.ts
