@@ -25,9 +25,10 @@ export async function captureOpenCodeNativeSelection(
   const candidate = collectWindowsNativeOpenCodeBinaryCandidates(status.binaryPath)[0];
   if (!candidate || (process.platform === 'win32' && !/\.exe$/i.test(candidate)))
     throw new Error('The selected OpenCode native executable is unavailable.');
-  const path = native.generation === 'v2'
-    ? await resolveOpenCodeSelectionExecutable(candidate, process.platform)
-    : await fs.realpath(candidate);
+  const path =
+    native.generation === 'v2'
+      ? await resolveOpenCodeSelectionExecutable(candidate, process.platform)
+      : await fs.realpath(candidate);
   const file = await fs.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   let sha256: string;
   try {

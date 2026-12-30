@@ -16,12 +16,22 @@ export async function resolveOpenCodeSelectionExecutable(
     const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
     const after = await fs.lstat(path, { bigint: true });
     if (
-      bytesRead !== Number(before.size) || !after.isFile() || after.isSymbolicLink() ||
-      (await fs.realpath(selected)) !== path || before.dev !== after.dev || before.ino !== after.ino ||
-      before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs
-    ) throw new Error('The selected OpenCode executable changed during verification.');
+      bytesRead !== Number(before.size) ||
+      !after.isFile() ||
+      after.isSymbolicLink() ||
+      (await fs.realpath(selected)) !== path ||
+      before.dev !== after.dev ||
+      before.ino !== after.ino ||
+      before.size !== after.size ||
+      before.mtimeNs !== after.mtimeNs ||
+      before.ctimeNs !== after.ctimeNs
+    )
+      throw new Error('The selected OpenCode executable changed during verification.');
     const text = bytes.subarray(0, bytesRead).toString('utf8');
-    const match = /^#![ \t]*\/bin\/(?:sh|bash)[ \t]*\r?\n[ \t]*exec[ \t]+(?:"(\/[a-zA-Z0-9_./+@-]+)"|(\/[a-zA-Z0-9_./+@-]+))[ \t]+"\$@"[ \t]*(?:\r?\n)?$/.exec(text);
+    const match =
+      /^#![ \t]*\/bin\/(?:sh|bash)[ \t]*\r?\n[ \t]*exec[ \t]+(?:"(\/[a-zA-Z0-9_./+@-]+)"|(\/[a-zA-Z0-9_./+@-]+))[ \t]+"\$@"[ \t]*(?:\r?\n)?$/.exec(
+        text
+      );
     const target = match?.[1] ?? match?.[2];
     if (!target || basename(target) !== 'opencode') return path;
     const resolved = await fs.realpath(target);
