@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,7 +34,7 @@ test('V1 selected managed file is bound to the original source and key bytes', t
   let current = true;
   const source = captureOpenCodeConfigurationSource(f.profile, undefined, () => current);
   const scope = new OpenCodeV2CredentialScope(f.profile, f.provider, source.isCurrent);
-  if (process.platform !== 'linux') {
+  if (!['linux', 'darwin'].includes(process.platform)) {
     assert.throws(() => scope.captureV1ConfigurationFile(source), 'unqualified ACL platform fails closed');
     return;
   }
@@ -63,7 +64,7 @@ test('V1 file handoff refuses arbitrary files and an owner revocation', t => {
   let current = true;
   const selected = captureOpenCodeConfigurationSource(f.profile, undefined, () => current);
   const managedScope = new OpenCodeV2CredentialScope(f.profile, f.provider, selected.isCurrent);
-  if (process.platform !== 'linux') {
+  if (!['linux', 'darwin'].includes(process.platform)) {
     assert.throws(() => managedScope.captureV1ConfigurationFile(selected));
     return;
   }
@@ -74,7 +75,7 @@ test('V1 file handoff refuses arbitrary files and an owner revocation', t => {
 });
 
 
-test('V1 file handoff rejects broadened permissions and a replacement symlink', { skip: process.platform !== 'linux' }, t => {
+test('V1 file handoff rejects broadened permissions and a replacement symlink', { skip: !['linux', 'darwin'].includes(process.platform) }, t => {
   const f = fixture(); t.after(f.cleanup);
   const source = captureOpenCodeConfigurationSource(f.profile);
   const scope = new OpenCodeV2CredentialScope(f.profile, f.provider, source.isCurrent);
@@ -102,7 +103,7 @@ test('V1 managed key refuses an unprotected writable ancestor', { skip: process.
 });
 
 
-test('unqualified Windows and macOS ACL paths refuse managed V1 material', { skip: process.platform !== 'linux' }, t => {
+test('unqualified Windows and simulated macOS ACL paths refuse managed V1 material', { skip: process.platform !== 'linux' }, t => {
   const f = fixture(); t.after(f.cleanup);
   const source = captureOpenCodeConfigurationSource(f.profile);
   const scope = new OpenCodeV2CredentialScope(f.profile, f.provider, source.isCurrent);
@@ -114,4 +115,50 @@ test('unqualified Windows and macOS ACL paths refuse managed V1 material', { ski
       assert.throws(() => scope.captureV1ConfigurationFile(source));
     }
   } finally { Object.defineProperty(process, 'platform', original); }
+});
+
+
+test('macOS named ACLs cannot expose a V1 key or a private ancestor', { skip: process.platform !== 'darwin' }, t => {
+  const leaf = fixture(); t.after(leaf.cleanup);
+  let source = captureOpenCodeConfigurationSource(leaf.profile);
+  let scope = new OpenCodeV2CredentialScope(leaf.profile, leaf.provider, source.isCurrent);
+  let captured = scope.captureV1ConfigurationFile(source);
+  execFileSync('/bin/chmod', ['+a', 'everyone allow read', leaf.keyPath]);
+  assert.equal(captured.isCurrent(), false);
+  assert.throws(() => scope.captureV1ConfigurationFile(source));
+  execFileSync('/bin/chmod', ['-N', leaf.keyPath]);
+  assert.equal(captured.isCurrent(), false, 'revocation cannot be undone by restoring ACLs');
+
+  const parent = fixture(); t.after(parent.cleanup);
+  source = captureOpenCodeConfigurationSource(parent.profile);
+  scope = new OpenCodeV2CredentialScope(parent.profile, parent.provider, source.isCurrent);
+  captured = scope.captureV1ConfigurationFile(source);
+  execFileSync('/bin/chmod', ['+a', 'everyone allow search', join(parent.home, '.config')]);
+  assert.equal(captured.isCurrent(), false);
+  assert.throws(() => scope.captureV1ConfigurationFile(source));
+});
+
+
+test('macOS V1 file handoff rejects an unprotected writable ancestor', { skip: process.platform !== 'darwin' }, t => {
+  const f = fixture('/private/tmp'); t.after(f.cleanup);
+  const source = captureOpenCodeConfigurationSource(f.profile);
+  const scope = new OpenCodeV2CredentialScope(f.profile, f.provider, source.isCurrent);
+  const captured = scope.captureV1ConfigurationFile(source);
+  chmodSync(f.root, 0o777); chmodSync(f.home, 0o777);
+  assert.equal(captured.isCurrent(), false);
+  assert.throws(() => scope.captureV1ConfigurationFile(source));
+});
+
+
+test('V1 legacy home reference uses the selected managed key', { skip: !['linux', 'darwin'].includes(process.platform) }, t => {
+  const f = fixture(); t.after(f.cleanup);
+  const name = f.keyPath.split(/[\\/]/u).at(-1)!;
+  f.writeConfig(`{file:~/.config/opencode/agent-teams-credentials/${name}}`);
+  const source = captureOpenCodeConfigurationSource(f.profile);
+  const scope = new OpenCodeV2CredentialScope(f.profile, f.provider, source.isCurrent);
+  const captured = scope.captureV1ConfigurationFile(source);
+  assert.equal(captured.readKey(), 'TEST-first-key');
+  assert.equal(isCapturedV1ManagedFile(captured, `{file:~/.config/opencode/agent-teams-credentials/${name}}`), true);
+  writeFileSync(f.keyPath, 'TEST-rotated-key', { mode: 0o600 });
+  assert.equal(captured.isCurrent(), false);
 });

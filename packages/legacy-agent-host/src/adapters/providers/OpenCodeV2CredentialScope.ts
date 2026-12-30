@@ -1,3 +1,4 @@
+import { assertSafeDarwinCredentialAcl } from './OpenCodeV1DarwinCredentialAcl.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync,
@@ -363,9 +364,9 @@ export class OpenCodeV2CredentialScope {
       } });
   }
 
-  /** Temporary fail-closed boundary until native ACL qualification exists on other platforms. */
+  /** Qualify platform ACLs before passing a selected V1 file to native OpenCode. */
   private assertV1PrivateAncestry(): void {
-    if (process.platform !== 'linux' || process.getuid === undefined) held();
+    if (!['linux', 'darwin'].includes(process.platform) || process.getuid === undefined) held();
     const paths = [join(this.home, '.config', 'opencode', 'agent-teams-credentials')];
     while (dirname(paths[paths.length - 1]!) !== paths[paths.length - 1])
       paths.push(dirname(paths[paths.length - 1]!));
@@ -381,6 +382,12 @@ export class OpenCodeV2CredentialScope {
       const unsafe = (stat.uid !== owner && stat.uid !== 0n) ||
         ((stat.mode & 0o022n) !== 0n && !stickySystemAncestor);
       if (unsafe && !stats.slice(index + 1).some(barrier)) held();
+      if (process.platform === 'darwin') assertSafeDarwinCredentialAcl(paths[index]!, index === 0 || barrier(stat));
+    }
+    for (const [index, path] of paths.entries()) {
+      const current = lstatSync(path, { bigint: true }), captured = stats[index]!;
+      if (!current.isDirectory() || current.isSymbolicLink() || realpathSync(path) !== path ||
+          current.dev !== captured.dev || current.ino !== captured.ino || current.mode !== captured.mode || current.uid !== captured.uid) held();
     }
   }
 
@@ -393,7 +400,7 @@ export class OpenCodeV2CredentialScope {
     if (!origin) held();
     const selected = selectOpenCodeV2ConfigurationKey(origin.value, this.profile.environment);
     if (selected.apiKey !== undefined || selected.apiKeyFile === undefined) held();
-    const file = this.managedFile(origin, selected.apiKeyFile);
+    const file = this.managedFile(origin, selected.apiKeyFile, true);
     const { value: _rawValue, ...sourceOrigin } = origin;
     let lost = false;
     const isCurrent = () => {
@@ -401,7 +408,7 @@ export class OpenCodeV2CredentialScope {
       try {
         if (source.isCurrent()) {
           this.assertV1PrivateAncestry();
-          const same = managementValuesEqual(this.managedFile(origin, selected.apiKeyFile!).material, file.material);
+          const same = managementValuesEqual(this.managedFile(origin, selected.apiKeyFile!, true).material, file.material);
           this.assertV1PrivateAncestry();
           if (same && source.isCurrent()) return true;
         }
@@ -447,7 +454,7 @@ export class OpenCodeV2CredentialScope {
       { configuration: source.digest, origin: sourceOrigin, ...(file ? { file: file.material } : {}), key }, isCurrent);
   }
 
-  private managedFile(origin: OpenCodeConfigurationKeyOrigin, reference: string) {
+  private managedFile(origin: OpenCodeConfigurationKeyOrigin, reference: string, v1 = false) {
     this.check();
     if (origin.kind !== 'file' || origin.value !== reference || !isAbsolute(origin.path)) held();
     const directory = join(this.home, '.config', 'opencode', 'agent-teams-credentials');
@@ -482,6 +489,7 @@ export class OpenCodeV2CredentialScope {
       if (!stat.isFile() || stat.isSymbolicLink() || realpathSync(raw) !== raw || stat.nlink !== 1n ||
           stat.size > 64n * 1024n || process.platform !== 'win32' &&
           (Number(stat.uid) !== process.getuid?.() || (Number(stat.mode) & 0o077) !== 0)) held();
+      if (v1 && process.platform === 'darwin') assertSafeDarwinCredentialAcl(raw, true);
       return { directories, stat, identity: managementDigest({ directories, path: raw, file: statIdentity(stat) }) };
     };
     let fd: number | undefined;
