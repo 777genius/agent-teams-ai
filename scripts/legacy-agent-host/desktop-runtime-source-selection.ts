@@ -2,7 +2,7 @@ import { createSourceMaintenance } from './desktop-source-maintenance.ts';
 /** Original visible source Install/Update/Repair, four native inputs and same-profile cold history. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { lstat, readdir, readlink, realpath, writeFile } from 'node:fs/promises';
+import { lstat, readFile, readdir, readlink, realpath, stat, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { decodeRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
@@ -19,6 +19,7 @@ import type { DesktopSourceMetadataLineage } from './desktop-opencode-metadata-l
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { waitFor } from '../e2e/release-updater/cdp.mts';
 import { fileDigest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts'; import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
+import { readFreeSnapshotModel } from './desktop-opencode-free-snapshot.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
 import { readDesktopNativeHostProcesses, readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { choice, own, originalCmdline, projectRuntimeSourceStatus, readJson, reservePort, SnapshotChanged } from './desktop-source-selection-observation.ts';
@@ -94,16 +95,38 @@ export async function runDesktopRuntimeSourceSelection(input: {
   assert.equal(inputs.kind, v2 ? 'TEST_DESKTOP_V2_SOURCE_INPUTS' : 'TEST_DESKTOP_V1_SOURCE_INPUTS');
   assert.equal(inputs.status, 'READY');
   assert.equal(inputs.sourceHead, input.sourceHead);
-  const { original, next, versionA, versionB, versionC, digestA, digestB, release } = sourceSelectionReleases(inputs, v2);
+  const releases = sourceSelectionReleases(inputs, v2);
+  const { original, next, versionB, versionC, digestB, release } = releases;
+  const testNative = process.env.TEST_OPENCODE_1420_NATIVE;
+  const discovery = process.env.TEST_OPENCODE_1420_DISCOVERY;
+  assert.equal(Boolean(testNative), Boolean(discovery));
+  const issue1420 = Boolean(testNative && discovery);
+  assert.ok(!issue1420 || v2, 'large CLI proof requires the V2 fixture');
+  const aPath = issue1420 ? await realpath(testNative!) : text(original.path);
+  const discoveryPath = issue1420 ? await realpath(discovery!) : undefined;
+  const versionA = issue1420 ? '2.6.7' : releases.versionA;
+  const digestA = issue1420 ? await fileDigest(aPath) : releases.digestA;
+  const discoveryDigest = issue1420 && discoveryPath !== aPath ? await fileDigest(discoveryPath!) : digestA;
+  if (issue1420) {
+    assert.ok((await stat(aPath)).size > 256 * 1024 * 1024);
+    assert.equal(basename(aPath), 'opencode');
+    assert.equal(basename(discoveryPath!), 'opencode');
+    if (discoveryPath !== aPath)
+      assert.equal(await readFile(discoveryPath!, 'utf8'), `#!/bin/sh\nexec "${aPath}" "$@"\n`);
+  }
   const engine = v2 ? record(inputs.engine) : undefined, bun = engine && record(engine.bun);
   if (engine) assert.equal(engine.version, '2.1.4');
-  const aPath = text(original.path), packages = text(original.packageDirectory);
+  const originalPath = text(original.path), packages = text(original.packageDirectory);
   const corepack = record(inputs.corepack);
   assert.equal(corepack.version, '0.36.0');
   const immutablePins = [original, record(original.rootManifest), record(original.rootLauncher),
     record(original.nativeManifest), record(v2 ? original.packageLock : inputs.packageLock), corepack,
     ...(v2 ? [next, record(next.rootManifest), record(next.rootLauncher), record(next.nativeManifest),
       record(next.packageLock), bun!, record(engine!.manifest)] : [])];
+  if (issue1420) {
+    immutablePins.push({ path: aPath, sha256: digestA });
+    if (discoveryPath !== aPath) immutablePins.push({ path: discoveryPath!, sha256: discoveryDigest });
+  }
   const verifyInputs = async () => {
     input.assertSource();
     for (const pin of immutablePins) {
@@ -120,7 +143,10 @@ export async function runDesktopRuntimeSourceSelection(input: {
   const proof: Row = { kind: 'TEST_NATIVE_OPENCODE_SOURCE_SELECTION_DESKTOP', sourceHead: input.sourceHead,
     generation: v2 ? 'v2' : 'v1', projectInputs,
     platform: 'linux-x64', status: 'INCOMPLETE', build: input.build, inputs, namespaces, steps,
-    businessInputs: [...SOURCE_SELECTION_MARKERS], vendorAuthQualified: false, releaseQualified: false };
+    businessInputs: issue1420 ? [SOURCE_SELECTION_MARKERS[1]] : [...SOURCE_SELECTION_MARKERS],
+    ...(issue1420 ? { issue1420: { discoveryPath, discoverySha256: discoveryDigest,
+      nativePath: aPath, nativeSha256: digestA } } : {}),
+    vendorAuthQualified: false, releaseQualified: false };
   let app: App | undefined, fixture: Fixture | undefined;
   let failure: unknown, passed = false, cleanup = false, epoch = 0;
   const cleanupErrors: string[] = [];
@@ -163,7 +189,7 @@ export async function runDesktopRuntimeSourceSelection(input: {
   };
   try {
     await save();
-    for (const initial of ['missing', 'path'] as const) {
+    for (const initial of (issue1420 ? ['path'] : ['missing', 'path']) as ('missing' | 'path')[]) {
       await verifyInputs();
       const memberPort = await reservePort(), metadataPort = await reservePort();
       assert.notEqual(memberPort, metadataPort);
@@ -177,12 +203,15 @@ export async function runDesktopRuntimeSourceSelection(input: {
       const endpoint = `http://127.0.0.1:${memberPort}`;
       fixture = await prepareDesktopBackendFixture(input.repo, { pnpmEntry: text(corepack.path),
         seedUiTask: true, seedUiPreferences: true, creation: true,
-        nativeOpenCodeSourceSelection: { packageDirectory: packages, executable: { path: aPath, sha256: digestA },
+        nativeOpenCodeSourceSelection: { packageDirectory: packages, executable: { path: originalPath, sha256: text(original.sha256) },
+          ...(discoveryPath ? { discoveryExecutable: discoveryPath } : {}),
           modelUrl: model.url, endpoint, managementEndpoint: `http://127.0.0.1:${metadataPort}`, initial,
           ...(engine ? { v2: { bunPath: text(bun!.path), bunSha256: hash(bun!.sha256),
             engineDirectory: text(engine.directory) } } : {}) } });
       roots.push(fixture.root);
       const selectedFixture = fixture, root = fixture.root;
+      if (issue1420) assert.deepEqual(await readdir(join(root, 'providers/opencode-v2/data')), [],
+        'fresh TEST account data cannot contain a previously populated model cache');
       const phase: Row = { initial, root, status: 'INCOMPLETE', memberPort, metadataPort,
         profileSha256: fixture.pins.profileSha256, descriptorSha256: fixture.pins.descriptorSha256 };
       namespaces.push(phase);
@@ -366,11 +395,14 @@ export async function runDesktopRuntimeSourceSelection(input: {
         const embedded = selected.candidate.embedded; assert.ok(embedded);
         assert.equal(embedded.version, '2.1.4'); assert.equal(embedded.manifestSha256, hash(engine!.manifestSha256));
         assert.ok(embedded.directory.startsWith(join(root, 'userData/data/runtimes/opencode-v2') + '/'));
-        await verifyOpenCodeV2EmbeddedGraph(embedded);
+        const graph = await verifyOpenCodeV2EmbeddedGraph(embedded);
         const receipt = await readJson(join(dirname(embedded.directory), 'installed.json'), 4096);
         assert.equal(receipt.schemaVersion, 1); assert.equal(receipt.instance, basename(embedded.directory));
         assert.equal(receipt.manifestSha256, embedded.manifestSha256);
-        return { embedded, receipt };
+        const snapshot = issue1420
+          ? await readFreeSnapshotModel(embedded.directory, graph.modulePath, 'big-pickle', embedded.manifestSha256)
+          : undefined;
+        return { embedded, receipt, ...(snapshot ? { snapshot } : {}) };
       };
       const selection = async (version: string | null, count: number) => {
         let indexObserved = false;
@@ -532,6 +564,26 @@ export async function runDesktopRuntimeSourceSelection(input: {
       };
       const create = async (name: string, marker: Marker, selected: Source, prepared = false) => {
         if (!prepared) await prepareCreate(name);
+        if (issue1420) {
+          const page = '[data-testid="create-team-page"]';
+          const nativeProvider = `${page} [data-testid="team-model-selector-provider-nav-opencode"]`;
+          await ui.scrollTo(nativeProvider, 'original OpenCode provider');
+          await ui.click(nativeProvider, 'select original OpenCode provider');
+          const search = `${page} [data-testid="team-model-selector-model-search"]`;
+          await ui.scrollTo(search, 'original OpenCode model search');
+          await ui.click(search, 'focus original OpenCode model search');
+          await app!.cdp.send('Input.insertText', { text: 'big-pickle' });
+          const nativeModel = `${page} [data-testid="team-model-selector-model-option"][data-model-id="opencode/big-pickle"]`;
+          await ui.waitRead(`(()=>{const e=document.querySelector(${literal(nativeModel)});return Boolean(e)&&e.getAttribute('aria-disabled')!=='true'})()`,
+            'original OpenCode free model is visible and selectable');
+          await ui.scrollTo(nativeModel, 'original snapshot free model');
+          await ui.click(nativeModel, 'select original snapshot free model');
+          await ui.waitRead(`document.querySelector(${literal(nativeModel)})?.getAttribute('aria-pressed')==='true'`,
+            'original Create selection retains the snapshot model');
+          const clear = `${page} [data-testid="team-model-selector-model-search-clear"]`;
+          await ui.click(clear, 'clear original model search');
+          phase.freeModelVisibleAndSelectable = true;
+        }
         const provider = '[data-testid="create-team-page"] [data-testid="team-model-selector-provider-nav-local-models"]';
         await ui.scrollTo(provider, 'original Local models provider');
         await ui.click(provider, 'select original Local models provider');
@@ -650,7 +702,37 @@ export async function runDesktopRuntimeSourceSelection(input: {
           await ui.click(refresh, 'one original healthy Create Refresh');
         }
         const selectedA = await selection(versionA, v2 ? 2 : 1); phase.publicationA = selectedA;
+        if (issue1420) {
+          const response = record(await app!.call(`window.electronAPI.runtimeProviderManagement.loadModels(${literal({
+            runtimeId: 'opencode', providerId: 'test-local', projectPath: join(root, 'workspace'), refresh: true,
+          })})`));
+          assert.equal(response.error, undefined); assert.equal(response.runtimeId, 'opencode');
+          const catalog = record(response.models), models = rows(catalog.models);
+          assert.equal(catalog.providerId, 'test-local'); assert.equal(catalog.catalogState, 'fresh');
+          assert.ok(models.some(row => row.providerId === 'test-local' && row.modelId === 'test-local/TEST-model'),
+            'actual Host catalog contains the configured model');
+          phase.catalog = { providerId: catalog.providerId, catalogState: catalog.catalogState,
+            modelCount: models.length, modelId: 'test-local/TEST-model' };
+          const freeResponse = record(await app!.call(`window.electronAPI.runtimeProviderManagement.loadModels(${literal({
+            runtimeId: 'opencode', providerId: 'opencode', projectPath: join(root, 'workspace'), refresh: true,
+          })})`));
+          assert.equal(freeResponse.error, undefined); assert.equal(freeResponse.runtimeId, 'opencode');
+          const freeCatalog = record(freeResponse.models), freeModels = rows(freeCatalog.models);
+          assert.equal(freeCatalog.providerId, 'opencode'); assert.equal(freeCatalog.catalogState, 'fresh');
+          // The pinned 2.1.4 engine snapshot declares this model free. The V2 API
+          // normalizes missing pricing to zero, so do not infer a free flag from it.
+          const snapshotModel = 'opencode/big-pickle';
+          assert.ok(freeModels.some(row => row.providerId === 'opencode' && row.modelId === snapshotModel),
+            'actual OpenCode catalog includes the pinned snapshot free model');
+          const snapshot = record(record(phase.support).snapshot);
+          assert.equal(snapshot.modelId, 'big-pickle');
+          phase.freeCatalog = { providerId: freeCatalog.providerId, catalogState: freeCatalog.catalogState,
+            modelCount: freeModels.length, snapshotModel, snapshotSha256: snapshot.sourceSha256 };
+        }
         const teamA = await create('test-source-path-a', SOURCE_SELECTION_MARKERS[1], selectedA.selected, !v2);
+        if (issue1420) {
+          phase.stopped = await stop(teamA, 1);
+        } else {
         const aInputs = rows(teamA.runtime.inputs);
         await openSettings();
         await assertOpenCodeNpmLatestCurrent(v2 ? '@opencode/cli' : 'opencode-ai', versionC);
@@ -741,13 +823,14 @@ export async function runDesktopRuntimeSourceSelection(input: {
         assert.equal(model.observations.length, callsBeforeCold, 'cold readback never replays a native input');
         phase.cold = { originalProfile: true, historyEqual: true, callsBefore: callsBeforeCold,
           callsAfter: model.observations.length, sourceIndex: indexBeforeCold };
+        }
       }
       if (v2) await poll(census, values => values.length === 0, 'original metadata accounted before Quit');
       await observe(); await pins(); await app.close(); app = undefined;
       phase.cleanup = await released(root); await verifyInputs(); phase.status = 'PASS'; await save();
     }
-    assert.deepEqual([...model.markers], [...SOURCE_SELECTION_MARKERS]);
-    assert.equal(model.observations.filter(value => value.marker).length, 4);
+    assert.deepEqual([...model.markers], issue1420 ? [SOURCE_SELECTION_MARKERS[1]] : [...SOURCE_SELECTION_MARKERS]);
+    assert.equal(model.observations.filter(value => value.marker).length, issue1420 ? 1 : 4);
     assert.ok(model.observations.length <= 32);
     assert.ok(model.observations.filter(value => value.marker === null).every(value => value.sourcePreflight));
     assert.deepEqual(model.failures, []);

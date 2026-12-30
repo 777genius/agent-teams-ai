@@ -5,6 +5,8 @@ import { runtimeSourceNativeSelectionSchema } from '@agent-teams/legacy-agent-ho
 import { classifyNativeVersion } from '@features/opencode-compatibility';
 import { collectWindowsNativeOpenCodeBinaryCandidates } from '@main/services/infrastructure/openCodeWindowsNpmBinaryDiscovery';
 
+import { resolveOpenCodeSelectionExecutable } from './resolveOpenCodeSelectionExecutable';
+
 import type { OpenCodeV2SupportInstaller } from '../application/OpenCodeV2SupportInstaller';
 import type { RuntimeSourceSummary } from '@agent-teams/legacy-agent-host/runtime-sources';
 import type { OpenCodeRuntimeStatus } from '@shared/types';
@@ -23,7 +25,9 @@ export async function captureOpenCodeNativeSelection(
   const candidate = collectWindowsNativeOpenCodeBinaryCandidates(status.binaryPath)[0];
   if (!candidate || (process.platform === 'win32' && !/\.exe$/i.test(candidate)))
     throw new Error('The selected OpenCode native executable is unavailable.');
-  const path = await fs.realpath(candidate);
+  const path = native.generation === 'v2'
+    ? await resolveOpenCodeSelectionExecutable(candidate, process.platform)
+    : await fs.realpath(candidate);
   const file = await fs.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   let sha256: string;
   try {
@@ -40,7 +44,9 @@ export async function captureOpenCodeNativeSelection(
     if (
       !after.isFile() ||
       after.isSymbolicLink() ||
-      (await fs.realpath(candidate)) !== path ||
+      (native.generation === 'v2'
+        ? await resolveOpenCodeSelectionExecutable(candidate, process.platform)
+        : await fs.realpath(candidate)) !== path ||
       before.dev !== after.dev ||
       before.ino !== after.ino ||
       before.size !== after.size ||

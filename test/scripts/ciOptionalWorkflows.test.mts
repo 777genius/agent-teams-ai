@@ -384,6 +384,8 @@ test('native proof roster matches actual PR selectors and original receipt steps
     ['explicit primary Codex route', 'feature/other', stage1, 982, true],
     ['CI-only frozen snapshot', 'main', 'ci/pr982-frozen-b0b518ab', 1394, true],
     ['CI-only frozen snapshot fork', 'main', 'ci/pr982-frozen-b0b518ab', 1394, false],
+    ['large OpenCode Host proof', 'fix/pr982-green-ci', 'fix/issue1420-host', 1437, true],
+    ['large OpenCode Host proof fork', 'fix/pr982-green-ci', 'fix/issue1420-host', 1437, false],
     ['other main head with same name', 'main', 'ci/pr982-frozen-b0b518ab', 1395, true],
     ['retained draft exception', frontend, 'fix/frontend-parity-completion-20261113', 1192, true],
     ['retained draft wrong number', frontend, 'fix/frontend-parity-completion-20261113', 1193, true],
@@ -446,7 +448,9 @@ test('selected native Desktop acceptance is required by the existing Full qualif
     assert.match(job, new RegExp(`OPENCODE_${generation}_UI_SOURCE_INPUTS_RECEIPT: \\$\\{\\{ runner\\.temp \\}\\}/opencode-source-selection-${generation.toLowerCase()}-inputs\\.json`));
   }
   assert.equal(job.match(/node scripts\/legacy-agent-host\/prepare-opencode-source-selection\.ts/g)?.length, 2);
-  assert.equal(job.match(/dbus-run-session -- node scripts\/e2e\/pr-monitor\/linux-session\.ts --opencode-source-selection/g)?.length, 2);
+  assert.equal(job.match(/dbus-run-session -- node scripts\/e2e\/pr-monitor\/linux-session\.ts --opencode-source-selection/g)?.length, 3);
+  assert.match(job, /for mode in direct wrapper; do/);
+  assert.match(job, /phase\.freeCatalog\.snapshotModel/);
   const session = readFileSync(new URL('../../scripts/e2e/pr-monitor/linux-session.ts', import.meta.url), 'utf8');
   assert.match(session, /const sourceSelection = process\.argv\.includes\('--opencode-source-selection'\);/);
   assert.match(session,
