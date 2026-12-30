@@ -574,9 +574,8 @@ export async function runDesktopRuntimeSourceSelection(input: {
             'original OpenCode free model is visible and selectable');
           await ui.scrollTo(nativeModel, 'original snapshot free model');
           await ui.click(nativeModel, 'select original snapshot free model');
-          const lead = `${page} button[aria-label*=" provider,"]`;
-          await ui.scrollTo(lead, 'original lead selector after free model');
-          await ui.click(lead, 'reopen original lead selector');
+          const clear = `${page} [data-testid="team-model-selector-model-search-clear"]`;
+          await ui.click(clear, 'clear original model search');
           phase.freeModelVisibleAndSelectable = true;
         }
         const provider = '[data-testid="create-team-page"] [data-testid="team-model-selector-provider-nav-local-models"]';

@@ -384,6 +384,8 @@ test('native proof roster matches actual PR selectors and original receipt steps
     ['explicit primary Codex route', 'feature/other', stage1, 982, true],
     ['CI-only frozen snapshot', 'main', 'ci/pr982-frozen-b0b518ab', 1394, true],
     ['CI-only frozen snapshot fork', 'main', 'ci/pr982-frozen-b0b518ab', 1394, false],
+    ['large OpenCode Host proof', 'fix/pr982-green-ci', 'fix/issue1420-host', 1437, true],
+    ['large OpenCode Host proof fork', 'fix/pr982-green-ci', 'fix/issue1420-host', 1437, false],
     ['other main head with same name', 'main', 'ci/pr982-frozen-b0b518ab', 1395, true],
     ['retained draft exception', frontend, 'fix/frontend-parity-completion-20261113', 1192, true],
     ['retained draft wrong number', frontend, 'fix/frontend-parity-completion-20261113', 1193, true],
