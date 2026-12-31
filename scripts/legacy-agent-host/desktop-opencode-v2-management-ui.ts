@@ -214,7 +214,12 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
     await ui.click('button', 'original Settings', 'Settings');
     await ui.click('[data-testid="settings-nav-providers"]', 'original Providers settings');
     const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-opencode"]';
-    await ui.scrollTo(manage, 'original OpenCode Manage'); await ui.click(manage, 'original OpenCode Manage');
+    await ui.scrollTo(manage, 'original OpenCode Manage');
+    // Provider rows above Manage still resize while their statuses load; a press on the old point misses it.
+    await ui.waitRead(`(async()=>{const box=()=>{const r=document.querySelector(${desktopJsLiteral(manage)})?.getBoundingClientRect();
+      return r?[r.x,r.y,r.width,r.height].join():'';};const first=box();await new Promise(done=>setTimeout(done,750));
+      return first!==''&&first===box();})()`, 'original OpenCode Manage layout settled', 30_000);
+    await ui.click(manage, 'original OpenCode Manage');
     await waitOpenCodeSettingsReady(ui, `${dialog} [data-testid="runtime-provider-tab-providers"]`, 'original OpenCode settings ready');
   };
   await ui.observeInput(); await openSettings();

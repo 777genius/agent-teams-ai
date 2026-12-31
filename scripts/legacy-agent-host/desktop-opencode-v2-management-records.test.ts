@@ -2912,7 +2912,7 @@ test('original V2 Settings readiness does not mistake account navigation for a s
     async click(_selector: string, label: string) { actions.push(label); },
     async scrollTo(_selector: string, label: string) { actions.push(label); },
     async waitRead(expression: string, label: string, budget?: number) {
-      if (label === 'original application menu') return true;
+      if (label === 'original application menu' || label === 'original OpenCode Manage layout settled') return true;
       assert.equal(label, 'original OpenCode settings ready');
       assert.equal(budget, OPENCODE_SETTINGS_SCOPE_READY_MS, 'the shared Settings readiness budget');
       if (refuse) throw failure;
@@ -2941,7 +2941,7 @@ test('original V2 Settings readiness does not mistake account navigation for a s
     },
   };
   const openSettings = runInNewContext(block + '\nopenSettings', {
-    ui, dialog: '[role="dialog"]', waitOpenCodeSettingsReady,
+    ui, dialog: '[role="dialog"]', waitOpenCodeSettingsReady, desktopJsLiteral,
   }) as () => Promise<void>;
   await openSettings();
   assert.deepEqual(observations, [false, false, false, true, true]);
