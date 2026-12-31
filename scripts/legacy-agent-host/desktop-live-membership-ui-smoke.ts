@@ -222,7 +222,9 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
   let coldMetadataMayBeEmpty = false;
   const v1MetadataCommand = v2 ? '' : text(openCodeExecutable.path) + ' serve --hostname 127.0.0.1 --port ' +
     new URL(text(metadataProfile.endpoint)).port;
-  const observe = async (providers: readonly Provider[]) => {
+  // A V2 metadata or catalog owner may be born just before a read and log its lifecycle a moment later.
+  const pendingMetadataChild = new Error('pending OpenCode metadata child');
+  const observeOnce = async (providers: readonly Provider[]) => {
     current(); await pins(); const sources = await sourceProfiles(), table = finite ? await physical() : processFacts();
     const found = table.filter(row => row.groupId === options.capturedGroup() && command(row.pid) === fixture.node + ' ' + fixture.hostEntry);
     assert.equal(found.length, 1); if (host) assert.deepEqual(found[0], host); else host = found[0]!;
@@ -254,6 +256,8 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     proof.lastPhysicalObservation = { expectedProviders: providers, host, metadata,
       nativeCount: natives.length, natives: natives.slice(0, 129), truncated: natives.length > 129 };
     // Pending metadata keeps its original physical facts; the complete equality is checked after original Quit.
+    if (!snapshot && v2 && natives.length > providers.length && natives.length - natives.filter(row => row.command === openCodeExecutable.path).length +
+      providers.filter(provider => provider === 'opencode').length === providers.length) throw pendingMetadataChild;
     if (!snapshot) assert.equal(natives.length, providers.length, 'every remaining original Host child is one expected Runtime');
     const selected = new Map<Provider, ProcessFact>();
     for (const provider of providers) {
@@ -277,6 +281,15 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     if (snapshot) epochCensuses.push({ snapshot, runtimes: captureDesktopMembershipRuntimes(selected) });
     proof.currentPhysical = { host, metadata, natives, sources };
     return selected;
+  };
+  const observe = async (providers: readonly Provider[]) => {
+    for (const until = Date.now() + 90_000; ;) {
+      try { return await observeOnce(providers); } catch (error) {
+        if (error !== pendingMetadataChild) throw error;
+        assert.ok(Date.now() < until, 'every remaining original Host child is one expected Runtime');
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
   };
   const releasedEpoch = async () => {
     assert.ok(host); const table = finite ? await physical() : processFacts(); assert.ok(!table.some(row => row.pid === host!.pid));
