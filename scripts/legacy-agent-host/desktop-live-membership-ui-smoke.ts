@@ -219,6 +219,7 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
   const physicalCensuses: DesktopMembershipCensus[] = []; proof.originalPhysicalCensuses = physicalCensuses;
   let epochCensuses: { snapshot: DesktopMembershipCensus; runtimes: readonly DesktopMembershipRuntimeSelection[] }[] = [];
   let host: ProcessFact | undefined, lineage: DesktopSourceMetadataLineage | undefined, metadataBirths: ProcessFact[] = [];
+  let coldMetadataMayBeEmpty = false;
   const v1MetadataCommand = v2 ? '' : text(openCodeExecutable.path) + ' serve --hostname 127.0.0.1 --port ' +
     new URL(text(metadataProfile.endpoint)).port;
   const observe = async (providers: readonly Provider[]) => {
@@ -230,6 +231,7 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     if (v2) {
       const next = captureDesktopSourceMetadataLineage({ root: fixture.root, host, profileHashes: sources.profileHashes,
         observed: table, executable: text(openCodeExecutable.path), ...(lineage ? { original: lineage } : {}),
+        ...(coldMetadataMayBeEmpty ? { allowEmpty: true } : {}),
         ...(metadataCensus ? { birthWitness: metadataCensus.witness() } : {}) });
       for (const row of children.filter(row => row.command === openCodeExecutable.path))
         assert.equal(command(row.pid), text(openCodeExecutable.path) + ' --no-env-file --config=/dev/null --no-install ' + embeddedEntry);
@@ -701,6 +703,8 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       metadataCensus?.assertHealthy();
       disposeReadObservations();
       host = undefined; lineage = undefined; metadataBirths = []; epochCensuses = [];
+      // Cold history prepares nothing, so its Host may not have started a source metadata owner yet.
+      coldMetadataMayBeEmpty = true;
       armMetadataCensus(options.capturedGroup()); // Armed before original spawnNext, without an old renderer guard.
     }, projectSelection.bindingCapture);
     assert.ok(afterQuitProbes);
