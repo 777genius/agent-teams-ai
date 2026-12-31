@@ -345,6 +345,9 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     'original Medium effort available for the chosen model', 90_000);
     await ui.scrollTo(create + ' button', 'original Medium effort', 'Medium');
     await ui.click(create + ' button', 'select original Medium effort', 'Medium');
+    // Without Limit context the saved Opus form follows whether the catalog has loaded (1M or base), and a later
+    // Launch may resolve it again. Limit context keeps the explicit base model, as the mixed Settings proof does.
+    if (!finite) await checked(cdp, ui, create + ' #lead-limit-context', true);
     await ui.scrollTo(leadToggle, 'original configured lead model');
     await ui.click(leadToggle, 'collapse original configured lead model');
     const optional = record(await ui.waitRead('(() => {const rows=[...document.querySelectorAll(' +
@@ -393,11 +396,12 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     assert.equal(record(saved.savedSettings).cwd, workspace);
     assert.equal(record(saved.savedSettings).projectContextMode, 'per_project');
     assert.equal(record(saved.savedSettings).providerId, 'anthropic');
-    // Without Limit context, Create keeps Opus at its 1M launch form when the catalog offers it.
     const savedModel = record(saved.savedSettings).model;
     if (finite) assert.equal(savedModel, 'TEST-claude-sonnet');
-    else assert.ok(savedModel === 'claude-opus-4-6' ||
-      (record(saved.savedSettings).limitContext === false && savedModel === 'claude-opus-4-6[1m]'), 'saved explicit Opus 4.6 choice');
+    else {
+      assert.equal(record(saved.savedSettings).limitContext, true);
+      assert.equal(savedModel, 'claude-opus-4-6', 'saved explicit Opus 4.6 choice');
+    }
     assert.equal(record(saved.savedSettings).effort, 'medium');
     // Original Create normalizes a blank prompt to an omitted optional field.
     assert.equal(record(saved.savedSettings).prompt, undefined);
