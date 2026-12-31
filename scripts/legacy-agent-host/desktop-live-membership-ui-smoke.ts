@@ -287,6 +287,7 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       lineage = captureDesktopSourceMetadataLineage({ root: fixture.root, host,
         profileHashes: sources.profileHashes, observed: table,
         executable: text(openCodeExecutable.path), original: lineage, released: true,
+        ...(coldMetadataMayBeEmpty ? { allowEmpty: true } : {}),
         ...(birthWitness ? { birthWitness } : {}) });
       if (finite) {
         assert.ok(birthWitness && epochCensuses.length > 0);
