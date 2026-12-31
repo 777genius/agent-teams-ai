@@ -131,7 +131,8 @@ assert.deepEqual(rows(native.observations).map(row => [row.turn, row.step]),
 assert.equal(cold.status, 'PASS'); assert.equal(record(cold.secondEpoch).status, 'PASS');
 assert.equal(record(cold.firstQuit).attempted, true); assert.equal(record(cold.firstCleanup).writerLockReleased, true);
 assert.equal(cold.originalHistoryDigest, record(cold.secondEpoch).originalHistoryDigest);
-assert.deepEqual(rows(cold.originalSavedTeamBindings).map(row => rows(row.members).length).sort(), [1, 3]);
+// Seed, logical and project execution Team bindings, as assertDesktopMembershipProjectBindings captured them.
+assert.deepEqual(rows(cold.originalSavedTeamBindings).map(row => rows(row.members).length).sort(), [1, 2, 2]);
 for (const cleanup of [cold.firstCleanup, cold.secondCleanup, receipt.cleanup].map(record)) {
   assert.equal(cleanup.appExitCode, 0); assert.equal(cleanup.appSignalCode, null);
   assert.equal(cleanup.capturedHostAbsent, true); assert.deepEqual(cleanup.remaining, []); assert.equal(cleanup.cleanupFailure, undefined);
