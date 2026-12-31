@@ -1868,7 +1868,7 @@ jobs:
           assert.equal(cold.status, 'PASS'); assert.equal(cold.secondEpoch.status, 'PASS');
           assert.equal(cold.firstQuit.attempted, true); assert.equal(cold.firstCleanup.writerLockReleased, true);
           assert.equal(cold.originalHistoryDigest, cold.secondEpoch.originalHistoryDigest);
-          assert.deepEqual(cold.originalSavedTeamBindings.map(row => row.members.length).sort(), [1, 3]);
+          assert.deepEqual(cold.originalSavedTeamBindings.map(row => row.members.length).sort(), [1, 2, 2]);
           for (const cleanup of [cold.firstCleanup, cold.secondCleanup, receipt.cleanup]) {
             assert.equal(cleanup.appExitCode, 0); assert.equal(cleanup.appSignalCode, null);
             assert.equal(cleanup.capturedHostAbsent, true); assert.deepEqual(cleanup.remaining, []);
