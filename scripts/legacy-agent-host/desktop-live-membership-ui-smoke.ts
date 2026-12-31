@@ -339,6 +339,10 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       await ui.click(leadToggle, 'expand original lead model');
     const opus = create + ' [data-testid="team-model-selector-model-option"][aria-label^=' + literal(finite ? 'TEST Claude Sonnet' : 'Opus 4.6') + ']';
     await ui.scrollTo(opus, finite ? 'finite initial Sonnet choice' : 'original Opus4.6 choice'); await ui.click(opus, finite ? 'select finite initial Sonnet' : 'select original Opus4.6');
+    // The effort choices re-render for the chosen model; press Medium once that list has settled.
+    await ui.waitRead('(() => {const effort=document.querySelector(' + literal(create + ' #lead-effort') + ');return Boolean(effort)&&' +
+      '[...effort.parentElement.querySelectorAll("button")].some(button=>button.textContent.trim()==="Medium"&&!button.disabled)})()',
+    'original Medium effort available for the chosen model', 90_000);
     await ui.scrollTo(create + ' button', 'original Medium effort', 'Medium');
     await ui.click(create + ' button', 'select original Medium effort', 'Medium');
     await ui.scrollTo(leadToggle, 'original configured lead model');
