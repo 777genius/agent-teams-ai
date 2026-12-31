@@ -139,6 +139,9 @@ export function createDesktopLinuxMetadataBirthReader(options: {
     if (group === undefined) group = selected;
     // After the planned Quit the restarted app owns a new group; this epoch's Host has ended with it.
     if (quitExpected && host && selected !== group) return { births: [] };
+    // A restarted epoch first reports its dev launcher's group, then the adopted Electron group. The
+    // Host lives only in the latter, so before any Host is captured the epoch follows that one switch.
+    if (!host && selected !== group) { group = selected; anchor = undefined; }
     assert.equal(selected, group, 'one captured app group per physical metadata epoch');
     if (!host) {
       const currentAnchor = procIdentity(group); assert.equal(currentAnchor.alive, true); assert.equal(currentAnchor.groupId, group);

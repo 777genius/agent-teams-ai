@@ -2822,6 +2822,29 @@ test('a new app group before the planned Quit stays a census failure', () =>
     }
   }));
 
+test('a restarted epoch follows its launcher group to the adopted app group before any Host', () =>
+  withTuple('linux', 'x64', () => {
+    const tree = finiteProcTree();
+    // The dev launcher's own group has no Host descendant.
+    tree.stat(5, 1, 5, 50);
+    tree.put('/proc/5/cmdline', '/TEST/launcher\0');
+    tree.put('/proc/5/task/5/children', '');
+    let group = 5;
+    const census = createDesktopMetadataBirthCensus(
+      createDesktopLinuxMetadataBirthReader({ ...tree.options, group: () => group, previousGroup: 7 }, tree.io)
+    );
+    try {
+      assert.throws(() => census.witness(), /one physically captured original Host/);
+      group = 2;
+      census.sample();
+      assert.equal(census.witness().host.pid, 10);
+      group = 5;
+      assert.throws(() => census.sample(), /one captured app group/);
+    } finally {
+      census.close();
+    }
+  }));
+
 test('an unplanned missing Host executable link stays a census failure', () =>
   withTuple('linux', 'x64', () => {
     const tree = finiteProcTree();
