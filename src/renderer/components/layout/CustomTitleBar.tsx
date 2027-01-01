@@ -36,6 +36,7 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
   const [maximizePending, setMaximizePending] = useState(false);
   const [windowControlFailure, setWindowControlFailure] = useState<'state' | 'toggle' | null>(null);
   const maximizePendingRef = useRef(false);
+  const targetMaximizedRef = useRef<boolean | null>(null);
   const useNativeTitleBar = useStore((s) => s.appConfig?.general?.useNativeTitleBar ?? false);
   const showTitleBar = needsCustomTitleBar() && !useNativeTitleBar;
   const api = typeof window !== 'undefined' ? window.electronAPI?.windowControls : null;
@@ -52,12 +53,18 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
 
   const { minimize, maximize, close, isMaximized: getIsMaximized } = api;
 
-  const handleMaximize = async (): Promise<void> => {
+  const handleMaximize = async (retryTarget?: boolean): Promise<void> => {
     if (maximizePendingRef.current) return;
     maximizePendingRef.current = true;
     setMaximizePending(true);
     setWindowControlFailure(null);
+    let target = retryTarget;
     try {
+      const current = await getIsMaximized();
+      setIsMaximized(current);
+      target ??= !current;
+      targetMaximizedRef.current = target;
+      if (current === target) return;
       await maximize();
       try {
         setIsMaximized(await getIsMaximized());
@@ -65,7 +72,7 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
         setWindowControlFailure('state');
       }
     } catch {
-      setWindowControlFailure('toggle');
+      setWindowControlFailure(target === undefined ? 'state' : 'toggle');
       try {
         setIsMaximized(await getIsMaximized());
       } catch {
@@ -78,7 +85,8 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
   };
 
   const handleRetry = async (): Promise<void> => {
-    if (windowControlFailure !== 'state') return handleMaximize();
+    if (windowControlFailure !== 'state')
+      return handleMaximize(targetMaximizedRef.current ?? undefined);
     if (maximizePendingRef.current) return;
     maximizePendingRef.current = true;
     setMaximizePending(true);

@@ -18,6 +18,8 @@ import { isLeadMember } from '@shared/utils/leadDetection';
 import { deriveTaskDisplayId } from '@shared/utils/taskIdentity';
 import { buildTeamMemberColorMap } from '@shared/utils/teamMemberColors';
 
+import { normalizeTaskDependencyIds, unescapeLiteralNewlines } from './teamFsWorkerNormalization';
+
 import type { TeamTask } from '@shared/types';
 
 interface ListTeamsPayload {
@@ -48,14 +50,6 @@ type WorkerRequest =
 type WorkerResponse =
   | { id: string; ok: true; result: unknown; diag?: unknown }
   | { id: string; ok: false; error: string };
-
-/**
- * Normalise escaped newline sequences (`\\n`) that some MCP/CLI sources
- * write as literal two-character strings instead of real line-breaks.
- */
-function unescapeLiteralNewlines(text: string): string {
-  return text.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
-}
 
 function compactWorkerTaskProjection<T extends Record<string, unknown>>(task: T): T {
   return compactTeamTaskForSnapshot(task as unknown as TeamTask) as unknown as T;
@@ -779,12 +773,6 @@ function isSafeTaskProjectionFileName(file: string): boolean {
     file !== '.lock' &&
     file !== '.highwatermark'
   );
-}
-
-function normalizeTaskDependencyIds(value: unknown): string[] | undefined {
-  return Array.isArray(value)
-    ? value.filter((id): id is string => typeof id === 'string')
-    : undefined;
 }
 
 function normalizePersistentTaskReadResult(
