@@ -472,10 +472,16 @@ catch (error) {
   });
   // Never delete the disposable profile while an owned descendant may use it.
   if (processGroupRetired && process.env.OPENCODE_PEER_E2E_KEEP !== '1') {
-    try { await removeOwnedRuntimePayload(root); }
-    catch (error) {
-      process.stderr.write('Owned E2E profile cleanup failed: ' + String(error) + '\n');
-      process.exitCode = 1;
+    // A retiring descendant may still be removing its own profile entries, so
+    // an inventory walk can lose a directory between listing and reading it.
+    for (let attempt = 1; ; attempt++) {
+      try { await removeOwnedRuntimePayload(root); break; }
+      catch (error) {
+        if (attempt < 5) { await pause(400); continue; }
+        process.stderr.write('Owned E2E profile cleanup failed: ' + String(error) + '\n');
+        process.exitCode = 1;
+        break;
+      }
     }
   }
 }
