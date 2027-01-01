@@ -42,3 +42,13 @@ There is no second database or new filesystem watcher. Focused coverage lives in
 `test/features/user-attention/renderer/useClarificationAnswers.test.tsx`,
 `test/features/user-attention/renderer/ClarificationQuestionsDialog.test.tsx`, and
 `agent-teams-controller/test/clarificationHandoff.test.js`.
+
+## Possible UI follow-up
+
+- [ ] Consider unifying the clarification question UI with the existing
+  `AskUserQuestion` tool approval sheet by extracting shared question and option
+  presentation. Keep their different submission and lifecycle behavior intact.
+  Consider presenting a custom answer as a radio option for single-select
+  questions and a checkbox option for multi-select questions, preserving draft
+  text when switching choices. Retain navigation between multiple questions,
+  partial saves, agent resolutions, and accessible keyboard interaction.
