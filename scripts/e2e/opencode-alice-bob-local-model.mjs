@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { getExpectedRuntimeCliVersion, matchesRuntimeCliVersion } from '../lib/runtime-cli-version.mjs';
 import { CdpClient } from './comment-notification/cdp.mjs';
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
-import { correlatedPeerReply } from './opencode-peer-receipt.mjs';
+import { correlatedPeerReply, expectedPeerOutcome } from './opencode-peer-receipt.mjs';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
 
 assert.equal(process.platform, 'linux', 'This synthetic OpenCode peer E2E requires Linux');
@@ -187,9 +187,7 @@ async function settleMessages(messages, snapshot) {
         Boolean(receipt?.observedAssistantMessageId);
       const accepted = receipt?.acceptanceUnknown === false && Boolean(receipt?.acceptedAt) &&
         Boolean(promptId) && (observedTurn || correlatedReply);
-      const observed = receipt?.status === 'responded' ||
-        (m.text.startsWith('ACK:') && receipt?.status === 'unanswered' &&
-          receipt?.responseState === 'empty_assistant_turn');
+      const observed = expectedPeerOutcome(m, receipt);
       return { id: m.messageId, from: m.from, to: m.to,
         inboxRead: physical.length === 1 && physical[0].read === true,
         committed: Boolean(accepted && observed && receipt?.inboxReadCommittedAt &&
@@ -312,23 +310,32 @@ async function run() {
   await client.screenshot(screenshot);
   phase = 'peer-challenge-and-ack';
   const originalMessages = [];
+  const userReplies = [];
   for (const [from, to] of [['alice', 'bob'], ['bob', 'alice']]) {
     const nonce = randomUUID();
     candidates.set(nonce, { from, to });
-    await api(`window.electronAPI.teams.sendMessage(${literal(teamName)}, ${literal({
+    const seed = await api(`window.electronAPI.teams.sendMessage(${literal(teamName)}, ${literal({
       member: from, from: 'user', text: 'PEER_SEED:' + from + ':' + to + ':' + nonce,
     })})`);
+    assert(seed?.deliveredToInbox && typeof seed.messageId === 'string' && seed.messageId,
+      'Seed must have a physical inbox identity');
     const pair = await wait('physical peer challenge and ack ' + nonce, async () => {
       const challenge = (await inbox(to)).filter(m =>
         m.from === from && m.to === to && m.text === 'CHALLENGE:' + nonce);
       const ack = (await inbox(from)).filter(m =>
         m.from === to && m.to === from && m.text === 'ACK:' + nonce);
-      if (challenge.length !== 1 || ack.length !== 1) return false;
-      return [challenge[0], ack[0]];
+      const userReply = (await inbox('user')).filter(m =>
+        m.from === from && m.to === 'user' && m.text === 'Challenge sent.' &&
+        m.source === 'runtime_delivery' && m.relayOfMessageId === seed.messageId &&
+        typeof m.messageId === 'string' && m.messageId);
+      if (challenge.length !== 1 || ack.length !== 1 || userReply.length !== 1) return false;
+      return { challenge: challenge[0], ack: ack[0], userReply: userReply[0] };
     }, 180_000);
-    originalMessages.push(...pair);
+    originalMessages.push(pair.challenge, pair.ack);
+    userReplies.push({ from, seedMessageId: seed.messageId, replyMessageId: pair.userReply.messageId });
   }
   assert.equal(new Set(originalMessages.map(m => m.messageId)).size, 4);
+  assert.equal(new Set(userReplies.map(reply => reply.replyMessageId)).size, 2);
   const settlement = await settleMessages(originalMessages, snapshot);
   assert.equal(actions.size, 4, 'Four independent model-directed real message_send results required');
   assert.equal(model.errors.length, 0, 'Local model protocol rejected an OpenCode request');
@@ -357,7 +364,7 @@ async function run() {
       name, { laneId: snapshot.members[name].laneId,
         runtimeSessionId: snapshot.members[name].runtimeSessionId },
     ])),
-    peerReads: settlement, actions: [...actions.values()],
+    peerReads: settlement, userReplies, actions: [...actions.values()],
     originalStopSubmitted: true, codingTaskAndRelaunchQualified: false,
     screenshot: path.basename(screenshot),
   }, null, 2) + '\n');
