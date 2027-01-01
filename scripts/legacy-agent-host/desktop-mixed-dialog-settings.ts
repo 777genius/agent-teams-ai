@@ -154,8 +154,8 @@ export async function configureMixedCreateSettings(cdp: UiCdpPort, ui: Controls,
     mixedDescription,
     'original team description'
   );
-  await ui.scrollTo('[data-testid="create-team-page"] button[aria-label="blue"]', 'original blue Team color');
-  await ui.click('[data-testid="create-team-page"] button[aria-label="blue"]', 'original blue Team color');
+  await ui.click('[data-testid="create-team-page"] button[aria-label="blue"]', 'original blue Team color',
+    undefined, undefined, { scrollBeforeClick: { label: 'original blue Team color', requireCenterHit: true } });
 }
 
 /** Check configured intent independently of effective provider recipes. */
