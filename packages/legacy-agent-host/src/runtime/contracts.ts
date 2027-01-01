@@ -55,6 +55,7 @@ export interface RuntimeInput {
     | 'not-sent'
     | 'unknown';
   terminal?: 'succeeded' | 'failed' | 'cancelled';
+  terminalCode?: 'output-limit' | 'unavailable';
   /** Exact native context supplement; original Team intent/fingerprint never changes. */
   preparation?: RuntimeInputPreparation;
   /** Technical reset evidence retired from the pending window into its original

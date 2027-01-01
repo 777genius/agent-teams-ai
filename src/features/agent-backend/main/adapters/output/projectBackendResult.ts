@@ -222,6 +222,8 @@ function runtime(value: unknown, request: BackendOperationRequest): BackendRunti
     attached: boolean(source.attached),
     inputs: array(source.inputs, (entry) => {
       const input = row(entry);
+      if (input.terminalCode !== undefined && (input.phase !== 'terminal' || input.terminal !== 'failed'))
+        throw new Error('Invalid terminal code');
       return {
         inputId: string(input.inputId),
         phase: oneOf(input.phase, [
@@ -237,6 +239,7 @@ function runtime(value: unknown, request: BackendOperationRequest): BackendRunti
         ...(input.terminal === undefined
           ? {}
           : { terminal: oneOf(input.terminal, ['succeeded', 'failed', 'cancelled'] as const) }),
+        ...(input.terminalCode === undefined ? {} : { terminalCode: oneOf(input.terminalCode, ['output-limit', 'unavailable'] as const) }),
       };
     }),
     interactions: array(source.interactions, (entry) => {

@@ -154,6 +154,10 @@ describe('RuntimeRecoverySignalAdapter', () => {
         memberName: 'bob',
         targetKind: 'member',
         detail: 'API Error: 529',
+        statusCode: 529,
+        providerCode: 'overloaded',
+        retryAfterMs: 30000,
+        resetAt: '2026-07-16T10:10:00.000Z',
         providerId: 'opencode',
       },
       reasonCode: 'provider_overloaded',
@@ -172,14 +176,18 @@ describe('RuntimeRecoverySignalAdapter', () => {
       job,
       recoveryMessageId: 'recovery-message-1',
       responseState: 'session_error',
-      detail: 'API Error: 529 overloaded_error',
+      detail: 'API Error: 400',
       observedAt: '2026-07-16T10:02:00.000Z',
     });
 
     expect(signals[0]).toMatchObject({
       id: 'recovery-outcome:job-1:recovery-message-1:session_error',
       causedByRecoveryMessageId: 'recovery-message-1',
-      detail: 'API Error: 529 overloaded_error',
+      detail: 'API Error: 400',
+      statusCode: undefined,
+      providerCode: undefined,
+      retryAfterMs: undefined,
+      resetAt: undefined,
       source: 'member_runtime_advisory',
       phase: 'terminal',
     });

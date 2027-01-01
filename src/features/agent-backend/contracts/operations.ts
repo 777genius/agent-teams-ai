@@ -413,7 +413,7 @@ export interface BackendRuntimeSnapshot {
   attached: boolean;
   /** Only present for an explicitly requested read-only original operation proof. */
   nativePromptCurrent?: boolean;
-  inputs: { inputId: string; phase: string; terminal?: 'succeeded' | 'failed' | 'cancelled' }[];
+  inputs: { inputId: string; phase: string; terminal?: 'succeeded' | 'failed' | 'cancelled'; terminalCode?: 'output-limit' | 'unavailable' }[];
   interactions: {
     interactionRef: string;
     inputId: string;

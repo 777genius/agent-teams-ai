@@ -69,6 +69,7 @@ export function projectRuntimeMember(options: {
       inputId: input.intent.inputId,
       phase: input.phase,
       ...(input.terminal ? { terminal: input.terminal } : {}),
+      ...(input.terminalCode ? { terminalCode: input.terminalCode } : {}),
     })),
     interactions: (record?.interactions ?? []).map(({ operationRef: _operation, ...safe }) => safe),
     ...(record?.diagnostic ? { diagnostic: record.diagnostic } : {}),

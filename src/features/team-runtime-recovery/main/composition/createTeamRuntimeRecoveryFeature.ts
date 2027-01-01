@@ -44,6 +44,7 @@ interface RelayResult {
     accepted?: boolean;
     responsePending?: boolean;
     responseState?: string;
+    ledgerStatus?: string;
     reason?: string;
   };
 }
@@ -219,7 +220,8 @@ export function createTeamRuntimeRecoveryFeature(deps: {
           await outcomes.markCompleted({ teamName, recoveryMessageId: job.recoveryMessageId });
         } else if (
           job.signal.providerId === 'opencode' &&
-          relay.lastDelivery?.delivered === true &&
+          (relay.lastDelivery?.delivered === true ||
+            relay.lastDelivery?.ledgerStatus === 'failed_terminal') &&
           relay.lastDelivery.responsePending === false &&
           responseState
         ) {
@@ -249,7 +251,18 @@ export function createTeamRuntimeRecoveryFeature(deps: {
         if (!entry.alive || entry.providerId !== 'opencode') continue;
         const advisory = await deps.getMemberAdvisory(teamName, entry.memberName);
         if (advisory) {
-          await signals.observeMemberAdvisory({ teamName, memberName: entry.memberName, advisory });
+          const failedId = advisory.failedMessageId;
+          const state = failedId ? await repository.read(teamName) : null;
+          const causedByRecoveryMessageId = failedId && state?.jobs.some((job) => {
+            if (job.signal.memberName.toLowerCase() !== entry.memberName.toLowerCase()) return false;
+            const prefix = `${job.id}-attempt-`;
+            if (!failedId.startsWith(prefix)) return false;
+            const attempt = Number(failedId.slice(prefix.length));
+            const maxAttempt = job.attempt + (job.status === 'claimed' ? 1 : 0);
+            return Number.isSafeInteger(attempt) && attempt > 0 && attempt <= maxAttempt &&
+              failedId === `${prefix}${attempt}`;
+          }) ? failedId : undefined;
+          await signals.observeMemberAdvisory({ teamName, memberName: entry.memberName, advisory, causedByRecoveryMessageId });
         }
       }
       await reconcileOutcomes(teamName);

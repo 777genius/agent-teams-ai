@@ -275,7 +275,10 @@ export function assertSafeRuntimeProjection(value: unknown): void {
     (safe.inputs as unknown[])
       .map(record)
       .every((input) =>
-        Object.keys(input).every((key) => ['inputId', 'phase', 'terminal'].includes(key))
+        Object.keys(input).every((key) => ['inputId', 'phase', 'terminal', 'terminalCode'].includes(key)) &&
+        (input.terminalCode === undefined ||
+          (input.phase === 'terminal' && input.terminal === 'failed' &&
+            ['output-limit', 'unavailable'].includes(String(input.terminalCode))))
       )
   );
   if (Object.hasOwn(safe, 'nativePromptCurrent'))

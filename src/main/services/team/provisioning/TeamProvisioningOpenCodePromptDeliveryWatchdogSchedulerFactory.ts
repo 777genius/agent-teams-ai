@@ -68,7 +68,8 @@ export function createOpenCodePromptDeliveryWatchdogSchedulerDepsFromService(
       if (
         input.isCurrent?.() !== false &&
         result.lastDelivery?.ledgerStatus === 'failed_terminal' &&
-        result.lastDelivery.reason === OPENCODE_STALE_PENDING_TERMINAL_REASON &&
+        (result.lastDelivery.reason === OPENCODE_STALE_PENDING_TERMINAL_REASON ||
+          result.lastDelivery.responseState === 'session_error') &&
         service.canDeliverToOpenCodeRuntimeForTeam(input.teamName)
       ) {
         await service.relayOpenCodeMemberInboxMessages(input.teamName, input.memberName, {
