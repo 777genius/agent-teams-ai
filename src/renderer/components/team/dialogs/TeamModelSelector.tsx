@@ -55,6 +55,7 @@ import {
   getAvailableTeamProviderModelOptions,
   getOpenCodeOpenAiRouteAuthUnavailableReason,
   getTeamModelUiDisabledReason,
+  isAnthropicCompatibleRuntime,
   isTeamProviderModelVerificationPending,
   normalizeTeamModelForUi,
   TEAM_MODEL_UI_DISABLED_BADGE_LABEL,
@@ -3341,7 +3342,12 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                           onValueChange(next);
                         }}
                         onBlur={() => setAnthropicCustomModelDraft(null)}
-                        placeholder={t('modelSelector.placeholders.customModelId')}
+                        placeholder={
+                          effectiveProviderId === 'anthropic' &&
+                          !isAnthropicCompatibleRuntime(runtimeProviderStatus)
+                            ? 'claude-opus-5-5'
+                            : t('modelSelector.placeholders.customModelId')
+                        }
                         className="h-8 text-xs"
                         disabled={isInspectingInactiveProvider || !activeProviderSelectable}
                       />
