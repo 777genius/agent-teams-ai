@@ -722,8 +722,14 @@ export class TeamOwner {
       if (!member?.delivery || member.name !== actor.memberName ||
           digest(memberBinding(member.delivery)) !== digest(input.intent.binding))
         throw new TeamOwnerError('forbidden');
-      return inspectRuntimeRecoveryEffects({ store: this.store, input, actor, grants: state.grants,
+      const effects = inspectRuntimeRecoveryEffects({ store: this.store, input, actor, grants: state.grants,
         cause: this.productAccess.lookupToolInputCause(principalId, input.intent) });
+      // Prepared commands have not published a receipt yet. A simultaneous message
+      // from this member could still be its reply, so absence is not proof while it runs.
+      if (effects === 'none' && [...this.preparedCommands.flights.values()].some(flight =>
+        !flight.done && flight.capture?.receipt.principalId === principalId &&
+        flight.capture.receipt.command.operation === 'message.send')) return 'unknown';
+      return effects;
     });
   }
   readCrossTeamReplyHints(principalId: string, active: readonly ImmutableDelivery[]) {

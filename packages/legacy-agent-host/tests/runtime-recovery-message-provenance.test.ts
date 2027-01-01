@@ -89,6 +89,14 @@ for (const reply of ['none', 'captured', 'unattributed', 'report'] as const) {
     const record = f.runtime('lead')!, input = record.inputs[0]!;
     const expected = reply === 'captured' || reply === 'report' ? 'answered' : reply === 'unattributed' ? 'unknown' : 'none';
     assert.equal(owner.inspectRuntimeRecoveryEffects('lead-session', input), expected);
+    if (reply === 'none') {
+      const internal = owner as unknown as { preparedCommands: { flights: Map<string, unknown> } };
+      internal.preparedCommands.flights.set('TEST-pending-reply', { done: false,
+        capture: { receipt: { principalId: 'lead-session', command: { operation: 'message.send' } } } });
+      assert.equal(owner.inspectRuntimeRecoveryEffects('lead-session', input), 'unknown',
+        'an unpublished in-flight message cannot prove absence of a reply');
+      internal.preparedCommands.flights.delete('TEST-pending-reply');
+    }
     const entry = { profile: { provider: 'opencode', principalId: 'lead-session' },
       binding: record.binding, team: { owner } } as unknown as MemberEntry;
     const runtime = { readSession: () => ({ attached: true, record }) };
