@@ -71,6 +71,7 @@ function isRuntimeFailureSignal(value: unknown, teamName: string): boolean {
     isOptionalString(value.runId) &&
     isOptionalString(value.runtimeSessionId) &&
     isOptionalString(value.providerId) &&
+    isOptionalString(value.providerCode) &&
     isOptionalString(value.providerBackendId) &&
     isOptionalString(value.model) &&
     isOptionalString(value.sourceMessageId) &&
