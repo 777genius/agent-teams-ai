@@ -2432,7 +2432,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
         className={cn(
           isFlatOpenCodeCell
             ? 'relative flex min-h-[58px] items-center justify-start gap-1.5 overflow-hidden border-0 border-b border-r border-[var(--color-border-subtle)] px-3 py-2 text-left text-xs font-medium transition-[background-color,color] duration-150'
-            : 'relative flex min-h-[44px] items-center justify-center gap-1.5 overflow-hidden rounded-md border bg-[var(--color-surface)] px-3 py-2 text-center text-xs font-medium transition-[background-color,border-color,color,box-shadow] duration-150',
+            : 'relative flex min-h-[44px] items-center justify-center gap-1.5 overflow-hidden rounded-md border bg-[var(--color-surface-sidebar)] px-3 py-2 text-center text-xs font-medium transition-[background-color,border-color,color,box-shadow] duration-150',
           isFlatOpenCodeCell
             ? hasBlockingModelIssue
               ? 'bg-red-500/[0.07] text-red-700 hover:bg-red-500/10 hover:text-red-800 dark:text-red-200 dark:hover:text-red-100'
@@ -2767,7 +2767,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
             );
           }}
         >
-          <div className="grid min-h-[320px] grid-cols-[minmax(188px,204px)_minmax(0,1fr)] overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
+          <div className="grid min-h-[320px] grid-cols-[minmax(188px,204px)_minmax(0,1fr)] overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-sidebar)]">
             <TabsList
               data-testid="team-model-selector-provider-tabs"
               aria-label="Model providers"
@@ -3393,7 +3393,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       <div
                         data-testid="team-model-selector-model-grid"
                         className={cn(
-                          '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-3 overflow-y-auto rounded-none bg-[var(--color-surface)] px-4',
+                          '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-3 overflow-y-auto rounded-none bg-[var(--color-surface-sidebar)] px-4',
                           MODEL_GRID_RESPONSIVE_HEIGHT_CLASS
                         )}
                       >
@@ -3416,7 +3416,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       <div
                         data-testid="team-model-selector-model-grid"
                         className={cn(
-                          '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-4 overflow-y-auto rounded-none bg-[var(--color-surface)] px-4',
+                          '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-4 overflow-y-auto rounded-none bg-[var(--color-surface-sidebar)] px-4',
                           MODEL_GRID_RESPONSIVE_HEIGHT_CLASS
                         )}
                       >
@@ -3442,7 +3442,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                     <ResponsiveModelGrid
                       data-testid="team-model-selector-model-grid"
                       className={cn(
-                        '-mx-4 -mb-4 grid min-h-[240px] w-[calc(100%+2rem)] flex-none gap-1.5 rounded-none bg-[var(--color-surface)] px-4',
+                        '-mx-4 -mb-4 grid min-h-[240px] w-[calc(100%+2rem)] flex-none gap-1.5 rounded-none bg-[var(--color-surface-sidebar)] px-4',
                         shouldConstrainModelListHeight &&
                           cn('overflow-y-auto', MODEL_GRID_RESPONSIVE_HEIGHT_CLASS)
                       )}
