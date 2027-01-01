@@ -36,7 +36,8 @@ test('a native message receipt retains the original input across a later command
   await eventually(() => f.runtime('lead')?.inputs[0]?.phase === 'terminal', 'first terminal');
   success(await send('TEST-second', 'TEST second input'));
   await eventually(() => f.runtime('lead')?.inputs[1]?.phase === 'consumed', 'second native input');
-  await f.tool('lead', 'message_send', args);
+  const replay = await f.tool('lead', 'message_send', args) as Record<string, unknown>;
+  assert.equal(replay.phase, 'completed', 'the exact replay returns the original completed receipt');
   assert.equal(receipt()?.nativeInputSource?.inputId, original.intent.inputId,
     'a command replay cannot adopt the later input');
   f.session().finish(1);
@@ -109,5 +110,50 @@ for (const reply of ['none', 'captured', 'unattributed', 'report'] as const) {
       memberId: 'lead-id', recoveryInputId: input.intent.inputId,
     }));
     assert.equal(publicRead.recoveryEffects, 'unknown', 'non-OpenCode runtime never grants this proof');
+  });
+}
+
+for (const answered of [false, true]) {
+  test(`Host recovery command ${answered ? 'refuses an answered turn' : 'replays the same source once'}`, async t => {
+    let owner: TeamOwner | undefined;
+    const originalConnect = TeamOwner.prototype.connect;
+    t.mock.method(TeamOwner.prototype, 'connect', function (this: TeamOwner, principalId: string) {
+      if (principalId === 'human') owner = this;
+      return originalConnect.call(this, principalId);
+    });
+    const f = await goalHost(t, { solo: true });
+    await f.open('lead');
+    assert.ok(owner);
+    success(await f.rpc('team.execute', { operation: 'message.send', payload: {
+      to: 'lead', text: 'TEST original delivery', actionMode: 'do',
+    } }, `TEST-recovery-original-${answered}`));
+    await eventually(() => f.runtime('lead')?.inputs[0]?.phase === 'consumed', 'original consumed');
+    if (answered) await f.tool('lead', 'message_send', {
+      commandId: 'TEST-already-answered', to: 'user', text: 'TEST completed answer',
+    });
+    const submitted = f.session().submits[0]!;
+    f.session().emit({ sessionRef: f.session().sessionRef, inputId: submitted.inputId,
+      operationRef: submitted.operationRef, kind: 'result', outcome: 'failed', code: 'unavailable' });
+    await eventually(() => f.runtime('lead')?.inputs[0]?.terminalCode === 'unavailable', 'failure captured');
+    const failed = f.runtime('lead')!.inputs[0]!;
+    const command = { commandId: 'TEST-runtime-recovery', operation: 'message.send' as const,
+      payload: { to: 'lead', text: 'TEST continue', actionMode: 'do' as const,
+        messageId: 'TEST-runtime-recovery' } };
+    const execute = () => owner!.executeRuntimeRecovery({ principalId: 'human',
+      actorPrincipalId: 'lead-session', failed, command, assertCurrent: () => {} });
+    if (answered) {
+      assert.throws(execute, { code: 'hold' });
+      assert.equal(owner.connect('human').lookup(command.commandId), undefined);
+    } else {
+      const receipt = execute();
+      assert.equal(receipt.phase, 'completed');
+      assert.equal(receipt.recoverySource?.inputId, failed.intent.inputId);
+      assert.equal(Object.hasOwn(boundProductCommandReceipt(receipt) as object, 'recoverySource'), false);
+      assert.equal(owner.connect('human').lookup(command.commandId, command)?.phase, 'completed');
+      assert.deepEqual(execute(), receipt, 'the same command and source returns its original receipt');
+      assert.throws(() => owner!.executeRuntimeRecovery({ principalId: 'human', actorPrincipalId: 'lead-session',
+        failed, command: { ...command, payload: { ...command.payload, text: 'TEST changed' } },
+        assertCurrent: () => {} }), { code: 'conflict' });
+    }
   });
 }

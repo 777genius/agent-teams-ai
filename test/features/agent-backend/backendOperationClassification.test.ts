@@ -41,6 +41,7 @@ const EFFECT_OPERATIONS = [
   'runtime.interaction',
   'runtime.interrupt',
   'runtime.open',
+  'runtime.recovery.send',
   'runtime.reconcile',
   'runtime.restore',
   'runtime.stop',

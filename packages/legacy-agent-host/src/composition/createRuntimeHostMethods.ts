@@ -75,7 +75,7 @@ export function createRuntimeHostMethods(options: {
   const methods: Record<string, HostMethod> = {};
   for (const operation of RUNTIME_CONTROL_OPERATIONS) {
     methods[`runtime.${operation}`] = {
-      lane: ['open', 'dispatch', 'restore'].includes(operation) ? 'work' : 'control',
+      lane: ['open', 'dispatch', 'restore', 'recovery.send'].includes(operation) ? 'work' : 'control',
       async handle(raw): Promise<JsonValue> {
         try {
           const input = options.parse(raw, `runtime.${operation}`);

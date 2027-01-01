@@ -57,7 +57,7 @@ function compactTask(value: JsonValue): JsonValue {
  */
 function compactCommand(receipt: CommandReceipt, result: JsonValue | undefined): JsonValue {
   const { hostCommand: _hostCommand, workSyncNudge: _workSyncNudge,
-    nativeInputSource: _nativeInputSource, command, ...publicReceipt } = receipt;
+    nativeInputSource: _nativeInputSource, recoverySource: _recoverySource, command, ...publicReceipt } = receipt;
   const taskSubmissionProof: TaskSubmissionProof | undefined =
     command.operation === 'task.create' || command.operation === 'task.comment'
       ? {
@@ -141,7 +141,7 @@ function compactResult(receipt: CommandReceipt): JsonValue | undefined {
  */
 export function boundProductCommandReceipt(receipt: CommandReceipt): JsonValue {
   const { hostCommand: _hostCommand, workSyncNudge: _workSyncNudge,
-    nativeInputSource: _nativeInputSource, ...publicReceipt } = receipt;
+    nativeInputSource: _nativeInputSource, recoverySource: _recoverySource, ...publicReceipt } = receipt;
   const full = json(publicReceipt);
   if (bytes(full) <= MAX_PRODUCT_RECEIPT_BYTES && !hasOversizedTaskHistory(receipt)) return full;
   if (receipt.phase !== 'completed' && receipt.phase !== 'rejected')

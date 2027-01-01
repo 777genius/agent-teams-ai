@@ -272,6 +272,7 @@ export interface BackendOperationPayloads
   'runtime.activity.snapshot': { memberId: string; expectedGeneration?: string };
   'runtime.activity.feed': { memberId: string; cursor: string; expectedGeneration?: string };
   'runtime.dispatch': { memberId: string; expectedGeneration?: string };
+  'runtime.recovery.send': { memberId: string; expectedGeneration: string; inputId: string; sourceMessageId: string; text: string };
   'runtime.stop': { memberId: string; expectedGeneration?: string };
   'runtime.interrupt': { memberId: string; inputId: string; expectedGeneration?: string };
   'runtime.interaction': {

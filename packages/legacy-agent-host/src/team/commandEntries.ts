@@ -143,6 +143,13 @@ export function validateCommandEntry(value: TeamCommandEntry): TeamCommandEntry 
         throw new TeamOwnerError('hold');
       validateGoalSource(value.nativeInputSource);
     }
+    if (value.recoverySource) {
+      if (value.command.operation !== 'message.send' || value.group || value.crossTeam || value.goal ||
+          value.nativeInputSource || value.recoverySource.binding.backendId !== value.binding.backendId ||
+          value.recoverySource.binding.teamId !== value.binding.teamId)
+        throw new TeamOwnerError('hold');
+      validateGoalSource(value.recoverySource);
+    }
     if (value.commandId !== value.command.commandId ||
       value.fingerprint !== teamCommandFingerprint(value)) throw new TeamOwnerError('hold');
     return value;

@@ -30,6 +30,7 @@ import { resolveRuntimeControlEntry } from './resolveRuntimeControlEntry.js';
 import { readRemovedMemberStop } from './readRemovedMemberStop.js';
 import { checkCapturedPromptOperation } from './checkCapturedPromptOperation.js';
 import { checkRuntimeRecoveryEffects } from './checkRuntimeRecoveryEffects.js';
+import { boundProductCommandReceipt } from '../team/boundProductCommandReceipt.js';
 import { interactionPreviewInput } from './HostInteractionControls.js';
 import {
   runtimeMember as member,
@@ -37,6 +38,7 @@ import {
   runtimeActivityCursor as activityCursor,
   runtimeInteraction as interaction,
   runtimeReadWithPromptProof,
+  runtimeRecoverySend,
 } from './runtimeControlValues.js';
 import { decodeActivityCursor } from './runtimeActivityProjection.js';
 import { rejectedChange, restoreMemberSession } from './restoreMemberSession.js';
@@ -108,7 +110,9 @@ export async function executeCapturedRuntimeControl(
   if (operation === 'approval.settings.read' || operation === 'approval.settings.update')
     return options.interactionControls.executeSettings(options.teams.get(teamId), operation, raw);
   const parsed =
-    operation === 'interaction.preview.read'
+    operation === 'recovery.send'
+      ? runtimeRecoverySend.parse(raw)
+      : operation === 'interaction.preview.read'
       ? interactionPreviewInput.parse(raw)
       : operation === 'checkpoints.read'
         ? member.extend({ expectedGeneration: id }).strict().parse(raw)
@@ -214,6 +218,35 @@ export async function executeCapturedRuntimeControl(
         restore: operation === 'restore',
       });
   assertAuthority?.();
+  if (operation === 'recovery.send') {
+    if (!commandId || entry.profile.provider !== 'opencode' || !('profileIdentity' in entry))
+      throw new RuntimeOwnerError('forbidden');
+    const request = runtimeRecoverySend.parse(raw), observed = options.runtime.readSession(entry.binding);
+    const record = observed.record;
+    const matching = record?.inputs.filter(input => input.intent.inputId === request.inputId) ?? [];
+    if (!observed.attached || matching.length !== 1 || matching[0]!.intent.messageId !== request.sourceMessageId)
+      throw new RuntimeOwnerError('hold');
+    const failed = matching[0]!;
+    const member = entry.team.connection.readRoster().members.find(value => value.memberId === entry.binding.memberId);
+    if (!member || member.name !== entry.team.owner.connect(entry.profile.principalId).readRoster().members
+      .find(value => value.memberId === entry.binding.memberId)?.name) throw new RuntimeOwnerError('hold');
+    const command = { commandId, operation: 'message.send' as const,
+      payload: { to: member.name, text: request.text, messageId: commandId, actionMode: 'do' as const } };
+    const prior = entry.team.connection.lookup(commandId, command);
+    if (!prior || !['completed', 'rejected'].includes(prior.phase)) {
+      const proof = checkRuntimeRecoveryEffects({ entry, record, runtime: options.runtime,
+        hostIncarnation: options.hostIncarnation, inputId: request.inputId,
+        assertReadCurrent: () => { assertAuthority?.(); } });
+      if (proof.effects !== 'none' || proof.sourceMessageId !== request.sourceMessageId)
+        throw new RuntimeOwnerError('hold');
+    }
+    assertAuthority?.();
+    const receipt = entry.team.owner.executeRuntimeRecovery({ principalId: options.principalId,
+      actorPrincipalId: entry.profile.principalId, failed, command,
+      assertCurrent: () => { assertAuthority?.(); } });
+    options.kick();
+    return boundProductCommandReceipt(receipt);
+  }
   if (operation === 'checkpoints.read') return { ...readMemberCheckpoints(entry, options.runtime) };
   if (operation === 'restore') {
     if (!('profileIdentity' in entry)) throw new RuntimeOwnerError('hold');

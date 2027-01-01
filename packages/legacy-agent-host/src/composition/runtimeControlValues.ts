@@ -22,6 +22,12 @@ export const runtimeReadWithPromptProof = runtimeMember.extend({
     operationRef: runtimeControlId,
   }).strict().optional(),
 }).strict();
+export const runtimeRecoverySend = runtimeMember.extend({
+  expectedGeneration: runtimeControlId,
+  inputId: runtimeControlId,
+  sourceMessageId: runtimeControlId,
+  text: z.string().min(1).max(48_000),
+}).strict();
 export const runtimeActivityCursor = z
   .string()
   .min(1)
@@ -51,7 +57,7 @@ export const runtimeInteraction = runtimeMember
 
 /** One finite registration list for the same control payload/dispatch seam. */
 export const RUNTIME_CONTROL_OPERATIONS = [
-  'open', 'read', 'dispatch', 'stop', 'interrupt', 'interaction', 'reconcile',
+  'open', 'read', 'dispatch', 'stop', 'interrupt', 'interaction', 'reconcile', 'recovery.send',
   'checkpoint', 'checkpoints.read', 'restore', 'activity.snapshot', 'activity.feed',
   'approval.settings.read', 'approval.settings.update', 'interaction.preview.read',
 ] as const;

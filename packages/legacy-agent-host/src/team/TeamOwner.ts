@@ -778,6 +778,42 @@ export class TeamOwner {
     return executePreparedTeamCommand(this.commandExecution(), principalId, command, context,
       undefined, undefined, source, assertOriginalInput);
   }
+  /** Same Team fence proves the failed input and records its deterministic recovery command. */
+  executeRuntimeRecovery(input: {
+    principalId: string;
+    actorPrincipalId: string;
+    failed: import('../runtime/contracts.js').RuntimeInput;
+    command: TeamCommand;
+    assertCurrent(): void;
+  }): CommandReceipt {
+    const source: GoalInputSource = { binding: input.failed.intent.binding,
+      inputId: input.failed.intent.inputId, operationRef: input.failed.operationRef,
+      inputFingerprint: input.failed.fingerprint };
+    const check = () => {
+      input.assertCurrent();
+      const grant = this.authorize(input.principalId, 'message.write');
+      const actor = this.authorize(input.actorPrincipalId, 'read');
+      if (grant.memberName !== 'user' || input.command.operation !== 'message.send' ||
+          input.command.payload.to !== actor.memberName || !input.command.payload.messageId ||
+          input.command.payload.actionMode !== 'do' || input.command.payload.nativeCommand ||
+          input.command.payload.autonomousGoal || input.command.payload.attachments?.length ||
+          input.failed.phase !== 'terminal' || input.failed.terminal !== 'failed' ||
+          !['unavailable', 'output-limit'].includes(input.failed.terminalCode ?? ''))
+        throw new TeamOwnerError('forbidden');
+      const prior = readProductCommand(this.store, input.command.commandId);
+      if (prior) {
+        if (prior.principalId !== input.principalId || digest(prior.command) !== digest(input.command) ||
+            !prior.recoverySource || digest(prior.recoverySource) !== digest(source))
+          throw new TeamOwnerError('conflict');
+        if (prior.phase === 'completed' || prior.phase === 'rejected') return;
+      }
+      if (this.inspectRuntimeRecoveryEffects(input.actorPrincipalId, input.failed) !== 'none')
+        throw new TeamOwnerError('hold');
+      input.assertCurrent();
+    };
+    return executeTeamCommand(this.commandExecution(), input.principalId, input.command,
+      undefined, undefined, undefined, undefined, undefined, undefined, check, source);
+  }
   /** Trusted native composition; ordinary MCP context cannot supply Goal input proof. */
   executePreparedGoalCommand(
     principalId: string,

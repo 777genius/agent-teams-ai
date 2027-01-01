@@ -27,7 +27,7 @@ export function createNativeGoalConnection(options: {
   const { entry } = options, owner = entry.team.owner, principalId = entry.profile.principalId;
   const ordinary = owner.connect(principalId);
   const publicReceipt = (receipt: ReturnType<TeamMcpConnection['execute']>) => {
-    const { nativeInputSource: _nativeInputSource, ...visible } = receipt;
+    const { nativeInputSource: _nativeInputSource, recoverySource: _recoverySource, ...visible } = receipt;
     return visible;
   };
   const lookup: TeamMcpConnection['lookup'] = (...args) => {

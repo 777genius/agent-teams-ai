@@ -186,6 +186,8 @@ export interface PreparedEffects {
 export interface CommandReceipt {
   /** Private causal identity captured by the native Host, never supplied by a tool argument. */
   nativeInputSource?: import('./goalContracts.js').GoalInputSource;
+  /** Exact failed input authorizing this Host-owned recovery message. */
+  recoverySource?: import('./goalContracts.js').GoalInputSource;
   /** Original goal/input provenance, supplied only by the authenticated Host composition. */
   goal?: import('./goalContracts.js').GoalCommandOrigin;
   /** Original trusted self-nudge classification; never accepted from public command input. */

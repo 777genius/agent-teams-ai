@@ -114,6 +114,8 @@ export function lookupCapturedTeamCommand(
       ...(receipt.goal ? { goal: receipt.goal } : {}),
       ...(receipt.hostCommand ? { hostCommand: receipt.hostCommand } : {}),
       ...(receipt.workSyncNudge ? { workSyncNudge: receipt.workSyncNudge } : {}),
+      ...(receipt.nativeInputSource ? { nativeInputSource: receipt.nativeInputSource } : {}),
+      ...(receipt.recoverySource ? { recoverySource: receipt.recoverySource } : {}),
       ...(selection.leadRoster ? { leadRoster: selection.leadRoster } : {}) }) !== receipt.fingerprint)
       throw new TeamOwnerError('conflict');
     if (receipt.messageRecipientRole !== undefined && receipt.messageRecipientRole !== selection.messageRecipient?.role)

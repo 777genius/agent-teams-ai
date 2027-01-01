@@ -163,7 +163,8 @@ function receipt(value: unknown, request: BackendOperationRequest): BackendComma
   ] as const);
   if (
     source.commandId !== request.commandId ||
-    (request.operation !== 'command.lookup' && operation !== request.operation)
+    (request.operation !== 'command.lookup' && operation !== request.operation &&
+      !(request.operation === 'runtime.recovery.send' && operation === 'message.send'))
   )
     throw new Error('Wrong receipt');
   const result: BackendCommandReceipt = {
@@ -189,6 +190,8 @@ function receipt(value: unknown, request: BackendOperationRequest): BackendComma
       }
     } else if (operation === 'message.send') {
       result.messageId = string(applied.messageId);
+      if (request.operation === 'runtime.recovery.send' && result.messageId !== request.commandId)
+        throw new Error('Wrong recovery message identity');
       if (
         request.operation === 'message.send' &&
         request.payload.messageId !== undefined &&
@@ -617,6 +620,8 @@ export function projectBackendResult(
     return { ok: true, value: projectToolApprovalSettings(source.value) };
   if (request.operation === 'runtime.interaction.preview.read')
     return { ok: true, value: projectInteractionPreview(source.value, request.payload) };
+  if (request.operation === 'runtime.recovery.send')
+    return { ok: true, value: receipt(source.value, request) };
   if (request.operation.startsWith('runtime.'))
     return { ok: true, value: runtime(source.value, request) };
   return { ok: true, value: receipt(source.value, request) };

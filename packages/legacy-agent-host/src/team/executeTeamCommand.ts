@@ -63,7 +63,8 @@ function attachmentOriginals(options: TeamCommandExecution, command: TeamCommand
 function captureTeamCommand(options: TeamCommandExecution, principalId: string, command: TeamCommand,
   crossTeam?: CapturedCrossTeamIntent, group?: CapturedGroupIntent,
   prepareHostCost?: PrepareHostCost, prepareWorkSyncNudge?: PrepareWorkSyncNudge,
-  expected?: CommandCapture, goalPreparation?: GoalCommandPreparation, nativeInputSource?: GoalInputSource): CommandCapture {
+  expected?: CommandCapture, goalPreparation?: GoalCommandPreparation, nativeInputSource?: GoalInputSource,
+  recoveryInputSource?: GoalInputSource): CommandCapture {
   const captured = (receipt: CommandReceipt, previous: CommandReceipt | null, grant: TeamGrant): CommandCapture => ({
     receipt, previous, grant: structuredClone(grant),
     selection: structuredClone(command.operation === 'message.send'
@@ -141,7 +142,10 @@ function captureTeamCommand(options: TeamCommandExecution, principalId: string, 
   }
   const goal = receipt ? receipt.goal : options.goals?.prepare(principalId, command, deliveryBinding, goalPreparation);
   const nativeSource = receipt ? receipt.nativeInputSource : expected ? expected.receipt.nativeInputSource : nativeInputSource;
+  const recoverySource = receipt ? receipt.recoverySource : expected ? expected.receipt.recoverySource : recoveryInputSource;
   if (nativeSource && (command.operation !== 'message.send' || goal || group || crossTeam))
+    throw new TeamOwnerError('forbidden');
+  if (recoverySource && (command.operation !== 'message.send' || goal || group || crossTeam || nativeSource))
     throw new TeamOwnerError('forbidden');
   const fingerprint = teamCommandFingerprint({
     binding: options.binding,
@@ -157,6 +161,7 @@ function captureTeamCommand(options: TeamCommandExecution, principalId: string, 
     ...(workSyncNudge ? { workSyncNudge } : {}),
     ...(goal ? { goal } : {}),
     ...(nativeSource ? { nativeInputSource: nativeSource } : {}),
+    ...(recoverySource ? { recoverySource } : {}),
     ...(leadRoster ? { leadRoster } : {}),
   });
   if (receipt) {
@@ -213,6 +218,7 @@ function captureTeamCommand(options: TeamCommandExecution, principalId: string, 
       ...(workSyncNudge ? { workSyncNudge } : {}),
       ...(goal ? { goal } : {}),
       ...(nativeSource ? { nativeInputSource: structuredClone(nativeSource) } : {}),
+      ...(recoverySource ? { recoverySource: structuredClone(recoverySource) } : {}),
       ...(taskStartLeadName ? { taskStartLeadName } : {}),
       ...(messageRecipientRole ? { messageRecipientRole } : {}),
       ...(leadRoster ? { leadRoster: structuredClone(leadRoster) } : {}),
@@ -352,7 +358,8 @@ export function executeTeamCommand(
   prepareWorkSyncNudge?: PrepareWorkSyncNudge,
   goalPreparation?: GoalCommandPreparation,
   nativeInputSource?: GoalInputSource,
-  assertNativeTeamInput?: () => void
+  assertNativeTeamInput?: () => void,
+  recoveryInputSource?: GoalInputSource
 ): CommandReceipt {
   validateTeamCommand(rawCommand);
   const command = structuredClone(rawCommand);
@@ -361,7 +368,7 @@ export function executeTeamCommand(
     assertNativeTeamInput?.();
     return commitCapturedCommand(options,
       captureTeamCommand(options, principalId, command, crossTeam, group, prepareHostCost, prepareWorkSyncNudge,
-        undefined, goalPreparation, nativeInputSource));
+        undefined, goalPreparation, nativeInputSource, recoveryInputSource));
   });
 }
 

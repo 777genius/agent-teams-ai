@@ -28,6 +28,22 @@ describe('Host recovery effect read', () => {
   it('does not expose a Host proof on an ordinary runtime read', () => {
     const ordinary = parseBackendOperation({ ...request, payload: { memberId: 'TEST-member' } });
     const projected = projectBackendResult(ordinary, { ok: true, value: { ...state, recoveryEffects: 'none' } });
-    expect(projected.ok && 'recoveryEffects' in projected.value).toBe(false);
+    expect(projected.ok && projected.value !== null && 'recoveryEffects' in projected.value).toBe(false);
+  });
+
+  it('admits a generation-bound recovery mutation and checks its returned message ID', () => {
+    const recovery = { ...request, commandId: 'TEST-recovery', operation: 'runtime.recovery.send',
+      payload: { memberId: 'TEST-member', expectedGeneration: 'TEST-generation', inputId: 'TEST-input',
+        sourceMessageId: 'TEST-message', text: 'Continue in smaller steps.' } } as const;
+    const parsed = parseBackendOperation(recovery);
+    expect(parsed).toEqual(recovery);
+    const receipt = { commandId: recovery.commandId, phase: 'completed', command: { operation: 'message.send' },
+      result: { messageId: recovery.commandId, deliveryId: 'TEST-delivery' } };
+    expect(projectBackendResult(parsed, { ok: true, value: receipt })).toMatchObject({
+      ok: true, value: { commandId: recovery.commandId, operation: 'message.send', messageId: recovery.commandId },
+    });
+    expect(() => projectBackendResult(parsed, { ok: true, value: { ...receipt,
+      result: { ...receipt.result, messageId: 'TEST-other' } } })).toThrow();
+    expect(() => parseBackendOperation({ ...recovery, payload: { ...recovery.payload, expectedGeneration: '' } })).toThrow();
   });
 });
