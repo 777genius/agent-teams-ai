@@ -5,13 +5,15 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { getExpectedRuntimeCliVersion, matchesRuntimeCliVersion } from '../lib/runtime-cli-version.mjs';
+import { removeOwnedRuntimePayload } from '../lib/runtime-payload-inventory.mts';
+import { DefaultProcessLedger, stopUnregisteredApp } from './anthropic-compatible-status/packaged-default-processes.ts';
 import { CdpClient } from './comment-notification/cdp.mjs';
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
 import { correlatedPeerReply, expectedPeerOutcome } from './opencode-peer-receipt.mjs';
@@ -27,11 +29,13 @@ assert.equal(version.status, 0);
 assert(matchesRuntimeCliVersion(version.stdout, getExpectedRuntimeCliVersion(runtimeLock)),
   'Staged orchestrator CLI version mismatch');
 
-const { root, projectPath, teamName, env } = await prepareNativeDesktopEnvironment();
-const output = process.env.OPENCODE_PEER_E2E_EVIDENCE ||
+const outputBase = process.env.OPENCODE_PEER_E2E_EVIDENCE ||
   path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'opencode-peer-e2e-' + randomUUID());
-await mkdir(output, { recursive: true });
+await mkdir(outputBase, { recursive: true });
+const output = await mkdtemp(path.join(outputBase, 'run-'));
 const ledgerOutput = path.join(output, 'peer-read-receipts.json');
+await writeFile(ledgerOutput, JSON.stringify({ schemaVersion: 1, success: false, phase: 'in_progress' }) + '\n', { flag: 'wx' });
+const { root, projectPath, teamName, env } = await prepareNativeDesktopEnvironment();
 const modelOutput = path.join(output, 'model-requests.ndjson');
 const screenshot = path.join(output, 'alice-bob-desktop.png');
 const candidates = new Map();
@@ -39,12 +43,15 @@ const actions = new Map();
 let model;
 let client;
 let app;
+const processLedger = new DefaultProcessLedger();
+let processLedgerRegistered = false;
 let launched = false;
 let stopSubmitted = false;
 let phase = 'setup';
 let logs = '';
 let creationResponse;
 let latestRuntime;
+let resultEvidence;
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const isRecord = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const literal = v => JSON.stringify(v);
@@ -239,6 +246,9 @@ async function run() {
   for (const stream of [app.stdout, app.stderr]) stream.on('data', b => {
     logs = (logs + b.toString()).slice(-30_000);
   });
+  await processLedger.register(app);
+  processLedgerRegistered = true;
+  processLedger.start();
   const address = await wait('owned Electron CDP', async () => {
     if (!logs.includes('DevTools listening on ws://127.0.0.1:' + port + '/')) return false;
     const list = await fetch('http://127.0.0.1:' + port + '/json/list')
@@ -355,9 +365,10 @@ async function run() {
     const after = await api(`window.electronAPI.teams.getTeamAgentRuntime(${literal(teamName)})`);
     return after?.members?.alice?.alive !== true && after?.members?.bob?.alive !== true;
   }, 40_000);
-  await writeFile(ledgerOutput, JSON.stringify({
+  resultEvidence = {
     schemaVersion: 1, success: true, mode: 'real OpenCode with synthetic HTTP model',
     genuineOpenCodeProcessAndSessions: true,
+    testRoot: root,
     selectedModel: 'llama.cpp/group-e2e',
     runId: snapshot.runId,
     lanes: Object.fromEntries(['alice', 'bob'].map(name => [
@@ -367,8 +378,7 @@ async function run() {
     peerReads: settlement, userReplies, actions: [...actions.values()],
     originalStopSubmitted: true, codingTaskAndRelaunchQualified: false,
     screenshot: path.basename(screenshot),
-  }, null, 2) + '\n');
-  console.log('Alice/Bob native peer proof:', ledgerOutput);
+  };
 }
 try { await run(); }
 catch (error) {
@@ -402,47 +412,75 @@ catch (error) {
       }))
       .catch(readError => ({ unavailable: String(readError) }))
     : null;
-  await writeFile(ledgerOutput, JSON.stringify({
-    schemaVersion: 1, success: false, phase, error: String(error),
+  resultEvidence = {
+    schemaVersion: 1, success: false, testRoot: root, phase, error: String(error),
     diagnosticBundle,
     creationResponse, latestRuntime, progress, persisted,
     modelErrors: model?.errors ?? [], actions: [...actions.values()],
     logTail: logs.slice(-4000),
-  }, null, 2) + '\n');
+  };
   process.exitCode = 1;
 } finally {
   if (launched && !stopSubmitted && client)
     await api(`window.electronAPI.teams.stop(${literal(teamName)})`).catch(() => undefined);
   await client?.close().catch(() => undefined);
-  let processGroupRetired = true;
-  if (app?.pid) {
-    // detached:true creates this test's own process group. The launcher may exit
-    // before Electron/Vite descendants, so inspect the GROUP, not app.signalCode.
-    const groupId = app.pid;
-    const groupAlive = () => {
-      try { process.kill(-groupId, 0); return true; }
-      catch (error) {
-        if (error?.code === 'ESRCH') return false;
-        throw error; // EPERM and other failures are not proof of retirement.
-      }
-    };
-    const settleGroup = async (checks) => {
-      for (let attempt = 0; attempt < checks && groupAlive(); attempt++) await pause(200);
-    };
+  let processesRetired = !app?.pid;
+  if (processLedgerRegistered) {
+    let rootObserved = false;
     try {
-      if (groupAlive()) process.kill(-groupId, 'SIGTERM');
-      await settleGroup(10);
-      if (groupAlive()) process.kill(-groupId, 'SIGKILL');
-      await settleGroup(30);
-      if (groupAlive()) throw new Error('Test-owned Electron process group did not retire');
-    } catch (error) {
-      processGroupRetired = false;
-      process.stderr.write('Owned E2E process cleanup failed: ' + String(error) + '\n');
+      const current = processLedger.sample();
+      const identity = processLedger.roots.find(item => item.pid === app.pid);
+      rootObserved = Boolean(identity && current.some(item => item.pid === identity.pid && item.birth === identity.birth));
+      if (!rootObserved) {
+        process.stderr.write('Owned E2E launcher identity not present in final inventory\n');
+        process.exitCode = 1;
+      }
+    }
+    catch (error) {
+      process.stderr.write('Owned E2E process inventory failed: ' + String(error) + '\n');
+      process.exitCode = 1;
+    }
+    try { await processLedger.stop(); processesRetired = rootObserved; }
+    catch (error) {
+      process.stderr.write('Owned E2E descendant cleanup failed: ' + String(error) + '\n');
+      process.exitCode = 1;
+    }
+  } else if (app?.pid) {
+    try { await stopUnregisteredApp(app); }
+    catch (error) { process.stderr.write('Owned E2E launcher cleanup failed: ' + String(error) + '\n'); }
+    // An unregistered launch has no proven descendant census.
+    process.exitCode = 1;
+  }
+  let modelClosed = !model;
+  if (model) {
+    try { await model.close(); modelClosed = true; }
+    catch (error) {
+      process.stderr.write('Owned E2E model cleanup failed: ' + String(error) + '\n');
       process.exitCode = 1;
     }
   }
-  await model?.close().catch(() => { process.exitCode = 1; });
   // Never delete the disposable profile while an owned descendant may use it.
-  if (processGroupRetired && process.env.OPENCODE_PEER_E2E_KEEP !== '1')
-    await rm(root, { recursive: true, force: true }).catch(() => { process.exitCode = 1; });
+  let profileCleanup = processesRetired ? 'kept' : 'retained-processes';
+  if (processesRetired && process.env.OPENCODE_PEER_E2E_KEEP !== '1') {
+    try { await removeOwnedRuntimePayload(root); profileCleanup = 'removed'; }
+    catch (error) {
+      profileCleanup = 'failed';
+      process.stderr.write('Owned E2E profile cleanup failed: ' + String(error) + '\n');
+      process.exitCode = 1;
+    }
+  }
+  // Keep the initial receipt false until teardown and atomically publish the
+  // final outcome, including any cleanup failure.
+  try {
+    const evidence = resultEvidence ?? { schemaVersion: 1, success: false, testRoot: root, phase, error: 'E2E result unavailable' };
+    evidence.cleanup = { processesRetired, modelClosed, profile: profileCleanup };
+    if (process.exitCode) evidence.success = false;
+    const stagedReceipt = path.join(output, '.peer-read-' + randomUUID() + '.tmp');
+    await writeFile(stagedReceipt, JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });
+    await rename(stagedReceipt, ledgerOutput);
+    console.log('Alice/Bob native peer proof:', ledgerOutput);
+  } catch (error) {
+    process.stderr.write('Owned E2E receipt finalization failed: ' + String(error) + '\n');
+    process.exitCode = 1;
+  }
 }
