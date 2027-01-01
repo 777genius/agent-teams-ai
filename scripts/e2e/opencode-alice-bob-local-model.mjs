@@ -123,15 +123,22 @@ async function settleSeed(nonce, snapshot) {
       typeof report.summary !== 'string' || !report.summary.trim()) return false;
   const receipt = await receiptFor(seeds[0], snapshot.members[from], snapshot.runId);
   const promptId = receipt?.lastRuntimePromptMessageId ?? receipt?.runtimePromptMessageId;
+  // A visible reply can be read-committed by the destination proof before a
+  // runtime observation arrives; that valid record carries no delivered or
+  // observed message ids. Its durable proof is the accepted prompt plus the
+  // exact reply relayed to the original inbox message.
   const committed = receipt?.acceptanceUnknown === false && Boolean(receipt.acceptedAt) &&
-    Boolean(promptId) && receipt.deliveredUserMessageId === promptId &&
-    Boolean(receipt.observedAssistantMessageId) && receipt.status === 'responded' &&
+    Boolean(promptId) &&
+    (receipt.deliveredUserMessageId === null || receipt.deliveredUserMessageId === promptId) &&
+    receipt.status === 'responded' && receipt.responseState === 'responded_visible_message' &&
     receipt.visibleReplyMessageId === report.messageId && receipt.visibleReplyInbox === 'user' &&
     receipt.visibleReplyCorrelation === 'relayOfMessageId' &&
     Boolean(receipt.inboxReadCommittedAt) && receipt.inboxReadCommitError === null && !receipt.cancelledAt;
   if (seeds[0].read !== true || !committed) return false;
   return { nonce, seedMessageId, replyMessageId: report.messageId, member: from,
-    inboxRead: true, committed: true, ledgerStatus: receipt.status, responseState: receipt.responseState };
+    inboxRead: true, committed: true, ledgerStatus: receipt.status, responseState: receipt.responseState,
+    deliveredUserMessageId: receipt.deliveredUserMessageId ?? null,
+    observedAssistantMessageId: receipt.observedAssistantMessageId ?? null };
 }
 // Before cleanup, capture at most two original seed and four original peer
 // rows, using only allowlisted delivery facts from the TEST-owned run.
@@ -178,17 +185,35 @@ async function settleMessages(messages, snapshot) {
       const recipient = snapshot.members[m.to];
       const receipt = await receiptFor(m, recipient, snapshot.runId);
       const promptId = receipt?.lastRuntimePromptMessageId ?? receipt?.runtimePromptMessageId;
+      const replies = (await inbox(m.from)).filter(x => x.from === m.to &&
+        x.to === m.from && x.relayOfMessageId === m.messageId);
+      const reply = replies.length === 1 ? replies[0] : null;
+      const silentAck = m.text.startsWith('ACK:');
+      // The silent peer ACK must keep the runtime's completed-child proof. A
+      // visible peer reply may be committed by destination proof, which leaves
+      // the delivered and observed message ids unset; its proof is the exact
+      // reply relayed back to this inbox message.
       const accepted = receipt?.acceptanceUnknown === false && Boolean(receipt?.acceptedAt) &&
-        receipt?.deliveredUserMessageId === promptId && Boolean(promptId) &&
-        Boolean(receipt?.observedAssistantMessageId);
-      const observed = receipt?.status === 'responded' ||
-        (m.text.startsWith('ACK:') && receipt?.status === 'unanswered' &&
-          receipt?.responseState === 'empty_assistant_turn');
+        Boolean(promptId) && (silentAck
+          ? receipt?.deliveredUserMessageId === promptId &&
+            Boolean(receipt?.observedAssistantMessageId)
+          : receipt?.deliveredUserMessageId === null ||
+            receipt?.deliveredUserMessageId === promptId);
+      const observed = silentAck
+        ? receipt?.status === 'unanswered' && receipt?.responseState === 'empty_assistant_turn'
+        : receipt?.status === 'responded' &&
+          receipt?.responseState === 'responded_visible_message' && reply !== null &&
+          receipt?.visibleReplyMessageId === reply.messageId &&
+          receipt?.visibleReplyInbox === m.from &&
+          receipt?.visibleReplyCorrelation === 'relayOfMessageId';
       return { id: m.messageId, from: m.from, to: m.to,
         inboxRead: physical.length === 1 && physical[0].read === true,
         committed: Boolean(accepted && observed && receipt?.inboxReadCommittedAt &&
           receipt?.inboxReadCommitError === null && !receipt?.cancelledAt),
-        ledgerStatus: receipt?.status ?? null, responseState: receipt?.responseState ?? null };
+        ledgerStatus: receipt?.status ?? null, responseState: receipt?.responseState ?? null,
+        deliveredUserMessageId: receipt?.deliveredUserMessageId ?? null,
+        observedAssistantMessageId: receipt?.observedAssistantMessageId ?? null,
+        replyMessageId: reply?.messageId ?? null };
     }));
     return checks.length === 4 && checks.every(c => c.inboxRead && c.committed) ? checks : false;
   }, 150_000);
