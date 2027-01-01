@@ -640,6 +640,7 @@ export function captureOriginalRuntimeSourceMaterial(options: {
   const seed = structuredClone(options.seed);
   let seedProof: PreparedRuntimeSourceSeed | undefined;
   let candidateProof: PreparedRuntimeSourceCandidate | undefined;
+  let legacySelectionDigest: string | undefined;
   let candidateFlight: Promise<PreparedRuntimeSourceCandidate> | undefined;
   const waiters = new Set<() => void>();
   const assertCapturedInputs = (raw: {
@@ -681,8 +682,12 @@ export function captureOriginalRuntimeSourceMaterial(options: {
     if ('sourceIdentity' in receipt) {
       const actual = readActualSeedMaterialIdentity.call(seedProof ?? held(), candidateProof ?? held(),
         protectedRuntimeSourceGrantSchema.parse(grant), candidate, stable);
-      if (actual.selectionDigest !== receipt.selectionDigest ||
-          !isDeepStrictEqual(actual.sourceIdentity, receipt.sourceIdentity)) refuseRuntimeSourceAt('materialIdentity');
+      const oldSelection = legacySelectionDigest === receipt.selectionDigest;
+      const identity = oldSelection
+        ? { ...actual.sourceIdentity, selectionDigest: receipt.selectionDigest }
+        : actual.sourceIdentity;
+      if ((!oldSelection && actual.selectionDigest !== receipt.selectionDigest) ||
+          !isDeepStrictEqual(identity, receipt.sourceIdentity)) refuseRuntimeSourceAt('materialIdentity');
       return;
     }
     stable(read);
@@ -690,7 +695,8 @@ export function captureOriginalRuntimeSourceMaterial(options: {
     const selected = read === undefined
       ? (seedProof ?? held()).selectionDigest(grant)
       : readActualSeedSelection.call(seedProof ?? held(), grant, read);
-    if (selected !== receipt.selectionDigest) refuseRuntimeSourceAt('materialSelection');
+    if (selected !== receipt.selectionDigest && legacySelectionDigest !== receipt.selectionDigest)
+      refuseRuntimeSourceAt('materialSelection');
     stable(read);
   };
   // A loss first seen by a check bracket's closing check does not call these losers or loseSeed:
@@ -766,6 +772,25 @@ export function captureOriginalRuntimeSourceMaterial(options: {
             stable,
             preparing
           );
+        preparing();
+        if (
+          receipt.selectionFingerprintKdf !== undefined &&
+          seed.provider === 'opencode' &&
+          seed.embedded !== undefined &&
+          (seedProof ?? held()).selectionDigest(grant) !== receipt.selectionDigest
+        ) {
+          const legacyProof = await deriveProtectedMaterialFingerprint(
+            { domain: 'agent-teams/runtime-source-seed/v2', seed },
+            receipt.selectionFingerprintKdf,
+            preparing
+          );
+          preparing();
+          legacySelectionDigest = runtimeDigest({
+            domain: 'agent-teams/runtime-source-selection/v2',
+            grant,
+            seed: legacyProof,
+          });
+        }
         preparing();
         if ('sourceIdentity' in receipt) {
           if (!candidateFlight) {

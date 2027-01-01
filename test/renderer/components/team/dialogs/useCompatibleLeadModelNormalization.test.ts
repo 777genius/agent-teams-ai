@@ -68,11 +68,10 @@ describe('shouldInheritCompatibleLeadDefault', () => {
     expect(shouldInheritCompatibleLeadDefault({ ...base, providerId: 'codex' })).toBe(false);
   });
 
-  it('uses a ready or stale listing, waits while loading and never clears first-party status', () => {
-    // A stale listing withholds launch authority but still shows the endpoint omits the model.
+  it('preserves stale selections, waits while loading and never clears first-party status', () => {
     expect(
       shouldInheritCompatibleLeadDefault({ ...base, providerStatus: compatibleStatus('stale') })
-    ).toBe(true);
+    ).toBe(false);
     expect(
       shouldInheritCompatibleLeadDefault({
         ...base,
