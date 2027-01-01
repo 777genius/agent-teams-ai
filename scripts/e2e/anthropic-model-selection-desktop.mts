@@ -802,6 +802,79 @@ async function main(): Promise<void> {
       results.push({ name, saved, diskModel: meta.model });
       await cdp.openTeams(d['sandbox-project']);
     }
+    if (!defaultNoCatalog) {
+      console.log('Checking a custom Anthropic model id the catalog does not list');
+      await cdp.waitFor(
+        '!window.__agentTeamsDevStore.getState().teamsLoading',
+        'hydrated Teams view'
+      );
+      await delay(200);
+      await cdp.click(button('Create Team'));
+      await cdp.waitFor(dialog, 'Create dialog');
+      const customModel = 'claude-opus-5-6';
+      const customName = 'model-e2e-custom-opus';
+      await cdp.fill('#team-name', customName);
+      if (
+        !(await cdp.evaluate<boolean>(
+          "document.querySelector('#solo-team')?.getAttribute('aria-checked') === 'true'"
+        ))
+      )
+        await cdp.click("document.querySelector('#solo-team')");
+      await cdp.click(
+        `Array.from(${dialog}.querySelectorAll('button')).find(e => /provider,/.test(e.getAttribute('aria-label') || ''))`
+      );
+      const customInput = '[data-testid="team-model-selector-anthropic-custom-model"]';
+      await cdp.waitFor(
+        `document.querySelector(${JSON.stringify(customInput)})`,
+        'custom Anthropic model input'
+      );
+      await cdp.fill(customInput, customModel);
+      await cdp.waitFor(
+        `document.querySelector(${JSON.stringify(customInput)})?.value === ${JSON.stringify(customModel)}`,
+        'custom model input value'
+      );
+      const preflightPath = path.join(d.tmp, 'claude-team-preflight-debug.log');
+      const preflightDeadline = Date.now() + 30_000;
+      let observed: PreflightEvent | undefined;
+      while (Date.now() < preflightDeadline) {
+        observed = (await readPreflight(preflightPath)).findLast(
+          (event) =>
+            event.event === 'provider_model_catalog_check_complete' &&
+            event.modelIds?.some(
+              (modelId) => modelId === customModel || modelId === `${customModel}[1m]`
+            ) &&
+            event.details?.some(
+              (detail) =>
+                detail.includes(customModel) && detail.includes('is available for launch.')
+            )
+        );
+        if (observed) break;
+        await delay(150);
+      }
+      assert(observed, `Real main preflight must accept the custom model ${customModel}`);
+      assert.deepEqual(observed.blockingMessages, []);
+      const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(
+        path.join(evidence, 'custom-anthropic-model.png'),
+        Buffer.from(screenshot.data as string, 'base64')
+      );
+      await cdp.click("document.querySelector('#launch-team')");
+      await cdp.waitFor(
+        "document.querySelector('#launch-team')?.getAttribute('aria-checked') === 'false'",
+        'config-only create'
+      );
+      await confirmTeamName(cdp, customName);
+      await cdp.click(button('Create', dialog));
+      await cdp.waitFor(`!${dialog}`, 'created custom-model config-only team');
+      const saved = await readSavedRequest(cdp, customName);
+      assert(
+        saved.model?.startsWith(customModel),
+        `Custom model must persist, got ${String(saved.model)}`
+      );
+      assert.equal(saved.providerId, 'anthropic');
+      results.push({ name: customName, saved, custom: true });
+      await cdp.openTeams(d['sandbox-project']);
+    }
     const ledger = await readAllowedRuntimeLedger(test.ledger);
     await json(path.join(evidence, 'result.json'), { ok: true, results, ledger });
     console.log(JSON.stringify({ ok: true, evidence, fixture: test.root }));
