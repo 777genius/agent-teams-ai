@@ -5,6 +5,9 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { Worker } from 'worker_threads';
 
 import { createPersistedLaunchSummaryProjection } from '../../../../src/main/services/team/TeamLaunchSummaryProjection';
+import { buildTaskTableRows } from '../../../../src/renderer/components/team/kanban/table/taskTableProjection';
+
+import type { TeamTask } from '../../../../src/shared/types';
 
 interface WorkerResponse {
   id: string;
@@ -762,6 +765,11 @@ describe('team-fs-worker integration', () => {
     try {
       const fresh = await callGetAllTasks(firstWorker, tasksBase, projectionCacheBase);
       expect(fresh.tasks[0]).toMatchObject({ blocks: ['2'], blockedBy: ['3'] });
+      const tasks = fresh.tasks as TeamTask[];
+      const rows = buildTaskTableRows(
+        tasks, tasks, { teamName: 'dependency-team', reviewers: [], tasks: {} }, new Set()
+      );
+      expect(rows[0]).toMatchObject({ blockedByCount: 1, blocked: true });
       expect(fresh.diag?.persistentCacheWrites).toBe(1);
     } finally {
       await firstWorker.terminate();
@@ -781,6 +789,11 @@ describe('team-fs-worker integration', () => {
       const restored = await callGetAllTasks(secondWorker, tasksBase, projectionCacheBase);
       expect(restored.diag?.persistentCacheHits).toBe(1);
       expect(restored.tasks[0]).toMatchObject({ blocks: ['2'], blockedBy: ['3'] });
+      const tasks = restored.tasks as TeamTask[];
+      const rows = buildTaskTableRows(
+        tasks, tasks, { teamName: 'dependency-team', reviewers: [], tasks: {} }, new Set()
+      );
+      expect(rows[0]).toMatchObject({ blockedByCount: 1, blocked: true });
     } finally {
       await secondWorker.terminate();
     }
