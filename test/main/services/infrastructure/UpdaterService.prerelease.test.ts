@@ -187,6 +187,42 @@ describe('UpdaterService prerelease channel', () => {
     expect(fixture.autoUpdater.quitAndInstall).toHaveBeenCalledWith(true, true);
   });
 
+  it('keeps a completed rollback installable across a later periodic no-update result', async () => {
+    stubCandidate('2.18.0', 'Stable notes.', false);
+    fixture.autoUpdater.checkForUpdates.mockImplementationOnce(() => {
+      announce('2.18.0');
+      return Promise.resolve();
+    });
+    fixture.autoUpdater.downloadUpdate.mockImplementationOnce(() => {
+      fixture.handlers.get('update-downloaded')?.({ version: '2.18.0' });
+      return Promise.resolve();
+    });
+    const service = new UpdaterService();
+    await service.rollbackToStable();
+    await vi.waitFor(() =>
+      expect(fixture.send).toHaveBeenCalledWith(
+        null,
+        'updater:status',
+        expect.objectContaining({ type: 'downloaded', version: '2.18.0' })
+      )
+    );
+
+    fixture.send.mockClear();
+    fixture.autoUpdater.checkForUpdates.mockImplementationOnce(() => {
+      fixture.handlers.get('update-not-available')?.({});
+      return Promise.resolve();
+    });
+    await service.checkForUpdates();
+    expect(fixture.send).not.toHaveBeenCalledWith(
+      null,
+      'updater:status',
+      expect.objectContaining({ operation: 'rollback', type: 'error' })
+    );
+
+    await service.quitAndInstall();
+    expect(fixture.autoUpdater.quitAndInstall).toHaveBeenCalledWith(true, true);
+  });
+
   it('reports rollback requests made during another update operation', async () => {
     stubCandidate('2.18.0', 'Stable notes.', false);
     let reject!: (error: Error) => void;

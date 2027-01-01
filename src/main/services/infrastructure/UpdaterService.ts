@@ -139,6 +139,7 @@ export class UpdaterService {
   private mainWindow: BrowserWindow | null = null;
   private periodicTimer: ReturnType<typeof setInterval> | null = null;
   private downloadedVersion: string | null = null;
+  private downloadedRollbackVersion: string | null = null;
   private rollbackTargetVersion: string | null = null;
   private activeOperation: UpdaterOperationContext | null = null;
   private lastOperation: UpdaterOperationContext | null = null;
@@ -167,7 +168,7 @@ export class UpdaterService {
    * Check for available updates.
    */
   async checkForUpdates(): Promise<void> {
-    if (shouldSkipDevUpdateCheck() || this.activeOperation) {
+    if (shouldSkipDevUpdateCheck() || this.activeOperation || this.rollbackTargetVersion !== null) {
       return;
     }
 
@@ -312,6 +313,7 @@ export class UpdaterService {
     context.reportedError = message;
     if (context.operation !== 'check' || classifyUpdaterFailure(message) === 'signature') {
       this.downloadedVersion = null;
+      this.downloadedRollbackVersion = null;
     }
     if (this.rollbackTargetVersion !== null) {
       this.resetRollbackState();
@@ -329,12 +331,17 @@ export class UpdaterService {
   }
 
   private canInstallCandidate(candidateVersion: string): boolean {
-    if (this.rollbackTargetVersion === candidateVersion) return true;
+    if (
+      this.rollbackTargetVersion === candidateVersion ||
+      this.downloadedRollbackVersion === candidateVersion
+    )
+      return true;
     return this.isNewerThanCurrent(candidateVersion);
   }
 
   private resetRollbackState(): void {
     this.rollbackTargetVersion = null;
+    this.downloadedRollbackVersion = null;
     autoUpdater.allowPrerelease = isPrereleaseVersion(app.getVersion());
     autoUpdater.allowDowngrade = false;
   }
@@ -582,6 +589,12 @@ export class UpdaterService {
         type: 'downloaded',
         version: info.version,
       });
+      if (this.rollbackTargetVersion === info.version) {
+        this.downloadedRollbackVersion = info.version;
+        this.rollbackTargetVersion = null;
+        autoUpdater.allowPrerelease = isPrereleaseVersion(app.getVersion());
+        autoUpdater.allowDowngrade = false;
+      }
     });
 
     autoUpdater.on('error', (error) => {
