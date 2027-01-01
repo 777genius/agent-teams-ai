@@ -1,3 +1,4 @@
+import { LAUNCH_CAPTURE_BUDGET_MS } from '../management/readinessEpoch.js';
 import {
   liveRosterIdSchema as id,
   liveRosterHashSchema as hash,
@@ -465,7 +466,7 @@ export class TeamLiveRosterMembership {
       if (!delta) throw new TeamOwnerError('invalid');
       if (delta.kind !== 'remove') assertTeamExecutionAllowed(state, this.options.store);
       const remaining = source.cutoff - Date.now();
-      if (!Number.isSafeInteger(source.cutoff) || remaining <= 0 || remaining > 170_000)
+      if (!Number.isSafeInteger(source.cutoff) || remaining <= 0 || remaining > LAUNCH_CAPTURE_BUDGET_MS)
         throw new TeamOwnerError('hold');
       const record: LiveRosterReceipt = {
         commandId: input.commandId,

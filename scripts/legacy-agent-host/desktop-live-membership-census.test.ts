@@ -156,7 +156,7 @@ async function originalRelease(f: ReturnType<typeof fixture>, calls: string[], s
     const {assert,finite,v2,physical,sourceProfiles,metadataCensus,fixture,openCodeExecutable,
       captureDesktopSourceMetadataLineage,assertDesktopMembershipCensus,epochCensuses,epochs,pins}=environment;
     let {host,lineage}=environment;
-    const text=value=>value,metadataBirths=[],processFacts=()=>{throw Error('unexpected discovery');};
+    const text=value=>value,metadataBirths=[],processFacts=()=>{throw Error('unexpected discovery');},coldMetadataMayBeEmpty=false;
     ${actual}
     return releasedEpoch;`) as (environment: Record<string, unknown>) => () => Promise<void>;
   return make({ assert, finite: true, v2: true, host: f.host, lineage: f.snapshot.lineage,
@@ -183,7 +183,7 @@ async function originalRestart(releasedEpoch: () => Promise<void>, calls: string
   const actual = stripTypeScriptTypes(source.slice(source.indexOf(begin), source.indexOf(end)));
   const run = Function('environment', `return (async () => {
     const {assert,options,releasedEpoch,probeLedger,beforeQuitProbes,proof,disposeReadObservations,armMetadataCensus,projectSelection}=environment;
-    let cdp,afterQuitProbes,host,lineage,metadataBirths=[],epochCensuses=[];
+    let cdp,afterQuitProbes,host,lineage,metadataBirths=[],epochCensuses=[],coldMetadataMayBeEmpty=false;
     const handleId='TEST-original-handle',metadataCensus={assertHealthy(){}};
     ${actual}
   })();`) as (environment: Record<string, unknown>) => Promise<void>;

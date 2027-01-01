@@ -235,7 +235,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   if (scheduleUiMode) evidence.scope = 'Original Schedule controls, actual finite Claude and task-first native Bash/MCP, Stop, history and reload; localhost inference only';
   captureDesktopProofScope(evidence, { repo, mode, emulatedOnly,
     emulatedManagementMode: emulatedManagementMode || mode === 'skills-ui', emulatedRuntimeMode,
-    unopenedCrossTeamPolicies });
+    unopenedCrossTeamPolicies, finiteMembership });
   if (finiteBase) captureDesktopFiniteMembershipScope(evidence, finiteBase.finiteInitialPeers);
   if (donorSavedOnly) evidence.scope = 'Exact donor UI saves genuine settings/roster, ordinary Quit and absence, then current original import/dialog/reload; zero native business input';
   if (quitScenario === 'pending-open') {

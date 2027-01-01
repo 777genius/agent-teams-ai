@@ -229,8 +229,8 @@ test('a Launch start keeps its own window after a long capture, never past the e
   const live = { commandId: 'TEST-capture', associationDigest: 'a'.repeat(64), cutoff };
   let record = captureRecord(cutoff);
 
-  // Readiness, worktrees, MCP recipes and profiles of five OpenCode members took 125 s on the stand.
-  t.mock.timers.tick(125_000);
+  // Readiness, worktrees, MCP recipes and profiles of five OpenCode members took most of the budget.
+  t.mock.timers.tick(LAUNCH_CAPTURE_BUDGET_MS - 45_000);
   record = finishReadinessCapture(record);
   // Main reads the capture and admits the team budget (22 s), then the Host start prepares every
   // member's readiness again and opens them (30 s): past the single budget capture and start shared.

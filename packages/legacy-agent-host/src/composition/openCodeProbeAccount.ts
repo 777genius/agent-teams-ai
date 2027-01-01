@@ -8,7 +8,7 @@ import {
   OpenCodeV2CredentialScope,
   RetainedOpenCodeProbeOriginal,
 } from '../adapters/providers/OpenCodeV2CredentialScope.js';
-import { AcceptedOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
+import { AcceptedOpenCodeV2FileKey, isOpenCodeV2ManagedFileSpelling } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import type { DeferredOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import {
   assertManagementTarget,
@@ -34,6 +34,7 @@ import type { ModelProbeInput } from '../management/ModelProbeOwner.js';
 import type { StoredModelProbe } from '../management/commandRecords.js';
 import type { OpenCodeManagementProfile } from '../management/profile.js';
 import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
+import { loopback, openCodeModelId } from './openCodeProbeAccountValues.js';
 
 export type PreparedOpenCodeProbeAccount = PreparedOpenCodeAccount | RetainedOpenCodeAccount;
 export type CaptureOpenCodeProbeAccountMaterial = typeof captureOpenCodeProbeAccountMaterial;
@@ -47,50 +48,6 @@ const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 function held(): never {
   throw new ManagementCommandError('held');
-}
-
-function openCodeModelId(providerId: string, modelId: string): string {
-  return modelId.startsWith(providerId + '/') ? modelId.slice(providerId.length + 1) : modelId;
-}
-
-/** The original URL classifier's loopback branch only; no DNS, metadata or network observation. */
-function loopback(value: unknown): boolean {
-  if (typeof value !== 'string') return false;
-  let url: URL;
-  try {
-    url = new URL(value.trim());
-  } catch {
-    return false;
-  }
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  )
-    return false;
-  let hostname = url.hostname.toLowerCase().replace(/(?:^\[|\]$)/g, '');
-  if (hostname.includes(':')) {
-    const mapped = /^\[::ffff:([a-f0-9]+):([a-f0-9]+)\]$/.exec(
-      new URL('https://[' + hostname + ']').hostname
-    );
-    if (mapped) {
-      const high = Number.parseInt(mapped[1]!, 16),
-        low = Number.parseInt(mapped[2]!, 16);
-      hostname = [high >>> 8, high & 255, low >>> 8, low & 255].join('.');
-    }
-  }
-  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
-    .exec(hostname)
-    ?.slice(1)
-    .map(Number);
-  return (
-    hostname === 'localhost' ||
-    hostname.endsWith('.localhost') ||
-    hostname === '::1' ||
-    (!!octets?.every((value) => value <= 255) && octets[0] === 127)
-  );
 }
 
 /** Existing synchronous inspection compares a nominal preclaim proof; it never derives one. */
@@ -492,9 +449,17 @@ function captureOpenCodeProbeAccountMaterial(
   const raw = bracket ? (capturedConfig ?? held()) : source.read();
   const provider = object(raw.provider) ? raw.provider[input.providerId] : undefined;
   const options = object(provider) && object(provider.options) ? provider.options : {};
+  // V1's initial native bootstrap has no model-check receipt yet. Only the
+  // selected Desktop-owned file source can be bound through the existing key
+  // owner; arbitrary file expressions remain refused by that owner.
+  const managedV1File = profile.nativeGeneration !== 'v2' && typeof options.apiKey === 'string' &&
+    typeof profile.environment.HOME === 'string' &&
+    isOpenCodeV2ManagedFileSpelling(options.apiKey, profile.environment.HOME);
+  const initialV1File = !bracket && !policy && profile.nativeGeneration !== 'v2' &&
+    typeof options.apiKey === 'string' && /^\{file:[^{}]+\}$/u.test(options.apiKey);
   const configuredKey = bracket
     ? capturedConfiguredKey
-    : (policy || profile.nativeGeneration === 'v2') &&
+    : (policy || profile.nativeGeneration === 'v2' || initialV1File) &&
         typeof options.apiKey === 'string' &&
         options.apiKey.includes('{file:')
       ? options.apiKey
@@ -539,7 +504,10 @@ function captureOpenCodeProbeAccountMaterial(
       ? (authKey ??
         new OpenCodeV2CredentialScope(profile, input.providerId, source.isCurrent).capture())
       : undefined;
-  const key = needsKey ? (configuration?.key ?? fallbackKey) : undefined;
+  const initialV1Key = (initialV1File || managedV1File)
+    ? new OpenCodeV2CredentialScope(profile, input.providerId, source.isCurrent).captureV1ConfigurationFile(source)
+    : undefined;
+  const key = initialV1Key ?? (needsKey ? (configuration?.key ?? fallbackKey) : undefined);
   const v2Fallback = profile.nativeGeneration === 'v2' ? fallbackKey : undefined;
   let fileProof: AcceptedOpenCodeV2FileKey | undefined;
   const nativeCurrent = () => {
@@ -629,7 +597,9 @@ function captureOpenCodeProbeAccountMaterial(
   if (bracket) {
     // The pure configured-key read is inside source capture's closing freshness check.
     // No source effect/await intervenes; future account checks still use nativeCurrent.
-    if (configuration || key || fileProof) held();
+    // Only the selected Desktop-owned V1 file joins here, so a member read keeps
+    // the same credential identity its prepared account captured.
+    if (configuration || (key && key !== initialV1Key) || fileProof) held();
     const target = memberTarget!();
     return {
       source: captured(),

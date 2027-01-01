@@ -60,6 +60,44 @@ test('accepts valid quoted nested ZIP payload and empty ZIP', () => {
   ])
     archiveTest(bytes, (file) => assertSafeRuntimeZip(file));
 });
+test('accepts the fixed-width Info-ZIP Unix metadata used by official Bun archives', () => {
+  const bytes = zipFixture([
+    {
+      name: 'bun-linux-x64-baseline/',
+      data: '',
+      directory: true,
+      centralExtra: zipExtra(0x5855, Buffer.alloc(8)),
+      localExtra: zipExtra(0x5855, Buffer.alloc(12)),
+    },
+    {
+      name: 'bun-linux-x64-baseline/bun',
+      data: 'fixture',
+      centralExtra: zipExtra(0x5855, Buffer.alloc(8)),
+      localExtra: zipExtra(0x5855, Buffer.alloc(12)),
+    },
+  ]);
+  archiveTest(bytes, (file) => assert.equal(assertSafeRuntimeZip(file).length, 2));
+});
+test('rejects nonstandard Info-ZIP Unix field lengths before extraction', () => {
+  for (const [central, local] of [
+    [7, 12],
+    [9, 12],
+    [8, 8],
+    [8, 13],
+  ]) {
+    const bytes = zipFixture([
+      {
+        name: 'runtime/file',
+        data: 'fixture',
+        centralExtra: zipExtra(0x5855, Buffer.alloc(central!)),
+        localExtra: zipExtra(0x5855, Buffer.alloc(local!)),
+      },
+    ]);
+    archiveTest(bytes, (file) =>
+      assert.throws(() => assertSafeRuntimeZip(file), /Unsupported runtime archive entry/)
+    );
+  }
+});
 test('rejects central/local filename disagreement', () => {
   const bytes = zipFixture([{ name: 'runtime/safe', data: 'retained' }]);
   bytes.write('../outside/x', 30, 'utf8');

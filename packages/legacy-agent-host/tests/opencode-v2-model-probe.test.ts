@@ -63,7 +63,7 @@ for (const [selected, expected] of [[1000, 1000], [30000, 30000], [30001, 30001]
       const f = await fixture('TEST-model', selected); t.after(f.cleanup);
       const before = structuredClone(f.profile), derived = await teamModelProbeProfile(f.profile, f.identity, () => {});
       assert.equal(openCodeManagementProfileSchema.parse(derived).timeoutMs, expected);
-      assert.equal(derived.modelProbeTimeoutMs, 180000, 'the outer model probe window is the shared schema maximum');
+      assert.equal(derived.modelProbeTimeoutMs, 270000, 'the V2 proof outlives a live member start inside the live roster budget');
       assert.deepEqual(f.profile, before, 'derivation cannot mutate the selected runtime');
       const proof = await deriveSecretFingerprint({ domain: 'agent-teams/team-model-profile-v2',
         ownerId: f.identity.value.ownerId, profileId: f.identity.value.profileId,

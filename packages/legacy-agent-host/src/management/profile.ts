@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { claudeConnectionReferenceSchema } from './claudeConnection.js';
+import { PURPOSE_PROBE_MAX_MS } from './readinessEpoch.js';
 
 import { nativeProcessProfileSchema, isNativeProfilePath } from '../composition/nativeProcessProfile.js';
 import { openCodeV2EmbeddedProfileSchema } from '../composition/openCodeV2EmbeddedProfile.js';
@@ -36,7 +37,7 @@ export const openCodeManagementProfileSchema = nativeProcessProfileSchema
       .regex(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/)
       .refine((value) => Number(value.slice(value.lastIndexOf(':') + 1)) <= 65535),
     timeoutMs: z.number().int().min(1).max(300_000),
-    modelProbeTimeoutMs: z.number().int().min(1).max(180000).optional(),
+    modelProbeTimeoutMs: z.number().int().min(1).max(PURPOSE_PROBE_MAX_MS).optional(),
     oauthTimeoutMs: z
       .number()
       .int()
@@ -69,7 +70,7 @@ export const codexManagementProfileSchema = nativeProcessProfileSchema
   .extend({
     provider: z.literal('codex'),
     protocolRevision: z.enum(['0.162.0', '0.169.0']),
-    modelProbeTimeoutMs: z.number().int().min(1).max(180000).optional(),
+    modelProbeTimeoutMs: z.number().int().min(1).max(PURPOSE_PROBE_MAX_MS).optional(),
     modelProvider: z.string().min(1).max(256).optional(),
     reasoningEffort: z
       .string()
@@ -98,7 +99,7 @@ export const claudeManagementProfileSchema = nativeProcessProfileSchema
     provider: z.literal('claude'),
     claudeConnection: claudeConnectionReferenceSchema.optional(),
     sdkRevision: z.literal('0.3.305'),
-    modelProbeTimeoutMs: z.number().int().min(1).max(180000).optional(),
+    modelProbeTimeoutMs: z.number().int().min(1).max(PURPOSE_PROBE_MAX_MS).optional(),
     profileId: z.string().min(1).max(256),
     accountBinding: z.string().min(1).max(256),
     configRevision: z.string().min(1).max(256),

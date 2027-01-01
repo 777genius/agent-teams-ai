@@ -1,3 +1,4 @@
+import { LAUNCH_CAPTURE_BUDGET_MS } from '../management/readinessEpoch.js';
 import { withPhysicalChecks } from '../adapters/fs/ownerBoundaryCheck.js';
 import {
   cancelCreateTeamPreparation,
@@ -480,7 +481,7 @@ export class CreateTeamLaunchCoordinator {
     raw: unknown,
     remainingMs: number
   ): Promise<CreateTeamLaunchCaptureResult> {
-    if (!Number.isSafeInteger(remainingMs) || remainingMs < 1 || remainingMs > 170000)
+    if (!Number.isSafeInteger(remainingMs) || remainingMs < 1 || remainingMs > LAUNCH_CAPTURE_BUDGET_MS)
       throw new TeamLaunchError('invalid', 'creation-readiness-budget');
     const cutoff = Date.now() + remainingMs;
     const prior = this.readOriginal(commandId, raw, true),

@@ -206,14 +206,21 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
       const displayed = ids.length === 1 ? ids[0] : headline[0];
       return displayed.textContent?.trim() === ${desktopJsLiteral(value)};
     })()`,
-    'original ' + type + ' default');
+    // A saved default reaches the dialog through the loaded Host's next settings read.
+    'original ' + type + ' default', 150_000);
   const openSettings = async () => {
     await ui.waitRead('Boolean(document.querySelector(\'button[aria-label="More actions"]\'))', 'original application menu');
     await ui.click('button[aria-label="More actions"]', 'original Settings menu');
     await ui.click('button', 'original Settings', 'Settings');
     await ui.click('[data-testid="settings-nav-providers"]', 'original Providers settings');
     const manage = '[data-testid="provider-settings-page"] [data-testid="runtime-manage-opencode"]';
-    await ui.scrollTo(manage, 'original OpenCode Manage'); await ui.click(manage, 'original OpenCode Manage');
+    await ui.scrollTo(manage, 'original OpenCode Manage');
+    // Provider rows above Manage still resize while their statuses load, and Manage stays disabled while the
+    // CLI status loads; a press on the old point or on the disabled button opens nothing.
+    await ui.waitRead(`(async()=>{const box=()=>{const e=document.querySelector(${desktopJsLiteral(manage)});const r=e?.getBoundingClientRect();
+      return r&&!e.disabled?[r.x,r.y,r.width,r.height].join():'';};const first=box();await new Promise(done=>setTimeout(done,750));
+      return first!==''&&first===box();})()`, 'original OpenCode Manage layout settled', 150_000);
+    await ui.click(manage, 'original OpenCode Manage');
     await waitOpenCodeSettingsReady(ui, `${dialog} [data-testid="runtime-provider-tab-providers"]`, 'original OpenCode settings ready');
   };
   await ui.observeInput(); await openSettings();

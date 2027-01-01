@@ -74,8 +74,8 @@
     "esbuild": "0.28.1",
     "immutable": "5.1.9",
     "launch-editor": "2.14.2",
-    "js-yaml@3": "3.15.2",
-    "js-yaml@4": "4.3.2",
+    "js-yaml@3": "3.15.3",
+    "js-yaml@4": "4.3.3",
     "linkify-it": "5.0.2",
     "minimatch@9": "9.0.7",
     "postcss": "8.5.28",
@@ -93,7 +93,7 @@
     "vue-i18n": "$vue-i18n",
     "markdown-it": "14.3.3",
     "cross-spawn": "7.1.2",
-    "ws": "8.23.1",
+    "ws": "8.23.4",
     "node-forge": "1.5.0"
   }
 }

@@ -170,6 +170,25 @@ test('invalid Stop command identity cannot close or relabel the original Runtime
   assert.equal(stopped.ok, true, JSON.stringify(stopped));
   assert.equal(f.session().closeCalls, 1);
 });
+test('a lost selected file credential rejects unclaimed Team delivery without later replay', async t => {
+  let lost = false;
+  const f = await fixture(t, { selectedFileCredentialLost: () => lost });
+  const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as { ok: boolean };
+  assert.equal(opened.ok, true);
+  lost = true;
+  const sent = await f.rpc('team.execute', { operation: 'message.send',
+    payload: { to: 'alice', text: 'TEST selected key revoked' } }) as { ok: boolean };
+  assert.equal(sent.ok, true);
+  const store = new FileRuntimeStore(f.root);
+  await eventually(() => store.fenced(f.runtimeBinding,
+    tx => tx.get()?.inputs.some(input => input.phase === 'rejected') === true), 'unclaimed input rejected');
+  assert.equal(f.session().submits.length, 0);
+  lost = false;
+  await f.rpc('runtime.read', { memberId: 'alice-id' });
+  assert.equal(store.fenced(f.runtimeBinding, tx => tx.get()?.inputs[0]?.phase), 'rejected');
+  assert.equal(f.session().submits.length, 0, 'restored credentials cannot replay rejected work');
+});
+
 test('human member native replies survive original and restored cold conversation reads without redispatch', async t => {
   const f = await fixture(t, { checkpointHistory: true, changeProfile(selected) {
     // Preserve the non-lead role that the mixed Desktop failure actually used.
@@ -5635,6 +5654,7 @@ async function fixture(
     changeProfile?(selected: TeamHostProfile): void | Promise<void>;
     open?: Promise<Awaited<ReturnType<DriverFactory['open']>>>;
     unknownCleanup?: boolean;
+    selectedFileCredentialLost?(): boolean;
     independentProviders?: boolean;
     checkpointHistory?: boolean;
     requireCheckpointSource?: boolean;
@@ -5752,6 +5772,7 @@ async function fixture(
           },
         },
         isReady: () => (independent ? independent.ready && !independent.sealed : ready && !sealed) && context.isCurrent(),
+        ...(options.selectedFileCredentialLost ? { selectedFileCredentialLost: options.selectedFileCredentialLost } : {}),
         initialContextEvidence: () =>
           (independent ? independent.ready && !independent.sealed : ready && !sealed) && context.isCurrent()
             ? {

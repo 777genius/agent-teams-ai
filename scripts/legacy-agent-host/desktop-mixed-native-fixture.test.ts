@@ -1510,7 +1510,7 @@ test('a mixed V2 Team gives its live roster requests the product Host request bu
     env: { HOME: '/TEST-home', LEGACY_AGENT_HOST_PROFILE_SHA256: 'new' },
     requestTimeoutMs: MIXED_OPENCODE_V2_REQUEST_MS,
   });
-  assert.equal(MIXED_OPENCODE_V2_REQUEST_MS, 180_000);
+  assert.equal(MIXED_OPENCODE_V2_REQUEST_MS, 300_000);
   const v1 = mixedOwnerClientProfile(original, 'new', false);
   assert.deepEqual(v1, { env: { HOME: '/TEST-home', LEGACY_AGENT_HOST_PROFILE_SHA256: 'new' } });
   assert.equal(Object.hasOwn(v1, 'requestTimeoutMs'), false, 'V1 keeps the original TEST client budget');
