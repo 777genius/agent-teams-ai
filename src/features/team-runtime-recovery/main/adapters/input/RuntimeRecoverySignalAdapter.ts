@@ -169,6 +169,7 @@ export class RuntimeRecoverySignalAdapter {
     job: RuntimeRecoveryJob;
     recoveryMessageId: string;
     responseState: string;
+    providerCode?: 'output-limit' | 'unavailable';
     detail: string;
     observedAt: string;
   }): Promise<ObserveRuntimeFailureResult> {
@@ -180,7 +181,7 @@ export class RuntimeRecoverySignalAdapter {
       observedAt: input.observedAt,
       detail: input.detail,
       statusCode: undefined,
-      providerCode: undefined,
+      providerCode: input.providerCode,
       retryAfterMs: undefined,
       resetAt: undefined,
       causedByRecoveryMessageId: input.recoveryMessageId,

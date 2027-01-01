@@ -191,5 +191,12 @@ describe('RuntimeRecoverySignalAdapter', () => {
       source: 'member_runtime_advisory',
       phase: 'terminal',
     });
+
+    await adapter.observeRecoveryOutcomeFailure({
+      job, recoveryMessageId: 'recovery-message-1', responseState: 'session_error',
+      detail: 'Provider stopped', observedAt: '2026-07-16T10:03:00.000Z',
+      providerCode: 'output-limit',
+    });
+    expect(signals[1]).toMatchObject({ providerCode: 'output-limit', statusCode: undefined });
   });
 });
