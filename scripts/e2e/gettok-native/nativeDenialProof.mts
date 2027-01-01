@@ -43,8 +43,9 @@ export async function readCurrentNativeDenialRequestId(
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
-  const database = new DatabaseSync(filename, { readOnly: true, timeout: 0 });
+  let database: DatabaseSync | undefined;
   try {
+    database = new DatabaseSync(filename, { readOnly: true, timeout: 0 });
     // One read transaction joins a consistent snapshot without application-data
     // writes or migrations. SQLite may coordinate WAL/SHM sidecars in this owned fixture.
     database.exec('BEGIN');
@@ -158,7 +159,21 @@ export async function readCurrentNativeDenialRequestId(
     return typeof requestId === 'string' && nativeRequestIdPattern.test(requestId)
       ? requestId
       : null;
+  } catch (error) {
+    // A transient SQLite lock is missing evidence, not a refused request. Keep the
+    // original poll deadline and retry only this read, never the native input.
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'ERR_SQLITE_ERROR' &&
+      'errcode' in error &&
+      typeof error.errcode === 'number' &&
+      Number.isSafeInteger(error.errcode) &&
+      [5, 6].includes(error.errcode & 0xff)
+    )
+      return null;
+    throw error;
   } finally {
-    database.close();
+    database?.close();
   }
 }

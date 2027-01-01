@@ -242,6 +242,7 @@ for (const rotation of ['none', 'between files', 'after a missing rotated file',
       const missingRotated = rotation === 'after a missing rotated file';
       const growthAfterRead = rotation === 'growth after read';
       const retainedHandles = new Set<FileHandle>();
+      const markerHandles = new WeakSet<FileHandle>();
       let reads = 0,
         rotatedOnce = false;
       try {
@@ -251,12 +252,15 @@ for (const rotation of ['none', 'between files', 'after a missing rotated file',
           await writeFile(rotated, line(preparationRow({ ...timing, atMs: 100 })));
         await writeFile(current, line(preparationRow({ ...timing, atMs: 200 })));
         const rotateAfter = (await lstat(missingRotated || growthAfterRead ? current : rotated)).ino;
+        const ownerMarker = await lstat(path.join(root, '.gettok-native-e2e-owner'));
         const sample = await open(current, 'r');
         const prototype: Pick<FileHandle, 'stat' | 'read'> = Object.getPrototypeOf(sample);
         await sample.close();
         const { stat, read } = prototype;
         t.mock.method(prototype, 'stat', async function (this: FileHandle, options?: StatOptions) {
           const value = await stat.call(this, options);
+          if (value.dev === ownerMarker.dev && value.ino === ownerMarker.ino)
+            markerHandles.add(this);
           if (rotation !== 'none' && value.ino === rotateAfter && !retainedHandles.has(this)) {
             retainedHandles.add(this);
             const close = this.close;
@@ -275,7 +279,9 @@ for (const rotation of ['none', 'between files', 'after a missing rotated file',
           return value;
         });
         t.mock.method(prototype, 'read', async function (this: FileHandle, ...args: unknown[]) {
-          reads++;
+          // The bounded owner-marker verifier also uses FileHandle.read now.
+          // Count every non-marker read to retain the original no-rescan assertion.
+          if (!markerHandles.has(this)) reads++;
           return Reflect.apply(read, this, args);
         });
         const result = await observeOriginalHostProbeDiagnostics(data);
@@ -505,10 +511,9 @@ for (const delayed of [
         ])
           identities.set((await lstat(filename!)).ino, label!);
         const sample = await open(rotated, 'r');
-        const prototype: Pick<FileHandle, 'stat' | 'read' | 'readFile'> =
-          Object.getPrototypeOf(sample);
+        const prototype: Pick<FileHandle, 'stat' | 'read'> = Object.getPrototypeOf(sample);
         await sample.close();
-        const { stat, read, readFile } = prototype;
+        const { stat, read } = prototype;
         const handles = new Map<FileHandle, string>();
         let rotatedStats = 0;
         const block = async (handle: FileHandle) => {
@@ -542,20 +547,20 @@ for (const delayed of [
           if (
             !blocked &&
             ((label === 'rotated' && ['on time', 'log read', 'read rejection'].includes(delayed)) ||
-              (label === 'current' && delayed === 'current read'))
+              (label === 'current' && delayed === 'current read') ||
+              (label === 'owner' && delayed === 'owner marker read'))
           ) {
             await block(this);
             if (delayed === 'read rejection') throw new Error('TEST-private-delayed-read');
           }
           return result;
         });
-        t.mock.method(prototype, 'readFile', async function (this: FileHandle, ...args: unknown[]) {
-          const label = handles.get(this);
-          events.push(`readFile:${label}`);
-          const result = await Reflect.apply(readFile, this, args);
-          if (!blocked && label === 'owner' && delayed === 'owner marker read') await block(this);
-          return result;
+        const pathStat = fsPromises.lstat;
+        t.mock.method(fsPromises, 'lstat', (...args: Parameters<typeof pathStat>) => {
+          events.push(`lstat:${String(args[0])}`);
+          return Reflect.apply(pathStat, fsPromises, args);
         });
+        syncBuiltinESMExports();
         t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
         capture = captureOriginalHostProbeDiagnostics(
           {
@@ -565,8 +570,8 @@ for (const delayed of [
             },
           },
           'after-failure',
-          (ownedData, deadline) => {
-            observation = observeOriginalHostProbeDiagnostics(ownedData, deadline);
+          (ownedData, deadline, signal, elapsedDeadline) => {
+            observation = observeOriginalHostProbeDiagnostics(ownedData, deadline, signal, elapsedDeadline);
             return observation;
           }
         ).then(() => {
@@ -579,6 +584,7 @@ for (const delayed of [
         t.mock.timers.tick(delayed === 'on time' ? 4999 : 5000);
         await flush();
         assert.equal(settled, delayed !== 'on time');
+        if (delayed !== 'on time') t.mock.timers.setTime(1000);
         gate.resolve();
         const result = await observation!;
         await capture;
@@ -604,10 +610,13 @@ for (const delayed of [
         }
       } finally {
         gate.resolve();
-        await observation;
-        await capture;
-        t.mock.restoreAll();
-        await rm(root, { recursive: true, force: true });
+        try {
+          await Promise.allSettled([observation, capture]);
+        } finally {
+          t.mock.restoreAll();
+          syncBuiltinESMExports();
+          await rm(root, { recursive: true, force: true });
+        }
       }
     }
   );

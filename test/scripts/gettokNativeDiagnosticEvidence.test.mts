@@ -20,12 +20,20 @@ test('late diagnostic observation cannot publish after deadline and clock rollba
     'failed.json',
     () => gate.promise
   );
-  t.mock.timers.tick(5_000);
-  await capture;
-  t.mock.timers.setTime(1000);
-  gate.resolve({ passed: false });
-  await flush();
-  assert.equal(writes, 0);
+  let settled = false;
+  void capture.then(() => { settled = true; });
+  try {
+    t.mock.timers.tick(5_000);
+    await flush();
+    assert.equal(settled, true, 'Capture must settle before its observation gate opens');
+    t.mock.timers.setTime(1000);
+    gate.resolve({ passed: false });
+    await flush();
+    assert.equal(writes, 0);
+  } finally {
+    gate.resolve({ passed: false });
+    await capture;
+  }
 });
 
 test('a stalled primary write releases cleanup and the next independent capture', async (t) => {
@@ -44,12 +52,15 @@ test('a stalled primary write releases cleanup and the next independent capture'
     },
   };
   const primary = retainDiagnosticEvidence(desktop, 'failed.json', () => ({ passed: false }));
+  let settled = false;
+  void primary.then(() => { settled = true; });
   try {
     await flush();
     assert.deepEqual(seen, ['failed.json']);
     assert.ok(originalSignal && !originalSignal.aborted);
     t.mock.timers.tick(5_000);
-    await primary;
+    await flush();
+    assert.equal(settled, true, 'Capture must settle before its writer gate opens');
     assert.equal(originalSignal.aborted, true);
     await retainDiagnosticEvidence(desktop, 'lifecycle.json', () => ({ observed: true }));
     assert.deepEqual(seen, ['failed.json', 'lifecycle.json']);
@@ -61,53 +72,56 @@ test('a stalled primary write releases cleanup and the next independent capture'
 
 test('real atomic evidence writer refuses a late rename even after clock rollback', async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'TEST-native-evidence-'));
-  const filename = path.join(directory, 'failed.json');
-  await writeFile(filename, '{"original":true}\n');
-  const sample = await open(filename, 'r');
-  const prototype: Pick<FileHandle, 'writeFile'> = Object.getPrototypeOf(sample);
-  await sample.close();
-  const original = prototype.writeFile;
-  const entered = Promise.withResolvers<void>();
-  const gate = Promise.withResolvers<void>();
-  const settled = Promise.withResolvers<unknown>();
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
-  t.mock.method(prototype, 'writeFile', async function (this: FileHandle, ...args: unknown[]) {
-    entered.resolve();
-    await gate.promise;
-    return Reflect.apply(original, this, args);
-  });
-  const capture = retainDiagnosticEvidence(
-    {
-      evidence: async (name, value, deadline, signal, elapsedDeadline) => {
-        try {
-          await publishNativeEvidence(
+  try {
+    const filename = path.join(directory, 'failed.json');
+    await writeFile(filename, '{"original":true}\n');
+    const sample = await open(filename, 'r');
+    const prototype: Pick<FileHandle, 'writeFile'> = Object.getPrototypeOf(sample);
+    await sample.close();
+    const original = prototype.writeFile;
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    let writer: Promise<void> | undefined;
+    let settled = false;
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+    t.mock.method(prototype, 'writeFile', async function (this: FileHandle, ...args: unknown[]) {
+      entered.resolve();
+      await gate.promise;
+      return Reflect.apply(original, this, args);
+    });
+    const capture = retainDiagnosticEvidence(
+      {
+        evidence: (name, value, deadline, signal, elapsedDeadline) => {
+          writer = publishNativeEvidence(
             directory, name, () => JSON.stringify(value), deadline, signal, elapsedDeadline
           );
-          settled.resolve(null);
-        } catch (error) {
-          settled.resolve(error);
-          throw error;
-        }
+          return writer;
+        },
       },
-    },
-    'failed.json',
-    () => ({ passed: false })
-  );
-  try {
-    await entered.promise;
-    t.mock.timers.tick(5_000);
-    await capture;
-    t.mock.timers.setTime(1000);
-    gate.resolve();
-    const error = await settled.promise;
-    assert(error instanceof Error);
-    assert.match(error.message, /publication deadline exceeded/);
-    assert.equal(await readFile(filename, 'utf8'), '{"original":true}\n');
-    assert.deepEqual(await readdir(directory), ['failed.json']);
+      'failed.json',
+      () => ({ passed: false })
+    );
+    void capture.then(() => { settled = true; });
+    try {
+      await Promise.race([
+        entered.promise,
+        capture.then(() => assert.fail('Capture settled before the atomic write started')),
+      ]);
+      t.mock.timers.tick(5_000);
+      await flush();
+      assert.equal(settled, true, 'Capture must settle while the real write is still blocked');
+      t.mock.timers.setTime(1000);
+      gate.resolve();
+      assert(writer);
+      await assert.rejects(writer, /publication deadline exceeded/);
+      assert.equal(await readFile(filename, 'utf8'), '{"original":true}\n');
+      assert.deepEqual(await readdir(directory), ['failed.json']);
+    } finally {
+      gate.resolve();
+      await capture;
+      await writer?.catch(() => undefined);
+    }
   } finally {
-    gate.resolve();
-    await capture;
-    await settled.promise;
     await rm(directory, { recursive: true, force: true });
   }
 });
