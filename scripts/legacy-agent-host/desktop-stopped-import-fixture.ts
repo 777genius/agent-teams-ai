@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { lstat, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import type { createDesktopUiControls } from './desktop-ui-controls.ts';
@@ -124,6 +124,8 @@ export async function stoppedImportSourceBytes(root: string, roots: readonly str
     for (const entry of entries) {
       assert.ok(!entry.isSymbolicLink());
       if (!entry.isFile()) continue;
+      // Application recovery state lives beside the original Team files; it is not source history.
+      if (entry.parentPath.split(sep).includes('.team-runtime-recovery')) continue;
       const path = join(entry.parentPath, entry.name);
       const bytes = await readFile(path);
       assert.ok(bytes.length <= 1024 * 1024);
