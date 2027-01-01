@@ -101,6 +101,57 @@ describe('RuntimeRecoverySignalAdapter', () => {
     });
   });
 
+  it('correlates an advisory for a failed recovery turn to that recovery message', async () => {
+    const recovery: InboxMessage = {
+      from: 'system',
+      to: 'bob',
+      text: 'continue safely',
+      timestamp: '2026-07-16T09:59:00.000Z',
+      read: true,
+      messageId: 'recovery-message-1',
+      messageKind: 'runtime_recovery_nudge',
+    };
+    const original: InboxMessage = {
+      from: 'team-lead',
+      to: 'bob',
+      text: 'do the work',
+      timestamp: '2026-07-16T09:00:00.000Z',
+      read: true,
+      messageId: 'user-message-1',
+    };
+    const { adapter, signals } = createAdapter({ bob: [recovery, original] });
+
+    await adapter.observeMemberAdvisory({
+      teamName: 'sandbox-team',
+      memberName: 'bob',
+      advisory: {
+        kind: 'api_error',
+        observedAt: '2026-07-16T10:00:00.000Z',
+        reasonCode: 'output_limit_reached',
+        message: 'OpenCode stopped the turn because the model reached its output limit.',
+        failedMessageId: 'recovery-message-1',
+      },
+    });
+    await adapter.observeMemberAdvisory({
+      teamName: 'sandbox-team',
+      memberName: 'bob',
+      advisory: {
+        kind: 'api_error',
+        observedAt: '2026-07-16T09:30:00.000Z',
+        reasonCode: 'network_error',
+        message: 'API Error: ECONNREFUSED',
+        failedMessageId: 'user-message-1',
+      },
+    });
+
+    expect(signals[0]).toMatchObject({
+      source: 'member_runtime_advisory',
+      failedMessageId: 'recovery-message-1',
+      causedByRecoveryMessageId: 'recovery-message-1',
+    });
+    expect(signals[1]?.causedByRecoveryMessageId).toBeUndefined();
+  });
+
   it('supports wrapped legacy 529 text without requiring an anchored prefix', async () => {
     const { adapter, signals } = createAdapter({
       'team-lead': [
@@ -200,6 +251,9 @@ describe('RuntimeRecoverySignalAdapter', () => {
       reasonCode: 'client_error',
       disposition: 'manual',
     });
-    expect(signals[1].retryAfterMs).toBe(30_000);
+    // The first failure's retry timing must not be read as evidence for the new one.
+    expect(signals[1].retryAfterMs).toBeUndefined();
+    expect(signals[1].statusCode).toBeUndefined();
+    expect(signals[1].providerCode).toBeUndefined();
   });
 });

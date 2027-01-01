@@ -24,6 +24,10 @@ function findRuntimeEntry(
   );
 }
 
+function recoveryMessageIdOf(message: InboxMessage | undefined): string | undefined {
+  return message?.messageKind === 'runtime_recovery_nudge' ? message.messageId : undefined;
+}
+
 function isLegacyTerminalAgentError(message: InboxMessage): boolean {
   if (message.messageKind !== 'agent_error') return false;
   const text = message.text.toLowerCase();
@@ -86,10 +90,7 @@ export class RuntimeRecoverySignalAdapter {
           model: entry?.runtimeModel,
           sourceMessageId: message.messageId,
           failedMessageId,
-          causedByRecoveryMessageId:
-            failedMessage?.messageKind === 'runtime_recovery_nudge'
-              ? failedMessage.messageId
-              : undefined,
+          causedByRecoveryMessageId: recoveryMessageIdOf(failedMessage),
           innerRecoveryAttempts: metadata?.innerRecoveryAttempts,
           taskRefs: failedMessage?.taskRefs,
         })
@@ -141,6 +142,11 @@ export class RuntimeRecoverySignalAdapter {
   }): Promise<ObserveRuntimeFailureResult> {
     const snapshot = await this.deps.getRuntimeSnapshot(input.teamName);
     const entry = findRuntimeEntry(snapshot, input.memberName);
+    const failedMessage = input.advisory.failedMessageId
+      ? (await this.deps.getInboxMessages(input.teamName, input.memberName)).find(
+          (message) => message.messageId === input.advisory.failedMessageId
+        )
+      : undefined;
     const signal: RuntimeFailureSignal = {
       id: `advisory:${input.teamName}:${input.memberName}:${input.advisory.observedAt}:${input.advisory.kind}`,
       source: 'member_runtime_advisory',
@@ -159,6 +165,8 @@ export class RuntimeRecoverySignalAdapter {
       providerId: entry?.providerId,
       providerBackendId: entry?.providerBackendId,
       model: entry?.runtimeModel,
+      failedMessageId: input.advisory.failedMessageId,
+      causedByRecoveryMessageId: recoveryMessageIdOf(failedMessage),
     };
     return this.deps.observe.execute(signal);
   }
@@ -180,6 +188,8 @@ export class RuntimeRecoverySignalAdapter {
       // These describe the first failure; the new detail must be classified on its own.
       statusCode: undefined,
       providerCode: undefined,
+      retryAfterMs: undefined,
+      resetAt: undefined,
       causedByRecoveryMessageId: input.recoveryMessageId,
     });
   }

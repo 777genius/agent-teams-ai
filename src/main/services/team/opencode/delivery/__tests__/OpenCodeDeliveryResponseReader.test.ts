@@ -25,8 +25,23 @@ describe('interrupted turn', () => {
     expect(readOpenCodeDeliveryResponse({ responseObservation: observation }, open)).toMatchObject({
       state: 'session_error',
       assistantMessageId: 'last',
-      reason: 'cut',
+      reason: 'OpenCode stopped the turn because the model reached its output limit.',
       toolCallNames: ['task_start'],
+    });
+  });
+
+  it('keeps the runtime reason for an interruption that is not an output limit', () => {
+    const error = {
+      ...observation,
+      turnInterruption: {
+        kind: 'error' as const,
+        assistantMessageId: 'last',
+        reason: 'API Error: ECONNREFUSED',
+      },
+    };
+    expect(readOpenCodeDeliveryResponse({ responseObservation: error }, open)).toMatchObject({
+      state: 'session_error',
+      reason: 'API Error: ECONNREFUSED',
     });
   });
 

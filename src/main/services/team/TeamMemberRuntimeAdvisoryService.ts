@@ -536,9 +536,7 @@ export class TeamMemberRuntimeAdvisoryService {
       const records = await ledger.list().catch(() => []);
       for (const record of records) {
         const memberKey = this.normalizeToken(record.memberName);
-        if (!activeMembersByKey.has(memberKey)) {
-          continue;
-        }
+        if (!activeMembersByKey.has(memberKey)) continue;
         const existing = recordsByMember.get(memberKey) ?? [];
         existing.push(record);
         recordsByMember.set(memberKey, existing);
@@ -636,6 +634,7 @@ export class TeamMemberRuntimeAdvisoryService {
       observedAt: decision.observedAt,
       reasonCode: decision.reasonCode,
       message,
+      failedMessageId: latestError.inboxMessageId || undefined,
       ...(retryWindow ? retryWindow : {}),
     };
   }

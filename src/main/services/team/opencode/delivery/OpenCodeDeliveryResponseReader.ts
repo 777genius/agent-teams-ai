@@ -1,5 +1,19 @@
-import type { OpenCodeDeliveryResponseObservation } from '../bridge/OpenCodeDeliveryResponseContract';
+import type {
+  OpenCodeDeliveryResponseObservation,
+  OpenCodeDeliveryTurnInterruption,
+} from '../bridge/OpenCodeDeliveryResponseContract';
 import type { OpenCodePromptDeliveryLedgerRecord } from './OpenCodePromptDeliveryLedger';
+
+const OUTPUT_LIMIT_REASON = 'OpenCode stopped the turn because the model reached its output limit.';
+
+/**
+ * The bridge names the interruption kind, while its reason is free-form and may be
+ * only a provider code. Recovery classifiers read the reason, so the typed kind
+ * decides the text they recognize.
+ */
+function readInterruptionReason(interruption: OpenCodeDeliveryTurnInterruption): string {
+  return interruption.kind === 'output_limit' ? OUTPUT_LIMIT_REASON : interruption.reason;
+}
 
 /** The response a bridge result proves for this delivery, or nothing when it carries none. */
 export function readOpenCodeDeliveryResponse(
@@ -21,7 +35,7 @@ export function readOpenCodeDeliveryResponse(
       ...observation,
       state: 'session_error',
       assistantMessageId: interruption.assistantMessageId,
-      reason: interruption.reason,
+      reason: readInterruptionReason(interruption),
     };
   }
   if (

@@ -758,6 +758,8 @@ export interface ResolvedTeamMember extends Pick<TeamMember, 'joinedAt'>, Native
 export interface MemberRuntimeAdvisory {
   kind: 'sdk_retrying' | 'api_error';
   observedAt: string;
+  /** The inbox message whose delivery failed, when the runtime still knows it. */
+  failedMessageId?: string;
   retryUntil?: string;
   retryDelayMs?: number;
   reasonCode?: Exclude<
