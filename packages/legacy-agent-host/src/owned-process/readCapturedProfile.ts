@@ -104,6 +104,14 @@ export interface SelectedHostProfile {
   readonly shutdownTimeoutMs: number;
 }
 
+/** The packaged Host runtime is Node 24.21; the workspace toolchain may run the same Host on Node 26.15.1. */
+const supportedHostNodeVersion = (version: string): boolean => {
+  const match = /^v(\d+)\.(\d+)\.(\d+)$/u.exec(version);
+  if (!match) return false;
+  const [major, minor, patch] = match.slice(1).map(Number) as [number, number, number];
+  return major === 24 ? minor >= 21 : major === 26 ? minor > 15 || (minor === 15 && patch >= 1) : false;
+};
+
 export function captureHostProfile(profile: SelectedHostProfile): SelectedHostProfile {
   const paths = [profile.nodeExecutable, profile.hostEntry, profile.cwd, profile.env.HOME];
   const budgets = [
@@ -116,7 +124,7 @@ export function captureHostProfile(profile: SelectedHostProfile): SelectedHostPr
     !profile.profileId ||
     (profile.reviewTransport !== undefined && profile.reviewTransport !== 'review-v1') ||
     !profile.expectedBuildId ||
-    !/^v24\.(?:2[1-9]|[3-9]\d|\d{3,})\.\d+$/.test(profile.nodeVersion) ||
+    !supportedHostNodeVersion(profile.nodeVersion) ||
     paths.some((path) => !path || !isAbsolute(path)) ||
     [profile.nodeSha256, profile.hostEntrySha256].some(
       (digest) => !/^[a-f0-9]{64}$/.test(digest)
