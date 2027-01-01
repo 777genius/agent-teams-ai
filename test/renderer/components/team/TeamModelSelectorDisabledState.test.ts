@@ -1818,7 +1818,7 @@ describe('TeamModelSelector disabled Codex models', () => {
     expect(host.textContent).toContain('GPT OSS 20B');
     expect(host.textContent).not.toContain('Opus 4.7');
     expect(
-      host.querySelector('[data-testid="team-model-selector-anthropic-compatible-custom-model"]')
+      host.querySelector('[data-testid="team-model-selector-anthropic-custom-model"]')
     ).toBeNull();
     const defaultModelButton = Array.from(host.querySelectorAll('button')).find((button) =>
       button.textContent?.includes('Default')
@@ -1913,7 +1913,7 @@ describe('TeamModelSelector disabled Codex models', () => {
     });
 
     const customInput = host.querySelector<HTMLInputElement>(
-      '[data-testid="team-model-selector-anthropic-compatible-custom-model"]'
+      '[data-testid="team-model-selector-anthropic-custom-model"]'
     );
     expect(customInput).toBeTruthy();
     expect(customInput?.value).toBe('openai/gpt-oss-20b');
@@ -1930,6 +1930,106 @@ describe('TeamModelSelector disabled Codex models', () => {
     });
 
     expect(onValueChange).toHaveBeenCalledWith('qwen/qwen3-coder');
+
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+
+  it('renders a custom model id input for the regular Anthropic provider', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const onValueChange = vi.fn();
+    storeState.cliStatus = {
+      providers: [
+        {
+          providerId: 'anthropic',
+          models: ['claude-opus-4-8'],
+          authMethod: 'claude.ai',
+          authenticated: true,
+          supported: true,
+          capabilities: { teamLaunch: true, oneShot: true },
+          connection: {
+            supportsOAuth: true,
+            supportsApiKey: true,
+            configurableAuthModes: ['auto', 'oauth', 'api_key'],
+            configuredAuthMode: 'auto',
+            apiKeyConfigured: false,
+            apiKeySource: null,
+            apiKeySourceLabel: null,
+          },
+          modelCatalog: {
+            schemaVersion: 1,
+            providerId: 'anthropic',
+            source: 'anthropic-models-api',
+            status: 'ready',
+            fetchedAt: '2026-05-21T00:00:00.000Z',
+            staleAt: '2026-05-21T00:10:00.000Z',
+            defaultModelId: 'claude-opus-4-8',
+            defaultLaunchModel: 'claude-opus-4-8',
+            models: [
+              {
+                id: 'claude-opus-4-8',
+                launchModel: 'claude-opus-4-8',
+                displayName: 'Opus 4.8',
+                hidden: false,
+                supportedReasoningEfforts: ['low', 'medium', 'high'],
+                defaultReasoningEffort: null,
+                inputModalities: ['text'],
+                supportsPersonality: false,
+                isDefault: true,
+                upgrade: false,
+                source: 'anthropic-models-api',
+              },
+            ],
+            diagnostics: { configReadState: 'ready', appServerState: 'healthy' },
+          },
+          runtimeCapabilities: {
+            modelCatalog: { dynamic: true, source: 'anthropic-models-api' },
+            reasoningEffort: {
+              supported: true,
+              values: ['low', 'medium', 'high'],
+              configPassthrough: false,
+            },
+          },
+        },
+      ],
+    };
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    await act(async () => {
+      root.render(
+        React.createElement(TeamModelSelector, {
+          providerId: 'anthropic',
+          onProviderChange: () => undefined,
+          value: 'claude-opus-5-5',
+          onValueChange,
+        })
+      );
+      await Promise.resolve();
+    });
+
+    const customInput = host.querySelector<HTMLInputElement>(
+      '[data-testid="team-model-selector-anthropic-custom-model"]'
+    );
+    expect(customInput).not.toBeNull();
+    expect(customInput?.value).toBe('claude-opus-5-5');
+    expect(onValueChange).not.toHaveBeenCalledWith('');
+
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setValue?.call(customInput, 'claude-opus-5-5[1m]');
+      customInput?.dispatchEvent(new Event('input', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect(onValueChange).toHaveBeenCalledWith('claude-opus-5-5[1m]');
 
     await act(async () => {
       root.unmount();

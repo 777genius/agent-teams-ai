@@ -51,7 +51,7 @@ import {
   isGeminiUiFrozen,
 } from '@renderer/utils/geminiUiFreeze';
 import {
-  canUseCustomAnthropicCompatibleModel,
+  canUseCustomAnthropicModel,
   getAvailableTeamProviderModelOptions,
   getOpenCodeOpenAiRouteAuthUnavailableReason,
   getTeamModelUiDisabledReason,
@@ -1643,19 +1643,17 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
     selectedModel: normalizedValue,
     showAuthRequired: showAuthRequiredOpenCodeModels,
   });
-  const showAnthropicCompatibleCustomModelInput =
-    effectiveProviderId === 'anthropic' &&
-    canUseCustomAnthropicCompatibleModel(runtimeProviderStatus);
+  const showAnthropicCustomModelInput =
+    effectiveProviderId === 'anthropic' && canUseCustomAnthropicModel(runtimeProviderStatus);
   const selectedModelMatchesOption = modelOptions.some(
     (option) => option.value === normalizedValue
   );
-  const anthropicCompatibleCustomModelValue =
-    showAnthropicCompatibleCustomModelInput && normalizedValue && !selectedModelMatchesOption
+  const anthropicCustomModelValue =
+    showAnthropicCustomModelInput && normalizedValue && !selectedModelMatchesOption
       ? normalizedValue
       : '';
-  const anthropicCompatibleCatalogWarning =
-    showAnthropicCompatibleCustomModelInput &&
-    runtimeProviderStatus?.modelCatalog?.providerId === 'anthropic'
+  const anthropicCustomCatalogWarning =
+    showAnthropicCustomModelInput && runtimeProviderStatus?.modelCatalog?.providerId === 'anthropic'
       ? (runtimeProviderStatus.modelCatalog.diagnostics.message ??
         runtimeProviderStatus.modelCatalog.diagnostics.code ??
         null)
@@ -3324,26 +3322,26 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       />
                     </div>
                   ) : null}
-                  {showAnthropicCompatibleCustomModelInput ? (
+                  {showAnthropicCustomModelInput ? (
                     <div className="mb-2 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-2">
                       <Label
-                        htmlFor="anthropic-compatible-custom-model"
+                        htmlFor="anthropic-custom-model"
                         className="mb-1 block text-[11px] font-medium"
                       >
                         {t('modelSelector.customModelId')}
                       </Label>
                       <Input
-                        id="anthropic-compatible-custom-model"
-                        data-testid="team-model-selector-anthropic-compatible-custom-model"
-                        value={anthropicCompatibleCustomModelValue}
+                        id="anthropic-custom-model"
+                        data-testid="team-model-selector-anthropic-custom-model"
+                        value={anthropicCustomModelValue}
                         onChange={(event) => onValueChange(event.currentTarget.value.trim())}
                         placeholder={t('modelSelector.placeholders.customModelId')}
                         className="h-8 text-xs"
                         disabled={isInspectingInactiveProvider || !activeProviderSelectable}
                       />
-                      {anthropicCompatibleCatalogWarning ? (
+                      {anthropicCustomCatalogWarning ? (
                         <p className="mt-1.5 text-[10px] leading-relaxed text-amber-700 dark:text-amber-200">
-                          {anthropicCompatibleCatalogWarning}
+                          {anthropicCustomCatalogWarning}
                         </p>
                       ) : null}
                     </div>

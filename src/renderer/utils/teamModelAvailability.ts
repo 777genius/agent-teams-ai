@@ -372,6 +372,21 @@ export function canUseCustomAnthropicCompatibleModel(
   return catalog.status !== 'ready' || !hasVisibleAnthropicCompatibleCatalogModels(providerStatus);
 }
 
+export function canUseCustomAnthropicModel(
+  providerStatus?: TeamModelRuntimeProviderStatus | null
+): boolean {
+  if (isAnthropicCompatibleRuntime(providerStatus)) {
+    return canUseCustomAnthropicCompatibleModel(providerStatus);
+  }
+
+  const catalog = providerStatus?.modelCatalog;
+  if (!catalog || catalog.providerId !== 'anthropic') {
+    return true;
+  }
+
+  return catalog.source === 'anthropic-models-api' || catalog.status === 'unavailable';
+}
+
 function getVisibleRuntimeCatalogModels(
   providerStatus?: TeamModelRuntimeProviderStatus | null
 ): string[] | null {
@@ -627,13 +642,18 @@ function getRuntimeModelAvailability(
     }
 
     if (!providerStatus || !hasAnthropicRuntimeCatalog(providerStatus)) {
-      return isSupportedAnthropicTeamModel(model) ? 'available' : null;
+      return isSupportedAnthropicTeamModel(model) || canUseCustomAnthropicModel(providerStatus)
+        ? 'available'
+        : null;
     }
 
     const firstPartyCatalogModels = getAnthropicFirstPartyRuntimeModels(providerStatus);
     if (firstPartyCatalogModels) {
       if (!firstPartyCatalogModels.includes(model)) {
-        return null;
+        if (getAnthropicCatalogModel(model, providerStatus)) {
+          return null;
+        }
+        return canUseCustomAnthropicModel(providerStatus) && model.trim() ? 'available' : null;
       }
       const catalogModel = getAnthropicCatalogModel(model, providerStatus);
       if (!catalogModel || catalogModel.hidden) {
@@ -643,7 +663,9 @@ function getRuntimeModelAvailability(
       return runtimeAvailability === 'unavailable' ? 'unavailable' : 'available';
     }
 
-    return isSupportedAnthropicTeamModel(model) ? 'available' : null;
+    return isSupportedAnthropicTeamModel(model) || canUseCustomAnthropicModel(providerStatus)
+      ? 'available'
+      : null;
   }
 
   return getRuntimeModelAvailabilityFromLookup(
@@ -865,7 +887,7 @@ export function isTeamModelAvailableForUi(
       !isSupportedAnthropicTeamModel(trimmed) &&
       !getAnthropicCatalogModel(trimmed, providerStatus)
     ) {
-      return false;
+      return canUseCustomAnthropicModel(providerStatus);
     }
 
     return getRuntimeModelAvailability(providerId, trimmed, providerStatus) === 'available';

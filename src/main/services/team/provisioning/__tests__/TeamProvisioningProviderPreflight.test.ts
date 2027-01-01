@@ -117,7 +117,7 @@ describe('provider preflight model compatibility', () => {
     });
   });
 
-  it('blocks ambiguous scoped matches and authoritative catalog misses', () => {
+  it('blocks ambiguous scoped matches and allows explicit Anthropic model ids', () => {
     expect(
       resolveProviderCompatibilityModel({
         providerId: 'codex',
@@ -135,13 +135,13 @@ describe('provider preflight model compatibility', () => {
     expect(
       resolveProviderCompatibilityModel({
         providerId: 'anthropic',
-        requestedModelId: 'missing-model',
+        requestedModelId: 'claude-opus-5-5',
         runtimeFacts: buildRuntimeFacts(),
         limitContext: false,
       })
     ).toEqual({
-      kind: 'unavailable',
-      reason: 'Selected model missing-model was not found in the live provider catalog.',
+      kind: 'available',
+      resolvedModelId: 'claude-opus-5-5',
     });
   });
 });

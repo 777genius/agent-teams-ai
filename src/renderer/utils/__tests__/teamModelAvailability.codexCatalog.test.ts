@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  canUseCustomAnthropicModel,
   getAvailableTeamProviderModelOptions,
   getAvailableTeamProviderModels,
   getTeamModelSelectionError,
@@ -487,5 +488,30 @@ describe('team model availability Codex catalog integration', () => {
     expect(getTeamModelSelectionError('anthropic', 'claude-sonnet-4-6[1m]', providerStatus)).toBe(
       null
     );
+  });
+
+  it('accepts an explicit Anthropic model id that the live catalog does not list yet', () => {
+    const providerStatus = createAnthropicProviderStatus([
+      {
+        id: 'claude-opus-4-8',
+        launchModel: 'claude-opus-4-8',
+        displayName: 'Opus 4.8',
+        hidden: false,
+        supportedReasoningEfforts: ['low', 'medium', 'high'],
+        defaultReasoningEffort: null,
+        inputModalities: ['text', 'image'],
+        supportsPersonality: false,
+        isDefault: true,
+        upgrade: false,
+        source: 'anthropic-models-api',
+      },
+    ]);
+
+    expect(canUseCustomAnthropicModel(providerStatus)).toBe(true);
+    expect(isTeamModelAvailableForUi('anthropic', 'claude-opus-5-5', providerStatus)).toBe(true);
+    expect(normalizeTeamModelForUi('anthropic', 'claude-opus-5-5', providerStatus)).toBe(
+      'claude-opus-5-5'
+    );
+    expect(getTeamModelSelectionError('anthropic', 'claude-opus-5-5', providerStatus)).toBeNull();
   });
 });

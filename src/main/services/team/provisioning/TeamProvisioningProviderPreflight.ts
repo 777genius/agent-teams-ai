@@ -169,6 +169,14 @@ export function resolveProviderCompatibilityModel(params: {
     };
   }
 
+  // Anthropic accepts explicit model ids that the live catalog does not list yet.
+  if (params.providerId === 'anthropic' && resolvedModelId) {
+    return {
+      kind: 'available',
+      resolvedModelId,
+    };
+  }
+
   const dynamicCatalog = params.runtimeFacts.runtimeCapabilities?.modelCatalog?.dynamic === true;
   const hasAuthoritativeCatalog =
     params.providerId === 'codex'
