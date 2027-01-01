@@ -281,7 +281,18 @@ export function connection(provider: CatalogProvider): Dto.RuntimeProviderConnec
           ]
         : []),
       ...(provider.runtimeGeneration === 'v2'
-        ? []
+        ? provider.source === 'api'
+          ? [
+              {
+                id: 'forget',
+                label: 'Remove saved key',
+                enabled: true,
+                disabledReason: null,
+                requiresSecret: false,
+                ownershipScope: 'local',
+              } as const,
+            ]
+          : []
         : [
             {
               id: 'forget',

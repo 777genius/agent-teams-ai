@@ -99,8 +99,7 @@ export class CapturedProviderCredentials {
       throw new Error('Original credential owner unavailable');
     if (
       pending.generation === 'v2' &&
-      (input.kind !== 'credential.set' ||
-        (input.metadata && Object.keys(input.metadata).length) ||
+      (input.metadata && Object.keys(input.metadata).length ||
         selection.authMethodIndex != null ||
         (selection.authOptionId != null && selection.authOptionId !== 'api:native'))
     )
