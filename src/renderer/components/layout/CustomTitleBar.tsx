@@ -34,7 +34,7 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
   const { t } = useAppTranslation('common');
   const [isMaximized, setIsMaximized] = useState(false);
   const [maximizePending, setMaximizePending] = useState(false);
-  const [failedAction, setFailedAction] = useState<'maximize' | 'restore' | 'unknown' | null>(null);
+  const [windowControlFailed, setWindowControlFailed] = useState(false);
   const maximizePendingRef = useRef(false);
   const useNativeTitleBar = useStore((s) => s.appConfig?.general?.useNativeTitleBar ?? false);
   const showTitleBar = needsCustomTitleBar() && !useNativeTitleBar;
@@ -45,7 +45,7 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
       void api
         .isMaximized()
         .then(setIsMaximized)
-        .catch(() => setFailedAction('unknown'));
+        .catch(() => setWindowControlFailed(true));
   }, [api]);
 
   if (!showTitleBar || !api) return null;
@@ -56,12 +56,12 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
     if (maximizePendingRef.current) return;
     maximizePendingRef.current = true;
     setMaximizePending(true);
-    setFailedAction(null);
+    setWindowControlFailed(false);
     try {
       await maximize();
       setIsMaximized(await getIsMaximized());
     } catch {
-      setFailedAction(isMaximized ? 'restore' : 'maximize');
+      setWindowControlFailed(true);
       try {
         setIsMaximized(await getIsMaximized());
       } catch {
@@ -89,13 +89,10 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
       {/* Draggable area — app icon */}
       <div className="flex flex-1 items-center pl-3" style={{ minWidth: 0 }}>
         <img src={faviconUrl} alt="" className="size-5 shrink-0 rounded-sm" draggable={false} />
-        {failedAction && (
+        {windowControlFailed && (
           <span role="alert" className="ml-3 truncate text-xs text-red-400">
-            {t('states.error')}
-            {failedAction !== 'unknown' && (
-              <>: {t(failedAction === 'restore' ? 'window.restore' : 'window.maximize')}</>
-            )}
-            . {t('actions.retry')}.
+            {t('states.error')}: {t('window.maximize')} / {t('window.restore')}.{' '}
+            {t('actions.retry')}.
           </span>
         )}
       </div>
