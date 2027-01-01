@@ -7,6 +7,7 @@ import { readGatewayBindingDiagnostics } from './gatewayBindingDiagnostics.mts';
 import { invoke, poll, withDeadline } from './support.mts';
 import { observeOriginalLaunchReceipt } from './runtimeDiagnostic.mts';
 
+import type { NativeReadinessObservation } from './readinessDiagnostics.mts';
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 import type {
   TeamAgentRuntimeSnapshot,
@@ -184,12 +185,16 @@ export async function captureNativeLaunchDiagnostics(
   desktop: Pick<DesktopFixture, 'page' | 'evidence' | 'dirs'>,
   teamName: string,
   runId: string,
-  observe: typeof observeOriginalLaunchReceipt = observeOriginalLaunchReceipt
+  observe: typeof observeOriginalLaunchReceipt = observeOriginalLaunchReceipt,
+  readinessReadObservation?: NativeReadinessObservation
 ): Promise<void> {
   const userData = desktop.dirs?.['user-data'];
   if (typeof userData === 'string') {
-    await retainDiagnosticEvidence(desktop, 'gateway-binding-read-diagnostics.json', () =>
-      readGatewayBindingDiagnostics(userData)
+    await retainDiagnosticEvidence(
+      desktop,
+      'gateway-binding-read-diagnostics.json',
+      (deadline, signal, elapsedDeadline) =>
+        readGatewayBindingDiagnostics(userData, deadline, signal, elapsedDeadline)
     );
   }
   if (isHostTeamSelectionKey(teamName)) {
@@ -217,6 +222,7 @@ export async function captureNativeLaunchDiagnostics(
         source: 'captured-host',
         teamName,
         runId,
+        ...(readinessReadObservation ? { readinessReadObservation } : {}),
         observation:
           error instanceof Error && /timed out|deadline/i.test(error.message)
             ? 'timed_out'
@@ -225,11 +231,11 @@ export async function captureNativeLaunchDiagnostics(
       await retainDiagnosticEvidence(
         desktop,
         'runtime-launch-owner-after-failure.json',
-        async (deadline) => ({
+        async (deadline, signal, elapsedDeadline) => ({
           phase: 'before-desktop-stop',
           teamName,
           runId,
-          observation: await observe(desktop.dirs.data, runId, deadline),
+          observation: await observe(desktop.dirs.data, runId, deadline, signal, elapsedDeadline),
         })
       );
       return;
@@ -237,12 +243,13 @@ export async function captureNativeLaunchDiagnostics(
     assert.equal(bundle.source, 'captured-host');
     assert.equal(bundle.teamName, teamName);
     assert.equal(bundle.runId, runId);
-    await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () => bundle);
+    await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () =>
+      readinessReadObservation ? { ...bundle, readinessReadObservation } : bundle
+    );
     return;
   }
-  await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () =>
-    nativeLaunchDiagnostics(desktop.page, teamName, runId)
-  );
+  const observation = await nativeLaunchDiagnostics(desktop.page, teamName, runId);
+  await retainDiagnosticEvidence(desktop, 'launch-failure-diagnostics.json', () => observation);
 }
 
 export interface LaunchDialogUi {
