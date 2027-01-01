@@ -51,7 +51,6 @@ interface RelayResult {
     responsePending?: boolean;
     responseState?: string;
     ledgerStatus?: string;
-    terminalCode?: 'output-limit' | 'unavailable';
     reason?: string;
   };
 }
@@ -280,7 +279,6 @@ export function createTeamRuntimeRecoveryFeature(deps: {
             job,
             recoveryMessageId: job.recoveryMessageId,
             responseState,
-            providerCode: relay.lastDelivery.terminalCode,
             detail: relay.lastDelivery.reason ?? responseState,
             observedAt: clock.now().toISOString(),
           });

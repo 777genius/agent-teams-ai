@@ -31,7 +31,7 @@ type Capture = {
 };
 type PermanentFailure = 'context_changed' | 'host_source_changed' | 'host_rejected';
 
-const PERMANENT_REFUSAL_CODES = new Set(['invalid', 'conflict', 'forbidden', 'hold']);
+const PERMANENT_REFUSAL_CODES = new Set(['invalid', 'conflict', 'forbidden']);
 
 function permanent(reason: PermanentFailure): Error {
   return Object.assign(new Error(reason), { recoveryFailure: reason });
