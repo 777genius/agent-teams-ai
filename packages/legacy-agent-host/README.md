@@ -27,14 +27,16 @@ selected public provider library, real private Team MCP and the durable Runtime.
 A handshake
 means API readiness, not member or aggregate team readiness.
 
-The package is portable ESM and requires Node `>=24.21.0 <25`. Provider Session SPI
+The package is portable ESM and runs on Node `>=24.21.0 <25 || >=26.15.1 <27`: the
+packaged standalone runtime is Node 24.21, and the workspace toolchain may run the same
+CLI on Node 26. Provider Session SPI
 and driver implementations install from pinned local artifacts; the current
 agent-runtime engine, PostgreSQL and fork executable are not dependencies.
 Canonical Task policy and filesystem locks reuse `agent-teams-controller`.
 Build/test with `pnpm --filter @agent-teams/legacy-agent-host test`.
-Use Node 24.21+ (below 25) for this standalone package. When the root workspace
-runs under Node 26, select an existing Node 24 executable for the actual CLI
-subprocess fixtures with `AGENT_BACKEND_TEST_NODE`; the fixture profile digest
+This standalone package runs on either declared range. Captured-Host CLI fixtures
+can still pin an exact executable with `AGENT_BACKEND_TEST_NODE` (for example the
+staged Node 24.21 from `pnpm stage:legacy-host-node`); the fixture profile digest
 and child PATH use that same executable. Root captured-Host tests already honor
 this variable, and CI captures it before switching to the frontend Node version.
 For example, `AGENT_BACKEND_TEST_NODE=/absolute/path/to/node24 pnpm check:ci`
