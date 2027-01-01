@@ -107,21 +107,23 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   const ownerState = () => read(join(teamRoot, '.host-owner/state.json'));
   const workspace = join(fixture.root, 'workspace');
   const settings = await createMixedProviderSettingsProof({ ...options, evidence: proof, assertCurrent });
+  await ui.observeInput();
   await settings.runPrelude(cdp, ui);
   let projectOracle = await captureDesktopProjectOracle(cdp, fixture, workspace);
   await openOriginalCreateForm(cdp, ui, workspace, mixedDesktopTeamName);
-  await configureMixedCreateSettings(cdp, ui);
-  await ui.scrollTo('[data-testid="create-team-page"] #launch-team', 'original Create save-only checkbox');
-  if (
-    await cdp.evaluate(
-      `document.querySelector('[data-testid="create-team-page"] #launch-team')?.getAttribute('data-state')==='checked'`
+  await configureMixedCreateSettings(cdp, ui, async () => {
+    await ui.scrollTo('[data-testid="create-team-page"] #launch-team', 'original Create save-only checkbox');
+    if (
+      await cdp.evaluate(
+        `document.querySelector('[data-testid="create-team-page"] #launch-team')?.getAttribute('data-state')==='checked'`
+      )
     )
-  )
-    await ui.click('[data-testid="create-team-page"] #launch-team', 'original Create save-only checkbox');
-  await ui.waitRead(
-    `document.querySelector('[data-testid="create-team-page"] #launch-team')?.getAttribute('data-state')==='unchecked'`,
-    'Create save-only retained'
-  );
+      await ui.click('[data-testid="create-team-page"] #launch-team', 'original Create save-only checkbox');
+    await ui.waitRead(
+      `document.querySelector('[data-testid="create-team-page"] #launch-team')?.getAttribute('data-state')==='unchecked'`,
+      'Create save-only retained'
+    );
+  });
   await ui.scrollTo(
     '[data-testid="create-team-page"] #sync-models-with-lead',
     'original independent provider settings'
@@ -274,11 +276,12 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   );
   proof.firstLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
   proof.firstLaunchPermissions = await observeMixedProjectLaunchPermissions(ui, false);
-  await ui.scrollTo('[role="dialog"] > button', 'original hydrated Launch Close control', 'Close');
   await ui.click(
     '[role="dialog"] > button',
     'close original hydrated Launch without submitting',
-    'Close'
+    'Close',
+    undefined,
+    { scrollBeforeClick: { label: 'original hydrated Launch Close control', requireCenterHit: true } }
   );
   await ui.waitRead(
     `!document.querySelector('[role="dialog"]')`,

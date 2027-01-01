@@ -109,6 +109,20 @@ it('scopes an inherited Auto route to no project, so projects share one connecti
   expect((await configured.capture())?.material.projectPath).toBe(configured.root);
 });
 
+it('retains the project scope of an existing Auto connection only for that project', async () => {
+  const f = await fixture('', false);
+  f.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:18440/v1';
+  const captured = await f.capture();
+  const original: ClaudeConnectionReference = {
+    version: 1, fingerprint: 'a'.repeat(64),
+    fingerprintKdf: { version: 1, salt: 'b'.repeat(32) },
+    projectPath: f.root, credential: captured!.material.credential,
+  };
+  expect((await f.capture(original))?.material.projectPath).toBe(f.root);
+  await expect(f.capture({ ...original, projectPath: f.root + '-other' }))
+    .rejects.toThrow('Captured credential scope changed');
+});
+
 it('keeps a configured endpoint and its stored token ahead of inherited route changes', async () => {
   const f = await fixture();
   Object.assign(f.env, { ANTHROPIC_BASE_URL: 'http://127.0.0.1:18440/v1', ANTHROPIC_MODEL: 'gateway/default' });
