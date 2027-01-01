@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { createOpenCodeV2CredentialForgetOperation } from '../dist/adapters/providers/OpenCodeV2CredentialForgetOperation.js';
+import { performProviderCredential, validateProviderCredential } from '../dist/composition/createProviderManagementMethods.js';
 import { OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
 import { ManagementCommandError } from '../dist/management/commandIdentity.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
@@ -110,4 +111,44 @@ test('V2 forget operation reports an unsettled result when its key cannot be rem
   current = false;
   assert.deepEqual(await operation.run(), { ok: false, settled: false });
   assert.deepEqual(f.read(), { 'TEST-provider': { type: 'api', key: 'TEST-failed-proof-key' } });
+});
+
+test('V2 forget passes the Host credential validation and performance without consulting pending sets', async t => {
+  const f = fixture(); t.after(f.cleanup);
+  f.write({
+    'TEST-provider': { type: 'api', key: 'TEST-failed-proof-key' },
+    'TEST-other': { type: 'api', key: 'TEST-other-key' },
+  });
+  const profile = testProfile(f);
+  const target = {
+    profileId: profile.profileId, configRevision: profile.configRevision,
+    selectionDigest: 'a'.repeat(64), resourceId: 'b'.repeat(64),
+  };
+  const ports = {
+    claude: new Set<string>(),
+    profiles: { has: (id: string) => id === profile.profileId },
+    select: () => profile,
+    v2Hosts: new Map(),
+    v2Keys: new Map(),
+    preparedCredentials: new WeakMap(),
+    assertCurrent: () => {},
+    credentialTarget: () => target,
+    credentials: { pending: () => { throw new Error('forget must not consult pending credentials'); } },
+  };
+  const command = {
+    commandId: 'TEST-forget-through-ports', profileId: profile.profileId,
+    configRevision: profile.configRevision, providerId: 'TEST-provider', kind: 'credential.forget' as const,
+  };
+  const portsForHost = ports as unknown as Parameters<typeof validateProviderCredential>[0];
+  await validateProviderCredential(portsForHost, command, () => {});
+  const result = await performProviderCredential(
+    ports as unknown as Parameters<typeof performProviderCredential>[0],
+    command,
+    target,
+    () => {},
+    () => {},
+  );
+  assert.deepEqual(result, { ok: true, settled: true });
+  assert.deepEqual(f.read(), { 'TEST-other': { type: 'api', key: 'TEST-other-key' } });
+  assert.equal(ports.v2Keys.size, 0);
 });
