@@ -735,6 +735,29 @@ export class TeamOwner {
       preparation
     );
   }
+  /** Native composition has already captured and fenced the exact active input. */
+  executeNativeMessage(
+    principalId: string,
+    command: TeamCommand,
+    source: GoalInputSource,
+    assertTeamInput: () => void,
+    cost?: Parameters<typeof executeTeamCommand>[5],
+    nudge?: Parameters<typeof executeTeamCommand>[6]
+  ) {
+    return executeTeamCommand(this.commandExecution(), principalId, command, undefined, undefined,
+      cost, nudge, undefined, source, assertTeamInput);
+  }
+  /** Private captured source; ordinary prepared-command callers cannot supply this provenance. */
+  executePreparedNativeMessage(
+    principalId: string,
+    command: TeamCommand,
+    source: GoalInputSource,
+    assertOriginalInput: () => void,
+    context?: PreparedTeamCommandContext
+  ) {
+    return executePreparedTeamCommand(this.commandExecution(), principalId, command, context,
+      undefined, undefined, source, assertOriginalInput);
+  }
   /** Trusted native composition; ordinary MCP context cannot supply Goal input proof. */
   executePreparedGoalCommand(
     principalId: string,
