@@ -29,6 +29,7 @@ import { readCapturedTeamModelReadiness } from './TeamLaunchComposition.js';
 import { resolveRuntimeControlEntry } from './resolveRuntimeControlEntry.js';
 import { readRemovedMemberStop } from './readRemovedMemberStop.js';
 import { checkCapturedPromptOperation } from './checkCapturedPromptOperation.js';
+import { checkRuntimeRecoveryEffects } from './checkRuntimeRecoveryEffects.js';
 import { interactionPreviewInput } from './HostInteractionControls.js';
 import {
   runtimeMember as member,
@@ -653,19 +654,25 @@ export async function executeCapturedRuntimeControl(
     throw new RuntimeOwnerError('forbidden');
   const projected = options.projection(entry, record);
   if (operation !== 'read') return projected;
-  const proof = runtimeReadWithPromptProof.parse(raw).nativePromptProof;
-  if (!proof) return projected;
+  const { nativePromptProof: proof, recoveryInputId } = runtimeReadWithPromptProof.parse(raw);
+  if (!proof && !recoveryInputId) return projected;
   if (!projected || typeof projected !== 'object' || Array.isArray(projected))
-    return { nativePromptCurrent: false };
+    return { ...(proof ? { nativePromptCurrent: false } : {}), ...(recoveryInputId ? { recoveryEffects: 'unknown' } : {}) };
   return {
     ...projected,
-    nativePromptCurrent: checkCapturedPromptOperation({
+    ...(proof ? { nativePromptCurrent: checkCapturedPromptOperation({
       entry,
       record,
       projection: projected,
       hostIncarnation: options.hostIncarnation,
       proof,
-    }),
+    }) } : {}),
+    ...(recoveryInputId ? { recoveryEffects: checkRuntimeRecoveryEffects({ entry, record,
+      runtime: options.runtime, hostIncarnation: options.hostIncarnation, inputId: recoveryInputId,
+      assertReadCurrent: () => {
+        if ('assertOriginal' in entry) entry.assertOriginal();
+        entry.team.owner.withLaunchAuthority(options.principalId, 'read', () => undefined);
+      } }) } : {}),
   };
 }
 

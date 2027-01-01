@@ -28,13 +28,14 @@ export function parseBackendRuntimeOperation(
 ): BackendOperationPayloads[keyof BackendOperationPayloads] {
   switch (operation) {
     case 'runtime.read': {
-      const p = object(value, ['memberId', 'expectedGeneration', 'nativePromptProof']);
+      const p = object(value, ['memberId', 'expectedGeneration', 'nativePromptProof', 'recoveryInputId']);
       const proof =
         p.nativePromptProof === undefined
           ? undefined
           : object(p.nativePromptProof, ['inputId', 'operationRef']);
       return {
         memberId: text(p.memberId),
+        ...(p.recoveryInputId === undefined ? {} : { recoveryInputId: text(p.recoveryInputId) }),
         ...(p.expectedGeneration === undefined
           ? {}
           : { expectedGeneration: text(p.expectedGeneration) }),

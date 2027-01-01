@@ -25,6 +25,7 @@ import type { CapturedGroupIntent } from '../group-chats/groupCommandRecords.js'
 import { withNativeMemberActionAuthority } from './NativeMemberActionAuthority.js';
 import type { NativeMemberActionRequest } from './NativeMemberActionAuthority.js';
 import { captureNativeMcpAuthority } from './NativeMcpAuthority.js';
+import { inspectRuntimeRecoveryEffects } from './runtimeRecoveryEffects.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import { runtimeInputFits } from '../runtime/runtimeDelivery.js';
 import { initializeTeamOwner } from './initializeTeamOwner.js';
@@ -711,6 +712,19 @@ export class TeamOwner {
 
   readTaskInputCause(principalId: string, raw: ImmutableDelivery) {
     return this.productAccess.readTaskInputCause(principalId, raw);
+  }
+  /** Original member and Runtime input are captured by trusted Host composition, never RPC payload. */
+  inspectRuntimeRecoveryEffects(principalId: string, input: import('../runtime/contracts.js').RuntimeInput) {
+    return this.store.fenced(() => {
+      const actor = this.authorize(principalId, 'read');
+      const state = this.state();
+      const member = state.members.find(candidate => candidate.memberId === input.intent.binding.memberId);
+      if (!member?.delivery || member.name !== actor.memberName ||
+          digest(memberBinding(member.delivery)) !== digest(input.intent.binding))
+        throw new TeamOwnerError('forbidden');
+      return inspectRuntimeRecoveryEffects({ store: this.store, input, actor, grants: state.grants,
+        cause: this.productAccess.lookupToolInputCause(principalId, input.intent) });
+    });
   }
   readCrossTeamReplyHints(principalId: string, active: readonly ImmutableDelivery[]) {
     return this.productAccess.readCrossTeamReplyHints(principalId, active);

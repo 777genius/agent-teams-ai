@@ -16,6 +16,7 @@ const runtimeQuestionKey = z
   .refine((value) => !value.includes('\0') && Buffer.byteLength(value) <= 16 * 1024);
 /** Read-only, optional original-operation proof; never accepted by control/mutation routes. */
 export const runtimeReadWithPromptProof = runtimeMember.extend({
+  recoveryInputId: runtimeControlId.optional(),
   nativePromptProof: z.object({
     inputId: runtimeControlId,
     operationRef: runtimeControlId,

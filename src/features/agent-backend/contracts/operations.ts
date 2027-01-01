@@ -267,6 +267,7 @@ export interface BackendOperationPayloads
     expectedGeneration?: string;
     /** Optional read-only Host proof of the original native suggestion input. */
     nativePromptProof?: { inputId: string; operationRef: string };
+    recoveryInputId?: string;
   };
   'runtime.activity.snapshot': { memberId: string; expectedGeneration?: string };
   'runtime.activity.feed': { memberId: string; cursor: string; expectedGeneration?: string };
@@ -413,6 +414,7 @@ export interface BackendRuntimeSnapshot {
   attached: boolean;
   /** Only present for an explicitly requested read-only original operation proof. */
   nativePromptCurrent?: boolean;
+  recoveryEffects?: 'answered' | 'none' | 'unknown';
   inputs: { inputId: string; phase: string; terminal?: 'succeeded' | 'failed' | 'cancelled'; terminalCode?: 'output-limit' | 'unavailable' }[];
   interactions: {
     interactionRef: string;

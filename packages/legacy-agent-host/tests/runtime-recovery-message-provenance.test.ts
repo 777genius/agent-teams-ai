@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { teamCommandPath } from '../dist/team/commandEntries.js';
 import { boundProductCommandReceipt } from '../dist/team/boundProductCommandReceipt.js';
+import { TeamOwner } from '../dist/team/TeamOwner.js';
+import { checkRuntimeRecoveryEffects } from '../dist/composition/checkRuntimeRecoveryEffects.js';
+import type { MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { CommandReceipt } from '../dist/team/contracts.js';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
 
@@ -48,3 +51,54 @@ test('ordinary messages still work when no active native input can be captured',
   assert.equal(receipt?.phase, 'completed');
   assert.equal(receipt?.nativeInputSource, undefined);
 });
+
+for (const reply of ['none', 'captured', 'unattributed', 'report'] as const) {
+  test(`failed input effects classify a ${reply} reply without borrowing another input`, async t => {
+    let owner: TeamOwner | undefined;
+    const originalConnect = TeamOwner.prototype.connect;
+    t.mock.method(TeamOwner.prototype, 'connect', function (this: TeamOwner, principalId: string) {
+      if (principalId === 'human') owner = this;
+      return originalConnect.call(this, principalId);
+    });
+    const f = await goalHost(t, { solo: true });
+    await f.open('lead');
+    assert.ok(owner);
+    success(await f.rpc('team.execute', { operation: 'message.send', payload: {
+      to: 'lead', text: 'TEST input requiring a reply', actionMode: 'do',
+    } }, `TEST-original-${reply}`));
+    await eventually(() => f.runtime('lead')?.inputs[0]?.phase === 'consumed', 'original input');
+    const command = { commandId: `TEST-reply-${reply}`, operation: 'message.send' as const,
+      payload: { to: 'user', text: 'TEST reply' } };
+    if (reply === 'captured') await f.tool('lead', 'message_send', {
+      commandId: command.commandId, ...command.payload,
+    });
+    if (reply === 'unattributed') owner.connect('lead-session').execute(command);
+    if (reply === 'report') {
+      const status = await f.tool('lead', 'member_work_sync_status', { commandId: 'TEST-status' }) as {
+        reportToken: string; agenda: { fingerprint: string };
+      };
+      assert.ok(status.reportToken);
+      const report = await f.tool('lead', 'member_work_sync_report', {
+        commandId: 'TEST-report', state: 'caught_up', taskIds: [],
+        agendaFingerprint: status.agenda.fingerprint, reportToken: status.reportToken,
+      }) as { accepted: boolean };
+      assert.equal(report.accepted, true);
+    }
+    f.session().finish(0, 'failed');
+    await eventually(() => f.runtime('lead')?.inputs[0]?.terminal === 'failed', 'failed input');
+    const record = f.runtime('lead')!, input = record.inputs[0]!;
+    const expected = reply === 'captured' || reply === 'report' ? 'answered' : reply === 'unattributed' ? 'unknown' : 'none';
+    assert.equal(owner.inspectRuntimeRecoveryEffects('lead-session', input), expected);
+    const entry = { profile: { provider: 'opencode', principalId: 'lead-session' },
+      binding: record.binding, team: { owner } } as unknown as MemberEntry;
+    const runtime = { readSession: () => ({ attached: true, record }) };
+    assert.equal(checkRuntimeRecoveryEffects({ entry, record, runtime, hostIncarnation: record.hostIncarnation,
+      inputId: input.intent.inputId, assertReadCurrent: () => {} }), expected);
+    assert.equal(checkRuntimeRecoveryEffects({ entry, record, runtime, hostIncarnation: 'TEST-other-host',
+      inputId: input.intent.inputId, assertReadCurrent: () => {} }), 'unknown');
+    const publicRead = success<{ recoveryEffects?: string }>(await f.rpc('runtime.read', {
+      memberId: 'lead-id', recoveryInputId: input.intent.inputId,
+    }));
+    assert.equal(publicRead.recoveryEffects, 'unknown', 'non-OpenCode runtime never grants this proof');
+  });
+}
