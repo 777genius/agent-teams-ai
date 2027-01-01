@@ -825,37 +825,53 @@ function createAuthoritativeProviderStatus(
 }
 
 describe('LaunchTeamDialog', () => {
-  it('settles repeated preflight when equivalent model scope objects are returned', async () => {
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    preflightScopeTest.unstable = true;
-    vi.mocked(isTeamProviderRuntimeStatusLoading).mockReturnValue(true);
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    try {
-      await act(async () => {
-        root.render(
-          React.createElement(CreateTeamDialog, {
-            open: true,
-            canCreate: true,
-            provisioningErrorsByTeam: {},
-            existingTeamNames: [],
-            activeTeams: [],
-            defaultProjectPath: '/tmp/project',
-            onClose: vi.fn(),
-            onCreate: vi.fn(async () => {}),
-            onOpenTeam: vi.fn(),
-          })
-        );
-        await flush();
-      });
-      expect(host.textContent).toContain('provider-status-list');
-    } finally {
-      preflightScopeTest.unstable = false;
-      await act(async () => root.unmount());
-      host.remove();
+  it.each(['create', 'launch'] as const)(
+    'settles repeated %s preflight when equivalent model scope objects are returned',
+    async (mode) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      preflightScopeTest.unstable = true;
+      vi.mocked(isTeamProviderRuntimeStatusLoading).mockReturnValue(true);
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      try {
+        await act(async () => {
+          root.render(
+            mode === 'create'
+              ? React.createElement(CreateTeamDialog, {
+                  open: true,
+                  canCreate: true,
+                  provisioningErrorsByTeam: {},
+                  existingTeamNames: [],
+                  activeTeams: [],
+                  defaultProjectPath: '/tmp/project',
+                  onClose: vi.fn(),
+                  onCreate: vi.fn(async () => {}),
+                  onOpenTeam: vi.fn(),
+                })
+              : React.createElement(LaunchTeamDialog, {
+                  mode: 'launch',
+                  open: true,
+                  teamName: 'team-alpha',
+                  members: [],
+                  defaultProjectPath: '/tmp/project',
+                  provisioningError: null,
+                  clearProvisioningError: vi.fn(),
+                  activeTeams: [],
+                  onClose: vi.fn(),
+                  onLaunch: vi.fn(async () => {}),
+                })
+          );
+          await flush();
+        });
+        expect(host.textContent).toContain('provider-status-list');
+      } finally {
+        preflightScopeTest.unstable = false;
+        await act(async () => root.unmount());
+        host.remove();
+      }
     }
-  });
+  );
 
   it('finishes accepted config creation after a binding read failure without creating twice', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
