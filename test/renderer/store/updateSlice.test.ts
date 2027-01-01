@@ -16,6 +16,21 @@ describe('updateSlice', () => {
     store = createTestStore();
   });
 
+  it('does not offer prerelease builds to a stable install', () => {
+    store.getState().handleUpdaterStatus({
+      type: 'available',
+      version: '999.0.0-beta.1',
+      releaseNotes: 'Beta fixes',
+    });
+
+    expect(store.getState()).toMatchObject({
+      updateStatus: 'idle',
+      availableVersion: null,
+      showUpdateDialog: false,
+      showUpdateBanner: false,
+    });
+  });
+
   it('shows the global dialog and banner for a new version', () => {
     store.getState().handleUpdaterStatus({
       type: 'available',

@@ -670,6 +670,7 @@
     "deleteTask": "বন্টন করা হবে"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "ডায়লগ বন্ধ করুন",
     "updateAvailable": "আপডেট উপলব্ধ রয়েছে",
     "updateReady": "আপডেট প্রস্তুত",
@@ -814,6 +815,7 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental, use with caution",
     "restartToUpdate": "পুনরায় আরম্ভ করুন",
     "updateApp": "আপডেট করুন",
     "downloadedRestartTooltip": "ডাউনলোড করা হয়েছে, পুনরায় আরম্ভ করুন",

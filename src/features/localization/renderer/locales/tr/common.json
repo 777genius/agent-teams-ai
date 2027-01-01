@@ -670,6 +670,7 @@
     "deleteTask": "Görevi sil"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "İletişim kutusunu kapat",
     "updateAvailable": "Güncelleme mevcut",
     "updateReady": "Güncelleme Hazır",
@@ -814,6 +815,7 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental, use with caution",
     "restartToUpdate": "Güncellemek için yeniden başlat",
     "updateApp": "Uygulamayı güncelle",
     "downloadedRestartTooltip": "Güncelleme indirildi, uygulamak için yeniden başlatın",

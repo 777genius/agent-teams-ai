@@ -3,9 +3,9 @@
  */
 
 import { api } from '@renderer/api';
+import { normalizeAppVersion, shouldOfferAppUpdate } from '@shared/utils/appVersion';
 import { createLogger } from '@shared/utils/logger';
 import { classifyUpdaterFailure } from '@shared/utils/updaterRecovery';
-import { isVersionOlder, normalizeVersion } from '@shared/utils/version';
 
 import type { AppState } from '../types';
 import type { UpdaterStatus } from '@shared/types';
@@ -15,7 +15,7 @@ const logger = createLogger('Store:update');
 
 const DISMISSED_VERSION_KEY = 'update:dismissed-version';
 const CURRENT_APP_VERSION =
-  typeof __APP_VERSION__ === 'string' ? normalizeVersion(__APP_VERSION__) : '0.0.0';
+  typeof __APP_VERSION__ === 'string' ? normalizeAppVersion(__APP_VERSION__) : '0.0.0';
 
 // =============================================================================
 // Slice Interface
@@ -160,8 +160,8 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
             break;
           }
 
-          const nextVersion = status.version ? normalizeVersion(status.version) : null;
-          if (!nextVersion || !isVersionOlder(CURRENT_APP_VERSION, nextVersion)) {
+          const nextVersion = status.version ? normalizeAppVersion(status.version) : null;
+          if (!nextVersion || !shouldOfferAppUpdate(CURRENT_APP_VERSION, nextVersion)) {
             break;
           }
 
@@ -220,10 +220,7 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
           });
           break;
         case 'downloaded': {
-          if (
-            status.version &&
-            !isVersionOlder(CURRENT_APP_VERSION, normalizeVersion(status.version))
-          ) {
+          if (status.version && !shouldOfferAppUpdate(CURRENT_APP_VERSION, status.version)) {
             break;
           }
           attempt++;
@@ -235,7 +232,7 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
             updateError: null,
             showUpdateBanner: true,
             availableVersion: status.version
-              ? normalizeVersion(status.version)
+              ? normalizeAppVersion(status.version)
               : get().availableVersion,
           });
           break;

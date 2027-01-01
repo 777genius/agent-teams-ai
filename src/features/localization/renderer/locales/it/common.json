@@ -670,6 +670,7 @@
     "deleteTask": "Elimina task"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "Chiudi finestra di dialogo",
     "updateAvailable": "Aggiornamento disponibile",
     "updateReady": "Aggiornamento pronto",
@@ -814,6 +815,7 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental, use with caution",
     "restartToUpdate": "Riavvia per aggiornare",
     "updateApp": "Aggiorna app",
     "downloadedRestartTooltip": "Aggiornamento scaricato, riavvia per applicare",

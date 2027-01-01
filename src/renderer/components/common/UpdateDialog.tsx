@@ -19,6 +19,7 @@ import {
 } from '@renderer/components/ui/dialog';
 import { useStore } from '@renderer/store';
 import { REHYPE_PLUGINS } from '@renderer/utils/markdownPlugins';
+import { getPrereleaseLabel } from '@shared/utils/appVersion';
 import { stripDownloadsSection } from '@shared/utils/releaseNotes';
 import { APP_DOWNLOAD_URL, classifyUpdaterFailure } from '@shared/utils/updaterRecovery';
 import { ExternalLink } from 'lucide-react';
@@ -72,6 +73,7 @@ export const UpdateDialog = (): React.JSX.Element | null => {
       ? t('updateDialog.updateReady')
       : t('updateDialog.updateAvailable');
   const filteredNotes = releaseNotes ? stripDownloadsSection(releaseNotes) : releaseNotes;
+  const prereleaseLabel = availableVersion ? getPrereleaseLabel(availableVersion) : null;
   const releaseUrl = availableVersion
     ? `https://github.com/777genius/agent-teams-ai/releases/tag/v${availableVersion}`
     : null;
@@ -104,19 +106,47 @@ export const UpdateDialog = (): React.JSX.Element | null => {
           <DialogTitle className="text-base">{title}</DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
           {availableVersion && (
-            <div
-              className="mt-1.5 inline-block rounded-full px-2.5 py-0.5 text-xs font-medium"
-              style={{
-                backgroundColor: isDownloaded
-                  ? 'rgba(34, 197, 94, 0.15)'
-                  : 'rgba(59, 130, 246, 0.15)',
-                color: isDownloaded ? 'var(--color-positive-text)' : '#60a5fa',
-              }}
-            >
-              v{availableVersion}
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <div
+                className="inline-block rounded-full px-2.5 py-0.5 text-xs font-medium"
+                style={{
+                  backgroundColor: isDownloaded
+                    ? 'rgba(34, 197, 94, 0.15)'
+                    : 'rgba(59, 130, 246, 0.15)',
+                  color: isDownloaded ? 'var(--color-positive-text)' : '#60a5fa',
+                }}
+              >
+                v{availableVersion}
+              </div>
+              {prereleaseLabel && (
+                <span
+                  data-testid="update-prerelease-badge"
+                  className="inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase"
+                  style={{
+                    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                    color: '#fbbf24',
+                  }}
+                >
+                  {prereleaseLabel}
+                </span>
+              )}
             </div>
           )}
         </div>
+
+        {prereleaseLabel && !isError && (
+          <p
+            data-testid="update-prerelease-notice"
+            className="rounded border px-3 py-2 text-xs"
+            style={{
+              borderColor: 'rgba(245, 158, 11, 0.35)',
+              backgroundColor: 'rgba(245, 158, 11, 0.08)',
+              color: '#fbbf24',
+            }}
+          >
+            {t('updateDialog.prereleaseNotice', { label: prereleaseLabel })}
+          </p>
+        )}
 
         {isError ? (
           <div

@@ -670,6 +670,7 @@
     "deleteTask": "حذف وظیفه"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "بستن گفت‌وگو",
     "updateAvailable": "به‌روزرسانی در دسترس است",
     "updateReady": "به‌روزرسانی آماده است",
@@ -814,6 +815,7 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental, use with caution",
     "restartToUpdate": "برای به‌روزرسانی راه‌اندازی مجدد کنید",
     "updateApp": "به‌روزرسانی برنامه",
     "downloadedRestartTooltip": "به‌روزرسانی دانلود شد، برای اعمال راه‌اندازی مجدد کنید",

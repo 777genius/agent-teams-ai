@@ -11,6 +11,7 @@
  */
 
 import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
+import { isPrereleaseVersion, shouldOfferAppUpdate } from '@shared/utils/appVersion';
 import { getErrorMessage } from '@shared/utils/errorHandling';
 import { createLogger } from '@shared/utils/logger';
 import {
@@ -18,7 +19,6 @@ import {
   getUpdaterReleaseNoteForVersion,
 } from '@shared/utils/releaseNotes';
 import { classifyUpdaterFailure } from '@shared/utils/updaterRecovery';
-import { isVersionOlder, normalizeVersion } from '@shared/utils/version';
 import { app, net } from 'electron';
 import electronUpdater from 'electron-updater';
 
@@ -264,7 +264,7 @@ export class UpdaterService {
   }
 
   private isNewerThanCurrent(candidateVersion: string): boolean {
-    return isVersionOlder(normalizeVersion(app.getVersion()), normalizeVersion(candidateVersion));
+    return shouldOfferAppUpdate(app.getVersion(), candidateVersion);
   }
 
   private async hasCompatibleMacFeed(version: string): Promise<boolean> {
@@ -386,7 +386,12 @@ export class UpdaterService {
     }
 
     const metadata = await this.fetchReleaseMetadata(info.version);
-    if (metadata && shouldSkipReleaseForUpdater(metadata.release)) {
+    if (
+      metadata &&
+      shouldSkipReleaseForUpdater(metadata.release, {
+        allowPrerelease: isPrereleaseVersion(app.getVersion()),
+      })
+    ) {
       logger.warn(`Suppressing updater notification for skipped release ${info.version}`);
       return;
     }

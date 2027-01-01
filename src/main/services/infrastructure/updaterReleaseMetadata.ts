@@ -1,8 +1,12 @@
 import {
+  compareAppVersions,
+  formatParsedAppVersion,
+  parseAppVersion,
+} from '@shared/utils/appVersion';
+import {
   formatUpdaterReleaseNotes,
   getUpdaterReleaseNoteForVersion,
 } from '@shared/utils/releaseNotes';
-import { compareVersions } from '@shared/utils/version';
 import { parseXml } from 'builder-util-runtime';
 
 const REPO_OWNER = '777genius';
@@ -27,12 +31,6 @@ export interface GithubReleaseMetadata {
 export interface UpdaterReleaseNote {
   version: string;
   note: string;
-}
-
-function stableReleaseVersion(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const match = /^v?((?:0|[1-9]\d{0,9})\.(?:0|[1-9]\d{0,9})\.(?:0|[1-9]\d{0,9}))$/i.exec(raw);
-  return match?.[1] ?? null;
 }
 
 export const MAX_UPDATER_ATOM_BYTES = 2 * 1024 * 1024;
@@ -104,26 +102,31 @@ export function getUpdaterReleaseHistory(
   installedVersion: string,
   candidateVersion: string
 ): UpdaterReleaseNote[] {
-  const installed = stableReleaseVersion(installedVersion);
-  const candidate = stableReleaseVersion(candidateVersion);
+  const installed = parseAppVersion(installedVersion);
+  const candidate = parseAppVersion(candidateVersion);
   if (!installed || !candidate) return [];
+  const installedText = formatParsedAppVersion(installed);
+  const candidateText = formatParsedAppVersion(candidate);
+  const allowPrerelease = installed.prerelease.length > 0 || candidate.prerelease.length > 0;
   const notes = new Map<string, UpdaterReleaseNote>();
   for (const value of releases) {
     if (!value || typeof value !== 'object') continue;
     const release = value as GithubReleaseMetadata;
-    const version = stableReleaseVersion(release.tag_name);
+    const parsed = parseAppVersion(release.tag_name);
+    if (!parsed) continue;
+    const version = formatParsedAppVersion(parsed);
     if (
-      !version ||
-      compareVersions(version, installed) <= 0 ||
-      compareVersions(version, candidate) >= 0 ||
-      shouldSkipReleaseForUpdater(release) ||
+      (compareAppVersions(version, installedText) ?? 0) <= 0 ||
+      (compareAppVersions(version, candidateText) ?? 0) >= 0 ||
+      (!allowPrerelease && parsed.prerelease.length > 0) ||
+      shouldSkipReleaseForUpdater(release, { allowPrerelease }) ||
       typeof release.body !== 'string' ||
       !formatUpdaterReleaseNotes(release.body)?.trim()
     )
       continue;
     if (!notes.has(version)) notes.set(version, { version, note: release.body });
   }
-  return [...notes.values()].sort((a, b) => compareVersions(b.version, a.version));
+  return [...notes.values()].sort((a, b) => compareAppVersions(b.version, a.version) ?? 0);
 }
 
 export function mergeUpdaterReleaseNotes(
@@ -156,7 +159,7 @@ export function mergeUpdaterReleaseNotes(
   if (notes.size === 0) {
     return formatUpdaterReleaseNotes(candidateNote) ?? formatUpdaterReleaseNotes(provided);
   }
-  const older = [...notes.values()].sort((a, b) => compareVersions(b.version, a.version));
+  const older = [...notes.values()].sort((a, b) => compareAppVersions(b.version, a.version) ?? 0);
   return formatUpdaterReleaseNotes([
     ...(formatUpdaterReleaseNotes(candidateNote)?.trim()
       ? [{ version: candidateVersion, note: candidateNote }]
@@ -179,8 +182,15 @@ export function getReleaseApiUrls(version: string): readonly string[] {
   );
 }
 
-export function shouldSkipReleaseForUpdater(release: GithubReleaseMetadata): boolean {
-  if (release.draft || release.prerelease) {
+export interface ShouldSkipReleaseOptions {
+  allowPrerelease?: boolean;
+}
+
+export function shouldSkipReleaseForUpdater(
+  release: GithubReleaseMetadata,
+  options: ShouldSkipReleaseOptions = {}
+): boolean {
+  if (release.draft || (release.prerelease && !options.allowPrerelease)) {
     return true;
   }
 

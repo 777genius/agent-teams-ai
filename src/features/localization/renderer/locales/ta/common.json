@@ -670,6 +670,7 @@
     "deleteTask": "task ஐ நீக்கு"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "உரையாடலை மூடு",
     "updateAvailable": "புதுப்பிப்பு கிடைக்கிறது",
     "updateReady": "புதுப்பிப்பு தயார்",
@@ -814,6 +815,7 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental, use with caution",
     "restartToUpdate": "புதுப்பிக்க மறுதொடக்கம் செய்",
     "updateApp": "பயன்பாட்டைப் புதுப்பி",
     "downloadedRestartTooltip": "புதுப்பிப்பு பதிவிறக்கப்பட்டது, பயன்படுத்த மறுதொடக்கம் செய்",

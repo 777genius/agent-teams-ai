@@ -670,6 +670,7 @@
     "deleteTask": "حذف المهمة"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "قفل الهاتف",
     "updateAvailable": "آخر المعلومات المتاحة",
     "updateReady": "Update Ready",
@@ -814,6 +815,7 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental, use with caution",
     "restartToUpdate": "إعادة تحديث",
     "updateApp": "آخر تطبيق",
     "downloadedRestartTooltip": "تم تحميلها من جديد",
