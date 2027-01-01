@@ -212,7 +212,7 @@ describe('UpdaterService prerelease channel', () => {
   it('clears rollback state when no stable release is offered', async () => {
     stubCandidate('2.18.0', 'Stable notes.', false);
     fixture.autoUpdater.checkForUpdates.mockImplementationOnce(() => {
-      fixture.handlers.get('update-not-available')?.();
+      fixture.handlers.get('update-not-available')?.({});
       return Promise.resolve();
     });
     const service = new UpdaterService();
