@@ -26,6 +26,7 @@ import {
   Loader2,
   MessageCircle,
   PanelRight,
+  RotateCcw,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -58,7 +59,10 @@ export const TabBarActions = (): React.JSX.Element => {
     updateStatus,
     availableVersion,
     downloadProgress,
+    rollbackInProgress,
+    isPrereleaseInstall,
     openUpdateDialog,
+    rollbackUpdate,
     openSettingsTab,
   } = useStore(
     useShallow((s) => ({
@@ -72,7 +76,10 @@ export const TabBarActions = (): React.JSX.Element => {
       updateStatus: s.updateStatus,
       availableVersion: s.availableVersion,
       downloadProgress: s.downloadProgress,
+      rollbackInProgress: s.rollbackInProgress,
+      isPrereleaseInstall: s.isPrereleaseInstall,
       openUpdateDialog: s.openUpdateDialog,
+      rollbackUpdate: s.rollbackUpdate,
       openSettingsTab: s.openSettingsTab,
     }))
   );
@@ -133,6 +140,22 @@ export const TabBarActions = (): React.JSX.Element => {
       className="ml-2 flex shrink-0 items-center gap-1"
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
+      {isPrereleaseInstall && !rollbackInProgress && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              data-testid="update-header-rollback"
+              onClick={rollbackUpdate}
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors hover:bg-white/5"
+              style={{ color: 'var(--color-text-secondary)' }}
+            >
+              <RotateCcw className="size-3.5 shrink-0" />
+              <span>{t('updates.rollbackToStable')}</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{t('updates.rollbackTooltip')}</TooltipContent>
+        </Tooltip>
+      )}
       {/* Update app button — compact header action so tabs stay usable */}
       {(updateStatus === 'error' ||
         updateStatus === 'available' ||
@@ -161,7 +184,9 @@ export const TabBarActions = (): React.JSX.Element => {
                 </>
               ) : updateStatus === 'downloaded' ? (
                 <>
-                  {t('updates.restartToUpdate')}
+                  {rollbackInProgress
+                    ? t('updates.restartToRollback')
+                    : t('updates.restartToUpdate')}
                   {prereleaseBadge}
                 </>
               ) : (

@@ -21,6 +21,7 @@ export interface PromotionConfig {
   repository: string;
   tag: string;
   version: string;
+  isPrerelease: boolean;
   dryRun: boolean;
   publishRelease: boolean;
   allowPublishedRecovery: boolean;

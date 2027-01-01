@@ -38,9 +38,11 @@ export const UpdateDialog = (): React.JSX.Element | null => {
     downloadProgress,
     downloadUpdate,
     installUpdate,
+    rollbackUpdate,
     retryUpdate,
     closeUpdateDialog,
     dismissUpdateDialog,
+    isPrereleaseInstall,
   } = useStore(
     useShallow((s) => ({
       showUpdateDialog: s.showUpdateDialog,
@@ -52,9 +54,11 @@ export const UpdateDialog = (): React.JSX.Element | null => {
       downloadProgress: s.downloadProgress,
       downloadUpdate: s.downloadUpdate,
       installUpdate: s.installUpdate,
+      rollbackUpdate: s.rollbackUpdate,
       retryUpdate: s.retryUpdate,
       closeUpdateDialog: s.closeUpdateDialog,
       dismissUpdateDialog: s.dismissUpdateDialog,
+      isPrereleaseInstall: s.isPrereleaseInstall,
     }))
   );
   const [linkError, setLinkError] = useState(false);
@@ -205,6 +209,17 @@ export const UpdateDialog = (): React.JSX.Element | null => {
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
+          {isPrereleaseInstall && !isError && !isDownloaded && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="update-rollback"
+              onClick={rollbackUpdate}
+              className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm text-[var(--color-text-secondary)] transition-colors hover:bg-white/5"
+            >
+              {t('updates.rollbackToStable')}
+            </Button>
+          )}
           {releaseUrl && !isError && (
             <Button
               variant="ghost"

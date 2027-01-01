@@ -815,7 +815,10 @@
     }
   },
   "updates": {
-    "prereleaseAvailable": "{{label}} pre-release available — experimental, use with caution",
+    "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+    "restartToRollback": "Restart to finish rollback",
+    "rollbackToStable": "Back to stable",
+    "rollbackTooltip": "Download and install the last stable version",
     "restartToUpdate": "পুনরায় আরম্ভ করুন",
     "updateApp": "আপডেট করুন",
     "downloadedRestartTooltip": "ডাউনলোড করা হয়েছে, পুনরায় আরম্ভ করুন",

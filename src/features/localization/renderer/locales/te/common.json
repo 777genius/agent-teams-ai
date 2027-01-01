@@ -815,7 +815,10 @@
     }
   },
   "updates": {
-    "prereleaseAvailable": "{{label}} pre-release available — experimental, use with caution",
+    "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+    "restartToRollback": "Restart to finish rollback",
+    "rollbackToStable": "Back to stable",
+    "rollbackTooltip": "Download and install the last stable version",
     "restartToUpdate": "అప్‌డేట్ చేయడానికి పునఃప్రారంభించు",
     "updateApp": "యాప్‌ను అప్‌డేట్ చేయి",
     "downloadedRestartTooltip": "అప్‌డేట్ డౌన్‌లోడ్ అయింది, వర్తింపజేయడానికి పునఃప్రారంభించండి",

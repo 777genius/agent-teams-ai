@@ -59,7 +59,7 @@ jobs:
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_ACTOR" = "$REPOSITORY_OWNER"
           test "$TRIGGERING_ACTOR" = "$REPOSITORY_OWNER"
-          test "$GITHUB_REF" = refs/heads/release/macos-signing
+          test "$GITHUB_REF" = refs/heads/release/macos-signing || test "$GITHUB_REF" = refs/heads/beta
 
       - name: Checkout signing source
         if: ${{ !inputs.reuse_existing_draft_assets }}

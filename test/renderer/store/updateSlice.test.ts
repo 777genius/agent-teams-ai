@@ -31,6 +31,39 @@ describe('updateSlice', () => {
     });
   });
 
+  it('accepts a lower stable release while a rollback is in progress', () => {
+    vi.stubGlobal('electronAPI', {
+      updater: { rollback: vi.fn().mockResolvedValue(undefined) },
+    });
+    store.getState().rollbackUpdate();
+    expect(store.getState()).toMatchObject({
+      rollbackInProgress: true,
+      updateStatus: 'checking',
+      updateOperation: 'rollback',
+    });
+
+    store.getState().handleUpdaterStatus({
+      type: 'available',
+      version: '2.0.0',
+      releaseNotes: 'Stable notes',
+    });
+    expect(store.getState()).toMatchObject({
+      updateStatus: 'available',
+      availableVersion: '2.0.0',
+      rollbackInProgress: true,
+      showUpdateDialog: false,
+      showUpdateBanner: true,
+    });
+
+    store.getState().handleUpdaterStatus({ type: 'downloaded', version: '2.0.0' });
+    expect(store.getState()).toMatchObject({
+      updateStatus: 'downloaded',
+      availableVersion: '2.0.0',
+      rollbackInProgress: true,
+    });
+    vi.unstubAllGlobals();
+  });
+
   it('shows the global dialog and banner for a new version', () => {
     store.getState().handleUpdaterStatus({
       type: 'available',

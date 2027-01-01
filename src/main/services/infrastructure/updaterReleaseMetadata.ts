@@ -176,6 +176,12 @@ export function buildReleaseAssetBases(version: string): readonly string[] {
   return [buildReleaseAssetBase(version), buildReleaseAssetBase(version, LEGACY_REPO_NAME)];
 }
 
+export function getLatestStableReleaseApiUrls(): readonly string[] {
+  return [REPO_NAME, LEGACY_REPO_NAME].map(
+    (repo) => `https://api.github.com/repos/${REPO_OWNER}/${repo}/releases/latest`
+  );
+}
+
 export function getReleaseApiUrls(version: string): readonly string[] {
   return [REPO_NAME, LEGACY_REPO_NAME].map(
     (repoName) => `https://api.github.com/repos/${REPO_OWNER}/${repoName}/releases/tags/v${version}`

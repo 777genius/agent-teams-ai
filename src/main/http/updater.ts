@@ -5,6 +5,7 @@
  * - POST /api/updater/check - Check for updates
  * - POST /api/updater/download - Download update
  * - POST /api/updater/install - Install update
+ * - POST /api/updater/rollback - Roll back a prerelease install to stable
  */
 
 import { getErrorMessage } from '@shared/utils/errorHandling';
@@ -42,6 +43,16 @@ export function registerUpdaterRoutes(app: FastifyInstance, services: HttpServic
       return { success: true };
     } catch (error) {
       logger.error('Error in POST /api/updater/install:', getErrorMessage(error));
+      return { success: false, error: getErrorMessage(error) };
+    }
+  });
+
+  app.post('/api/updater/rollback', async () => {
+    try {
+      await services.updaterService.rollbackToStable();
+      return { success: true };
+    } catch (error) {
+      logger.error('Error in POST /api/updater/rollback:', getErrorMessage(error));
       return { success: false, error: getErrorMessage(error) };
     }
   });

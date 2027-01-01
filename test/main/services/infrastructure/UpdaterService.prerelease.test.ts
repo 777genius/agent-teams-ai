@@ -5,6 +5,13 @@ const fixture = vi.hoisted(() => ({
   fetch: vi.fn(),
   send: vi.fn(),
   appVersion: '2.18.0-beta.1',
+  autoUpdater: {
+    allowPrerelease: false,
+    allowDowngrade: false,
+    checkForUpdates: vi.fn(),
+    downloadUpdate: vi.fn(),
+    quitAndInstall: vi.fn(),
+  },
 }));
 
 vi.mock('electron', () => ({
@@ -13,11 +20,11 @@ vi.mock('electron', () => ({
 }));
 vi.mock('electron-updater', () => ({
   default: {
-    autoUpdater: {
+    autoUpdater: Object.assign(fixture.autoUpdater, {
       on: (event: string, handler: (info: unknown) => void) => {
         fixture.handlers.set(event, handler);
       },
-    },
+    }),
   },
 }));
 vi.mock('@main/utils/safeWebContentsSend', () => ({ safeSendToRenderer: fixture.send }));
@@ -40,6 +47,13 @@ function macFeed(version: string): string {
 function stubCandidate(version: string, body: string, prerelease: boolean): void {
   fixture.fetch.mockImplementation((url: string) => {
     const target = String(url);
+    if (target.endsWith('/releases/latest')) {
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ tag_name: `v${version}`, prerelease, draft: false, body }),
+        text: () => Promise.resolve(''),
+      });
+    }
     if (target.includes('/releases/tags/')) {
       return Promise.resolve({
         ok: true,
@@ -70,6 +84,11 @@ describe('UpdaterService prerelease channel', () => {
     fixture.handlers.clear();
     fixture.appVersion = '2.18.0-beta.1';
     vi.clearAllMocks();
+    fixture.autoUpdater.allowPrerelease = false;
+    fixture.autoUpdater.allowDowngrade = false;
+    fixture.autoUpdater.checkForUpdates.mockResolvedValue(undefined);
+    fixture.autoUpdater.downloadUpdate.mockResolvedValue(undefined);
+    fixture.autoUpdater.quitAndInstall.mockReset();
     new UpdaterService();
   });
 
@@ -115,5 +134,68 @@ describe('UpdaterService prerelease channel', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fixture.fetch).not.toHaveBeenCalled();
     expect(fixture.send).not.toHaveBeenCalled();
+  });
+
+  it('switches an RC install to the stable channel when it can graduate', async () => {
+    fixture.appVersion = '2.18.0-rc.1';
+    fixture.autoUpdater.allowPrerelease = true;
+    stubCandidate('2.18.0', 'Stable notes.', false);
+    const service = new UpdaterService();
+    await service.checkForUpdates();
+    expect(fixture.autoUpdater.allowPrerelease).toBe(false);
+    expect(fixture.autoUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a prerelease install on its channel when no newer stable exists', async () => {
+    fixture.appVersion = '2.20.0-beta.1';
+    stubCandidate('2.19.0', 'Older stable notes.', false);
+    const service = new UpdaterService();
+    await service.checkForUpdates();
+    expect(fixture.autoUpdater.allowPrerelease).toBe(true);
+  });
+
+  it('rolls a prerelease install back to the latest stable release', async () => {
+    stubCandidate('2.18.0', 'Stable notes.', false);
+    fixture.autoUpdater.checkForUpdates.mockImplementationOnce(() => {
+      announce('2.18.0');
+      return Promise.resolve();
+    });
+    fixture.autoUpdater.downloadUpdate.mockImplementationOnce(() => {
+      fixture.handlers.get('update-downloaded')?.({ version: '2.18.0' });
+      return Promise.resolve();
+    });
+    const service = new UpdaterService();
+    await service.rollbackToStable();
+
+    await vi.waitFor(() => expect(fixture.autoUpdater.downloadUpdate).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fixture.send).toHaveBeenCalledWith(
+        null,
+        'updater:status',
+        expect.objectContaining({ type: 'available', version: '2.18.0' })
+      )
+    );
+    await vi.waitFor(() =>
+      expect(fixture.send).toHaveBeenCalledWith(
+        null,
+        'updater:status',
+        expect.objectContaining({ type: 'downloaded', version: '2.18.0' })
+      )
+    );
+
+    await service.quitAndInstall();
+    expect(fixture.autoUpdater.quitAndInstall).toHaveBeenCalledWith(true, true);
+  });
+
+  it('refuses rollback on stable installs', async () => {
+    fixture.appVersion = '2.18.0';
+    const service = new UpdaterService();
+    await service.rollbackToStable();
+    expect(fixture.autoUpdater.checkForUpdates).not.toHaveBeenCalled();
+    expect(fixture.send).toHaveBeenCalledWith(null, 'updater:status', {
+      type: 'error',
+      operation: 'rollback',
+      error: 'Rollback is only available for pre-release versions.',
+    });
   });
 });

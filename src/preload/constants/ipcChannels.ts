@@ -137,6 +137,9 @@ export const UPDATER_DOWNLOAD = 'updater:download';
 /** Quit and install downloaded update */
 export const UPDATER_INSTALL = 'updater:install';
 
+/** Roll back a pre-release install to the latest stable release */
+export const UPDATER_ROLLBACK = 'updater:rollback';
+
 /** Status event channel (main -> renderer) */
 export const UPDATER_STATUS = 'updater:status';
 

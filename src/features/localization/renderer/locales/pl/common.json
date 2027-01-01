@@ -815,7 +815,10 @@
     }
   },
   "updates": {
-    "prereleaseAvailable": "{{label}} pre-release available — experimental, use with caution",
+    "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+    "restartToRollback": "Restart to finish rollback",
+    "rollbackToStable": "Back to stable",
+    "rollbackTooltip": "Download and install the last stable version",
     "restartToUpdate": "Uruchom ponownie, aby zaktualizować",
     "updateApp": "Zaktualizuj aplikację",
     "downloadedRestartTooltip": "Aktualizacja pobrana, uruchom ponownie, aby zastosować",

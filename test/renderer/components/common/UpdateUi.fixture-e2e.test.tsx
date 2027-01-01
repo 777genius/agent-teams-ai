@@ -137,6 +137,25 @@ describe('app update UI fixture-e2e', () => {
     expect(host.textContent).not.toContain('v999.0.0');
   });
 
+  it('shows rollback actions for a prerelease install', async () => {
+    vi.stubGlobal('electronAPI', {
+      gatewayProvider: {},
+      updater: { rollback: vi.fn().mockResolvedValue(undefined) },
+    });
+    useStore.setState({
+      isPrereleaseInstall: true,
+      updateStatus: 'available',
+      availableVersion: '2.20.0-beta.2',
+      releaseNotes: 'Beta notes',
+      showUpdateDialog: true,
+      showUpdateBanner: true,
+    });
+    await renderUpdateUi();
+
+    expect(document.querySelector('[data-testid="update-header-rollback"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="update-rollback"]')).not.toBeNull();
+  });
+
   it('marks prerelease updates with a generic channel badge and experimental notice', async () => {
     await renderUpdateUi();
     await act(async () => {

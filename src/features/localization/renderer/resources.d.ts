@@ -1086,7 +1086,10 @@ export default interface Resources {
     "updates": {
       "downloadedRestartTooltip": "Update downloaded, restart to apply",
       "newVersionAvailable": "New version available",
-      "prereleaseAvailable": "{{label}} pre-release available — experimental, use with caution",
+      "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+      "restartToRollback": "Restart to finish rollback",
+      "rollbackToStable": "Back to stable",
+      "rollbackTooltip": "Download and install the last stable version",
       "restartNow": "Restart now",
       "restartToUpdate": "Restart to update",
       "updateApp": "Update app",
