@@ -24,14 +24,11 @@ import { displayCurrent } from '../../composition/displayReadCache.js';
 import type { MemberProvider, MemberProviderContext } from './MemberProvider.js';
 import type { Session } from '@agent-teams/provider-session-contracts';
 import { reportOpenCodeV2MemberRefusal } from './openCodeV2MemberRefusal.js';
-import { subscribeOpenCodeV2DriverDiagnostics } from '../../diagnostics/openCodeV2DriverDiagnostic.js';
 import type { OpenCodeV2OwnedSession } from './OpenCodeV2OwnedSession.js';
 export type { OpenCodeV2OwnedSession } from './OpenCodeV2OwnedSession.js';
 // The native executable witness must be a canonical SHA-256, not merely two
 // equal strings supplied by a malformed private selection and owner.
 const nativeSha256Hex = /^[a-f0-9]{64}$/;
-// The private V2 driver hides why a native cut read or close failed; name only its closed reason.
-subscribeOpenCodeV2DriverDiagnostics();
 /**
  * Capture native owner and Host authority callbacks from data descriptors
  * without executing accessors or function metadata getters. Prototype
