@@ -154,6 +154,12 @@ for (const answered of [false, true]) {
       assert.throws(() => owner!.executeRuntimeRecovery({ principalId: 'human', actorPrincipalId: 'lead-session',
         failed, command: { ...command, payload: { ...command.payload, text: 'TEST changed' } },
         assertCurrent: () => {} }), { code: 'conflict' });
+      assert.equal(owner.inspectRuntimeRecoveryEffects('lead-session', failed), 'answered',
+        'a completed recovery command closes the original failed input');
+      assert.throws(() => owner!.executeRuntimeRecovery({ principalId: 'human', actorPrincipalId: 'lead-session',
+        failed, command: { ...command, commandId: 'TEST-runtime-recovery-second',
+          payload: { ...command.payload, messageId: 'TEST-runtime-recovery-second' } },
+        assertCurrent: () => {} }), { code: 'hold' });
     }
   });
 }

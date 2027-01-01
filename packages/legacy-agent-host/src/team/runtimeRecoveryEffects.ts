@@ -35,6 +35,12 @@ export function inspectRuntimeRecoveryEffects(options: {
   if (!Number.isFinite(started)) throw new TeamOwnerError('hold');
   let unknown = false;
   for (const receipt of listTeamCommandEntries(options.store)) {
+    if (!('family' in receipt) && receipt.recoverySource &&
+        digest(receipt.recoverySource) === digest(source)) {
+      if (receipt.phase === 'completed') return 'answered';
+      if (receipt.phase !== 'rejected') unknown = true;
+      continue;
+    }
     if (receipt.principalId !== actor.principalId) continue;
     if ('family' in receipt) {
       if (receipt.family !== 'work-sync' || receipt.operation !== 'report' ||
