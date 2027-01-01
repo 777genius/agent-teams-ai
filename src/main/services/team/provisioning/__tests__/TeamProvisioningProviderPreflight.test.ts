@@ -143,6 +143,19 @@ describe('provider preflight model compatibility', () => {
       kind: 'available',
       resolvedModelId: 'claude-opus-5-5',
     });
+
+    expect(
+      resolveProviderCompatibilityModel({
+        providerId: 'anthropic',
+        requestedModelId: 'claude-opus-4-1-20250805',
+        runtimeFacts: buildRuntimeFacts(),
+        limitContext: false,
+      })
+    ).toEqual({
+      kind: 'unavailable',
+      reason:
+        'Selected model claude-opus-4-1-20250805 is no longer supported by the current Claude Code runtime.',
+    });
   });
 });
 

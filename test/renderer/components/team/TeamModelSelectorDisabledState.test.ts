@@ -2037,6 +2037,109 @@ describe('TeamModelSelector disabled Codex models', () => {
     });
   });
 
+  it('keeps typing a custom Anthropic model id through a listed-model prefix', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    storeState.cliStatus = {
+      providers: [
+        {
+          providerId: 'anthropic',
+          models: ['claude-opus-4-8'],
+          authMethod: 'claude.ai',
+          authenticated: true,
+          supported: true,
+          capabilities: { teamLaunch: true, oneShot: true },
+          connection: {
+            supportsOAuth: true,
+            supportsApiKey: true,
+            configurableAuthModes: ['auto', 'oauth', 'api_key'],
+            configuredAuthMode: 'auto',
+            apiKeyConfigured: false,
+            apiKeySource: null,
+            apiKeySourceLabel: null,
+          },
+          modelCatalog: {
+            schemaVersion: 1,
+            providerId: 'anthropic',
+            source: 'anthropic-models-api',
+            status: 'ready',
+            fetchedAt: '2026-05-21T00:00:00.000Z',
+            staleAt: '2099-05-21T00:10:00.000Z',
+            defaultModelId: 'claude-opus-4-8',
+            defaultLaunchModel: 'claude-opus-4-8',
+            models: [
+              {
+                id: 'claude-opus-4-8',
+                launchModel: 'claude-opus-4-8',
+                displayName: 'Opus 4.8',
+                hidden: false,
+                supportedReasoningEfforts: ['low', 'medium', 'high'],
+                defaultReasoningEffort: null,
+                inputModalities: ['text'],
+                supportsPersonality: false,
+                isDefault: true,
+                upgrade: false,
+                source: 'anthropic-models-api',
+              },
+            ],
+            diagnostics: { configReadState: 'ready', appServerState: 'healthy' },
+          },
+          runtimeCapabilities: {
+            modelCatalog: { dynamic: true, source: 'anthropic-models-api' },
+            reasoningEffort: {
+              supported: true,
+              values: ['low', 'medium', 'high'],
+              configPassthrough: false,
+            },
+          },
+        },
+      ],
+    };
+
+    const Harness = (): React.ReactElement => {
+      const [value, setValue] = React.useState('');
+      return React.createElement(TeamModelSelector, {
+        providerId: 'anthropic',
+        onProviderChange: () => undefined,
+        value,
+        onValueChange: setValue,
+      });
+    };
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    await act(async () => {
+      root.render(React.createElement(Harness));
+      await Promise.resolve();
+    });
+
+    const customInput = host.querySelector<HTMLInputElement>(
+      '[data-testid="team-model-selector-anthropic-custom-model"]'
+    );
+    expect(customInput).not.toBeNull();
+
+    const typed = 'claude-opus-4-8-20261001';
+    for (let index = 1; index <= typed.length; index += 1) {
+      const prefix = typed.slice(0, index);
+      await act(async () => {
+        const setValue = Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          'value'
+        )?.set;
+        setValue?.call(customInput, prefix);
+        customInput?.dispatchEvent(new Event('input', { bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(customInput?.value).toBe(prefix);
+    }
+
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+
   it('hides auth-required OpenCode models and links to provider settings', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const openProviderSettings = vi.fn();

@@ -9,6 +9,7 @@ import {
 } from '@shared/utils/codexChatGptModelSupport';
 import { getErrorMessage } from '@shared/utils/errorHandling';
 import { isDefaultProviderModelSelection } from '@shared/utils/providerModelSelection';
+import { isAnthropicClaudeCodeRemovedModel } from '@shared/utils/providerModelVisibility';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -160,6 +161,13 @@ export function resolveProviderCompatibilityModel(params: {
         reason: chatGptUnavailableReason,
       };
     }
+  }
+
+  if (params.providerId === 'anthropic' && isAnthropicClaudeCodeRemovedModel(trimmedModelId)) {
+    return {
+      kind: 'unavailable',
+      reason: `Selected model ${trimmedModelId} is no longer supported by the current Claude Code runtime.`,
+    };
   }
 
   if (resolvedModelId && (availableModels.size === 0 || availableModels.has(resolvedModelId))) {

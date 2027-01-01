@@ -1643,15 +1643,16 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
     selectedModel: normalizedValue,
     showAuthRequired: showAuthRequiredOpenCodeModels,
   });
+  const [anthropicCustomModelDraft, setAnthropicCustomModelDraft] = useState<string | null>(null);
   const showAnthropicCustomModelInput =
     effectiveProviderId === 'anthropic' && canUseCustomAnthropicModel(runtimeProviderStatus);
   const selectedModelMatchesOption = modelOptions.some(
     (option) => option.value === normalizedValue
   );
-  const anthropicCustomModelValue =
-    showAnthropicCustomModelInput && normalizedValue && !selectedModelMatchesOption
-      ? normalizedValue
-      : '';
+  const anthropicCustomModelValue = showAnthropicCustomModelInput
+    ? (anthropicCustomModelDraft ??
+      (normalizedValue && !selectedModelMatchesOption ? normalizedValue : ''))
+    : '';
   const anthropicCustomCatalogWarning =
     showAnthropicCustomModelInput && runtimeProviderStatus?.modelCatalog?.providerId === 'anthropic'
       ? (runtimeProviderStatus.modelCatalog.diagnostics.message ??
@@ -3334,7 +3335,12 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                         id="anthropic-custom-model"
                         data-testid="team-model-selector-anthropic-custom-model"
                         value={anthropicCustomModelValue}
-                        onChange={(event) => onValueChange(event.currentTarget.value.trim())}
+                        onChange={(event) => {
+                          const next = event.currentTarget.value.trim();
+                          setAnthropicCustomModelDraft(next);
+                          onValueChange(next);
+                        }}
+                        onBlur={() => setAnthropicCustomModelDraft(null)}
                         placeholder={t('modelSelector.placeholders.customModelId')}
                         className="h-8 text-xs"
                         disabled={isInspectingInactiveProvider || !activeProviderSelectable}

@@ -514,4 +514,32 @@ describe('team model availability Codex catalog integration', () => {
     );
     expect(getTeamModelSelectionError('anthropic', 'claude-opus-5-5', providerStatus)).toBeNull();
   });
+
+  it('rejects Claude Code removed Anthropic ids that the live catalog omits', () => {
+    const providerStatus = createAnthropicProviderStatus([
+      {
+        id: 'claude-opus-4-8',
+        launchModel: 'claude-opus-4-8',
+        displayName: 'Opus 4.8',
+        hidden: false,
+        supportedReasoningEfforts: ['low', 'medium', 'high'],
+        defaultReasoningEffort: null,
+        inputModalities: ['text', 'image'],
+        supportsPersonality: false,
+        isDefault: true,
+        upgrade: false,
+        source: 'anthropic-models-api',
+      },
+    ]);
+
+    expect(isTeamModelAvailableForUi('anthropic', 'claude-opus-4-1-20250805', providerStatus)).toBe(
+      false
+    );
+    expect(normalizeTeamModelForUi('anthropic', 'claude-opus-4-1-20250805', providerStatus)).toBe(
+      ''
+    );
+    expect(
+      getTeamModelSelectionError('anthropic', 'claude-opus-4-1-20250805', providerStatus)
+    ).not.toBeNull();
+  });
 });
