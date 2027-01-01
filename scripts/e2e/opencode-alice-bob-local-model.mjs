@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { getExpectedRuntimeCliVersion, matchesRuntimeCliVersion } from '../lib/runtime-cli-version.mjs';
 import { CdpClient } from './comment-notification/cdp.mjs';
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
+import { correlatedPeerReply } from './opencode-peer-receipt.mjs';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
 
 assert.equal(process.platform, 'linux', 'This synthetic OpenCode peer E2E requires Linux');
@@ -39,7 +40,6 @@ let model;
 let client;
 let app;
 let launched = false;
-let stopped = false;
 let stopSubmitted = false;
 let phase = 'setup';
 let logs = '';
@@ -90,10 +90,6 @@ function syntheticModelTurn(body) {
   } else return undefined;
   const key = directive.kind + ':' + directive.nonce;
   const id = 'call_' + directive.nonce.replaceAll('-', '') + '_' + directive.kind;
-  if (toolMessageResult(messages, id)) {
-    actions.set(key, { ...directive, completedToolResult: true, callId: id });
-    return { id: 'done_' + directive.nonce, text: '' };
-  }
   const names = (Array.isArray(body.tools) ? body.tools : [])
     .map(t => t?.function?.name ?? t?.name)
     .filter(v => typeof v === 'string');
@@ -101,6 +97,20 @@ function syntheticModelTurn(body) {
     name === 'message_send' || /(?:^|__|_)message_send$/.test(name));
   assert(tool, 'Real OpenCode runtime did not expose message_send');
   const origin = /"relayOfMessageId":"([^"\n]+)"/.exec(active)?.[1];
+  if (toolMessageResult(messages, id)) {
+    actions.set(key, { ...directive, completedToolResult: true, callId: id });
+    // The seed is a user message. Completing a peer send does not answer that
+    // user; leave no pending user delivery blocking the next peer challenge.
+    if (directive.kind === 'challenge') {
+      assert(origin, 'Seed message must carry its actual delivery identity');
+      const replyId = id + '_user';
+      if (!toolMessageResult(messages, replyId)) return { id: replyId, name: tool, input: {
+        teamName, from: directive.from, to: 'user', text: 'Challenge sent.',
+        summary: 'Challenge sent.', source: 'runtime_delivery', relayOfMessageId: origin,
+      } };
+    }
+    return { id: 'done_' + directive.nonce, text: '' };
+  }
   return { id, name: tool, input: {
     teamName, from: directive.from, to: directive.to, text: directive.text,
     ...(directive.kind === 'ack' && origin ? {
@@ -169,9 +179,14 @@ async function settleMessages(messages, snapshot) {
       const recipient = snapshot.members[m.to];
       const receipt = await receiptFor(m, recipient, snapshot.runId);
       const promptId = receipt?.lastRuntimePromptMessageId ?? receipt?.runtimePromptMessageId;
-      const accepted = receipt?.acceptanceUnknown === false && Boolean(receipt?.acceptedAt) &&
-        receipt?.deliveredUserMessageId === promptId && Boolean(promptId) &&
+      // A real correlated MCP reply can commit before the asynchronous
+      // assistant observation is persisted. Bind that proof to the physical
+      // reply, inbound message and accepted prompt; never infer it from idle.
+      const correlatedReply = correlatedPeerReply(m, messages, receipt);
+      const observedTurn = receipt?.deliveredUserMessageId === promptId &&
         Boolean(receipt?.observedAssistantMessageId);
+      const accepted = receipt?.acceptanceUnknown === false && Boolean(receipt?.acceptedAt) &&
+        Boolean(promptId) && (observedTurn || correlatedReply);
       const observed = receipt?.status === 'responded' ||
         (m.text.startsWith('ACK:') && receipt?.status === 'unanswered' &&
           receipt?.responseState === 'empty_assistant_turn');
@@ -329,7 +344,6 @@ async function run() {
   const stopResult = await wait('original team Stop IPC',
     () => client.evaluate('window.__peerStop?.done ? window.__peerStop : null'), 120_000);
   if (stopResult.error) throw Error('Original Stop failed: ' + stopResult.error);
-  stopped = true;
   await wait('actual both OpenCode lanes stopped', async () => {
     const after = await api(`window.electronAPI.teams.getTeamAgentRuntime(${literal(teamName)})`);
     return after?.members?.alice?.alive !== true && after?.members?.bob?.alive !== true;
