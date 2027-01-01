@@ -12,18 +12,9 @@ fail_usage() { echo "[release-updater-guard] $*" >&2; exit 2; }
 [[ "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail_usage 'Repository must be owner/repository'
 [[ "$RELEASE_PRERELEASE" == true || "$RELEASE_PRERELEASE" == false ]] || fail_usage 'Invalid prerelease flag'
 if [[ "$RELEASE_PRERELEASE" == true ]]; then
-  version="${TAG#v}"
-  state="$(gh api "repos/${REPOSITORY}/releases/${RELEASE_ID}" --jq '[.draft, .prerelease, .tag_name] | @tsv')"
-  IFS=$'\t' read -r is_draft is_prerelease actual_tag <<<"$state"
-  [[ "$is_draft" == false && "$is_prerelease" == true && "$actual_tag" == "$TAG" ]] || fail_usage 'Prerelease publication state is invalid'
-  feed_dir="$(mktemp -d)"
-  trap 'rm -rf "$feed_dir"' EXIT
-  for feed in latest.yml latest-linux.yml latest-mac.yml; do
-    gh release download "$TAG" --repo "$REPOSITORY" --pattern "$feed" --dir "$feed_dir" --clobber
-    grep -Fq "version: ${version}" "$feed_dir/$feed" || fail_usage "Prerelease feed ${feed} has a mismatched version"
-  done
-  echo "[release-updater-guard] ${TAG} is a public prerelease with updater feeds"
-  exit 0
+  [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]] || fail_usage 'Prerelease semantic tag required'
+else
+  [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail_usage 'Stable semantic release tag required'
 fi
 [[ "$MAX_ATTEMPTS" =~ ^[0-9]+$ ]] && ((MAX_ATTEMPTS >= 1 && MAX_ATTEMPTS <= 20)) || fail_usage 'Invalid retry count'
 [[ "$RETRY_SECONDS" =~ ^[0-9]+$ ]] && ((RETRY_SECONDS <= 60)) || fail_usage 'Invalid retry delay'
@@ -33,14 +24,14 @@ if [[ -z "$RELEASE_ID" ]]; then RELEASE_ID="$(gh api "repos/${REPOSITORY}/releas
 
 if [[ "$RELEASE_PRERELEASE" == true ]]; then
   version="${TAG#v}"
-  gh api "repos/${REPOSITORY}/releases/${RELEASE_ID}" --jq \
-    '.draft == false and .prerelease == true and .tag_name == env.TAG' \
-    --env TAG="$TAG" >/dev/null || fail_usage 'Prerelease publication state is invalid'
-  assets="$(gh api "repos/${REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100" --paginate --slurp --jq '.[][].name')"
+  state="$(gh api "repos/${REPOSITORY}/releases/${RELEASE_ID}" --jq '[.draft, .prerelease, .tag_name] | @tsv')"
+  IFS=$'\t' read -r is_draft is_prerelease actual_tag <<<"$state"
+  [[ "$is_draft" == false && "$is_prerelease" == true && "$actual_tag" == "$TAG" ]] || fail_usage 'Prerelease publication state is invalid'
+  feed_dir="$(mktemp -d)"
+  trap 'rm -rf "$feed_dir"' EXIT
   for feed in latest.yml latest-linux.yml latest-mac.yml; do
-    grep -Fqx "$feed" <<<"$assets" || fail_usage "Prerelease is missing updater feed ${feed}"
-    gh api "repos/${REPOSITORY}/releases/assets/$(gh api "repos/${REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100" --paginate --slurp --jq ".[][] | select(.name == \"${feed}\") | .id" | head -n 1)" \
-      -H 'Accept: application/octet-stream' | grep -Fq "version: ${version}" || fail_usage "Prerelease feed ${feed} has a mismatched version"
+    gh release download "$TAG" --repo "$REPOSITORY" --pattern "$feed" --dir "$feed_dir" --clobber
+    grep -Fqx "version: ${version}" "$feed_dir/$feed" || fail_usage "Prerelease feed ${feed} has a mismatched version"
   done
   echo "[release-updater-guard] ${TAG} is a public prerelease with updater feeds"
   exit 0

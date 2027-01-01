@@ -247,6 +247,11 @@ export class UpdaterService {
       return;
     }
     if (this.activeOperation) {
+      this.sendStatus({
+        type: 'error',
+        operation: 'rollback',
+        error: 'Another update operation is in progress.',
+      });
       return;
     }
 
@@ -524,14 +529,31 @@ export class UpdaterService {
     autoUpdater.on('update-available', (info) => {
       logger.info('Update available:', info.version);
       void this.verifyAndNotify(info).then((notified) => {
-        if (notified && this.rollbackTargetVersion === info.version) {
+        if (this.rollbackTargetVersion !== info.version) return;
+        if (notified) {
           void this.downloadUpdate();
+          return;
         }
+        this.resetRollbackState();
+        this.sendStatus({
+          type: 'error',
+          operation: 'rollback',
+          error: 'No installable stable release is available for rollback.',
+        });
       });
     });
 
     autoUpdater.on('update-not-available', () => {
       logger.info('No update available');
+      if (this.rollbackTargetVersion !== null) {
+        this.resetRollbackState();
+        this.sendStatus({
+          type: 'error',
+          operation: 'rollback',
+          error: 'No stable release is available for rollback.',
+        });
+        return;
+      }
       this.sendStatus({ type: 'not-available' });
     });
 

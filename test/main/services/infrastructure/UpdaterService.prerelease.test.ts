@@ -187,6 +187,44 @@ describe('UpdaterService prerelease channel', () => {
     expect(fixture.autoUpdater.quitAndInstall).toHaveBeenCalledWith(true, true);
   });
 
+  it('reports rollback requests made during another update operation', async () => {
+    stubCandidate('2.18.0', 'Stable notes.', false);
+    let reject!: (error: Error) => void;
+    fixture.autoUpdater.checkForUpdates.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, rejectPromise) => {
+          reject = rejectPromise;
+        })
+    );
+    const service = new UpdaterService();
+    const running = service.checkForUpdates();
+    await vi.waitFor(() => expect(fixture.autoUpdater.checkForUpdates).toHaveBeenCalledTimes(1));
+    await service.rollbackToStable();
+    expect(fixture.send).toHaveBeenCalledWith(null, 'updater:status', {
+      type: 'error',
+      operation: 'rollback',
+      error: 'Another update operation is in progress.',
+    });
+    reject(new Error('ECONNRESET'));
+    await running;
+  });
+
+  it('clears rollback state when no stable release is offered', async () => {
+    stubCandidate('2.18.0', 'Stable notes.', false);
+    fixture.autoUpdater.checkForUpdates.mockImplementationOnce(() => {
+      fixture.handlers.get('update-not-available')?.();
+      return Promise.resolve();
+    });
+    const service = new UpdaterService();
+    await service.rollbackToStable();
+    expect(fixture.send).toHaveBeenCalledWith(null, 'updater:status', {
+      type: 'error',
+      operation: 'rollback',
+      error: 'No stable release is available for rollback.',
+    });
+    expect(fixture.autoUpdater.allowDowngrade).toBe(false);
+  });
+
   it('refuses rollback on stable installs', async () => {
     fixture.appVersion = '2.18.0';
     const service = new UpdaterService();
