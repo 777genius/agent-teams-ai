@@ -59,7 +59,11 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
     setWindowControlFailure(null);
     try {
       await maximize();
-      setIsMaximized(await getIsMaximized());
+      try {
+        setIsMaximized(await getIsMaximized());
+      } catch {
+        setWindowControlFailure('state');
+      }
     } catch {
       setWindowControlFailure('toggle');
       try {

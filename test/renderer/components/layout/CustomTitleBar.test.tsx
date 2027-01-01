@@ -129,3 +129,35 @@ it('shows a neutral window control error when the initial state is unavailable',
     container.remove();
   }
 });
+
+
+it('retries only the state lookup when the window operation succeeded', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Linux');
+  const maximize = vi.fn().mockResolvedValue(undefined);
+  const isMaximized = vi.fn().mockResolvedValueOnce(false)
+    .mockRejectedValueOnce(new Error('State unavailable')).mockResolvedValueOnce(true);
+  vi.stubGlobal('electronAPI', {
+    windowControls: { maximize, isMaximized, minimize: vi.fn(), close: vi.fn() },
+  });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<CustomTitleBar />));
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="window.maximize"]')!.click()
+    );
+    const retry = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'actions.retry'
+    );
+    expect(retry).toBeDefined();
+    await act(async () => retry!.click());
+    expect(maximize).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[aria-label="window.restore"]')).not.toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
