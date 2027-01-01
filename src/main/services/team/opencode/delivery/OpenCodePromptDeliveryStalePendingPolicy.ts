@@ -356,7 +356,10 @@ export function decideOpenCodeStalePendingResolution(input: {
   ) {
     return { action: 'settle_plain_text', reason: OPENCODE_LEAD_PLAIN_TEXT_TURN_END_REASON };
   }
-  if (turnCompleted && isOpenCodeReplyOptionalDeliveryContract(record.replyRecipient, input.knownPeerRecipient)) {
+  if (
+    turnCompleted &&
+    isOpenCodeReplyOptionalDeliveryContract(record.replyRecipient, input.knownPeerRecipient)
+  ) {
     return { action: 'settle_plain_text', reason: OPENCODE_REPLY_OPTIONAL_TURN_END_REASON };
   }
 

@@ -163,7 +163,8 @@ function receipt(value: unknown, request: BackendOperationRequest): BackendComma
   ] as const);
   if (
     source.commandId !== request.commandId ||
-    (request.operation !== 'command.lookup' && operation !== request.operation &&
+    (request.operation !== 'command.lookup' &&
+      operation !== request.operation &&
       !(request.operation === 'runtime.recovery.send' && operation === 'message.send'))
   )
     throw new Error('Wrong receipt');
@@ -225,7 +226,10 @@ function runtime(value: unknown, request: BackendOperationRequest): BackendRunti
     attached: boolean(source.attached),
     inputs: array(source.inputs, (entry) => {
       const input = row(entry);
-      if (input.terminalCode !== undefined && (input.phase !== 'terminal' || input.terminal !== 'failed'))
+      if (
+        input.terminalCode !== undefined &&
+        (input.phase !== 'terminal' || input.terminal !== 'failed')
+      )
         throw new Error('Invalid terminal code');
       return {
         inputId: string(input.inputId),
@@ -242,7 +246,9 @@ function runtime(value: unknown, request: BackendOperationRequest): BackendRunti
         ...(input.terminal === undefined
           ? {}
           : { terminal: oneOf(input.terminal, ['succeeded', 'failed', 'cancelled'] as const) }),
-        ...(input.terminalCode === undefined ? {} : { terminalCode: oneOf(input.terminalCode, ['output-limit', 'unavailable'] as const) }),
+        ...(input.terminalCode === undefined
+          ? {}
+          : { terminalCode: oneOf(input.terminalCode, ['output-limit', 'unavailable'] as const) }),
       };
     }),
     interactions: array(source.interactions, (entry) => {
@@ -261,9 +267,14 @@ function runtime(value: unknown, request: BackendOperationRequest): BackendRunti
   if (request.operation === 'runtime.read' && request.payload.nativePromptProof !== undefined)
     result.nativePromptCurrent = boolean(source.nativePromptCurrent);
   if (request.operation === 'runtime.read' && request.payload.recoveryInputId !== undefined) {
-    result.recoveryEffects = oneOf(source.recoveryEffects, ['answered', 'none', 'unknown'] as const);
+    result.recoveryEffects = oneOf(source.recoveryEffects, [
+      'answered',
+      'none',
+      'unknown',
+    ] as const);
     if (result.recoveryEffects === 'unknown') {
-      if (source.recoverySourceMessageId !== undefined) throw new Error('Unconfirmed recovery source');
+      if (source.recoverySourceMessageId !== undefined)
+        throw new Error('Unconfirmed recovery source');
     } else result.recoverySourceMessageId = string(source.recoverySourceMessageId);
   }
   // Ordinary Runtime reads must never project private suggestion provenance.

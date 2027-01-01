@@ -554,12 +554,18 @@ describe('OpenCodeMemberMessageDeliveryService stale-pending guard', () => {
       reasonCode: 'network_error',
     });
     const failedAt = Date.parse(failed.failedAt!);
-    expect(decideOpenCodeRuntimeDeliveryAdvisory({
-      record: failed, proof: { taskProgressAt: failedAt - 1 },
-    }).action).toBe('surface');
-    expect(decideOpenCodeRuntimeDeliveryAdvisory({
-      record: failed, proof: { taskProgressAt: failedAt + 1 },
-    }).action).toBe('suppress');
+    expect(
+      decideOpenCodeRuntimeDeliveryAdvisory({
+        record: failed,
+        proof: { taskProgressAt: failedAt - 1 },
+      }).action
+    ).toBe('surface');
+    expect(
+      decideOpenCodeRuntimeDeliveryAdvisory({
+        record: failed,
+        proof: { taskProgressAt: failedAt + 1 },
+      }).action
+    ).toBe('suppress');
     expect(
       await harness.ledger.getActiveForMember({
         teamName: TEAM,
