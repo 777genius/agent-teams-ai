@@ -781,6 +781,12 @@ function isSafeTaskProjectionFileName(file: string): boolean {
   );
 }
 
+function normalizeTaskDependencyIds(value: unknown): string[] | undefined {
+  return Array.isArray(value)
+    ? value.filter((id): id is string => typeof id === 'string')
+    : undefined;
+}
+
 function normalizePersistentTaskReadResult(
   value: unknown,
   teamName: string
@@ -840,8 +846,8 @@ function restorePersistentTaskProjectionShape(
     workIntervals: normalizeWorkIntervals(task),
     reviewIntervals: normalizeReviewIntervals(task),
     historyEvents: normalizeHistoryEvents(task),
-    blocks: Array.isArray(task.blocks) ? task.blocks : undefined,
-    blockedBy: Array.isArray(task.blockedBy) ? task.blockedBy : undefined,
+    blocks: normalizeTaskDependencyIds(task.blocks),
+    blockedBy: normalizeTaskDependencyIds(task.blockedBy),
     related: Array.isArray(task.related)
       ? (task.related as unknown[]).filter((id): id is string => typeof id === 'string')
       : undefined,
@@ -1643,7 +1649,10 @@ function normalizeFallbackReviewState(value: unknown, status: string): string {
   if (status === 'in_progress' || status === 'deleted') return 'none';
   if (status === 'pending') return reviewState === 'needsFix' ? 'needsFix' : 'none';
   if (status === 'completed') {
-    return reviewState === 'review' || reviewState === 'approved' || reviewState === 'reviewed' || reviewState === 'needsFix'
+    return reviewState === 'review' ||
+      reviewState === 'approved' ||
+      reviewState === 'reviewed' ||
+      reviewState === 'needsFix'
       ? reviewState
       : 'none';
   }
@@ -1944,8 +1953,8 @@ async function readTasksDirForTeam(
         workIntervals: normalizeWorkIntervals(parsed),
         reviewIntervals: normalizeReviewIntervals(parsed),
         historyEvents,
-        blocks: Array.isArray(parsed.blocks) ? (parsed.blocks as unknown[]) : undefined,
-        blockedBy: Array.isArray(parsed.blockedBy) ? (parsed.blockedBy as unknown[]) : undefined,
+        blocks: normalizeTaskDependencyIds(parsed.blocks),
+        blockedBy: normalizeTaskDependencyIds(parsed.blockedBy),
         related: Array.isArray(parsed.related)
           ? (parsed.related as unknown[]).filter((id): id is string => typeof id === 'string')
           : undefined,
