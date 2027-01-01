@@ -167,6 +167,7 @@ export class RuntimeRecoverySignalAdapter {
       model: entry?.runtimeModel,
       failedMessageId: input.advisory.failedMessageId,
       causedByRecoveryMessageId: recoveryMessageIdOf(failedMessage),
+      taskRefs: failedMessage?.taskRefs,
     };
     return this.deps.observe.execute(signal);
   }

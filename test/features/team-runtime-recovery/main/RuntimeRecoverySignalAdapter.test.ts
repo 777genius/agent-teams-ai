@@ -110,6 +110,7 @@ describe('RuntimeRecoverySignalAdapter', () => {
       read: true,
       messageId: 'recovery-message-1',
       messageKind: 'runtime_recovery_nudge',
+      taskRefs: [{ taskId: 'task-1', displayId: 'T1', teamName: 'sandbox-team' }],
     };
     const original: InboxMessage = {
       from: 'team-lead',
@@ -144,12 +145,14 @@ describe('RuntimeRecoverySignalAdapter', () => {
       },
     });
 
+    expect(signals).toHaveLength(2);
     expect(signals[0]).toMatchObject({
       source: 'member_runtime_advisory',
       failedMessageId: 'recovery-message-1',
       causedByRecoveryMessageId: 'recovery-message-1',
+      taskRefs: recovery.taskRefs,
     });
-    expect(signals[1]?.causedByRecoveryMessageId).toBeUndefined();
+    expect(signals[1].causedByRecoveryMessageId).toBeUndefined();
   });
 
   it('supports wrapped legacy 529 text without requiring an anchored prefix', async () => {
