@@ -96,3 +96,27 @@ it('prevents another maximize request while the first is pending', async () => {
     container.remove();
   }
 });
+
+it('reports the attempted restore even if the window state changes after a timeout', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Linux');
+  const maximize = vi.fn().mockRejectedValue(new Error('Window manager timeout'));
+  const isMaximized = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  vi.stubGlobal('electronAPI', {
+    windowControls: { maximize, isMaximized, minimize: vi.fn(), close: vi.fn() },
+  });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<CustomTitleBar />));
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="window.restore"]')!.click()
+    );
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('window.restore');
+    expect(container.querySelector('[role="alert"]')?.textContent).not.toContain('window.maximize');
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
