@@ -34,7 +34,7 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
   const { t } = useAppTranslation('common');
   const [isMaximized, setIsMaximized] = useState(false);
   const [maximizePending, setMaximizePending] = useState(false);
-  const [windowControlFailed, setWindowControlFailed] = useState(false);
+  const [windowControlFailure, setWindowControlFailure] = useState<'state' | 'toggle' | null>(null);
   const maximizePendingRef = useRef(false);
   const useNativeTitleBar = useStore((s) => s.appConfig?.general?.useNativeTitleBar ?? false);
   const showTitleBar = needsCustomTitleBar() && !useNativeTitleBar;
@@ -45,7 +45,7 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
       void api
         .isMaximized()
         .then(setIsMaximized)
-        .catch(() => setWindowControlFailed(true));
+        .catch(() => setWindowControlFailure('state'));
   }, [api]);
 
   if (!showTitleBar || !api) return null;
@@ -56,17 +56,33 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
     if (maximizePendingRef.current) return;
     maximizePendingRef.current = true;
     setMaximizePending(true);
-    setWindowControlFailed(false);
+    setWindowControlFailure(null);
     try {
       await maximize();
       setIsMaximized(await getIsMaximized());
     } catch {
-      setWindowControlFailed(true);
+      setWindowControlFailure('toggle');
       try {
         setIsMaximized(await getIsMaximized());
       } catch {
         // Keep the last known state if the window is no longer available.
       }
+    } finally {
+      maximizePendingRef.current = false;
+      setMaximizePending(false);
+    }
+  };
+
+  const handleRetry = async (): Promise<void> => {
+    if (windowControlFailure !== 'state') return handleMaximize();
+    if (maximizePendingRef.current) return;
+    maximizePendingRef.current = true;
+    setMaximizePending(true);
+    try {
+      setIsMaximized(await getIsMaximized());
+      setWindowControlFailure(null);
+    } catch {
+      setWindowControlFailure('state');
     } finally {
       maximizePendingRef.current = false;
       setMaximizePending(false);
@@ -89,10 +105,19 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
       {/* Draggable area — app icon */}
       <div className="flex flex-1 items-center pl-3" style={{ minWidth: 0 }}>
         <img src={faviconUrl} alt="" className="size-5 shrink-0 rounded-sm" draggable={false} />
-        {windowControlFailed && (
+        {windowControlFailure && (
           <span role="alert" className="ml-3 truncate text-xs text-red-400">
             {t('states.error')}: {t('window.maximize')} / {t('window.restore')}.{' '}
-            {t('actions.retry')}.
+            <button
+              type="button"
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              className="underline"
+              onClick={() => void handleRetry()}
+              disabled={maximizePending}
+            >
+              {t('actions.retry')}
+            </button>
+            .
           </span>
         )}
       </div>

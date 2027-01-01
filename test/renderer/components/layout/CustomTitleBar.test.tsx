@@ -47,9 +47,11 @@ it('handles a window manager timeout, refreshes the state, and allows retry', as
     );
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('actions.retry');
     expect(container.querySelector('[aria-label="window.restore"]')).not.toBeNull();
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="window.restore"]')!.click()
+    const retry = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'actions.retry'
     );
+    expect(retry).toBeDefined();
+    await act(async () => retry!.click());
     expect(maximize).toHaveBeenCalledTimes(2);
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.querySelector('[aria-label="window.maximize"]')).not.toBeNull();
@@ -101,7 +103,7 @@ it('shows a neutral window control error when the initial state is unavailable',
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Linux');
   const maximize = vi.fn().mockRejectedValue(new Error('Window manager timeout'));
-  const isMaximized = vi.fn().mockRejectedValueOnce(new Error('State unavailable')).mockResolvedValueOnce(true);
+  const isMaximized = vi.fn().mockRejectedValueOnce(new Error('State unavailable')).mockResolvedValue(true);
   vi.stubGlobal('electronAPI', {
     windowControls: { maximize, isMaximized, minimize: vi.fn(), close: vi.fn() },
   });
@@ -110,8 +112,14 @@ it('shows a neutral window control error when the initial state is unavailable',
   const root = createRoot(container);
   try {
     await act(async () => root.render(<CustomTitleBar />));
+    const retry = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'actions.retry'
+    );
+    await act(async () => retry!.click());
+    expect(maximize).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
     await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="window.maximize"]')!.click()
+      container.querySelector<HTMLButtonElement>('[aria-label="window.restore"]')!.click()
     );
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('window.restore');
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('window.maximize');
