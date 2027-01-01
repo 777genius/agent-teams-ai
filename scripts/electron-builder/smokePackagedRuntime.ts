@@ -12,6 +12,7 @@ import {
   stopUnregisteredApp,
 } from '../e2e/anthropic-compatible-status/packaged-default-processes.ts';
 import { verifyExternalOpenCodeV2Base } from '../lib/opencode-v2-base-inventory.mts';
+import { expectedRuntimeBunVersion } from '../lib/runtime-bun-version.mts';
 import { smokeExternalOpenCodeV2Base } from './smokeExternalOpenCodeV2Base.ts';
 
 const require = createRequire(import.meta.url);
@@ -216,17 +217,15 @@ export function deliveryIdentity(
   platform: string,
   arch: string,
   bunSha256: string,
-  entrySha256: string
+  entrySha256: string,
+  expectedVersion: string
 ) {
   assert(value && typeof value === 'object', 'Missing runtime delivery identity');
   const identity = value as Record<string, unknown>;
   assert.equal(identity.schema, 1);
   assert.equal(identity.platform, platform);
   assert.equal(identity.arch, arch);
-  assert.equal(
-    identity.bunVersion,
-    platform === 'win32' ? '1.4.3' : platform === 'darwin' ? '1.4.4' : '1.3.11'
-  );
+  assert.equal(identity.bunVersion, expectedVersion);
   assert.match(bunSha256, /^[a-f0-9]{64}$/);
   assert.match(entrySha256, /^[a-f0-9]{64}$/);
   assert.equal(identity.bunSha256, bunSha256, 'Declared Bun identity differs from physical bytes');
@@ -356,17 +355,14 @@ export async function provePty(
   }
 }
 
-async function probe(runtime: string, staged: string, project: string, expectedBun: string) {
+async function probe(runtime: string, staged: string, project: string, expectedBun: string, expectedVersion: string) {
   const bun = (
     globalThis as unknown as {
       Bun?: { version: string; resolveSync(specifier: string, directory: string): string };
     }
   ).Bun;
   assert(bun, 'Runtime probe must execute using bundled Bun');
-  assert.equal(
-    bun.version,
-    process.platform === 'win32' ? '1.4.3' : process.platform === 'darwin' ? '1.4.4' : '1.3.11'
-  );
+  assert.equal(bun.version, expectedVersion);
   const executable = containedFile(runtime, process.execPath);
   assert.equal(
     executable.sha256,
@@ -722,7 +718,8 @@ export async function smokePackagedRuntime(bundle: string, platform: string) {
     process.platform,
     process.arch,
     executable.sha256,
-    entry.sha256
+    entry.sha256,
+    expectedRuntimeBunVersion(lock, process.platform, process.arch)
   );
   await compatible(executable.path);
   if (externalSupport) {
@@ -749,6 +746,7 @@ export async function smokePackagedRuntime(bundle: string, platform: string) {
         executable.sha256,
         process.platform,
         process.arch,
+        expectedRuntimeBunVersion(lock, process.platform, process.arch),
       ],
       env,
       project
@@ -764,20 +762,21 @@ export async function smokePackagedRuntime(bundle: string, platform: string) {
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     if (process.argv[2] === '--probe') {
-      const [runtime, staged, project, expectedBun, expectedPlatform, expectedArch] =
+      const [runtime, staged, project, expectedBun, expectedPlatform, expectedArch, expectedVersion] =
         process.argv.slice(3);
       assert(
-        process.argv.length === 9 &&
+        process.argv.length === 10 &&
           runtime &&
           staged &&
           project &&
-          /^[a-f0-9]{64}$/.test(expectedBun)
+          /^[a-f0-9]{64}$/.test(expectedBun) &&
+          /^\d+\.\d+\.\d+$/.test(expectedVersion)
       );
       assert.equal(process.platform, expectedPlatform, 'Bun process changed target platform');
       assert.equal(process.arch, expectedArch, 'Bun process changed target architecture');
       await waitForOwnedFile(project, 'runtime-start');
       console.log(
-        successPrefix + JSON.stringify(await probe(runtime, staged, project, expectedBun))
+        successPrefix + JSON.stringify(await probe(runtime, staged, project, expectedBun, expectedVersion))
       );
       await waitForOwnedFile(project, 'runtime-exit');
     } else {
