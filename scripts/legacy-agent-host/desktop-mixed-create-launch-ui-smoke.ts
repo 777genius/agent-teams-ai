@@ -28,7 +28,7 @@ import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts
 import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { openOriginalCreateForm } from './desktop-create-config-ui-smoke.ts';
-import { MIXED_OPENCODE_V2_OPEN_MS, mixedDesktopTeamName } from './desktop-mixed-native-fixture.ts';
+import { MIXED_OPENCODE_V2_OPEN_MS, MIXED_OPENCODE_V2_REQUEST_MS, mixedDesktopTeamName } from './desktop-mixed-native-fixture.ts';
 import { desktopExactRunReadyExpression } from './desktop-run-readiness.ts';
 import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
 import { captureDesktopOpenCodeLaunchMetadata, observeDesktopOpenCodeMetadata,
@@ -528,7 +528,9 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
   await poll(
     async () => modelRows.map((model) => model.observations.length),
     (counts) => counts.every((count) => count === 8),
-    'all3 original terminal inference requests complete'
+    'all3 original terminal inference requests complete',
+    // The last OpenCode V2 step follows its MCP tool result through the loaded Host.
+    models.openCodeGeneration === 'v2' ? MIXED_OPENCODE_V2_OPEN_MS : 90_000
   );
   for (const model of modelRows) {
     assert.deepEqual(model.failures, []);
@@ -553,8 +555,9 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
       return accounting.ready;
     },
     'exact original business and receipt-bound notifications terminal',
-    // Notifications include the OpenCode V2 member's turns, which share its cold-open budget.
-    MIXED_OPENCODE_V2_OPEN_MS).catch((error: unknown) => {
+    // Notifications include the OpenCode V2 member's turns; the loaded Host settles its terminal
+    // and receipt-bound notice after the model's last step, within the V2 request window.
+    MIXED_OPENCODE_V2_REQUEST_MS).catch((error: unknown) => {
     console.log(JSON.stringify({ kind: 'TEST_MIXED_INPUT_ACCOUNTING', missing: accountingMissing }));
     throw error;
   });
@@ -715,9 +718,11 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     process.stderr.write(JSON.stringify(failure) + '\n');
     throw error;
   }
-  assert.deepEqual(models.claude.probes.slice(nativeClaudeProbeCount), [
-    { phase: 'cold-readback', requestedModel: 'claude-opus-4-6', requestedEffort: 'medium' },
-  ]);
+  // A V2 preflight may renew the Claude proof once after the sequential OpenCode V2 group outlives it.
+  const coldProbes = models.claude.probes.slice(nativeClaudeProbeCount);
+  assert.ok(coldProbes.length === 1 || (models.openCodeGeneration === 'v2' && coldProbes.length === 2));
+  for (const probe of coldProbes) assert.deepEqual(probe,
+    { phase: 'cold-readback', requestedModel: 'claude-opus-4-6', requestedEffort: 'medium' });
   assert.deepEqual(models.claude.failures, []);
   await settings.assertNoExperimentalOverride(cdp);
   // The cold preflight replaces its status panel and moves the optional header.
@@ -728,7 +733,10 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     return dialog && dialog.textContent.includes('All selected providers are ready.') &&
       [...dialog.querySelectorAll('button')].some(button=>
         button.textContent.trim()==='Launch team'&&!button.disabled);
-  })()`, 'original cold Launch preflights settled before reading saved settings');
+  })()`, 'original cold Launch preflights settled before reading saved settings',
+  // A cold V2 preflight checks the Claude, Codex and OpenCode groups one after another, and the
+  // OpenCode V2 group alone may use its whole 180 s window on a loaded runner.
+  models.openCodeGeneration === 'v2' ? MIXED_OPENCODE_V2_OPEN_MS + 120_000 : 30_000);
   proof.stoppedReloadLaunchHydration = await assertMixedLaunchHydration(cdp, ui);
   assert.deepEqual(
     assertMixedSavedSettings(

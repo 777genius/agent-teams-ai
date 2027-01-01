@@ -5,7 +5,7 @@ import { OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
 import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
 import { PreparedManagementTarget } from '../../management/PreparedManagementTarget.js';
 import { deriveProtectedMaterialFingerprint } from '../../management/deriveProtectedMaterialFingerprint.js';
-import { AcceptedOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
+import { AcceptedOpenCodeV2FileKey, isOpenCodeV2ManagedFileSpelling } from './OpenCodeV2SelectedFileKey.js';
 import { closeCoordinationByDeadline } from './OpenCodeCoordinationEndpoint.js';
 import { ManagementCommandError, nativeLocalReadinessEvidenceSchema } from '../../management/commandRecords.js';
 import { managementDigest, managementValuesEqual } from '../../management/identity.js';
@@ -111,7 +111,12 @@ export function createOpenCodeLocalModelReadiness(
   const needsKey = !selectedFile && (localCandidate || profile.nativeGeneration === 'v2');
   const fallbackKey = needsKey && !nativeConfiguration?.key
     ? new OpenCodeV2CredentialScope(profile, input.providerId, source.isCurrent).capture() : undefined;
-  const key = needsKey ? nativeConfiguration?.key ?? fallbackKey : undefined;
+  const v1ManagedKey = profile.nativeGeneration !== 'v2' && typeof configuredKey === 'string' &&
+    typeof profile.environment.HOME === 'string' &&
+    isOpenCodeV2ManagedFileSpelling(configuredKey, profile.environment.HOME)
+    ? new OpenCodeV2CredentialScope(profile, input.providerId, source.isCurrent).captureV1ConfigurationFile(source)
+    : undefined;
+  const key = v1ManagedKey ?? (needsKey ? nativeConfiguration?.key ?? fallbackKey : undefined);
   if (key) {
     if (!account.credential) return held();
     account.credential.assertMatches(key);

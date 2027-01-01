@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { resolve } from 'node:path';
 
+import { PURPOSE_PROBE_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import Fastify from 'fastify';
 import { expect, it, vi } from 'vitest';
 
@@ -95,12 +96,12 @@ it('preserves desired provider/workspace and the original model intent through a
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
     try {
       for (const [phase, remainingMs, allowed] of [
-        ['running', 195_000, true],
-        ['running', 195_001, false],
+        ['running', PURPOSE_PROBE_MAX_MS + 15_000, true],
+        ['running', PURPOSE_PROBE_MAX_MS + 15_001, false],
         ['held', 1_815_000, true],
         ['held', 1_815_001, false],
-        ['cancelled', 195_000, true],
-        ['cancelled', 195_001, false],
+        ['cancelled', PURPOSE_PROBE_MAX_MS + 15_000, true],
+        ['cancelled', PURPOSE_PROBE_MAX_MS + 15_001, false],
         ['completed', 1_815_000, true],
         ['completed', 1_815_001, false],
       ] as const) {

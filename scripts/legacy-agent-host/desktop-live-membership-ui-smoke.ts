@@ -219,9 +219,12 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
   const physicalCensuses: DesktopMembershipCensus[] = []; proof.originalPhysicalCensuses = physicalCensuses;
   let epochCensuses: { snapshot: DesktopMembershipCensus; runtimes: readonly DesktopMembershipRuntimeSelection[] }[] = [];
   let host: ProcessFact | undefined, lineage: DesktopSourceMetadataLineage | undefined, metadataBirths: ProcessFact[] = [];
+  let coldMetadataMayBeEmpty = false;
   const v1MetadataCommand = v2 ? '' : text(openCodeExecutable.path) + ' serve --hostname 127.0.0.1 --port ' +
     new URL(text(metadataProfile.endpoint)).port;
-  const observe = async (providers: readonly Provider[]) => {
+  // A V2 metadata or catalog owner may be born just before a read and log its lifecycle a moment later.
+  const pendingMetadataChild = new Error('pending OpenCode metadata child');
+  const observeOnce = async (providers: readonly Provider[]) => {
     current(); await pins(); const sources = await sourceProfiles(), table = finite ? await physical() : processFacts();
     const found = table.filter(row => row.groupId === options.capturedGroup() && command(row.pid) === fixture.node + ' ' + fixture.hostEntry);
     assert.equal(found.length, 1); if (host) assert.deepEqual(found[0], host); else host = found[0]!;
@@ -230,6 +233,7 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     if (v2) {
       const next = captureDesktopSourceMetadataLineage({ root: fixture.root, host, profileHashes: sources.profileHashes,
         observed: table, executable: text(openCodeExecutable.path), ...(lineage ? { original: lineage } : {}),
+        ...(coldMetadataMayBeEmpty ? { allowEmpty: true } : {}),
         ...(metadataCensus ? { birthWitness: metadataCensus.witness() } : {}) });
       for (const row of children.filter(row => row.command === openCodeExecutable.path))
         assert.equal(command(row.pid), text(openCodeExecutable.path) + ' --no-env-file --config=/dev/null --no-install ' + embeddedEntry);
@@ -252,6 +256,8 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     proof.lastPhysicalObservation = { expectedProviders: providers, host, metadata,
       nativeCount: natives.length, natives: natives.slice(0, 129), truncated: natives.length > 129 };
     // Pending metadata keeps its original physical facts; the complete equality is checked after original Quit.
+    if (!snapshot && v2 && natives.length > providers.length && natives.length - natives.filter(row => row.command === openCodeExecutable.path).length +
+      providers.filter(provider => provider === 'opencode').length === providers.length) throw pendingMetadataChild;
     if (!snapshot) assert.equal(natives.length, providers.length, 'every remaining original Host child is one expected Runtime');
     const selected = new Map<Provider, ProcessFact>();
     for (const provider of providers) {
@@ -276,6 +282,15 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     proof.currentPhysical = { host, metadata, natives, sources };
     return selected;
   };
+  const observe = async (providers: readonly Provider[]) => {
+    for (const until = Date.now() + 90_000; ;) {
+      try { return await observeOnce(providers); } catch (error) {
+        if (error !== pendingMetadataChild) throw error;
+        assert.ok(Date.now() < until, 'every remaining original Host child is one expected Runtime');
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
+  };
   const releasedEpoch = async () => {
     assert.ok(host); const table = finite ? await physical() : processFacts(); assert.ok(!table.some(row => row.pid === host!.pid));
     let reconciled: ReturnType<typeof assertDesktopMembershipCensus>[] | undefined;
@@ -285,6 +300,7 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       lineage = captureDesktopSourceMetadataLineage({ root: fixture.root, host,
         profileHashes: sources.profileHashes, observed: table,
         executable: text(openCodeExecutable.path), original: lineage, released: true,
+        ...(coldMetadataMayBeEmpty ? { allowEmpty: true } : {}),
         ...(birthWitness ? { birthWitness } : {}) });
       if (finite) {
         assert.ok(birthWitness && epochCensuses.length > 0);
@@ -323,8 +339,15 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       await ui.click(leadToggle, 'expand original lead model');
     const opus = create + ' [data-testid="team-model-selector-model-option"][aria-label^=' + literal(finite ? 'TEST Claude Sonnet' : 'Opus 4.6') + ']';
     await ui.scrollTo(opus, finite ? 'finite initial Sonnet choice' : 'original Opus4.6 choice'); await ui.click(opus, finite ? 'select finite initial Sonnet' : 'select original Opus4.6');
+    // The effort choices re-render for the chosen model; press Medium once that list has settled.
+    await ui.waitRead('(() => {const effort=document.querySelector(' + literal(create + ' #lead-effort') + ');return Boolean(effort)&&' +
+      '[...effort.parentElement.querySelectorAll("button")].some(button=>button.textContent.trim()==="Medium"&&!button.disabled)})()',
+    'original Medium effort available for the chosen model', 90_000);
     await ui.scrollTo(create + ' button', 'original Medium effort', 'Medium');
     await ui.click(create + ' button', 'select original Medium effort', 'Medium');
+    // Without Limit context the saved Opus form follows whether the catalog has loaded (1M or base), and a later
+    // Launch may resolve it again. Limit context keeps the explicit base model, as the mixed Settings proof does.
+    if (!finite) await checked(cdp, ui, create + ' #lead-limit-context', true);
     await ui.scrollTo(leadToggle, 'original configured lead model');
     await ui.click(leadToggle, 'collapse original configured lead model');
     const optional = record(await ui.waitRead('(() => {const rows=[...document.querySelectorAll(' +
@@ -373,7 +396,12 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     assert.equal(record(saved.savedSettings).cwd, workspace);
     assert.equal(record(saved.savedSettings).projectContextMode, 'per_project');
     assert.equal(record(saved.savedSettings).providerId, 'anthropic');
-    assert.equal(record(saved.savedSettings).model, finite ? 'TEST-claude-sonnet' : 'claude-opus-4-6');
+    const savedModel = record(saved.savedSettings).model;
+    if (finite) assert.equal(savedModel, 'TEST-claude-sonnet');
+    else {
+      assert.equal(record(saved.savedSettings).limitContext, true);
+      assert.equal(savedModel, 'claude-opus-4-6', 'saved explicit Opus 4.6 choice');
+    }
     assert.equal(record(saved.savedSettings).effort, 'medium');
     // Original Create normalizes a blank prompt to an omitted optional field.
     assert.equal(record(saved.savedSettings).prompt, undefined);
@@ -482,8 +510,9 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       }), value => value !== undefined &&
         rows(value.rosterCommands ?? []).some(row => !prior.includes(row.commandId) && row.liveMembership !== undefined &&
           record(row.liveMembership).phase === 'completed'), 'original ' + kind + ' completes',
-        // A V2 Add/Restore probes readiness and opens the member inside its one roster request.
-        Date.now() + (kind !== 'remove' && models.openCodeProviderId === 'test-local' ? MIXED_OPENCODE_V2_REQUEST_MS + 10_000 : 90_000));
+        // A V2 Add/Restore probes readiness and opens the member inside its one roster request, which
+        // the client allows the product request budget (mixedOwnerClientProfile) for every V2 Team.
+        Date.now() + (kind !== 'remove' && (v2 || models.openCodeProviderId === 'test-local') ? MIXED_OPENCODE_V2_REQUEST_MS + 10_000 : 90_000));
       assert.ok(state);
       const commands = rows(state.rosterCommands).filter(row => !prior.includes(row.commandId));
       assert.equal(commands.length, 1); const command = commands[0]!, decision = record(command.liveMembership);
@@ -560,7 +589,7 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       await ui.waitRead('document.querySelector(".message-composer-flat-layout textarea")?.value===' + literal(marker), 'original input retained');
       await ui.click('button.message-composer-send-button', 'send one explicit ' + marker, 'Send');
       await ui.waitRead('document.querySelector(".message-composer-flat-layout textarea")?.value===""&&document.body.innerText.includes(' +
-        literal('REPLY_' + marker) + ')', 'real MCP message reply', 90_000);
+        literal('REPLY_' + marker) + ')', 'real MCP message reply', v2 ? MIXED_OPENCODE_V2_REQUEST_MS : 90_000);
       await revealDesktopReply(cdp, 'REPLY_' + marker, { assertOwnedRenderer: current, step });
       const terminal = await poll(sessions, value => {
         const session = value.find(row => runtimeDigest(row.binding) === runtimeDigest(selected.identity.binding));
@@ -587,7 +616,23 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     const local = '[role="dialog"] [data-testid="team-model-selector-provider-nav-local-models"]';
     await ui.scrollTo(local, 'original Local models navigation'); await ui.click(local, 'select original Local models');
     const model = '[role="dialog"] [data-testid="team-model-selector-model-option"][aria-label^="TEST-model"]';
-    await ui.scrollTo(model, 'original configured keyed TEST-model'); await ui.click(model, 'select original configured TEST-model');
+    await ui.waitRead('(()=>{const rows=[...document.querySelectorAll(' + literal(model) + ')];return rows.length===1&&rows[0].getAttribute("aria-disabled")!=="true"})()',
+      'one selectable configured TEST-model', 90_000);
+    const selectionApplied = 'document.querySelector(' + literal(model) + ')?.getAttribute("aria-pressed")==="true"||[...document.querySelectorAll(' +
+      literal(picker) + ')].some(node=>node.getAttribute("aria-label")?.endsWith("/TEST-model"))';
+    // The model grid can shift once its source panel settles; a click that landed beside the card
+    // selects nothing, and choosing the same model again is idempotent.
+    for (let attempt = 1; ; attempt++) {
+      await ui.scrollTo(model, 'original configured keyed TEST-model');
+      await ui.click(model, attempt === 1 ? 'select original configured TEST-model' : 'reselect original configured TEST-model, attempt ' + attempt);
+      let applied = false;
+      for (const until = Date.now() + 5_000; !applied && Date.now() < until;) {
+        applied = await cdp.evaluate(selectionApplied) === true;
+        if (!applied) await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      if (applied) break;
+      assert.ok(attempt < 3, 'original TEST-model selection applied');
+    }
     assert.equal(models.opencode.probes.length, 0, 'passive keyed inventory does not run a model probe');
     assert.equal(models.opencode.observations.length, 0); await assertPeers(await observe(peerProviders));
     membership.advance('add');
@@ -680,6 +725,8 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
       metadataCensus?.assertHealthy();
       disposeReadObservations();
       host = undefined; lineage = undefined; metadataBirths = []; epochCensuses = [];
+      // Cold history prepares nothing, so its Host may not have started a source metadata owner yet.
+      coldMetadataMayBeEmpty = true;
       armMetadataCensus(options.capturedGroup()); // Armed before original spawnNext, without an old renderer guard.
     }, projectSelection.bindingCapture);
     assert.ok(afterQuitProbes);

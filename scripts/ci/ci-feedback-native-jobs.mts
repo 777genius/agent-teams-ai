@@ -94,7 +94,7 @@ export function supplementalNativeJobs(
   // Keep the existing integration-base arm, including its distinct fork policy.
   const stage1Selected = full && (stage1Base || (main && stage1Head && sameRepository));
   const sourceSelectionSelected =
-    (full && sameRepository && (stage1Base || (main && stage1Head))) ||
+    (full && sameRepository && (stage1Base || pr.number === 1437 || (main && stage1Head))) ||
     (mode === 'draft' &&
       sameRepository &&
       pr.number === 1192 &&

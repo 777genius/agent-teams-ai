@@ -9,9 +9,10 @@ const dialog = '[role="dialog"]';
  * Opening Settings or selecting a project masks the panel until OpenCode accounts and the
  * scoped view load; the first scoped load also publishes a runtime source (35-40s observed
  * on Linux runners). Waiting for that explicitly keeps the next control's 30s read budget
- * for the control itself instead of the masked panel.
+ * for the control itself instead of the masked panel. On a loaded runner the lazily loaded
+ * dev dialog alone has started its first management capture 126 s after the Manage click.
  */
-export const OPENCODE_SETTINGS_SCOPE_READY_MS = 150_000;
+export const OPENCODE_SETTINGS_SCOPE_READY_MS = 270_000;
 export const OPENCODE_SETTINGS_MODELS_TAB = `${dialog} [role="tab"][id$="-trigger-models"]`;
 const accountsPending = `[...document.querySelectorAll('${dialog} [role="status"]')]
   .some(status => status.textContent?.trim() === 'Checking OpenCode accounts...')`;

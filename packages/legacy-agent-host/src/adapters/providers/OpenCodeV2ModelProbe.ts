@@ -12,6 +12,7 @@ import { hasUntrustedOpenCodeBinaryOverride } from '../../composition/openCodeV2
 import { selectOpenCodeV2ManagementModel } from '../../composition/openCodeV2ModelSelection.js';
 import { ManagementCommandError } from '../../management/commandRecords.js';
 import { managementDigest, managementValuesEqual } from '../../management/identity.js';
+import { PURPOSE_PROBE_MAX_MS } from '../../management/readinessEpoch.js';
 import { openCodeManagementProfileSchema } from '../../management/profile.js';
 import { createOpenCodeV2EmbeddedServer } from './OpenCodeV2EmbeddedServer.js';
 import type { AcceptedOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
@@ -72,7 +73,7 @@ export function createOpenCodeV2ModelProbe(
   const observeCloseFailure = options.coordination ? undefined
     : createOpenCodeProbeCloseDiagnostic(profile, input.commandId, captured);
   const purposeBound = options.coordination || options.readiness !== undefined;
-  const timeoutMs = purposeBound ? Math.min(profile.modelProbeTimeoutMs ?? 90000, 90000)
+  const timeoutMs = purposeBound ? Math.min(profile.modelProbeTimeoutMs ?? 90000, PURPOSE_PROBE_MAX_MS)
     : profile.modelProbeTimeoutMs ?? 90000;
   const directories = new Map<string, { dev: bigint; ino: bigint }>();
   try {

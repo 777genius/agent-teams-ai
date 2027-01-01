@@ -11,6 +11,7 @@ import {
 import { PreparedOpenCodeV2Credential } from './PreparedOpenCodeV2Credential.js';
 import { PreparedOpenCodeV2EmbeddedCheckpoint } from './OpenCodeV2EmbeddedCheckpoint.js';
 import type { CapturedOpenCodeV2Key } from './OpenCodeV2CredentialScope.js';
+import { isCapturedV1ManagedFile } from './OpenCodeV2CredentialScope.js';
 import { AcceptedOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
 import type { captureOpenCodeV2Configuration } from './OpenCodeV2CapturedConfiguration.js';
 import type { OpenCodeManagementProfile } from '../../management/profile.js';
@@ -254,6 +255,14 @@ export class PreparedOpenCodeAccount {
   assertConfiguredKey(value: unknown): void {
     this.assertCurrent();
     if ((typeof value === 'string' ? value : null) !== this.#configuredKey) held();
+  }
+
+  /** Qualify a file reference through the original private V1 selected-key capture. */
+  assertManagedV1FileReference(reference: string): void {
+    this.assertConfiguredKey(reference);
+    if (!this.#source.key || !this.credential || !isCapturedV1ManagedFile(this.#source.key, reference)) held();
+    this.credential.assertMatches(this.#source.key);
+    this.assertCurrent();
   }
 
   assertTarget(target: PreparedManagementTarget): void {

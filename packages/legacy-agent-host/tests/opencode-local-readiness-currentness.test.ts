@@ -16,7 +16,7 @@ import type { TestContext } from 'node:test';
 import { prepareOpenCodeTestAccount, testOpenCodeFingerprintKdf } from './fixtures/prepared-opencode-account.ts';
 
 const providerId = 'test-provider', modelId = 'TEST-model', baseUrl = 'http://127.0.0.1:12345/v1';
-type Mode = 'fallback' | 'absent' | 'configured' | 'manual' | 'v1';
+type Mode = 'fallback' | 'absent' | 'configured' | 'manual' | 'v1' | 'v1-managed';
 type ReadKind = 'configuration' | 'policy' | 'approval' | 'authentication' | 'manual';
 
 // Independent fixture evidence from complete files; production readers still perform every check.
@@ -55,10 +55,11 @@ async function fixture(t: TestContext, mode: Mode = 'fallback', withOrigin = tru
   const paths: Record<ReadKind, string> = {
     configuration: join(xdg, 'opencode', 'opencode.json'), policy: join(cwd, 'opencode.json'),
     approval: join(root, 'approvals.json'), authentication: join(data, 'opencode', 'auth.json'),
-    manual: join(root, 'manual.key'),
+    manual: mode === 'v1-managed' ? join(home, '.config', 'opencode', 'agent-teams-credentials',
+      providerId + '-' + createHash('sha256').update(join(cwd, 'opencode.json')).digest('hex').slice(0, 16) + '.key') : join(root, 'manual.key'),
   };
-  const configured = mode === 'configured' || mode === 'manual';
-  const apiKey = mode === 'manual' ? '{file:' + paths.manual + '}' : 'TEST-configured-key';
+  const configured = mode === 'configured' || mode === 'manual' || mode === 'v1-managed';
+  const apiKey = mode === 'manual' || mode === 'v1-managed' ? '{file:' + paths.manual + '}' : 'TEST-configured-key';
   const config = JSON.stringify({ provider: { [providerId]: { npm: '@ai-sdk/openai-compatible',
     options: { baseURL: baseUrl, ...(configured ? { apiKey } : {}) }, models: { [modelId]: { name: modelId } },
   } } });
@@ -68,7 +69,10 @@ async function fixture(t: TestContext, mode: Mode = 'fallback', withOrigin = tru
     writeFileSync(paths.policy, config, { mode: 0o600 });
     writeFileSync(paths.approval, JSON.stringify({ schemaVersion: 1, approvals: approved }), { mode: 0o600 });
     writeFileSync(paths.authentication, JSON.stringify({ [providerId]: { type: 'api', key: 'TEST-auth-key' } }), { mode: 0o600 });
-    if (mode === 'manual') writeFileSync(paths.manual, 'TEST-private-manual-key', { mode: 0o600 });
+    if (mode === 'manual' || mode === 'v1-managed') {
+      mkdirSync(dirname(paths.manual), { recursive: true, mode: 0o700 });
+      writeFileSync(paths.manual, 'TEST-private-manual-key', { mode: 0o600 });
+    }
   }
   const profile: OpenCodeManagementProfile = {
     provider: 'opencode', profileId: 'TEST-initial-preflight', configRevision: 'TEST-initial-preflight-revision',
@@ -84,7 +88,7 @@ async function fixture(t: TestContext, mode: Mode = 'fallback', withOrigin = tru
   };
   let ownerCurrent = true, ownerThrows = false, ownerReads = 0, ordinaryRuns = 0;
   const assertPreparing = () => { assert.equal(ownerCurrent && !ownerThrows, true); };
-  if (mode === 'v1') { delete profile.nativeGeneration; delete profile.protocolRevision; delete profile.embedded; }
+  if (mode === 'v1' || mode === 'v1-managed') { delete profile.nativeGeneration; delete profile.protocolRevision; delete profile.embedded; }
   else profile.embedded!.configurationSource = (await PreparedOpenCodeConfigurationSource.fresh(
     profile, testOpenCodeFingerprintKdf, () => ownerCurrent && !ownerThrows, assertPreparing,
     mode === 'absent' ? 'project' : 'global')).reference;
@@ -254,3 +258,13 @@ for (const mode of ['configured', 'manual', 'v1'] as const) {
     assert.equal(f.current(), false); assert.equal(seen.reads.authentication, authReads);
   });
 }
+
+
+test('V1 readiness origin rejects a rotated Desktop-owned selected file', async t => {
+  const f = await fixture(t, 'v1-managed');
+  assert.equal(f.current(), true);
+  writeFileSync(f.paths.manual, 'TEST-rotated-file-key', { mode: 0o600 });
+  assert.equal(f.current(), false, 'a changed selected key cannot retain readiness');
+  writeFileSync(f.paths.manual, 'TEST-private-manual-key', { mode: 0o600 });
+  assert.equal(f.current(), false, 'restoring key bytes cannot revive lost readiness');
+});

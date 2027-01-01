@@ -170,6 +170,25 @@ test('invalid Stop command identity cannot close or relabel the original Runtime
   assert.equal(stopped.ok, true, JSON.stringify(stopped));
   assert.equal(f.session().closeCalls, 1);
 });
+test('a lost selected file credential rejects unclaimed Team delivery without later replay', async t => {
+  let lost = false;
+  const f = await fixture(t, { selectedFileCredentialLost: () => lost });
+  const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as { ok: boolean };
+  assert.equal(opened.ok, true);
+  lost = true;
+  const sent = await f.rpc('team.execute', { operation: 'message.send',
+    payload: { to: 'alice', text: 'TEST selected key revoked' } }) as { ok: boolean };
+  assert.equal(sent.ok, true);
+  const store = new FileRuntimeStore(f.root);
+  await eventually(() => store.fenced(f.runtimeBinding,
+    tx => tx.get()?.inputs.some(input => input.phase === 'rejected') === true), 'unclaimed input rejected');
+  assert.equal(f.session().submits.length, 0);
+  lost = false;
+  await f.rpc('runtime.read', { memberId: 'alice-id' });
+  assert.equal(store.fenced(f.runtimeBinding, tx => tx.get()?.inputs[0]?.phase), 'rejected');
+  assert.equal(f.session().submits.length, 0, 'restored credentials cannot replay rejected work');
+});
+
 test('human member native replies survive original and restored cold conversation reads without redispatch', async t => {
   const f = await fixture(t, { checkpointHistory: true, changeProfile(selected) {
     // Preserve the non-lead role that the mixed Desktop failure actually used.
@@ -5635,6 +5654,7 @@ async function fixture(
     changeProfile?(selected: TeamHostProfile): void | Promise<void>;
     open?: Promise<Awaited<ReturnType<DriverFactory['open']>>>;
     unknownCleanup?: boolean;
+    selectedFileCredentialLost?(): boolean;
     independentProviders?: boolean;
     checkpointHistory?: boolean;
     requireCheckpointSource?: boolean;
@@ -5752,6 +5772,7 @@ async function fixture(
           },
         },
         isReady: () => (independent ? independent.ready && !independent.sealed : ready && !sealed) && context.isCurrent(),
+        ...(options.selectedFileCredentialLost ? { selectedFileCredentialLost: options.selectedFileCredentialLost } : {}),
         initialContextEvidence: () =>
           (independent ? independent.ready && !independent.sealed : ready && !sealed) && context.isCurrent()
             ? {
@@ -8964,8 +8985,8 @@ test('full original Process verifier accepts only authority-bound no-dispatch ev
     const afterEffect = index === 1, count = afterEffect ? 1 : 0, handles = afterEffect ? 3 : 1;
     const mainEpoch = `TEST-owner-loss-Main-${index}`, capability = `TEST-owner-loss-capability-${index}`;
     const providerGeneration = 'TEST-original-provider-generation', root = { pid: 7100, birth: 'TEST-original-root-birth' };
-    const hosts = ['A', 'B'].map(epoch => ({ epoch, mainEpoch, hostIncarnation: `TEST-host-${epoch}`,
-      helloHostIncarnation: `TEST-host-${epoch}`, profileDigest: 'c'.repeat(64), exited: true,
+    const hosts = ['A', 'B'].map(epoch => ({ epoch, schemaVersion: 2, mainEpoch, hostIncarnation: `TEST-host-${epoch}`,
+      helloHostIncarnation: `TEST-host-${epoch}`, exited: true,
       shutdown: { childExit: 'confirmed', providerCustody: 'unresolved' } }));
     const input = { phase: 'consumed', intent: { inputId: 'TEST-delivery', deliveryId: 'TEST-delivery' },
       fingerprint: 'TEST-input-fingerprint', operationRef: 'TEST-original-operation' };
@@ -8988,7 +9009,7 @@ test('full original Process verifier accepts only authority-bound no-dispatch ev
         commandLookup: count, processList: count },
       barrier: { reached: true, pendingBeforeCrash: true, originalAttachmentCurrent: true,
         originalHostExited: true, callbackSettled: true, crashMarkers: 1, terminalForwarded: false,
-        attachment: { mainEpoch, hostIncarnation: hosts[0]!.hostIncarnation, profileDigest: hosts[0]!.profileDigest },
+        attachment: { schemaVersion: 2, mainEpoch, hostIncarnation: hosts[0]!.hostIncarnation },
         operation: afterEffect ? 'read' : 'resume', ...(afterEffect ? { nativeWriteAcknowledged: true,
           stream: 'stdout', heldBytes: 1, originalMore: false, inputEntered: 100, inputCutoff: 15100, beforeLossObserved: 200,
           terminal: { method: 'turn/completed', threadId: 'TEST-thread', turnId: 'TEST-turn' } } : {}) },
@@ -9061,7 +9082,8 @@ test('full original Process verifier accepts only authority-bound no-dispatch ev
     [['hosts', '1', 'helloHostIncarnation'], 'TEST-other-transport-owner'],
     [['barrier', 'attachment', 'hostIncarnation'], 'TEST-other-transport-owner'],
     [['barrier', 'attachment', 'mainEpoch'], 'TEST-other-Main'],
-    [['barrier', 'attachment', 'profileDigest'], 'd'.repeat(64)],
+    [['barrier', 'attachment', 'schemaVersion'], 1],
+    [['hosts', '1', 'schemaVersion'], 1],
   ];
   for (const index of [0, 1]) {
     for (const [path, value] of ownerMutations) {

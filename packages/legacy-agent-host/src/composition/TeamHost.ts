@@ -1,3 +1,4 @@
+import { LAUNCH_CAPTURE_BUDGET_MS } from '../management/readinessEpoch.js';
 import { createHostCreationMethods } from './createTeamCreationMethods.js';
 import { createHostProjectContextComposition } from './createHostProjectContextComposition.js';
 import { createHostGroupComposition } from './createHostGroupComposition.js';
@@ -500,7 +501,7 @@ export function createTeamHost(
               commandId: input.commandId,
               payload,
               binding: input.binding,
-              conversation: { phase: 'capture', remainingMs: 170000 },
+              conversation: { phase: 'capture', remainingMs: LAUNCH_CAPTURE_BUDGET_MS },
             });
             if (project) return json(project);
             projects!.contexts.assertDefinitionAdmission(target);

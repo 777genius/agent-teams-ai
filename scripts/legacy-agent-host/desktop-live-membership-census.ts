@@ -71,7 +71,9 @@ export function assertDesktopMembershipCensus(snapshot: DesktopMembershipCensus,
   // Supply the already-observed log and release census: the lineage oracle performs no new read here.
   const lineage = captureDesktopSourceMetadataLineage({ root: '', host: snapshot.host,
     profileHashes: final.sources.profileHashes, observed: final.observed, executable: final.executable,
-    original: snapshot.lineage, birthWitness: final.birthWitness, released: true }, final.lineage.events);
+    original: snapshot.lineage, birthWitness: final.birthWitness, released: true,
+    // A cold epoch's accepted empty log replays as the same empty log.
+    ...(final.lineage.events.length === 0 ? { allowEmpty: true } : {}) }, final.lineage.events);
   assert.deepEqual(lineage, final.lineage, 'the exact original completed lineage supplies the later role evidence');
   const metadata: ProcessFact[] = [], natives: ProcessFact[] = [], physicalScopes = new Set<string>();
   for (const child of snapshot.children) {

@@ -358,7 +358,9 @@ export function buildHostDescriptor(facts: HostProfileFacts, profileFile: Pinned
           startupTimeoutMs: 60_000,
           // A team launch request covers stopping the previous run and bootstrapping every member, which
           // exceeds a minute on a relaunch; a shorter budget reports a healthy launch as "result unknown".
-          requestTimeoutMs: 180_000,
+          // A live roster change probes readiness and opens the member inside one request; on a loaded
+          // machine that exceeds three minutes, so the request gets the profile's 300 s ceiling.
+          requestTimeoutMs: 300_000,
           writeTimeoutMs: 5_000,
           shutdownTimeoutMs: 10_000,
         },

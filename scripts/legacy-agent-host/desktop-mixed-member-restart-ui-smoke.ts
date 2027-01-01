@@ -15,6 +15,7 @@ import {
   selectMixedProcessChildren,
 } from './desktop-mixed-process-proof.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
+import { MIXED_OPENCODE_V2_OPEN_MS } from './desktop-mixed-native-fixture.ts';
 import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { revealDesktopReply } from './desktop-reply-visibility.ts';
 import type { DesktopMixedModels } from './desktop-mixed-native-fixture.ts';
@@ -305,7 +306,8 @@ export async function runDesktopMixedMemberRestartUiSmoke(
     await ui.waitRead(
       `document.querySelector('.message-composer-flat-layout textarea')?.value===''&&document.body.innerText.includes(${desktopJsLiteral(reply)})`,
       'native continuation reply visible',
-      90_000
+      // An OpenCode V2 continuation runs its native turn and MCP reply through the loaded Host.
+      provider === 'opencode' && options.models.openCodeGeneration === 'v2' ? MIXED_OPENCODE_V2_OPEN_MS : 90_000
     );
     await revealDesktopReply(cdp, reply, options);
     const selectedMember = one(rows(beforeOwner.members), (value) => value.name === name);
@@ -338,7 +340,8 @@ export async function runDesktopMixedMemberRestartUiSmoke(
       outbox,
     });
   }
-  const finishedBy = Date.now() + 90_000;
+  // The OpenCode V2 continuation's final step follows its MCP tool result through the loaded Host.
+  const finishedBy = Date.now() + (options.models.openCodeGeneration === 'v2' ? MIXED_OPENCODE_V2_OPEN_MS : 90_000);
   let continued: Row[] = [];
   while (Date.now() < finishedBy) {
     options.assertOwnedRenderer();
