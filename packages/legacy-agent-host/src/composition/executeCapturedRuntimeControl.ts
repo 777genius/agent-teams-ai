@@ -658,6 +658,12 @@ export async function executeCapturedRuntimeControl(
   if (!proof && !recoveryInputId) return projected;
   if (!projected || typeof projected !== 'object' || Array.isArray(projected))
     return { ...(proof ? { nativePromptCurrent: false } : {}), ...(recoveryInputId ? { recoveryEffects: 'unknown' } : {}) };
+  const recovery = recoveryInputId ? checkRuntimeRecoveryEffects({ entry, record,
+    runtime: options.runtime, hostIncarnation: options.hostIncarnation, inputId: recoveryInputId,
+    assertReadCurrent: () => {
+      if ('assertOriginal' in entry) entry.assertOriginal();
+      entry.team.owner.withLaunchAuthority(options.principalId, 'read', () => undefined);
+    } }) : undefined;
   return {
     ...projected,
     ...(proof ? { nativePromptCurrent: checkCapturedPromptOperation({
@@ -667,12 +673,8 @@ export async function executeCapturedRuntimeControl(
       hostIncarnation: options.hostIncarnation,
       proof,
     }) } : {}),
-    ...(recoveryInputId ? { recoveryEffects: checkRuntimeRecoveryEffects({ entry, record,
-      runtime: options.runtime, hostIncarnation: options.hostIncarnation, inputId: recoveryInputId,
-      assertReadCurrent: () => {
-        if ('assertOriginal' in entry) entry.assertOriginal();
-        entry.team.owner.withLaunchAuthority(options.principalId, 'read', () => undefined);
-      } }) } : {}),
+    ...(recovery ? { recoveryEffects: recovery.effects,
+      ...(recovery.sourceMessageId ? { recoverySourceMessageId: recovery.sourceMessageId } : {}) } : {}),
   };
 }
 

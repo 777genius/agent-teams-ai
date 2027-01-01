@@ -415,6 +415,7 @@ export interface BackendRuntimeSnapshot {
   /** Only present for an explicitly requested read-only original operation proof. */
   nativePromptCurrent?: boolean;
   recoveryEffects?: 'answered' | 'none' | 'unknown';
+  recoverySourceMessageId?: string;
   inputs: { inputId: string; phase: string; terminal?: 'succeeded' | 'failed' | 'cancelled'; terminalCode?: 'output-limit' | 'unavailable' }[];
   interactions: {
     interactionRef: string;

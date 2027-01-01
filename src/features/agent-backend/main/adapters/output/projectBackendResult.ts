@@ -257,8 +257,12 @@ function runtime(value: unknown, request: BackendOperationRequest): BackendRunti
   };
   if (request.operation === 'runtime.read' && request.payload.nativePromptProof !== undefined)
     result.nativePromptCurrent = boolean(source.nativePromptCurrent);
-  if (request.operation === 'runtime.read' && request.payload.recoveryInputId !== undefined)
+  if (request.operation === 'runtime.read' && request.payload.recoveryInputId !== undefined) {
     result.recoveryEffects = oneOf(source.recoveryEffects, ['answered', 'none', 'unknown'] as const);
+    if (result.recoveryEffects === 'unknown') {
+      if (source.recoverySourceMessageId !== undefined) throw new Error('Unconfirmed recovery source');
+    } else result.recoverySourceMessageId = string(source.recoverySourceMessageId);
+  }
   // Ordinary Runtime reads must never project private suggestion provenance.
   if (source.sessionCommands !== undefined)
     result.sessionCommands = projectNativeSessionCommands(source.sessionCommands, result);

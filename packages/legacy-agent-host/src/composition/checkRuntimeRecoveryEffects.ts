@@ -11,8 +11,9 @@ export function checkRuntimeRecoveryEffects(options: {
   hostIncarnation: string;
   inputId: string;
   assertReadCurrent(): void;
-}): 'answered' | 'none' | 'unknown' {
+}): { effects: 'answered' | 'none' | 'unknown'; sourceMessageId?: string } {
   const { entry, record } = options;
+  const unknown = { effects: 'unknown' as const };
   try {
     options.assertReadCurrent();
     if (!record || entry.profile.provider !== 'opencode' ||
@@ -21,16 +22,16 @@ export function checkRuntimeRecoveryEffects(options: {
         record.phase !== 'allocated' || record.custody !== 'owned' || record.sealed ||
         !record.nativeReady || record.control || record.closeClaimed ||
         record.inputs.some(input => ['claimed', 'consumed', 'unknown'].includes(input.phase)))
-      return 'unknown';
+      return unknown;
     const inputs = record.inputs.filter(input => input.intent.inputId === options.inputId);
     if (inputs.length !== 1 || inputs[0]!.phase !== 'terminal' || inputs[0]!.terminal !== 'failed')
-      return 'unknown';
+      return unknown;
     const before = options.runtime.readSession(entry.binding);
-    if (!before.attached || runtimeDigest(before.record) !== runtimeDigest(record)) return 'unknown';
+    if (!before.attached || runtimeDigest(before.record) !== runtimeDigest(record)) return unknown;
     const result = entry.team.owner.inspectRuntimeRecoveryEffects(entry.profile.principalId, inputs[0]!);
     const after = options.runtime.readSession(entry.binding);
-    if (!after.attached || runtimeDigest(after.record) !== runtimeDigest(record)) return 'unknown';
+    if (!after.attached || runtimeDigest(after.record) !== runtimeDigest(record)) return unknown;
     options.assertReadCurrent();
-    return result;
-  } catch { return 'unknown'; }
+    return result === 'unknown' ? unknown : { effects: result, sourceMessageId: inputs[0]!.intent.messageId };
+  } catch { return unknown; }
 }

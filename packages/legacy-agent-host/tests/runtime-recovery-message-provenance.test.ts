@@ -92,10 +92,11 @@ for (const reply of ['none', 'captured', 'unattributed', 'report'] as const) {
     const entry = { profile: { provider: 'opencode', principalId: 'lead-session' },
       binding: record.binding, team: { owner } } as unknown as MemberEntry;
     const runtime = { readSession: () => ({ attached: true, record }) };
-    assert.equal(checkRuntimeRecoveryEffects({ entry, record, runtime, hostIncarnation: record.hostIncarnation,
-      inputId: input.intent.inputId, assertReadCurrent: () => {} }), expected);
-    assert.equal(checkRuntimeRecoveryEffects({ entry, record, runtime, hostIncarnation: 'TEST-other-host',
-      inputId: input.intent.inputId, assertReadCurrent: () => {} }), 'unknown');
+    assert.deepEqual(checkRuntimeRecoveryEffects({ entry, record, runtime, hostIncarnation: record.hostIncarnation,
+      inputId: input.intent.inputId, assertReadCurrent: () => {} }), expected === 'unknown'
+      ? { effects: 'unknown' } : { effects: expected, sourceMessageId: input.intent.messageId });
+    assert.deepEqual(checkRuntimeRecoveryEffects({ entry, record, runtime, hostIncarnation: 'TEST-other-host',
+      inputId: input.intent.inputId, assertReadCurrent: () => {} }), { effects: 'unknown' });
     const publicRead = success<{ recoveryEffects?: string }>(await f.rpc('runtime.read', {
       memberId: 'lead-id', recoveryInputId: input.intent.inputId,
     }));

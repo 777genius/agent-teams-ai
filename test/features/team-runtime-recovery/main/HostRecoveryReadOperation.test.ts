@@ -14,9 +14,12 @@ describe('Host recovery effect read', () => {
     const parsed = parseBackendOperation(request);
     expect(parsed).toEqual(request);
     for (const recoveryEffects of ['none', 'answered', 'unknown']) {
-      expect(projectBackendResult(parsed, { ok: true, value: { ...state, recoveryEffects } }))
+      const source = recoveryEffects === 'unknown' ? {} : { recoverySourceMessageId: 'TEST-message' };
+      expect(projectBackendResult(parsed, { ok: true, value: { ...state, recoveryEffects, ...source } }))
         .toMatchObject({ ok: true, value: { recoveryEffects } });
     }
+    expect(() => projectBackendResult(parsed, { ok: true, value: { ...state, recoveryEffects: 'none' } })).toThrow();
+    expect(() => projectBackendResult(parsed, { ok: true, value: { ...state, recoveryEffects: 'unknown', recoverySourceMessageId: 'TEST-message' } })).toThrow();
     expect(() => projectBackendResult(parsed, { ok: true, value: { ...state, recoveryEffects: 'safe' } })).toThrow();
     expect(() => parseBackendOperation({ ...request, operation: 'runtime.stop' })).toThrow();
     expect(() => parseBackendOperation({ ...request, payload: { ...request.payload, recoveryInputId: 'x'.repeat(257) } })).toThrow();
