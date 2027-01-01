@@ -29,6 +29,36 @@ type Capture = {
   binding: Binding;
   teamName: string;
 };
+type PermanentFailure = 'context_changed' | 'host_source_changed' | 'host_rejected';
+
+const PERMANENT_REFUSAL_CODES = new Set(['invalid', 'conflict', 'forbidden', 'hold']);
+
+function permanent(reason: PermanentFailure): Error {
+  return Object.assign(new Error(reason), { recoveryFailure: reason });
+}
+
+function permanentFailure(error: unknown): PermanentFailure | undefined {
+  return error && typeof error === 'object' && 'recoveryFailure' in error
+    ? (error as { recoveryFailure?: PermanentFailure }).recoveryFailure
+    : undefined;
+}
+
+function sameHostScope(left: HostIdentity | undefined, right: HostIdentity) {
+  return (
+    left?.handleId === right.handleId &&
+    left.ownerResourceRef === right.ownerResourceRef &&
+    left.teamResourceRef === right.teamResourceRef &&
+    left.memberId === right.memberId &&
+    left.generation === right.generation
+  );
+}
+
+function hostSignal(contextId: string, host: HostIdentity) {
+  const identity = createHash('sha256')
+    .update(JSON.stringify([contextId, host]))
+    .digest('hex');
+  return { identity, signalId: `host:${identity}` };
+}
 
 /** Host reads and writes stay attached to the original profile, Team, member and generation. */
 export class HostRuntimeRecoveryAdapter
@@ -61,10 +91,10 @@ export class HostRuntimeRecoveryAdapter
       binding.teamResourceRef !== host.teamResourceRef ||
       !binding.members.some((member) => member.memberId === host.memberId)
     )
-      throw new Error('Original Host recovery target changed');
+      throw permanent('host_source_changed');
     const identity = await current.catalog.teamIdentity(hostTeamSelectionKey(host.handleId));
     identity.assertCurrent();
-    if (identity.data.teamName !== teamName) throw new Error('Original Host recovery Team changed');
+    if (identity.data.teamName !== teamName) throw permanent('host_source_changed');
     return { ...current, binding, teamName };
   }
 
@@ -89,7 +119,10 @@ export class HostRuntimeRecoveryAdapter
       { isCurrent: current }
     );
     if (!current()) throw new Error('Host recovery context changed');
-    if (!result.ok) throw new Error(`Host recovery ${result.code}/${result.outcome}`);
+    if (!result.ok)
+      throw PERMANENT_REFUSAL_CODES.has(result.code)
+        ? permanent('host_rejected')
+        : new Error(`Host recovery ${result.code}/${result.outcome}`);
     return result.value;
   }
 
@@ -146,8 +179,11 @@ export class HostRuntimeRecoveryAdapter
         targetKind: job.signal.targetKind,
         providerId: 'opencode',
       };
-    } catch {
-      return { ok: false, retryable: true, reason: 'host_unavailable' };
+    } catch (error) {
+      const reason = permanentFailure(error);
+      return reason
+        ? { ok: false, retryable: false, reason }
+        : { ok: false, retryable: true, reason: 'host_unavailable' };
     }
   }
 
@@ -180,8 +216,11 @@ export class HostRuntimeRecoveryAdapter
       if (value.phase !== 'completed' || value.messageId !== messageId || !value.deliveryId)
         return { ok: false as const, retryable: true, reason: 'host_delivery_unconfirmed' };
       return { ok: true as const, messageId, accepted: true };
-    } catch {
-      return { ok: false as const, retryable: true, reason: 'host_delivery_unavailable' };
+    } catch (error) {
+      const reason = permanentFailure(error);
+      return reason
+        ? { ok: false as const, retryable: false, reason }
+        : { ok: false as const, retryable: true, reason: 'host_delivery_unavailable' };
     }
   }
 
@@ -288,6 +327,15 @@ export class HostRuntimeRecoveryAdapter
               generation: first.generation,
               inputId: failed.inputId,
             };
+            const signal = hostSignal(capture.scope.contextId, host);
+            if (state.processedSignalIds.includes(signal.signalId)) continue;
+            if (
+              state.jobs.some(
+                (job) =>
+                  sameHostScope(job.signal.host, host) && job.signal.host?.inputId === host.inputId
+              )
+            )
+              continue;
             const proof = await this.read(capture, host, true);
             if (proof.recoveryEffects !== 'none' || !proof.recoverySourceMessageId) continue;
             const exact = proof.inputs.filter((input) => input.inputId === failed.inputId);
@@ -299,15 +347,21 @@ export class HostRuntimeRecoveryAdapter
             )
               continue;
             const sourceId = proof.recoverySourceMessageId;
+            if (
+              state.jobs.some(
+                (job) =>
+                  job.signal.host &&
+                  job.signal.contextId === capture.scope.contextId &&
+                  sameHostScope(job.signal.host, host) &&
+                  job.signal.failedMessageId === sourceId
+              )
+            )
+              continue;
             const recovery = state.jobs.find((job) => {
               if (
                 !job.signal.host ||
                 job.signal.contextId !== capture.scope.contextId ||
-                job.signal.host.handleId !== host.handleId ||
-                job.signal.host.ownerResourceRef !== host.ownerResourceRef ||
-                job.signal.host.teamResourceRef !== host.teamResourceRef ||
-                job.signal.host.generation !== host.generation ||
-                job.signal.host.memberId !== host.memberId
+                !sameHostScope(job.signal.host, host)
               )
                 return false;
               const prefix = `${job.id}-attempt-`;
@@ -320,11 +374,8 @@ export class HostRuntimeRecoveryAdapter
                 sourceId === `${prefix}${attempt}`
               );
             });
-            const identity = createHash('sha256')
-              .update(JSON.stringify([capture.scope.contextId, host]))
-              .digest('hex');
             signals.push({
-              id: `host:${identity}`,
+              id: signal.signalId,
               source: 'host_runtime',
               phase: 'terminal',
               observedAt: this.deps.now().toISOString(),
@@ -336,7 +387,7 @@ export class HostRuntimeRecoveryAdapter
               providerId: 'opencode',
               providerCode: failed.terminalCode,
               runId: `${host.ownerResourceRef}:${host.teamResourceRef}:${host.generation}`,
-              runtimeSessionId: identity,
+              runtimeSessionId: signal.identity,
               failedMessageId: sourceId,
               ...(recovery ? { causedByRecoveryMessageId: sourceId } : {}),
               host,

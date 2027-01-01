@@ -9,6 +9,7 @@ import { HostRuntimeRecoveryAdapter, JsonTeamRuntimeRecoveryRepository, TeamRunt
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { CapturedHostReadScope } from '@features/agent-backend/main';
+import type { RuntimeRecoveryJob } from '@features/team-runtime-recovery/core/application';
 
 describe('Host recovery through the existing job budget', () => {
   const roots: string[] = [];
@@ -102,5 +103,64 @@ describe('Host recovery through the existing job budget', () => {
     expect(receipts.size).toBe(2);
     current = false;
     expect((await host.scan()).signals).toEqual([]);
+  });
+});
+
+describe('Host recovery refusals and repeated sweeps', () => {
+  const job = {
+    id: 'TEST-job',
+    attempt: 1,
+    signal: {
+      contextId: 'local',
+      teamName: 'TEST-team',
+      memberName: 'alice',
+      targetKind: 'member',
+      providerCode: 'unavailable',
+      failedMessageId: 'TEST-original-message',
+      host: {
+        handleId: 'TEST-handle',
+        ownerResourceRef: 'TEST-owner',
+        teamResourceRef: 'TEST-team-ref',
+        memberId: 'TEST-member',
+        generation: '1',
+        inputId: 'TEST-original-input',
+      },
+    },
+  } as unknown as RuntimeRecoveryJob;
+  const config = { transientErrorsEnabled: true, rateLimitsEnabled: true, initialDelaySeconds: 15, maxAttempts: 2 };
+  const binding = { handle: { handleId: 'TEST-handle' }, label: 'TEST-team',
+    ownerResourceRef: 'TEST-owner', teamResourceRef: 'TEST-team-ref',
+    members: [{ memberId: 'TEST-member', label: 'alice' }] };
+  const feature = (reply: unknown, teamName = 'TEST-team') => {
+    const snapshot = { state: 'ready' as const, bindings: [binding] };
+    return { initialize: async () => {}, discoverBindings: async () => snapshot, listBindings: () => snapshot,
+      authorizeHandle: () => true, originalTeamOperations: { matchesNativeTeam: () => true },
+      facade: { invoke: async (request: { operation: string }) =>
+        request.operation === 'team.identity.read'
+          ? { ok: true, value: { kind: 'team_identity', teamName } }
+          : reply } };
+  };
+
+  it('stops retrying when the original Team identity moved', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'TEST-host-recovery-')); 
+    try {
+      const repository = new JsonTeamRuntimeRecoveryRepository(new TeamRuntimeRecoveryStorePaths(root));
+      const scope = { selected: true, contextId: 'local', isCurrent: () => true,
+        feature: feature(null, 'TEST-other-team') } as unknown as CapturedHostReadScope & { selected: boolean };
+      const host = new HostRuntimeRecoveryAdapter({ captureScope: () => scope, repository, getConfig: () => config, now: () => new Date() });
+      expect(await host.preflight(job)).toEqual({ ok: false, retryable: false, reason: 'host_source_changed' });
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it('stops retrying when the Host refuses the recovery command', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'TEST-host-recovery-'));
+    try {
+      const repository = new JsonTeamRuntimeRecoveryRepository(new TeamRuntimeRecoveryStorePaths(root));
+      const scope = { selected: true, contextId: 'local', isCurrent: () => true,
+        feature: feature({ ok: false, code: 'forbidden', outcome: 'not-dispatched' }) } as unknown as CapturedHostReadScope & { selected: boolean };
+      const host = new HostRuntimeRecoveryAdapter({ captureScope: () => scope, repository, getConfig: () => config, now: () => new Date() });
+      expect(await host.deliver({ job, text: 'TEST continue' } as unknown as Parameters<typeof host.deliver>[0]))
+        .toEqual({ ok: false, retryable: false, reason: 'host_rejected' });
+    } finally { await rm(root, { recursive: true, force: true }); }
   });
 });
