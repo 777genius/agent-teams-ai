@@ -1492,8 +1492,8 @@ jobs:
           import { readNativeProviderArtifact, verifyNativeProviderArtifact } from './packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
           const provider = await readNativeProviderArtifact(process.cwd());
           assert.deepEqual(provider, {
-            path: 'vendor/provider-migration/lead-resume-0b7ee74e/agent-teams-provider-implementations-0.0.0.tgz',
-            sha256: '0b7ee74e327fe41618c4e800c6554fed4842b7362beda94b053326b3349231bd',
+            path: 'vendor/provider-migration/opencode-recovery-1392dd9/agent-teams-provider-implementations-0.0.0.tgz',
+            sha256: 'ba9a5fc20ca06065e163f65f449eb35625df43c0d8c03adc548957d95dfa89e9',
           });
           await verifyNativeProviderArtifact(process.cwd(), provider);
           const stage = process.env.CODEX_CANDIDATE_STAGE;
@@ -1526,8 +1526,8 @@ jobs:
           LEGACY_CODEX_TEAM_GO=1 \
           LEGACY_CODEX_CANDIDATE_VERSION=0.169.0 \
           LEGACY_CODEX_CANDIDATE_INPUTS="$candidate_stage/input-pins.json" \
-          LEGACY_NATIVE_PROVIDER_ARTIFACT=vendor/provider-migration/lead-resume-0b7ee74e/agent-teams-provider-implementations-0.0.0.tgz \
-          LEGACY_NATIVE_PROVIDER_SHA256=0b7ee74e327fe41618c4e800c6554fed4842b7362beda94b053326b3349231bd \
+          LEGACY_NATIVE_PROVIDER_ARTIFACT=vendor/provider-migration/opencode-recovery-1392dd9/agent-teams-provider-implementations-0.0.0.tgz \
+          LEGACY_NATIVE_PROVIDER_SHA256=ba9a5fc20ca06065e163f65f449eb35625df43c0d8c03adc548957d95dfa89e9 \
           "$selected_node" --test packages/legacy-agent-host/tests/native-codex-team.native.ts 2>&1 | tee "$RUNNER_TEMP/stage1-codex-0169-candidate.log"
           "$selected_node" --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -1541,7 +1541,7 @@ jobs:
           assert.equal(receipt.status, 'PASS'); assert.equal(receipt.cleanup, true);
           assert.equal(receipt.nativeVersion, 'codex-cli 0.169.0');
           assert.equal(receipt.scope, 'public-D Codex 0.169.0 candidate Darwin ARM64');
-          assert.equal(receipt.artifacts.provider.sha256, '0b7ee74e327fe41618c4e800c6554fed4842b7362beda94b053326b3349231bd');
+          assert.equal(receipt.artifacts.provider.sha256, 'ba9a5fc20ca06065e163f65f449eb35625df43c0d8c03adc548957d95dfa89e9');
           assert.equal(receipt.artifacts.node.version, 'v24.21.0');
           assert.equal(receipt.artifacts.inputs.archive.sha256, 'd67d443253294438a21fde15753d7c1174e6a32147d842eb84428479d664c93d');
           assert.equal(receipt.catalog.originalChildExited, true);
