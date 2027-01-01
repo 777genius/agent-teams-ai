@@ -5,7 +5,7 @@
  * on the right. Only shown in Electron on Windows or Linux (macOS uses native traffic lights).
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { isElectronMode } from '@renderer/api';
@@ -33,12 +33,19 @@ function needsCustomTitleBar(): boolean {
 export const CustomTitleBar = (): React.JSX.Element | null => {
   const { t } = useAppTranslation('common');
   const [isMaximized, setIsMaximized] = useState(false);
+  const [maximizePending, setMaximizePending] = useState(false);
+  const [maximizeFailed, setMaximizeFailed] = useState(false);
+  const maximizePendingRef = useRef(false);
   const useNativeTitleBar = useStore((s) => s.appConfig?.general?.useNativeTitleBar ?? false);
   const showTitleBar = needsCustomTitleBar() && !useNativeTitleBar;
   const api = typeof window !== 'undefined' ? window.electronAPI?.windowControls : null;
 
   useEffect(() => {
-    if (api) void api.isMaximized().then(setIsMaximized);
+    if (api)
+      void api
+        .isMaximized()
+        .then(setIsMaximized)
+        .catch(() => setMaximizeFailed(true));
   }, [api]);
 
   if (!showTitleBar || !api) return null;
@@ -46,9 +53,24 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
   const { minimize, maximize, close, isMaximized: getIsMaximized } = api;
 
   const handleMaximize = async (): Promise<void> => {
-    await maximize();
-    const maximized = await getIsMaximized();
-    setIsMaximized(maximized);
+    if (maximizePendingRef.current) return;
+    maximizePendingRef.current = true;
+    setMaximizePending(true);
+    setMaximizeFailed(false);
+    try {
+      await maximize();
+      setIsMaximized(await getIsMaximized());
+    } catch {
+      setMaximizeFailed(true);
+      try {
+        setIsMaximized(await getIsMaximized());
+      } catch {
+        // Keep the last known state if the window is no longer available.
+      }
+    } finally {
+      maximizePendingRef.current = false;
+      setMaximizePending(false);
+    }
   };
 
   const buttonBase =
@@ -67,6 +89,11 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
       {/* Draggable area — app icon */}
       <div className="flex flex-1 items-center pl-3" style={{ minWidth: 0 }}>
         <img src={faviconUrl} alt="" className="size-5 shrink-0 rounded-sm" draggable={false} />
+        {maximizeFailed && (
+          <span role="alert" className="ml-3 truncate text-xs text-red-400">
+            {t('states.error')}: {t('window.maximize')}. {t('actions.retry')}.
+          </span>
+        )}
       </div>
 
       {/* Window controls — no-drag so they receive clicks */}
@@ -92,6 +119,7 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
               className={`${buttonBase} ${buttonHover}`}
               style={{ color: 'var(--color-text-secondary)' }}
               onClick={() => void handleMaximize()}
+              disabled={maximizePending}
               aria-label={isMaximized ? t('window.restore') : t('window.maximize')}
             >
               <Square className="size-3.5" strokeWidth={2.5} />

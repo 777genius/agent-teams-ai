@@ -109,6 +109,21 @@ const storeState = {
   openTeamTab,
 };
 
+const preflightScopeTest = vi.hoisted(() => ({ unstable: false }));
+vi.mock('@renderer/components/team/dialogs/useDialogMemberModelScope', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@renderer/components/team/dialogs/useDialogMemberModelScope')
+    >();
+  return {
+    ...actual,
+    useDialogMemberModelScope: (...args: Parameters<typeof actual.useDialogMemberModelScope>) => {
+      const result = actual.useDialogMemberModelScope(...args);
+      return preflightScopeTest.unstable ? { ...result, scope: { ...result.scope } } : result;
+    },
+  };
+});
+
 vi.mock('@renderer/api', () => ({
   isElectronMode: () => true,
   api: {
@@ -810,6 +825,38 @@ function createAuthoritativeProviderStatus(
 }
 
 describe('LaunchTeamDialog', () => {
+  it('settles repeated preflight when equivalent model scope objects are returned', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    preflightScopeTest.unstable = true;
+    vi.mocked(isTeamProviderRuntimeStatusLoading).mockReturnValue(true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(CreateTeamDialog, {
+            open: true,
+            canCreate: true,
+            provisioningErrorsByTeam: {},
+            existingTeamNames: [],
+            activeTeams: [],
+            defaultProjectPath: '/tmp/project',
+            onClose: vi.fn(),
+            onCreate: vi.fn(async () => {}),
+            onOpenTeam: vi.fn(),
+          })
+        );
+        await flush();
+      });
+      expect(host.textContent).toContain('provider-status-list');
+    } finally {
+      preflightScopeTest.unstable = false;
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
   it('finishes accepted config creation after a binding read failure without creating twice', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     createTeamDraftMock.state.launchTeam = false;
