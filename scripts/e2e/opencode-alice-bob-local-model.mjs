@@ -5,13 +5,14 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { getExpectedRuntimeCliVersion, matchesRuntimeCliVersion } from '../lib/runtime-cli-version.mjs';
+import { removeOwnedRuntimePayload } from '../lib/runtime-payload-inventory.mts';
 import { CdpClient } from './comment-notification/cdp.mjs';
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
@@ -465,8 +466,16 @@ catch (error) {
       process.exitCode = 1;
     }
   }
-  await model?.close().catch(() => { process.exitCode = 1; });
+  await model?.close().catch((error) => {
+    process.stderr.write('Owned E2E model cleanup failed: ' + String(error) + '\n');
+    process.exitCode = 1;
+  });
   // Never delete the disposable profile while an owned descendant may use it.
-  if (processGroupRetired && process.env.OPENCODE_PEER_E2E_KEEP !== '1')
-    await rm(root, { recursive: true, force: true }).catch(() => { process.exitCode = 1; });
+  if (processGroupRetired && process.env.OPENCODE_PEER_E2E_KEEP !== '1') {
+    try { await removeOwnedRuntimePayload(root); }
+    catch (error) {
+      process.stderr.write('Owned E2E profile cleanup failed: ' + String(error) + '\n');
+      process.exitCode = 1;
+    }
+  }
 }
