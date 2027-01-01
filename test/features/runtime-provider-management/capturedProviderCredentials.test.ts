@@ -182,3 +182,28 @@ it('sends an explicit V2 credential forget to the Host while still refusing unsu
     .rejects.toThrow('unavailable');
   expect(calls).toEqual(['credential.pending', 'credential', 'credential.pending']);
 });
+
+it('sends an explicit forget as its own command while an unfinished Connect receipt stays pending', async () => {
+  const calls: { operation: string; payload: Record<string, JsonValue> }[] = [];
+  const binding = { profileId: 'TEST-captured', configRevision: 'TEST-original' };
+  const target: CapturedProviderManagement = {
+    ...binding, targetId: 'd'.repeat(64), isCurrent: () => true,
+    async request(operation, payload): Promise<JsonValue> {
+      calls.push({ operation, payload: structuredClone(payload) });
+      if (operation === 'credential.pending')
+        return { ok: true, value: { generation: 'v2', receipt: { ...binding,
+          commandId: 'TEST-pending-set', providerId: 'TEST-provider',
+          kind: 'credential.set', phase: 'held' } } };
+      if (operation === 'credential')
+        return { ok: true, value: { ...binding, commandId: payload.commandId!,
+          providerId: payload.providerId!, kind: payload.kind!, phase: 'completed' } };
+      throw new Error('TEST-unexpected-request');
+    },
+  };
+  await new CapturedProviderCredentials().execute(target, {
+    providerId: 'TEST-provider', kind: 'credential.forget',
+  });
+  expect(calls.map(call => call.operation)).toEqual(['credential.pending', 'credential']);
+  expect(calls[1].payload).toMatchObject({ kind: 'credential.forget', providerId: 'TEST-provider' });
+  expect(calls[1].payload.commandId).not.toBe('TEST-pending-set');
+});

@@ -105,7 +105,8 @@ export class CapturedProviderCredentials {
     )
       throw new CapturedCredentialActionUnsupported(input.kind === 'credential.forget');
     let commandId: string = randomUUID();
-    const retained = pending.receipt !== null;
+    // An explicit forget is its own intent: an unfinished Connect keeps its own original.
+    const retained = pending.receipt !== null && input.kind !== 'credential.forget';
     if (retained)
       commandId = receipt({ ok: true, value: pending.receipt }, target, input).commandId;
     let raw: unknown;
