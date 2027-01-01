@@ -34,7 +34,9 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
   const { t } = useAppTranslation('common');
   const [isMaximized, setIsMaximized] = useState(false);
   const [maximizePending, setMaximizePending] = useState(false);
-  const [windowControlFailure, setWindowControlFailure] = useState<'state' | 'toggle' | null>(null);
+  const [windowControlFailure, setWindowControlFailure] = useState<
+    'state' | 'request-state' | 'toggle' | null
+  >(null);
   const maximizePendingRef = useRef(false);
   const targetMaximizedRef = useRef<boolean | null>(null);
   const useNativeTitleBar = useStore((s) => s.appConfig?.general?.useNativeTitleBar ?? false);
@@ -72,7 +74,7 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
         setWindowControlFailure('state');
       }
     } catch {
-      setWindowControlFailure(target === undefined ? 'state' : 'toggle');
+      setWindowControlFailure(target === undefined ? 'request-state' : 'toggle');
       try {
         setIsMaximized(await getIsMaximized());
       } catch {
@@ -85,7 +87,8 @@ export const CustomTitleBar = (): React.JSX.Element | null => {
   };
 
   const handleRetry = async (): Promise<void> => {
-    if (windowControlFailure !== 'state')
+    if (windowControlFailure === 'request-state') return handleMaximize();
+    if (windowControlFailure === 'toggle')
       return handleMaximize(targetMaximizedRef.current ?? undefined);
     if (maximizePendingRef.current) return;
     maximizePendingRef.current = true;
