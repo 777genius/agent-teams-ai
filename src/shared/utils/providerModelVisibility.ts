@@ -27,7 +27,10 @@ function modelIdMatchesPrefix(modelId: string, prefix: string): boolean {
 }
 
 export function isAnthropicClaudeCodeRemovedModel(model: string | undefined): boolean {
-  const normalized = model?.trim().toLowerCase();
+  const normalized = model
+    ?.trim()
+    .toLowerCase()
+    .replace(/(?:\[1m\])+$/i, '');
   if (!normalized) {
     return false;
   }

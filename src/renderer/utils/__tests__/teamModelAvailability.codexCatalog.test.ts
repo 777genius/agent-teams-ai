@@ -535,6 +535,9 @@ describe('team model availability Codex catalog integration', () => {
     expect(isTeamModelAvailableForUi('anthropic', 'claude-opus-4-1-20250805', providerStatus)).toBe(
       false
     );
+    expect(
+      isTeamModelAvailableForUi('anthropic', 'claude-sonnet-4-20250514[1m]', providerStatus)
+    ).toBe(false);
     expect(normalizeTeamModelForUi('anthropic', 'claude-opus-4-1-20250805', providerStatus)).toBe(
       ''
     );

@@ -163,7 +163,14 @@ export function resolveProviderCompatibilityModel(params: {
     }
   }
 
-  if (params.providerId === 'anthropic' && isAnthropicClaudeCodeRemovedModel(trimmedModelId)) {
+  const anthropicCompatibleEndpoint =
+    params.runtimeFacts.modelCatalog?.source === 'anthropic-compatible-api' ||
+    params.runtimeFacts.runtimeCapabilities?.modelCatalog?.source === 'anthropic-compatible-api';
+  if (
+    params.providerId === 'anthropic' &&
+    !anthropicCompatibleEndpoint &&
+    isAnthropicClaudeCodeRemovedModel(trimmedModelId)
+  ) {
     return {
       kind: 'unavailable',
       reason: `Selected model ${trimmedModelId} is no longer supported by the current Claude Code runtime.`,

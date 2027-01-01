@@ -48,13 +48,25 @@ function isAllowedCustomAnthropicModel(
   return !catalogModel?.hidden;
 }
 
+function isAnthropicCompatibleEndpoint(
+  facts: Pick<RuntimeProviderLaunchFacts, 'modelCatalog' | 'runtimeCapabilities'>
+): boolean {
+  return (
+    facts.modelCatalog?.source === 'anthropic-compatible-api' ||
+    facts.runtimeCapabilities?.modelCatalog?.source === 'anthropic-compatible-api'
+  );
+}
+
 export function assertAnthropicLaunchModelAllowed(params: {
   actorLabel: string;
   resolvedLaunchModel: string;
-  facts: Pick<RuntimeProviderLaunchFacts, 'modelIds' | 'modelCatalog'>;
+  facts: Pick<RuntimeProviderLaunchFacts, 'modelIds' | 'modelCatalog' | 'runtimeCapabilities'>;
 }): void {
   const { actorLabel, resolvedLaunchModel, facts } = params;
-  if (isAnthropicClaudeCodeRemovedModel(resolvedLaunchModel)) {
+  if (
+    !isAnthropicCompatibleEndpoint(facts) &&
+    isAnthropicClaudeCodeRemovedModel(resolvedLaunchModel)
+  ) {
     throw new TeamLaunchValidationError(
       `${actorLabel} resolves to Anthropic model "${resolvedLaunchModel}", which Claude Code no longer supports.`
     );

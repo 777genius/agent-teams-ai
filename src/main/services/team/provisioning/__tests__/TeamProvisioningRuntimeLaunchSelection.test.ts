@@ -253,6 +253,47 @@ describe('validateRuntimeLaunchSelection explicit Anthropic model ids', () => {
     expect(run).toThrow('which Claude Code no longer supports');
   });
 
+  it('rejects a removed Anthropic id that carries the [1m] suffix', () => {
+    const run = (): void =>
+      validateRuntimeLaunchSelection({
+        actorLabel: 'Team lead',
+        providerId: 'anthropic',
+        model: 'claude-sonnet-4-20250514[1m]',
+        facts: createAnthropicFacts(),
+        anthropicFastModeDefault: false,
+        getProviderLabel: () => 'Claude',
+      });
+
+    expect(run).toThrow('which Claude Code no longer supports');
+  });
+
+  it('keeps a removed id listed by an Anthropic-compatible endpoint launchable', () => {
+    const facts = createAnthropicFacts('anthropic-compatible-api');
+    facts.modelIds = new Set(['claude-opus-4-1-20250805']);
+    facts.modelCatalog = {
+      ...facts.modelCatalog!,
+      models: [
+        {
+          ...facts.modelCatalog!.models[0],
+          id: 'claude-opus-4-1-20250805',
+          launchModel: 'claude-opus-4-1-20250805',
+          displayName: 'Opus 4.1',
+        },
+      ],
+    };
+
+    expect(() =>
+      validateRuntimeLaunchSelection({
+        actorLabel: 'Team lead',
+        providerId: 'anthropic',
+        model: 'claude-opus-4-1-20250805',
+        facts,
+        anthropicFastModeDefault: false,
+        getProviderLabel: () => 'Claude',
+      })
+    ).not.toThrow();
+  });
+
   it('keeps the compatible endpoint restricted to its listed models', () => {
     const run = (): void =>
       validateRuntimeLaunchSelection({
