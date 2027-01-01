@@ -1,5 +1,5 @@
-import { terminalOpenCodeDelivery } from '../opencode/delivery/OpenCodeDeliverySnapshots';
 import { OPEN_CODE_INFORMATIONAL_NOTICE_REPLY_RECIPIENT } from '../opencode/delivery/OpenCodeDeliveryReplyContract';
+import { terminalOpenCodeDelivery } from '../opencode/delivery/OpenCodeDeliverySnapshots';
 import { OpenCodePromptDeliveryCancelledError } from '../opencode/delivery/OpenCodePromptDeliveryCancellationGuard';
 import {
   hashOpenCodePromptDeliveryPayload,
