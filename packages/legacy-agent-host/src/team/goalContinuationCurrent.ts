@@ -50,5 +50,6 @@ export function goalContinuationCurrent(input: {
   }
   return goalLeadObligationCurrent({ goalId: input.goal.goalId, teamName: input.state.binding.teamName,
     memberName: member.name, role: member.role, nowMs: input.nowMs, tasks, requiredTaskIds,
-    members, reviewers: kanban.reviewers, waits, history: [], progressReferences: [], hash: runtimeDigest }, next.obligationKey);
+    members, reviewers: kanban.reviewers, waits, history: [], allHistory: input.history,
+    progressReferences: [], hash: runtimeDigest }, next.obligationKey);
 }

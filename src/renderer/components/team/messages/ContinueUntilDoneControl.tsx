@@ -280,7 +280,9 @@ export const AutonomousGoalStatusNotice = ({
       <p className="text-[var(--color-text-muted)]">
         {t('autonomousGoal.until', { time: new Date(goal.deadlineAt).toLocaleString() })}
       </p>
-      {view.reason ? <p>{t(`autonomousGoal.reason.${view.reason}`)}</p> : null}
+      {view.reason ? (
+        <p>{view.detail ?? t(`autonomousGoal.reason.${view.reason}`)}</p>
+      ) : null}
       {pending ? <p>{t('autonomousGoal.updating')}</p> : null}
       {view.canStop || view.canResume || view.canExtend || view.canClose ? (
         <div className="flex flex-wrap gap-2">

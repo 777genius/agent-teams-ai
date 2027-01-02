@@ -320,6 +320,7 @@ export function createGoalWorkSync(options: {
             goalId: goal!.goalId, teamName: team.definition.binding.teamName,
             memberName: member.name, role: member.role, nowMs: Date.now(),
             requiredTaskIds, members, reviewers: kanban.reviewers, tasks, history: memberHistory,
+            allHistory: freshHistory,
             waits: waits.map(wait => {
               const observer = resolveGoalWaitObserver(wait, tasks, members);
               const awaitingInput = freshHistory.filter(row => row.obligationKey === `wait:${wait.key}`).some(attempt => {

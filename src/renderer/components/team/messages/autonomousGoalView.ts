@@ -56,6 +56,8 @@ const REASON_KEYS: Readonly<Record<string, GoalReasonKey>> = {
 export interface GoalView {
   state: GoalStateKey;
   reason: GoalReasonKey | null;
+  /** The Host's concrete wait/attention sentence when it is not one of the fixed codes. */
+  detail: string | null;
   canStop: boolean;
   canResume: boolean;
   canExtend: boolean;
@@ -68,7 +70,10 @@ export interface GoalView {
  * that no longer works on its own, never an active one with budget left.
  */
 export function describeGoal(goal: AutonomousGoalStatus): GoalView {
-  const reason = goal.reason ? (REASON_KEYS[goal.reason] ?? 'other') : null;
+  const mapped = goal.reason ? REASON_KEYS[goal.reason] : undefined;
+  const reason = goal.reason ? (mapped ?? 'other') : null;
+  // Internal kebab codes stay behind the plain-language fallback; only a host sentence is shown.
+  const detail = goal.reason && !mapped && /\s/.test(goal.reason) ? goal.reason : null;
   const exhausted =
     goal.disposition === 'active' &&
     (reason === 'deadlineReached' || reason === 'attemptLimitReached');
@@ -85,6 +90,7 @@ export function describeGoal(goal: AutonomousGoalStatus): GoalView {
   return {
     state,
     reason: goal.disposition === 'accepted' ? null : reason,
+    detail: goal.disposition === 'accepted' ? null : detail,
     canStop: (goal.disposition === 'active' && !exhausted) || goal.disposition === 'finalizing',
     canResume: goal.canResume === true,
     canExtend: goal.disposition !== 'accepted',

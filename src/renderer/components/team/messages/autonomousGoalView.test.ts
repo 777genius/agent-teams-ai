@@ -58,6 +58,23 @@ describe('autonomous goal display state', () => {
     expect(describeGoal(goal)).toMatchObject({ state: 'active', canStop: true, canClose: false });
   });
 
+  it('keeps the concrete Host attention sentence when the reason is not a fixed code', () => {
+    const detail = 'No verified progress after two recovery attempts: Continue task-12.';
+    expect(describeGoal({ ...goal, reason: detail })).toMatchObject({
+      state: 'active',
+      reason: 'other',
+      detail,
+    });
+    expect(describeGoal({ ...goal, reason: 'deadline-reached' })).toMatchObject({
+      reason: 'deadlineReached',
+      detail: null,
+    });
+    expect(describeGoal({ ...goal, reason: 'proposal-authority-changed' })).toMatchObject({
+      reason: 'other',
+      detail: null,
+    });
+  });
+
   it('allows Close for stopped and completed goals only', () => {
     expect(describeGoal({ ...goal, disposition: 'stopped' }).canClose).toBe(true);
     expect(describeGoal({ ...goal, disposition: 'finalizing' }).canClose).toBe(false);
