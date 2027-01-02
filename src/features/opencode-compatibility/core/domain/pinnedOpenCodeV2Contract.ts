@@ -1,4 +1,4 @@
-import runtimeLock from '../../../../../runtime.lock.json';
+import runtimeLock from '../../../../../opencode-v2.lock.json';
 
 import {
   engineForNativeVersion,
@@ -8,7 +8,7 @@ import {
   readOpenCodeV2Contract,
 } from './openCodeV2Contract';
 
-/** The contract pinned by `runtime.lock.json`; null when it is malformed. */
+/** The contract pinned by `opencode-v2.lock.json`; null when it is malformed. */
 export const pinnedOpenCodeV2Contract = readOpenCodeV2Contract(
   (runtimeLock as { opencodeV2?: unknown }).opencodeV2
 );
@@ -16,14 +16,11 @@ export const pinnedOpenCodeV2Contract = readOpenCodeV2Contract(
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** New split releases need both published records; the installer validates their contents. */
+/** A platform ships V2 only when its pinned delivery descriptor is present. */
 function shipsPlatform(platformKey: string): boolean {
   if (!Object.hasOwn(runtimeLock, 'opencodeV2Delivery')) return true;
-  const lock = runtimeLock as { assets?: unknown; opencodeV2Delivery?: unknown };
+  const lock = runtimeLock as { opencodeV2Delivery?: unknown };
   return (
-    isRecord(lock.assets) &&
-    Object.hasOwn(lock.assets, platformKey) &&
-    isRecord(lock.assets[platformKey]) &&
     isRecord(lock.opencodeV2Delivery) &&
     Object.hasOwn(lock.opencodeV2Delivery, platformKey) &&
     isRecord(lock.opencodeV2Delivery[platformKey])

@@ -1,7 +1,7 @@
 /**
- * OpenCode V2 version contract of the pinned runtime. The runtime registry owns
- * the supported range and the qualified versions; its release manifest publishes
- * them and `runtime.lock.json` pins that exact contract (`opencodeV2`). This app
+ * OpenCode V2 version contract of the pinned engine build. The engine registry
+ * owns the supported range and the qualified versions; its release publishes them
+ * and `opencode-v2.lock.json` pins that exact contract (`opencodeV2`). This app
  * never lists V2 versions itself.
  *
  * This module is the only policy over that contract. It has no imports so that

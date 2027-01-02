@@ -63,19 +63,22 @@ async function prepare() {
   let failure: { error: unknown } | undefined;
   try {
     const lock = JSON.parse(await readFile(join(repository, 'runtime.lock.json'), 'utf8'));
-    const selected = readOpenCodeV2DeliveryMap(lock)?.[platform];
+    const engineLock = JSON.parse(
+      await readFile(join(repository, 'opencode-v2.lock.json'), 'utf8')
+    );
+    const selected = readOpenCodeV2DeliveryMap(engineLock)?.[platform];
     assert.ok(selected);
     assert.deepEqual(selected.engineVersions, ['2.1.4']);
     assert.equal(
       selected.requiredBunVersion,
       process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.4.2'
     );
-    assert.match(lock.releaseRepository, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
-    assert.match(lock.releaseTag, /^[A-Za-z0-9_.-]+$/);
+    assert.match(engineLock.releaseRepository, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
+    assert.match(engineLock.releaseTag, /^[A-Za-z0-9_.-]+$/);
     // The preceding existing stage-runtime step validates the complete base archive SHA.
     // Recheck its source/Bun inventory before selecting its real Bun; never execute cli.js.
     const base = await realpath(join(repository, 'resources/runtime'));
-    assert.equal(verifyExternalOpenCodeV2Base(base, lock, platform), true);
+    assert.equal(verifyExternalOpenCodeV2Base(base, engineLock, platform), true);
     const bun = await pin(join(base, 'bun', process.platform === 'win32' ? 'bun.exe' : 'bun'));
     evidence.baseArchiveSha256 = lock.assets[platform].sha256;
     evidence.runtimeSource = selected.sourceCommit;

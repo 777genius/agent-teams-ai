@@ -21,6 +21,7 @@ on:
       - 'mcp-server/**'
       - '.node-version'
       - 'runtime.lock.json'
+      - 'opencode-v2.lock.json'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -89,14 +90,15 @@ jobs:
           import assert from 'node:assert/strict';
           import { readFileSync, appendFileSync } from 'node:fs';
           const lock = JSON.parse(readFileSync('runtime.lock.json', 'utf8'));
+          const engine = JSON.parse(readFileSync('opencode-v2.lock.json', 'utf8'));
           const candidate = lock.opencodeV2LocalProviderCandidate;
           assert.equal(candidate?.sourceRepository, '777genius/agent_teams_orchestrator');
           assert.equal(candidate?.runtimeVersion, '0.0.162');
           assert.equal(candidate?.qualificationScope, 'authless-local-provider-app-launch');
           assert.equal(candidate?.deliveryStatus, 'candidate-not-delivered');
           assert.match(candidate?.sourceCommit ?? '', /^[a-f0-9]{40}$/);
-          assert.notEqual(candidate.sourceCommit, lock.opencodeV2Delivery['darwin-x64'].sourceCommit);
-          assert.notEqual(candidate.runtimeVersion, lock.opencodeV2Delivery['darwin-x64'].runtimeVersion);
+          assert.notEqual(candidate.sourceCommit, engine.opencodeV2Delivery['darwin-x64'].sourceCommit);
+          assert.notEqual(candidate.runtimeVersion, engine.opencodeV2Delivery['darwin-x64'].runtimeVersion);
           appendFileSync(process.env.GITHUB_OUTPUT, `sha=${candidate.sourceCommit}\n`);
           NODE
       - uses: actions/checkout@v6

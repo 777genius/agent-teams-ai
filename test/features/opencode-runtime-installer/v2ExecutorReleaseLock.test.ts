@@ -12,7 +12,7 @@ describe('released OpenCode executor lock', () => {
     ['win32-arm64', '1.4.3'],
     ['win32-x64', '1.4.3'],
   ])('accepts the %s release descriptor', (platform, version) => {
-    const lock = JSON.parse(readFileSync('runtime.lock.json', 'utf8'));
+    const lock = JSON.parse(readFileSync('opencode-v2.lock.json', 'utf8'));
     expect(readOpenCodeV2ExecutorDelivery(lock, platform).version).toBe(version);
   });
 });

@@ -7,8 +7,8 @@ this policy. Generic version extraction/comparison and free-tier checks retain
 existing behavior.
 
 Only stable V1 >=1.16.0 and <2 can enter the existing capability evaluation.
-V2 follows the pinned runtime's contract (`runtime.lock.json` `opencodeV2`, copied
-from the runtime release manifest): any exact stable release in its range is
+V2 follows the pinned engine contract (`opencode-v2.lock.json` `opencodeV2`, copied
+from the engine release contract): any exact stable release in its range is
 recognized with dialect `v2-<version>`, and `productionEligible` is true only for
 versions listed in its qualification records for this platform. A runtime that
 explicitly advertises `cliVersionPolicy: stable-v2-qualified-engine` may instead

@@ -1,76 +1,174 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
-import { link, mkdir, mkdtemp, open, readFile, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { assertV2SupportWarmReuse, prepareV2SupportRepair, v2SupportSnapshot, verifyV2SupportRepair } from './v2-support-repair.mjs';
+import {
+  assertV2SupportWarmReuse,
+  prepareV2SupportRepair,
+  v2SupportSnapshot,
+  verifyV2SupportRepair,
+} from './v2-support-repair.mjs';
 
 import { MAX_OPENCODE_BINARY_BYTES } from '../../../src/features/opencode-runtime-installer/main/infrastructure/packageExtraction.ts';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const helper = 'local-cli/opencodeV2RunOwner.js';
+const helper = 'local-cli/opencode-v2-graphs.json';
 
 async function fixture(cliVersion = '2.1.4') {
   // Windows TEMP may use an 8.3 alias; establish the physical root before any child path.
-  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'opencode-diagnostics-e2e-repair-')));
-  const userData = path.join(root, 'user-data'), base = path.join(root, 'app/resources/runtime');
-  const version = '0.0.999', sourceCommit = 'a'.repeat(40), archiveSha256 = 'b'.repeat(64);
-  const identity = { schemaVersion: 1, runtimeVersion: version, sourceCommit, bridgeProtocol: 1,
-    platform: process.platform, arch: process.arch, requiredBunVersion: '1.3.11', engineVersions: ['2.1.4'] };
-  const files = Object.fromEntries(['opencodeV2RunOwner.js', 'opencodeV2Server.js',
-    'opencodeV2ExecutionServer.js', 'opencode-v2-graphs.json', 'node_modules/test/index.js']
-    .map((name) => [`local-cli/${name}`, Buffer.from(`TEST original ${name}`)]));
-  const manifest = { ...identity, files: Object.entries(files).map(([name, bytes]) => ({
-    path: name, bytes: bytes.length, sha256: sha(bytes), executable: false,
-  })).sort((left, right) => Buffer.compare(Buffer.from(left.path), Buffer.from(right.path))) };
+  const root = await realpath(
+    await mkdtemp(path.join(os.tmpdir(), 'opencode-diagnostics-e2e-repair-'))
+  );
+  const userData = path.join(root, 'user-data'),
+    base = path.join(root, 'app/resources/runtime');
+  const version = '0.0.999',
+    sourceCommit = 'a'.repeat(40),
+    archiveSha256 = 'b'.repeat(64);
+  const identity = {
+    schemaVersion: 1,
+    runtimeVersion: version,
+    sourceCommit,
+    bridgeProtocol: 1,
+    platform: process.platform,
+    arch: process.arch,
+    requiredBunVersion: '1.3.11',
+    engineVersions: ['2.1.4'],
+  };
+  const files = Object.fromEntries(
+    [
+      'opencodeV2RunOwner.js',
+      'opencodeV2Server.js',
+      'opencodeV2ExecutionServer.js',
+      'opencode-v2-graphs.json',
+      'node_modules/test/index.js',
+    ].map((name) => [`local-cli/${name}`, Buffer.from(`TEST original ${name}`)])
+  );
+  const manifest = {
+    ...identity,
+    files: Object.entries(files)
+      .map(([name, bytes]) => ({
+        path: name,
+        bytes: bytes.length,
+        sha256: sha(bytes),
+        executable: false,
+      }))
+      .sort((left, right) => Buffer.compare(Buffer.from(left.path), Buffer.from(right.path))),
+  };
   const manifestBytes = Buffer.from(JSON.stringify(manifest));
-  const descriptor = { ...identity, archive: {
-    file: `agent-teams-opencode-v2-support-${process.platform}-${process.arch}-v${version}.zip`,
-    kind: 'zip', sha256: archiveSha256, bytes: 100, entries: manifest.files.length + 1,
-    expandedBytes: manifestBytes.length + Object.values(files).reduce((sum, bytes) => sum + bytes.length, 0),
-  }, manifest: { file: 'opencode-v2-engine-manifest.json', sha256: sha(manifestBytes),
-    bytes: manifestBytes.length, files: manifest.files.length } };
+  const descriptor = {
+    ...identity,
+    archive: {
+      file: `agent-teams-opencode-v2-support-${process.platform}-${process.arch}-v${version}.zip`,
+      kind: 'zip',
+      sha256: archiveSha256,
+      bytes: 100,
+      entries: manifest.files.length + 1,
+      expandedBytes:
+        manifestBytes.length + Object.values(files).reduce((sum, bytes) => sum + bytes.length, 0),
+    },
+    manifest: {
+      file: 'opencode-v2-engine-manifest.json',
+      sha256: sha(manifestBytes),
+      bytes: manifestBytes.length,
+      files: manifest.files.length,
+    },
+  };
   await mkdir(base, { recursive: true });
   await writeFile(path.join(base, 'opencode-v2-delivery.json'), JSON.stringify(descriptor));
   await writeFile(path.join(base, 'VERSION'), version);
   await writeFile(path.join(base, 'COMMIT_SHA'), sourceCommit);
-  await writeFile(path.join(base, 'opencode-delivery.json'), JSON.stringify({ bunVersion: identity.requiredBunVersion }));
+  await writeFile(
+    path.join(base, 'opencode-delivery.json'),
+    JSON.stringify({ bunVersion: identity.requiredBunVersion })
+  );
   const packageName = `@opencode/cli-${process.platform === 'win32' ? 'windows' : process.platform}-${process.arch}`;
-  const nativeRoot = path.join(userData, 'data/runtimes/opencode/versions', cliVersion, packageName, randomUUID());
+  const nativeRoot = path.join(
+    userData,
+    'data/runtimes/opencode/versions',
+    cliVersion,
+    packageName,
+    randomUUID()
+  );
   await mkdir(path.join(nativeRoot, 'bin'), { recursive: true });
   let native = Buffer.from('TEST native binary');
   if (process.platform === 'win32') {
-    native = Buffer.alloc(128); native.write('MZ'); native.writeUInt32LE(64, 60);
-    native.writeUInt32LE(0x4550, 64); native.writeUInt16LE(process.arch === 'arm64' ? 0xaa64 : 0x8664, 68);
+    native = Buffer.alloc(128);
+    native.write('MZ');
+    native.writeUInt32LE(64, 60);
+    native.writeUInt32LE(0x4550, 64);
+    native.writeUInt16LE(process.arch === 'arm64' ? 0xaa64 : 0x8664, 68);
   }
   const nativeFile = path.join(nativeRoot, 'bin/opencode.exe');
   await writeFile(nativeFile, native);
-  await writeFile(path.join(nativeRoot, 'package.json'), JSON.stringify({ name: packageName, version: cliVersion }));
-  await writeFile(path.join(userData, 'data/runtimes/opencode/current.json'), JSON.stringify({
-    schemaVersion: 1, version: cliVersion, binaryPath: nativeFile, platformPackage: packageName,
-    integrity: 'sha512-dGVzdA==', installedAt: new Date().toISOString(),
-  }));
-  const directory = path.join(userData, 'data/runtimes/opencode-v2', version,
-    `${process.platform}-${process.arch}`, archiveSha256);
+  await writeFile(
+    path.join(nativeRoot, 'package.json'),
+    JSON.stringify({ name: packageName, version: cliVersion })
+  );
+  await writeFile(
+    path.join(userData, 'data/runtimes/opencode/current.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      version: cliVersion,
+      binaryPath: nativeFile,
+      platformPackage: packageName,
+      integrity: 'sha512-dGVzdA==',
+      installedAt: new Date().toISOString(),
+    })
+  );
+  const directory = path.join(
+    userData,
+    'data/runtimes/opencode-v2',
+    version,
+    `${process.platform}-${process.arch}`,
+    archiveSha256
+  );
   const publish = async () => {
-    const instance = randomUUID(), target = path.join(directory, instance);
+    const instance = randomUUID(),
+      target = path.join(directory, instance);
     for (const [name, bytes] of Object.entries(files)) {
       await mkdir(path.dirname(path.join(target, name)), { recursive: true });
       await writeFile(path.join(target, name), bytes);
     }
     await writeFile(path.join(target, descriptor.manifest.file), manifestBytes);
-    await writeFile(path.join(directory, 'installed.json'), JSON.stringify({ schemaVersion: 1,
-      runtimeVersion: version, sourceCommit, bridgeProtocol: 1, platform: process.platform, arch: process.arch,
-      archiveSha256, manifestSha256: descriptor.manifest.sha256, instance }));
+    await writeFile(
+      path.join(directory, 'installed.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        runtimeVersion: version,
+        sourceCommit,
+        bridgeProtocol: 1,
+        platform: process.platform,
+        arch: process.arch,
+        archiveSha256,
+        manifestSha256: descriptor.manifest.sha256,
+        instance,
+      })
+    );
     return target;
   };
   const original = await publish();
-  const data = { root, userData, packaged: true, runtimeSetup: 'app-install-v2-repair',
-    artifact: { orchestrator: { path: path.join(base, 'claude-multimodel.exe') } } };
+  const data = {
+    root,
+    userData,
+    packaged: true,
+    runtimeSetup: 'app-install-v2-repair',
+    artifact: { orchestrator: { path: path.join(base, 'claude-multimodel.exe') } },
+  };
   data.v2SupportCold = await v2SupportSnapshot(data);
-  return { root, original, nativeFile, directory, publish, files,
-    data };
+  return { root, original, nativeFile, directory, publish, files, data };
 }
 
 test('warm starts require the exact cold native, descriptor and support receipt', async () => {
@@ -87,12 +185,20 @@ test('warm starts require the exact cold native, descriptor and support receipt'
       observed[field][key] = changed;
       assert.throws(() => assertV2SupportWarmReuse(baseline, observed), reason);
     }
-    assert.throws(() => assertV2SupportWarmReuse(baseline,
-      { ...structuredClone(baseline), engineVersion: '2.9.0' }), /changed qualified engine/);
+    assert.throws(
+      () =>
+        assertV2SupportWarmReuse(baseline, {
+          ...structuredClone(baseline),
+          engineVersion: '2.9.0',
+        }),
+      /changed qualified engine/
+    );
     assert.throws(() => assertV2SupportWarmReuse(undefined, baseline), /cold support baseline/);
     await f.publish();
     await assert.rejects(prepareV2SupportRepair(f.data), /support selection/);
-  } finally { await rm(f.root, { recursive: true, force: true }); }
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
 });
 
 test('stable V2 CLI retains the exact qualified engine through cold, warm, repair and restart', async () => {
@@ -111,7 +217,9 @@ test('stable V2 CLI retains the exact qualified engine through cold, warm, repai
     assert.equal(repaired.engineVersion, cold.engineVersion);
     f.data.supportRepair.after = repaired;
     assert.equal((await verifyV2SupportRepair(f.data, true)).engineVersion, '2.1.4');
-  } finally { await rm(f.root, { recursive: true, force: true }); }
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
 });
 
 test('support proof rejects unsupported CLI generations and changed engine qualification', async () => {
@@ -121,17 +229,24 @@ test('support proof rejects unsupported CLI generations and changed engine quali
     const current = JSON.parse(await readFile(currentFile));
     for (const version of ['1.19.4', '3.0.0', '2.2.7-beta.1', '2.02.7']) {
       await writeFile(currentFile, JSON.stringify({ ...current, version }));
-      await assert.rejects(v2SupportSnapshot(f.data),
-        /Verified managed native V2 identity required|no qualified bundled engine/);
+      await assert.rejects(
+        v2SupportSnapshot(f.data),
+        /Verified managed native V2 identity required|no qualified bundled engine/
+      );
     }
     await writeFile(currentFile, JSON.stringify(current));
-    const descriptorFile = path.join(path.dirname(f.data.artifact.orchestrator.path), 'opencode-v2-delivery.json');
+    const descriptorFile = path.join(
+      path.dirname(f.data.artifact.orchestrator.path),
+      'opencode-v2-delivery.json'
+    );
     const descriptor = JSON.parse(await readFile(descriptorFile));
     for (const engineVersions of [['2.9.0'], ['2.1.4', '2.9.0']]) {
       await writeFile(descriptorFile, JSON.stringify({ ...descriptor, engineVersions }));
       await assert.rejects(v2SupportSnapshot(f.data), /differs from the pinned runtime contract/);
     }
-  } finally { await rm(f.root, { recursive: true, force: true }); }
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
 });
 
 test('cold and warm support snapshots reject corruption outside the known repair helper', async () => {
@@ -143,7 +258,9 @@ test('cold and warm support snapshots reject corruption outside the known repair
     corrupted[0] ^= 1;
     await writeFile(path.join(f.original, unrelated), corrupted);
     await assert.rejects(v2SupportSnapshot(f.data), /checksum mismatch/);
-  } finally { await rm(f.root, { recursive: true, force: true }); }
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
 });
 
 test('support-only repair requires a new fully verified instance and preserves exact native selection through restart', async () => {
@@ -161,10 +278,15 @@ test('support-only repair requires a new fully verified instance and preserves e
     f.data.supportRepair.after = result;
     assert.deepEqual((await verifyV2SupportRepair(f.data, true)).receipt, result.receipt);
     assert.deepEqual(await readFile(f.nativeFile), native);
-    await writeFile(path.join(repaired, 'local-cli/node_modules/test/index.js'), 'tampered dependency');
+    await writeFile(
+      path.join(repaired, 'local-cli/node_modules/test/index.js'),
+      'tampered dependency'
+    );
     await assert.rejects(verifyV2SupportRepair(f.data));
     await assert.rejects(verifyV2SupportRepair(f.data, true));
-  } finally { await rm(f.root, { recursive: true, force: true }); }
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
 });
 
 test('repair refuses changed native bytes and in-place repair', async () => {
@@ -178,19 +300,32 @@ test('repair refuses changed native bytes and in-place repair', async () => {
     native[native.length - 1] ^= 1;
     await writeFile(f.nativeFile, native);
     await assert.rejects(verifyV2SupportRepair(f.data), /native selection or bytes/);
-  } finally { await rm(f.root, { recursive: true, force: true }); }
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
 });
 
 test('repair invalidation requires a stopped disposable published profile and a single-link known helper', async () => {
   const f = await fixture();
   try {
-    await assert.rejects(prepareV2SupportRepair({ ...f.data, launcher: { pid: 1 } }), /completed owned app cleanup/);
-    await assert.rejects(prepareV2SupportRepair({ ...f.data, candidateEvidence: 'candidate.json' }), /Published V2/);
-    await assert.rejects(prepareV2SupportRepair({ ...f.data, userData: os.tmpdir() }), /Owned disposable/);
+    await assert.rejects(
+      prepareV2SupportRepair({ ...f.data, launcher: { pid: 1 } }),
+      /completed owned app cleanup/
+    );
+    await assert.rejects(
+      prepareV2SupportRepair({ ...f.data, candidateEvidence: 'candidate.json' }),
+      /Published V2/
+    );
+    await assert.rejects(
+      prepareV2SupportRepair({ ...f.data, userData: os.tmpdir() }),
+      /Owned disposable/
+    );
     await link(path.join(f.original, helper), path.join(f.root, 'retained-helper.js'));
     await assert.rejects(prepareV2SupportRepair(f.data), /single-link TEST file/);
     assert.deepEqual(await readFile(path.join(f.original, helper)), f.files[helper]);
-  } finally { await rm(f.root, { recursive: true, force: true }); }
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
 });
 
 test('support proof rejects escaping receipt instances and linked profile ancestors', async () => {
@@ -204,11 +339,21 @@ test('support proof rejects escaping receipt instances and linked profile ancest
       const linkedRoot = `${f.root}-alias`;
       await symlink(f.root, linkedRoot);
       try {
-        await assert.rejects(v2SupportSnapshot({ ...f.data, root: linkedRoot,
-          userData: path.join(linkedRoot, 'user-data') }), /root alias/);
-      } finally { await rm(linkedRoot); }
+        await assert.rejects(
+          v2SupportSnapshot({
+            ...f.data,
+            root: linkedRoot,
+            userData: path.join(linkedRoot, 'user-data'),
+          }),
+          /root alias/
+        );
+      } finally {
+        await rm(linkedRoot);
+      }
     }
-  } finally { await rm(f.root, { recursive: true, force: true }); }
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
 });
 
 // The pinned Windows native 2.x executable exceeds the distinct support-file cap.
@@ -221,8 +366,11 @@ test('native proof keeps the installer bound and hashes every byte of the larger
     assert.equal(cold.native.binaryPath, f.nativeFile);
     assertV2SupportWarmReuse(cold, await v2SupportSnapshot(f.data, 'selected'));
     const held = await open(f.nativeFile, 'r+');
-    try { await held.write(Buffer.from([1]), 0, 1, pinnedBytes - 1); }
-    finally { await held.close(); }
+    try {
+      await held.write(Buffer.from([1]), 0, 1, pinnedBytes - 1);
+    } finally {
+      await held.close();
+    }
     const changed = await v2SupportSnapshot(f.data, 'selected');
     assert.notEqual(changed.native.sha256, cold.native.sha256);
     assert.throws(() => assertV2SupportWarmReuse(cold, changed), /native selection or bytes/);
@@ -231,5 +379,7 @@ test('native proof keeps the installer bound and hashes every byte of the larger
     await truncate(f.nativeFile, pinnedBytes);
     await truncate(path.join(f.original, helper), 256 * 1024 ** 2 + 1);
     await assert.rejects(v2SupportSnapshot(f.data, 'selected'));
-  } finally { await rm(f.root, { recursive: true, force: true }); }
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
 });

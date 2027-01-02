@@ -1,4 +1,4 @@
-import { readOpenCodeV2DeliveryMap } from './v2Delivery';
+import { readOpenCodeV2DeliveryMap } from './v2Delivery.ts';
 
 /**
  * v2ExecutorDelivery.ts binds each qualified engine to its original Bun executor.
@@ -69,16 +69,9 @@ export function readOpenCodeV2ExecutorDelivery(
   if (!deliveries || !deliveries[platformKey]) invalid();
   const executors = record(lock.opencodeV2Executors);
   exactKeys(executors, Object.keys(deliveries));
-  const assets = record(lock.assets);
   for (const [key, delivery] of Object.entries(deliveries)) {
     const row = record(executors[key]);
-    exactKeys(row, ['baseArchiveSha256', 'archive', 'binary']);
-    if (
-      row.baseArchiveSha256 !== record(assets[key]).sha256 ||
-      typeof row.baseArchiveSha256 !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(row.baseArchiveSha256)
-    )
-      invalid();
+    exactKeys(row, ['archive', 'binary']);
     const archive = record(row.archive),
       binary = record(row.binary);
     exactKeys(archive, ['file', 'sha256', 'bytes', 'entries', 'expandedBytes']);

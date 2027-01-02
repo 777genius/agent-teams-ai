@@ -13,7 +13,7 @@ import {
 } from '@shared/utils/version';
 import { describe, expect, it, vi } from 'vitest';
 
-import runtimeLock from '../../../runtime.lock.json';
+import runtimeLock from '../../../opencode-v2.lock.json';
 import {
   engineForNativeVersion,
   openCodeV2ContractCovers,
@@ -49,7 +49,6 @@ function forEachPinnedPlatform(
       const engine = (raw: string): string | null => {
         const version = raw.replace(/^opencode v/, '').trim();
         if (
-          !Object.hasOwn(runtimeLock.assets, key) ||
           !Object.hasOwn(runtimeLock.opencodeV2Delivery, key) ||
           !openCodeV2ContractCovers(contract, version)
         )
@@ -141,7 +140,7 @@ describe('pinned OpenCode V2 contract', () => {
 
   it('preserves actual native versions while classifying the advertised qualified engine dialect', async () => {
     vi.resetModules();
-    vi.doMock('../../../runtime.lock.json', () => ({
+    vi.doMock('../../../opencode-v2.lock.json', () => ({
       default: {
         opencodeV2: {
           range: { minimum: '2.0.0', below: '3.0.0' },
@@ -168,7 +167,7 @@ describe('pinned OpenCode V2 contract', () => {
       for (const version of ['2.37.105-beta.1', '2.37.105+build.1', '3.0.0'])
         expect(generation.classifyNativeVersion(version).kind).toBe('blocked');
     } finally {
-      vi.doUnmock('../../../runtime.lock.json');
+      vi.doUnmock('../../../opencode-v2.lock.json');
       vi.resetModules();
     }
   });
@@ -236,7 +235,7 @@ describe('pinned OpenCode V2 contract', () => {
     async (delivery) => {
       vi.resetModules();
       const platformKey = `${process.platform}-${process.arch}`;
-      vi.doMock('../../../runtime.lock.json', () => ({
+      vi.doMock('../../../opencode-v2.lock.json', () => ({
         default: {
           assets: { [platformKey]: { file: 'TEST-base-archive' } },
           opencodeV2: {
@@ -255,7 +254,7 @@ describe('pinned OpenCode V2 contract', () => {
         expect(pinned.getOpenCodeV2EngineVersion('2.0.32')).toBeNull();
         expect(pinned.pinnedRuntimeShipsOpenCodeV2()).toBe(false);
       } finally {
-        vi.doUnmock('../../../runtime.lock.json');
+        vi.doUnmock('../../../opencode-v2.lock.json');
         vi.resetModules();
       }
     }
@@ -263,7 +262,7 @@ describe('pinned OpenCode V2 contract', () => {
 
   it('recognizes no V2 version when the pinned contract is malformed', async () => {
     vi.resetModules();
-    vi.doMock('../../../runtime.lock.json', () => ({
+    vi.doMock('../../../opencode-v2.lock.json', () => ({
       default: { opencodeV2: { range: { minimum: '2.0.0', below: '4.0.0' }, qualified: {} } },
     }));
     try {
@@ -276,7 +275,7 @@ describe('pinned OpenCode V2 contract', () => {
       expect(generation.isOpenCodeVersionProductionEligible('2.0.0')).toBe(false);
       expect(generation.classifyNativeVersion('1.16.0').kind).toBe('recognized');
     } finally {
-      vi.doUnmock('../../../runtime.lock.json');
+      vi.doUnmock('../../../opencode-v2.lock.json');
       vi.resetModules();
     }
   });
@@ -289,7 +288,7 @@ describe('pinned OpenCode V2 contract', () => {
     })!;
     expect(openCodeV2ContractShipsV2(withoutV2)).toBe(false);
     vi.resetModules();
-    vi.doMock('../../../runtime.lock.json', () => ({ default: { opencodeV2: withoutV2 } }));
+    vi.doMock('../../../opencode-v2.lock.json', () => ({ default: { opencodeV2: withoutV2 } }));
     try {
       const generation =
         await import('../../../src/features/opencode-compatibility/core/domain/generation');
@@ -320,7 +319,7 @@ describe('pinned OpenCode V2 contract', () => {
         })
       ).toBe(true);
     } finally {
-      vi.doUnmock('../../../runtime.lock.json');
+      vi.doUnmock('../../../opencode-v2.lock.json');
       vi.resetModules();
     }
   });
