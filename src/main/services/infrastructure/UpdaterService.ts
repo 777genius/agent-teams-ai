@@ -11,6 +11,13 @@
  */
 
 import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
+import {
+  compareAppVersions,
+  formatParsedAppVersion,
+  isPrereleaseVersion,
+  parseAppVersion,
+  shouldOfferAppUpdate,
+} from '@shared/utils/appVersion';
 import { getErrorMessage } from '@shared/utils/errorHandling';
 import { createLogger } from '@shared/utils/logger';
 import {
@@ -18,13 +25,13 @@ import {
   getUpdaterReleaseNoteForVersion,
 } from '@shared/utils/releaseNotes';
 import { classifyUpdaterFailure } from '@shared/utils/updaterRecovery';
-import { isVersionOlder, normalizeVersion } from '@shared/utils/version';
 import { app, net } from 'electron';
 import electronUpdater from 'electron-updater';
 
 import {
   getExpectedReleaseAssetUrls,
   getLatestMacMetadataUrls,
+  getLatestStableReleaseApiUrls,
   getReleaseApiUrls,
   getReleaseAtomUrls,
   getReleaseHistoryApiUrl,
@@ -132,6 +139,8 @@ export class UpdaterService {
   private mainWindow: BrowserWindow | null = null;
   private periodicTimer: ReturnType<typeof setInterval> | null = null;
   private downloadedVersion: string | null = null;
+  private downloadedRollbackVersion: string | null = null;
+  private rollbackTargetVersion: string | null = null;
   private activeOperation: UpdaterOperationContext | null = null;
   private lastOperation: UpdaterOperationContext | null = null;
   private beforeQuitAndInstall: (() => Promise<void>) | null = null;
@@ -159,12 +168,21 @@ export class UpdaterService {
    * Check for available updates.
    */
   async checkForUpdates(): Promise<void> {
-    if (shouldSkipDevUpdateCheck() || this.activeOperation) {
+    if (shouldSkipDevUpdateCheck() || this.activeOperation || this.rollbackTargetVersion !== null) {
       return;
     }
 
     const context = this.beginOperation('check');
     try {
+      const currentVersion = app.getVersion();
+      if (isPrereleaseVersion(currentVersion)) {
+        const stableVersion = await this.fetchLatestStableVersion();
+        const canGraduate =
+          stableVersion !== null && (compareAppVersions(currentVersion, stableVersion) ?? 0) < 0;
+        autoUpdater.allowPrerelease = !canGraduate;
+      } else {
+        autoUpdater.allowPrerelease = false;
+      }
       await autoUpdater.checkForUpdates();
     } catch (error) {
       logger.error('Check for updates failed:', getErrorMessage(error));
@@ -196,7 +214,7 @@ export class UpdaterService {
    */
   async quitAndInstall(): Promise<void> {
     const context = this.beginOperation('install');
-    if (!this.downloadedVersion || !this.isNewerThanCurrent(this.downloadedVersion)) {
+    if (!this.downloadedVersion || !this.canInstallCandidate(this.downloadedVersion)) {
       logger.warn(
         `Refusing to install non-newer update. current=${app.getVersion()} downloaded=${this.downloadedVersion ?? 'unknown'}`
       );
@@ -212,6 +230,47 @@ export class UpdaterService {
     } catch (error) {
       logger.error('Install update failed:', getErrorMessage(error));
       this.reportError(error, context);
+      this.finishOperation(context);
+    }
+  }
+
+  /**
+   * Roll a pre-release install back to the latest stable release using
+   * electron-updater's channel downgrade support.
+   */
+  async rollbackToStable(): Promise<void> {
+    if (!isPrereleaseVersion(app.getVersion())) {
+      this.sendStatus({
+        type: 'error',
+        operation: 'rollback',
+        error: 'Rollback is only available for pre-release versions.',
+      });
+      return;
+    }
+    if (this.activeOperation) {
+      this.sendStatus({
+        type: 'error',
+        operation: 'rollback',
+        error: 'Another update operation is in progress.',
+      });
+      return;
+    }
+
+    const context = this.beginOperation('rollback');
+    try {
+      const targetVersion = await this.fetchLatestStableVersion();
+      if (!targetVersion) {
+        throw new Error('No stable release is available for rollback.');
+      }
+      this.rollbackTargetVersion = targetVersion;
+      autoUpdater.allowPrerelease = false;
+      autoUpdater.allowDowngrade = true;
+      await autoUpdater.checkForUpdates();
+    } catch (error) {
+      logger.error('Rollback check failed:', getErrorMessage(error));
+      this.resetRollbackState();
+      this.reportError(error, context);
+    } finally {
       this.finishOperation(context);
     }
   }
@@ -254,6 +313,10 @@ export class UpdaterService {
     context.reportedError = message;
     if (context.operation !== 'check' || classifyUpdaterFailure(message) === 'signature') {
       this.downloadedVersion = null;
+      this.downloadedRollbackVersion = null;
+    }
+    if (this.rollbackTargetVersion !== null) {
+      this.resetRollbackState();
     }
     this.sendStatus({ type: 'error', operation: context.operation, error: message });
     if (context.operation === 'install') this.finishOperation(context);
@@ -264,7 +327,34 @@ export class UpdaterService {
   }
 
   private isNewerThanCurrent(candidateVersion: string): boolean {
-    return isVersionOlder(normalizeVersion(app.getVersion()), normalizeVersion(candidateVersion));
+    return shouldOfferAppUpdate(app.getVersion(), candidateVersion);
+  }
+
+  private canInstallCandidate(candidateVersion: string): boolean {
+    if (
+      this.rollbackTargetVersion === candidateVersion ||
+      this.downloadedRollbackVersion === candidateVersion
+    )
+      return true;
+    return this.isNewerThanCurrent(candidateVersion);
+  }
+
+  private resetRollbackState(): void {
+    this.rollbackTargetVersion = null;
+    this.downloadedRollbackVersion = null;
+    autoUpdater.allowPrerelease = isPrereleaseVersion(app.getVersion());
+    autoUpdater.allowDowngrade = false;
+  }
+
+  private async fetchLatestStableVersion(): Promise<string | null> {
+    for (const url of getLatestStableReleaseApiUrls()) {
+      const release = await fetchJson<GithubReleaseMetadata>(url);
+      if (!release || release.draft || release.prerelease) continue;
+      const parsed = parseAppVersion(release.tag_name);
+      if (!parsed || parsed.prerelease.length > 0) continue;
+      return formatParsedAppVersion(parsed);
+    }
+    return null;
   }
 
   private async hasCompatibleMacFeed(version: string): Promise<boolean> {
@@ -364,12 +454,12 @@ export class UpdaterService {
     version: string;
     releaseName?: unknown;
     releaseNotes?: unknown;
-  }): Promise<void> {
-    if (!this.isNewerThanCurrent(info.version)) {
+  }): Promise<boolean> {
+    if (!this.canInstallCandidate(info.version)) {
       logger.warn(
         `Suppressing non-newer update notification. current=${app.getVersion()} candidate=${info.version}`
       );
-      return;
+      return false;
     }
 
     const latestReleaseNote = getUpdaterReleaseNoteForVersion(info.releaseNotes, info.version);
@@ -382,13 +472,18 @@ export class UpdaterService {
       })
     ) {
       logger.warn(`Suppressing updater notification for locally marked release ${info.version}`);
-      return;
+      return false;
     }
 
     const metadata = await this.fetchReleaseMetadata(info.version);
-    if (metadata && shouldSkipReleaseForUpdater(metadata.release)) {
+    if (
+      metadata &&
+      shouldSkipReleaseForUpdater(metadata.release, {
+        allowPrerelease: isPrereleaseVersion(app.getVersion()),
+      })
+    ) {
       logger.warn(`Suppressing updater notification for skipped release ${info.version}`);
-      return;
+      return false;
     }
 
     // Embedded scalar notes bypass electron-updater's Atom fullChangelog.
@@ -413,7 +508,7 @@ export class UpdaterService {
         logger.warn(
           `Asset not yet available for ${process.platform}/${process.arch}, suppressing update notification`
         );
-        return;
+        return false;
       }
     }
 
@@ -421,7 +516,7 @@ export class UpdaterService {
       logger.warn(
         `latest-mac.yml does not match ${process.platform}/${process.arch}, suppressing update notification`
       );
-      return;
+      return false;
     }
 
     this.sendStatus({
@@ -429,6 +524,7 @@ export class UpdaterService {
       version: info.version,
       releaseNotes,
     });
+    return true;
   }
 
   private bindEvents(): void {
@@ -439,11 +535,32 @@ export class UpdaterService {
 
     autoUpdater.on('update-available', (info) => {
       logger.info('Update available:', info.version);
-      void this.verifyAndNotify(info);
+      void this.verifyAndNotify(info).then((notified) => {
+        if (this.rollbackTargetVersion !== info.version) return;
+        if (notified) {
+          void this.downloadUpdate();
+          return;
+        }
+        this.resetRollbackState();
+        this.sendStatus({
+          type: 'error',
+          operation: 'rollback',
+          error: 'No installable stable release is available for rollback.',
+        });
+      });
     });
 
     autoUpdater.on('update-not-available', () => {
       logger.info('No update available');
+      if (this.rollbackTargetVersion !== null) {
+        this.resetRollbackState();
+        this.sendStatus({
+          type: 'error',
+          operation: 'rollback',
+          error: 'No stable release is available for rollback.',
+        });
+        return;
+      }
       this.sendStatus({ type: 'not-available' });
     });
 
@@ -459,7 +576,7 @@ export class UpdaterService {
     });
 
     autoUpdater.on('update-downloaded', (info) => {
-      if (!this.isNewerThanCurrent(info.version)) {
+      if (!this.canInstallCandidate(info.version)) {
         logger.warn(
           `Ignoring downloaded non-newer update. current=${app.getVersion()} downloaded=${info.version}`
         );
@@ -472,6 +589,12 @@ export class UpdaterService {
         type: 'downloaded',
         version: info.version,
       });
+      if (this.rollbackTargetVersion === info.version) {
+        this.downloadedRollbackVersion = info.version;
+        this.rollbackTargetVersion = null;
+        autoUpdater.allowPrerelease = isPrereleaseVersion(app.getVersion());
+        autoUpdater.allowDowngrade = false;
+      }
     });
 
     autoUpdater.on('error', (error) => {

@@ -341,7 +341,7 @@ export interface ClaudeMdFileInfo {
  */
 export interface UpdaterStatus {
   /** The operation that produced this status, including background checks. */
-  operation?: 'check' | 'download' | 'install';
+  operation?: 'check' | 'download' | 'install' | 'rollback';
   type: 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error';
   version?: string;
   releaseNotes?: string;
@@ -356,6 +356,7 @@ export interface UpdaterAPI {
   check: () => Promise<void>;
   download: () => Promise<void>;
   install: () => Promise<void>;
+  rollback: () => Promise<void>;
   onStatus: (callback: (event: unknown, status: unknown) => void) => () => void;
 }
 

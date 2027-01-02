@@ -670,6 +670,7 @@
     "deleteTask": "ลบงาน"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "ปิดกล่องโต้ตอบ",
     "updateAvailable": "มีการอัปเดต",
     "updateReady": "การอัปเดตพร้อมแล้ว",
@@ -814,6 +815,10 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+    "restartToRollback": "Restart to finish rollback",
+    "rollbackToStable": "Back to stable",
+    "rollbackTooltip": "Download and install the last stable version",
     "restartToUpdate": "รีสตาร์ทเพื่ออัปเดต",
     "updateApp": "อัปเดตแอป",
     "downloadedRestartTooltip": "ดาวน์โหลดการอัปเดตแล้ว รีสตาร์ทเพื่อใช้งาน",

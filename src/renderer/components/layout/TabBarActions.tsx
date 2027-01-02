@@ -17,6 +17,7 @@ import { api, isElectronMode } from '@renderer/api';
 import { Badge } from '@renderer/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip';
 import { useStore } from '@renderer/store';
+import { getPrereleaseLabel } from '@shared/utils/appVersion';
 import {
   AlertCircle,
   Bell,
@@ -25,6 +26,7 @@ import {
   Loader2,
   MessageCircle,
   PanelRight,
+  RotateCcw,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -41,8 +43,11 @@ export const TabBarActions = (): React.JSX.Element => {
   const { model: attentionModel, supported: attentionSupported } = useAttentionInbox();
   const attentionCountDescriptionId = useId();
   const questionCount = countOpenQuestions(attentionModel);
-  const showQuestionBadge = attentionSupported && isElectronMode() &&
-    typeof api.saveClarificationAnswers === 'function' && questionCount > 0;
+  const showQuestionBadge =
+    attentionSupported &&
+    isElectronMode() &&
+    typeof api.saveClarificationAnswers === 'function' &&
+    questionCount > 0;
   const {
     unreadCount,
     openNotificationsTab,
@@ -52,8 +57,12 @@ export const TabBarActions = (): React.JSX.Element => {
     sidebarCollapsed,
     toggleSidebar,
     updateStatus,
+    availableVersion,
     downloadProgress,
+    rollbackInProgress,
+    isPrereleaseInstall,
     openUpdateDialog,
+    rollbackUpdate,
     openSettingsTab,
   } = useStore(
     useShallow((s) => ({
@@ -65,11 +74,25 @@ export const TabBarActions = (): React.JSX.Element => {
       sidebarCollapsed: s.sidebarCollapsed,
       toggleSidebar: s.toggleSidebar,
       updateStatus: s.updateStatus,
+      availableVersion: s.availableVersion,
       downloadProgress: s.downloadProgress,
+      rollbackInProgress: s.rollbackInProgress,
+      isPrereleaseInstall: s.isPrereleaseInstall,
       openUpdateDialog: s.openUpdateDialog,
+      rollbackUpdate: s.rollbackUpdate,
       openSettingsTab: s.openSettingsTab,
     }))
   );
+  const prereleaseLabel = availableVersion ? getPrereleaseLabel(availableVersion) : null;
+  const prereleaseBadge = prereleaseLabel ? (
+    <span
+      data-testid="update-header-prerelease-badge"
+      className="rounded px-1 py-0.5 text-[9px] font-semibold uppercase"
+      style={{ backgroundColor: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24' }}
+    >
+      {prereleaseLabel}
+    </span>
+  ) : null;
 
   // Hover states for buttons
   const [githubHover, setGithubHover] = useState(false);
@@ -117,6 +140,22 @@ export const TabBarActions = (): React.JSX.Element => {
       className="ml-2 flex shrink-0 items-center gap-1"
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
+      {isPrereleaseInstall && !rollbackInProgress && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              data-testid="update-header-rollback"
+              onClick={rollbackUpdate}
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors hover:bg-white/5"
+              style={{ color: 'var(--color-text-secondary)' }}
+            >
+              <RotateCcw className="size-3.5 shrink-0" />
+              <span>{t('updates.rollbackToStable')}</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{t('updates.rollbackTooltip')}</TooltipContent>
+        </Tooltip>
+      )}
       {/* Update app button — compact header action so tabs stay usable */}
       {(updateStatus === 'error' ||
         updateStatus === 'available' ||
@@ -144,9 +183,17 @@ export const TabBarActions = (): React.JSX.Element => {
                   <span className="tabular-nums">{Math.round(downloadProgress)}%</span>
                 </>
               ) : updateStatus === 'downloaded' ? (
-                t('updates.restartToUpdate')
+                <>
+                  {rollbackInProgress
+                    ? t('updates.restartToRollback')
+                    : t('updates.restartToUpdate')}
+                  {prereleaseBadge}
+                </>
               ) : (
-                t('updates.updateApp')
+                <>
+                  {t('updates.updateApp')}
+                  {prereleaseBadge}
+                </>
               )}
             </button>
           </TooltipTrigger>
@@ -155,9 +202,11 @@ export const TabBarActions = (): React.JSX.Element => {
               ? t('updates.updateFailed')
               : updateStatus === 'downloading'
                 ? t('updates.updatingApp')
-                : updateStatus === 'downloaded'
-                  ? t('updates.downloadedRestartTooltip')
-                  : t('updates.newVersionAvailable')}
+                : prereleaseLabel
+                  ? t('updates.prereleaseAvailable', { label: prereleaseLabel })
+                  : updateStatus === 'downloaded'
+                    ? t('updates.downloadedRestartTooltip')
+                    : t('updates.newVersionAvailable')}
           </TooltipContent>
         </Tooltip>
       )}
@@ -257,7 +306,8 @@ export const TabBarActions = (): React.JSX.Element => {
                 if (existing) state.setActiveTab(existing.id);
                 else state.openTab({ type: 'attention', label: t('attention.tab') });
                 const target = useStore.getState().getActiveTab();
-                if (target?.type === 'attention') requestQuestionsView(state.activeContextId, target.id);
+                if (target?.type === 'attention')
+                  requestQuestionsView(state.activeContextId, target.id);
               }}
             >
               <Badge className="h-6 min-w-6 justify-center gap-1 rounded-full px-1.5 text-xs">

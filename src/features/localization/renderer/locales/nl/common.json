@@ -670,6 +670,7 @@
     "deleteTask": "Taak verwijderen"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "Dialoogvenster sluiten",
     "updateAvailable": "Update beschikbaar",
     "updateReady": "Update klaar",
@@ -814,6 +815,10 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+    "restartToRollback": "Restart to finish rollback",
+    "rollbackToStable": "Back to stable",
+    "rollbackTooltip": "Download and install the last stable version",
     "restartToUpdate": "Opnieuw starten om bij te werken",
     "updateApp": "App bijwerken",
     "downloadedRestartTooltip": "Update gedownload, start opnieuw om toe te passen",
