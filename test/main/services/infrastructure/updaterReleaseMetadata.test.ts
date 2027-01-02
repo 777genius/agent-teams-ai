@@ -151,6 +151,35 @@ describe('updaterReleaseMetadata', () => {
     expect(getUpdaterAtomHistory(atom, url, '2.17.1', version)).toEqual([]);
   });
 
+  it('retains prerelease candidates when the updater opts into prerelease channels', () => {
+    expect(
+      shouldSkipReleaseForUpdater({ tag_name: 'v2.20.0-beta.1', prerelease: true })
+    ).toBe(true);
+    expect(
+      shouldSkipReleaseForUpdater(
+        { tag_name: 'v2.20.0-beta.1', prerelease: true },
+        { allowPrerelease: true }
+      )
+    ).toBe(false);
+  });
+
+  it('collects prerelease history only for prerelease bounds', () => {
+    const releases = [
+      { tag_name: 'v2.20.0-alpha.3', body: 'Alpha 3.' },
+      { tag_name: 'v2.20.0-beta.1', prerelease: true, body: 'Beta 1.' },
+      { tag_name: 'v2.20.0-beta.2', prerelease: true, body: 'Beta 2.' },
+      { tag_name: 'v2.19.0', body: 'Older stable.' },
+    ];
+    expect(getUpdaterReleaseHistory(releases, '2.20.0-alpha.3', '2.20.0-beta.2')).toEqual([
+      { version: '2.20.0-beta.1', note: 'Beta 1.' },
+    ]);
+    expect(getUpdaterReleaseHistory(releases, '2.19.0', '2.20.0-beta.2')).toEqual([
+      { version: '2.20.0-beta.1', note: 'Beta 1.' },
+      { version: '2.20.0-alpha.3', note: 'Alpha 3.' },
+    ]);
+    expect(getUpdaterReleaseHistory(releases, '2.19.0', '2.20.0')).toEqual([]);
+  });
+
   it('uses semantic version bounds rather than lexical ordering', () => {
     expect(
       getUpdaterReleaseHistory(

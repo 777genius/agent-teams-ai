@@ -3,9 +3,14 @@
  */
 
 import { api } from '@renderer/api';
+import {
+  isPrereleaseVersion,
+  normalizeAppVersion,
+  shouldOfferAppUpdate,
+} from '@shared/utils/appVersion';
+import { APP_VERSION } from '@shared/utils/buildMetadata';
 import { createLogger } from '@shared/utils/logger';
 import { classifyUpdaterFailure } from '@shared/utils/updaterRecovery';
-import { isVersionOlder, normalizeVersion } from '@shared/utils/version';
 
 import type { AppState } from '../types';
 import type { UpdaterStatus } from '@shared/types';
@@ -14,8 +19,7 @@ import type { StateCreator } from 'zustand';
 const logger = createLogger('Store:update');
 
 const DISMISSED_VERSION_KEY = 'update:dismissed-version';
-const CURRENT_APP_VERSION =
-  typeof __APP_VERSION__ === 'string' ? normalizeVersion(__APP_VERSION__) : '0.0.0';
+const CURRENT_APP_VERSION = normalizeAppVersion(APP_VERSION);
 
 // =============================================================================
 // Slice Interface
@@ -35,15 +39,18 @@ export interface UpdateSlice {
   releaseNotes: string | null;
   downloadProgress: number;
   updateError: string | null;
-  updateOperation: 'check' | 'download' | 'install' | null;
+  updateOperation: 'check' | 'download' | 'install' | 'rollback' | null;
   showUpdateDialog: boolean;
   showUpdateBanner: boolean;
   dismissedUpdateVersion: string | null;
+  rollbackInProgress: boolean;
+  isPrereleaseInstall: boolean;
 
   // Actions
   checkForUpdates: () => void;
   downloadUpdate: () => void;
   installUpdate: () => void;
+  rollbackUpdate: () => void;
   retryUpdate: () => void;
   handleUpdaterStatus: (status: UpdaterStatus) => void;
   openUpdateDialog: () => void;
@@ -80,6 +87,8 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
     showUpdateDialog: false,
     showUpdateBanner: false,
     dismissedUpdateVersion: localStorage.getItem(DISMISSED_VERSION_KEY),
+    rollbackInProgress: false,
+    isPrereleaseInstall: isPrereleaseVersion(CURRENT_APP_VERSION),
 
     checkForUpdates: () => {
       const current = get().updateStatus;
@@ -89,6 +98,24 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
       set({ updateStatus: 'checking', updateError: null, updateOperation: 'check' });
       void api.updater.check().catch((error: unknown) => {
         logger.error('Failed to check for updates:', error);
+        fail(error, operation);
+      });
+    },
+
+    rollbackUpdate: () => {
+      const current = get();
+      if (current.updateStatus === 'downloading' && current.rollbackInProgress) return;
+      const operation = ++attempt;
+      userOperation = 'rollback';
+      set({
+        rollbackInProgress: true,
+        updateStatus: 'checking',
+        updateOperation: 'rollback',
+        updateError: null,
+        showUpdateBanner: true,
+      });
+      void api.updater.rollback().catch((error: unknown) => {
+        logger.error('Failed to roll back to stable:', error);
         fail(error, operation);
       });
     },
@@ -160,13 +187,17 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
             break;
           }
 
-          const nextVersion = status.version ? normalizeVersion(status.version) : null;
-          if (!nextVersion || !isVersionOlder(CURRENT_APP_VERSION, nextVersion)) {
+          const nextVersion = status.version ? normalizeAppVersion(status.version) : null;
+          const rollback = current.rollbackInProgress;
+          if (
+            !nextVersion ||
+            (!rollback && !shouldOfferAppUpdate(CURRENT_APP_VERSION, nextVersion))
+          ) {
             break;
           }
 
           // A periodic check confirms availability, not recovery from a failed install.
-          if (current.updateStatus === 'error') {
+          if (current.updateStatus === 'error' && !rollback) {
             set({
               availableVersion: nextVersion,
               releaseNotes: status.releaseNotes ?? current.releaseNotes,
@@ -182,8 +213,8 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
             releaseNotes: status.releaseNotes ?? null,
             updateError: null,
             updateOperation: null,
-            showUpdateDialog: nextVersion !== current.dismissedUpdateVersion,
-            showUpdateBanner: isSameKnownVersion ? current.showUpdateBanner : true,
+            showUpdateDialog: rollback ? false : nextVersion !== current.dismissedUpdateVersion,
+            showUpdateBanner: rollback || !isSameKnownVersion ? true : current.showUpdateBanner,
           });
           break;
         }
@@ -196,7 +227,12 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
           attempt++;
           userOperation = null;
           if (current.availableVersion) {
-            set({ updateStatus: 'available', updateError: null, updateOperation: null });
+            set({
+              updateStatus: 'available',
+              updateError: null,
+              updateOperation: null,
+              rollbackInProgress: false,
+            });
           } else {
             set({
               updateStatus: 'not-available',
@@ -206,6 +242,7 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
               updateOperation: null,
               showUpdateDialog: false,
               showUpdateBanner: false,
+              rollbackInProgress: false,
             });
           }
           break;
@@ -220,9 +257,11 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
           });
           break;
         case 'downloaded': {
+          const current = get();
           if (
             status.version &&
-            !isVersionOlder(CURRENT_APP_VERSION, normalizeVersion(status.version))
+            !current.rollbackInProgress &&
+            !shouldOfferAppUpdate(CURRENT_APP_VERSION, status.version)
           ) {
             break;
           }
@@ -235,7 +274,7 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
             updateError: null,
             showUpdateBanner: true,
             availableVersion: status.version
-              ? normalizeVersion(status.version)
+              ? normalizeAppVersion(status.version)
               : get().availableVersion,
           });
           break;
@@ -276,6 +315,7 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
             downloadProgress: 0,
             showUpdateDialog: current.showUpdateDialog || showRecovery,
             showUpdateBanner: true,
+            rollbackInProgress: false,
           });
           break;
         }

@@ -963,6 +963,9 @@ export class HttpAPIClient implements ElectronAPI {
     install: async (): Promise<void> => {
       console.warn('[HttpAPIClient] updater not available in browser mode');
     },
+    rollback: async (): Promise<void> => {
+      console.warn('[HttpAPIClient] updater not available in browser mode');
+    },
     onStatus: (_callback): (() => void) => {
       return () => {};
     },

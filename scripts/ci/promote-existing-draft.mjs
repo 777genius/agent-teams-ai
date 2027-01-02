@@ -89,6 +89,7 @@ export function parsePromotionConfig(environment = process.env) {
   const repository = environment.RELEASE_REPOSITORY || environment.GITHUB_REPOSITORY || '';
   const tag = environment.RELEASE_TAG || '';
   const match = tag.match(SEMVER_TAG);
+  const isPrerelease = /^v\d+\.\d+\.\d+-[0-9A-Za-z.-]+$/.test(tag);
 
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
     throw new Error('RELEASE_REPOSITORY or GITHUB_REPOSITORY must be owner/repository');
@@ -112,6 +113,7 @@ export function parsePromotionConfig(environment = process.env) {
     repository,
     tag,
     version: tag.slice(1),
+    isPrerelease,
     dryRun,
     publishRelease,
     allowPublishedRecovery,
@@ -289,8 +291,11 @@ function validateRelease(release, config) {
   if (!release.isDraft && !config.allowPublishedRecovery) {
     throw new Error(`${config.tag} is not a draft`);
   }
-  if (release.isPrerelease) {
+  if (release.isPrerelease && !config.isPrerelease) {
     throw new Error(`${config.tag} is a prerelease`);
+  }
+  if (!release.isDraft && !release.isPrerelease && config.isPrerelease) {
+    throw new Error(`${config.tag} must be marked as a prerelease`);
   }
   if (UPDATER_SKIP_MARKER.test(`${release.name || ''}\n${release.body || ''}`)) {
     throw new Error(`${config.tag} contains an updater skip marker`);
@@ -501,15 +506,22 @@ export async function promoteExistingDraft({
     }
 
     if (config.publishRelease) {
-      runGh(
-        ['release', 'edit', config.tag, '--repo', config.repository, '--draft=false', '--latest'],
-        { environment }
-      );
+      const publishArgs = [
+        'release',
+        'edit',
+        config.tag,
+        '--repo',
+        config.repository,
+        '--draft=false',
+        ...(config.isPrerelease ? ['--prerelease'] : ['--latest']),
+      ];
+      runGh(publishArgs, { environment });
       runCommand('bash', ['scripts/ci/verify-published-updater-release.sh'], {
         environment: {
           ...environment,
           RELEASE_REPOSITORY: config.repository,
           RELEASE_TAG: config.tag,
+          RELEASE_PRERELEASE: config.isPrerelease ? 'true' : 'false',
           REDRAFT_INCOMPLETE_RELEASE: 'true',
         },
       });
