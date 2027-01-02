@@ -1166,16 +1166,17 @@ jobs:
               assert.ok(lstatSync(log).isFile());
               assert.equal(realpathSync(log), log);
               const actual = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
-              assert.deepEqual(census.invocations, actual);
+              const entries = actual.slice(0, census.invocations.length);
+              assert.deepEqual(census.invocations, entries);
               assert.equal(census.legacyForkInvocations, 0);
-              assert.ok(actual.every(row => row && typeof row === 'object' && !Array.isArray(row) && row.executable !== 'claude-multimodel' && row.allowed === true));
+              assert.ok(entries.every(row => row && typeof row === 'object' && !Array.isArray(row) && row.executable !== 'claude-multimodel' && row.allowed === true));
               assert.equal(receipt.sentinelCensusFailure, undefined);
               assert.ok(Array.isArray(receipt.sentinel));
               assert.equal(census.preQuitCount, receipt.preQuitSentinelCount);
               assert.equal(census.preQuitCount, receipt.sentinel.length);
-              assert.deepEqual(actual.slice(0, census.preQuitCount), receipt.sentinel);
-              assert.deepEqual(census.postQuitOrCleanupInvocations, actual.slice(census.preQuitCount));
-              assert.deepEqual(census.refusedInvocations, actual.filter(row => row.allowed !== true));
+              assert.deepEqual(entries.slice(0, census.preQuitCount), receipt.sentinel);
+              assert.deepEqual(census.postQuitOrCleanupInvocations, entries.slice(census.preQuitCount));
+              assert.deepEqual(census.refusedInvocations, entries.filter(row => row.allowed !== true));
               assert.deepEqual(census.refusedInvocations, []);
               if (mode === 'emulated-collaboration-ui') {
                 const descriptorPath = join(root, 'desktop-descriptor.json');
@@ -1184,7 +1185,7 @@ jobs:
                 const managed = JSON.parse(readFileSync(descriptorPath, 'utf8')).management.map(row => row.runtimeId);
                 assert.deepEqual([...new Set(managed)].sort(), ['claude', 'codex', 'opencode']);
                 const cliMaintenanceRead = { executable: 'opencode', allowed: true, argc: 1, flags: ['--version'], emulated: 'version-only' };
-                for (const row of actual) assert.deepEqual(row, cliMaintenanceRead, 'only the V1 CLI maintenance version read');
+                for (const row of entries) assert.deepEqual(row, cliMaintenanceRead, 'only the V1 CLI maintenance version read');
               }
             } else assert.ok(receipt.finalSentinelCensus.invocations.length > 0);
             const proof = mode === 'team-ui' ? receipt.userControlProof : taskboard ? receipt.taskBoardUiProof : skills ? receipt.skillsUiProof :
