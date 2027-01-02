@@ -29,6 +29,8 @@ import { app, net } from 'electron';
 import electronUpdater from 'electron-updater';
 
 import {
+  buildReleaseAssetBase,
+  getDefaultUpdaterFeedOptions,
   getExpectedReleaseAssetUrls,
   getLatestMacMetadataUrls,
   getReleaseApiUrls,
@@ -265,6 +267,10 @@ export class UpdaterService {
       this.rollbackTargetVersion = targetVersion;
       autoUpdater.allowPrerelease = false;
       autoUpdater.allowDowngrade = true;
+      autoUpdater.setFeedURL({
+        provider: 'generic',
+        url: buildReleaseAssetBase(targetVersion),
+      });
       await autoUpdater.checkForUpdates();
     } catch (error) {
       logger.error('Rollback check failed:', getErrorMessage(error));
@@ -344,6 +350,7 @@ export class UpdaterService {
     this.downloadedRollbackVersion = null;
     autoUpdater.allowPrerelease = isPrereleaseVersion(app.getVersion());
     autoUpdater.allowDowngrade = false;
+    autoUpdater.setFeedURL(getDefaultUpdaterFeedOptions());
   }
 
   private async fetchLatestStableVersion(): Promise<string | null> {

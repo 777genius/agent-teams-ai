@@ -172,6 +172,15 @@ export function buildReleaseAssetBase(version: string, repoName = REPO_NAME): st
   return `https://github.com/${REPO_OWNER}/${repoName}/releases/download/v${version}`;
 }
 
+export function getDefaultUpdaterFeedOptions(): {
+  provider: 'github';
+  owner: string;
+  repo: string;
+  releaseType: 'release';
+} {
+  return { provider: 'github', owner: REPO_OWNER, repo: REPO_NAME, releaseType: 'release' };
+}
+
 export function buildReleaseAssetBases(version: string): readonly string[] {
   return [buildReleaseAssetBase(version), buildReleaseAssetBase(version, LEGACY_REPO_NAME)];
 }

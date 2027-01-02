@@ -121,11 +121,19 @@ describe('promote-existing-draft', () => {
     );
   });
 
-  it('publishes a prerelease-tagged app version as a normal GitHub release', () => {
-    const config = parsePromotionConfig({
+  it('keeps prerelease tags as prereleases by default and supports normal latest beta releases', () => {
+    const defaultConfig = parsePromotionConfig({
       RELEASE_REPOSITORY: '777genius/agent-teams-ai',
       RELEASE_TAG: 'v2.20.0-beta.1',
     });
+    const latestConfig = parsePromotionConfig({
+      RELEASE_REPOSITORY: '777genius/agent-teams-ai',
+      RELEASE_TAG: 'v2.20.0-beta.1',
+      PUBLISH_PRERELEASE_AS_LATEST: 'true',
+    });
+    expect(defaultConfig.publishPrereleaseAsLatest).toBe(false);
+    expect(latestConfig.publishPrereleaseAsLatest).toBe(true);
+
     const release = {
       tagName: 'v2.20.0-beta.1',
       isDraft: true,
@@ -133,10 +141,16 @@ describe('promote-existing-draft', () => {
       name: 'v2.20.0-beta.1',
       body: 'Beta release',
     };
-    expect(() => validateRelease(release, config)).not.toThrow();
-    expect(() => validateRelease({ ...release, isPrerelease: true }, config)).toThrow(
-      'must be published as a normal release'
-    );
+    expect(() => validateRelease(release, defaultConfig)).not.toThrow();
+    expect(() => validateRelease(release, latestConfig)).not.toThrow();
+    const publishedDefault = { ...defaultConfig, allowPublishedRecovery: true };
+    const publishedLatest = { ...latestConfig, allowPublishedRecovery: true };
+    expect(() =>
+      validateRelease({ ...release, isDraft: false, isPrerelease: false }, publishedDefault)
+    ).toThrow('must be marked as a prerelease');
+    expect(() =>
+      validateRelease({ ...release, isDraft: false, isPrerelease: true }, publishedLatest)
+    ).toThrow('must be published as a normal latest release');
   });
 
   it('rejects ambiguous publication settings', () => {

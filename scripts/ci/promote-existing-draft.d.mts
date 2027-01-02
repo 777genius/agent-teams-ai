@@ -24,6 +24,7 @@ export interface PromotionConfig {
   isPrerelease: boolean;
   dryRun: boolean;
   publishRelease: boolean;
+  publishPrereleaseAsLatest: boolean;
   allowPublishedRecovery: boolean;
   outputDirectory: string | null;
 }

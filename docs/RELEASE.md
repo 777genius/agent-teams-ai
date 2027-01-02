@@ -2587,18 +2587,20 @@ The app suppresses update notifications for releases with those flags or markers
 ### Beta Releases For Existing Clients
 
 Use a SemVer prerelease tag such as `v2.20.0-beta.1` for a user-facing beta.
-Publish it with the normal `release.yml` workflow (`publish_release=true`). The
-publication path intentionally publishes the release as a normal non-prerelease
-GitHub release and GitHub latest release, because existing stable clients ignore
+By default a prerelease tag is published as a GitHub prerelease. When existing
+stable clients must receive the beta, pass
+`-f publish_prerelease_as_latest=true` to the normal `release.yml` workflow
+(`publish_release=true`). That mode publishes the release as a normal
+non-prerelease GitHub latest release, because existing stable clients ignore
 GitHub prerelease releases. The app detects the beta from the version tag and
 shows its beta badge and rollback control.
 
-Because the beta becomes GitHub's latest release, the rollback lookup searches
-the release list for the newest stable tag instead of relying only on
-`/releases/latest`. Before shipping a beta on top of large storage migrations,
-verify that the previous stable release can still open its data when the beta's
-new records are discarded. If that compatibility is uncertain, ship the beta as
-a separate pre-release test channel instead of publishing it as latest.
+Rollback explicitly pins the updater feed to the newest stable release, so it
+works whether the beta is a GitHub prerelease or GitHub latest. Before shipping
+a beta on top of large storage migrations, verify that the previous stable
+release can still open its data when the beta's new records are discarded. If
+that compatibility is uncertain, ship the beta as a separate pre-release test
+channel instead of publishing it as latest.
 
 ### 1. Prepare
 

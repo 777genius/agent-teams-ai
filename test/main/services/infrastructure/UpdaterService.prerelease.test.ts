@@ -17,6 +17,7 @@ const fixture = vi.hoisted(() => ({
     checkForUpdates: vi.fn(),
     downloadUpdate: vi.fn(),
     quitAndInstall: vi.fn(),
+    setFeedURL: vi.fn(),
   },
 }));
 
@@ -103,6 +104,7 @@ describe('UpdaterService prerelease channel', () => {
     fixture.autoUpdater.checkForUpdates.mockResolvedValue(undefined);
     fixture.autoUpdater.downloadUpdate.mockResolvedValue(undefined);
     fixture.autoUpdater.quitAndInstall.mockReset();
+    fixture.autoUpdater.setFeedURL.mockReset();
     new UpdaterService();
   });
 
@@ -293,6 +295,10 @@ describe('UpdaterService prerelease channel', () => {
         expect.objectContaining({ type: 'available', version: '2.19.0' })
       )
     );
+    expect(fixture.autoUpdater.setFeedURL).toHaveBeenCalledWith({
+      provider: 'generic',
+      url: 'https://github.com/777genius/agent-teams-ai/releases/download/v2.19.0',
+    });
   });
 
   it('reports rollback requests made during another update operation', async () => {
