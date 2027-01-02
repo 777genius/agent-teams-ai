@@ -81,6 +81,14 @@ async function assertOriginal(cdp: ReadCdp, team: PackagedHostTeam) {
 /** Public read-only operations; application actions never use this port. */
 export async function readPackagedHostValue<T>(cdp: ReadCdp, team: PackagedHostTeam,
   operation: ReadOperation, payload: Record<string, unknown> = {}): Promise<T> {
+  const value = await readPackagedHostNullable<T>(cdp, team, operation, payload);
+  assert(value !== null, 'Original Host read returned no value: ' + operation);
+  return value;
+}
+
+/** `team.launch.read` is null until the Host has a current launch for this Team. */
+async function readPackagedHostNullable<T>(cdp: ReadCdp, team: PackagedHostTeam,
+  operation: ReadOperation, payload: Record<string, unknown> = {}): Promise<T | null> {
   assert(['team.snapshot', 'team.roster.read', 'team.launch.read',
     'team.launch.model.configuration.read', 'runtime.read', 'runtime.activity.snapshot'].includes(operation));
   await assertOriginal(cdp, team);
@@ -90,6 +98,7 @@ export async function readPackagedHostValue<T>(cdp: ReadCdp, team: PackagedHostT
     }) + ')');
   assert.equal(response.ok, true, 'Original Host read refused: ' + operation);
   await assertOriginal(cdp, team);
+  if (response.value === null) return null;
   assert(response.value && typeof response.value === 'object');
   return response.value;
 }
@@ -137,11 +146,11 @@ export async function selectPackagedHostTeam(cdp: PackagedDefaultCdp, team: Pack
 export async function launchSavedPackagedHostTeam(cdp: PackagedDefaultCdp, team: PackagedHostTeam) {
   await selectPackagedHostTeam(cdp, team); await cdp.clickText('Launch');
   await cdp.wait('Boolean(document.querySelector(\'[role="dialog"]\'))', 'original Launch dialog');
-  await cdp.clickText('Launch', 'document.querySelector(\'[role="dialog"]\')');
+  await cdp.clickText('Launch team', 'document.querySelector(\'[role="dialog"]\')');
   await cdp.wait('!document.querySelector(\'[role="dialog"]\')', 'original Launch completed', 180_000);
   return until('original Host launch readiness', async () => {
-    const launch = await readPackagedHostValue<BackendLaunchSnapshot>(cdp, team, 'team.launch.read');
-    return launch.status === 'ready' && launch.ready === launch.expected &&
+    const launch = await readPackagedHostNullable<BackendLaunchSnapshot>(cdp, team, 'team.launch.read');
+    return launch !== null && launch.status === 'ready' && launch.ready === launch.expected &&
       launch.members.every((member) => member.nativeReady && member.usable && member.generation) ? launch : null;
   });
 }
@@ -247,12 +256,21 @@ export async function proveWindowsProductTeam(input: ProductInput) {
     await cdp.wait('document.querySelector(\'[data-role="member-row"] input[aria-label="Member 1 name"]\')?.value==="worker"', 'original worker definition');
     if (!await cdp.evaluate('document.querySelector("#launch-team")?.getAttribute("aria-checked")==="true"'))
       await cdp.click('#launch-team');
-    await cdp.clickText('Create', create);
-    await cdp.wait('!' + create, 'actual original Create and Launch', 180_000);
+    // A late form update cancels a queued Create with an explicit "Click again" notice;
+    // a user clicks once more, so does this test (bounded).
+    const draftChanged = `(${create})?.textContent?.includes('You changed the form, so we stopped waiting')`;
+    for (let attempt = 1; ; attempt++) {
+      await cdp.clickText('Create', create);
+      const outcome = await cdp.wait<string>(`!${create} ? 'created' : ${draftChanged} ? 'changed' : ''`,
+        'actual original Create and Launch', 180_000);
+      if (outcome === 'created') break;
+      assert(attempt < 3, 'Create was cancelled by repeated form changes');
+      await pause(1_000);
+    }
     const captured = await capturePackagedHostTeam(cdp, name, project); team = captured.team;
     const launch = await until('original two-member native readiness', async () => {
-      const value = await readPackagedHostValue<BackendLaunchSnapshot>(cdp, team!, 'team.launch.read');
-      return value.expected === 2 && value.status === 'ready' && value.ready === 2 &&
+      const value = await readPackagedHostNullable<BackendLaunchSnapshot>(cdp, team!, 'team.launch.read');
+      return value !== null && value.expected === 2 && value.status === 'ready' && value.ready === 2 &&
         value.members.every((member) => member.nativeReady && member.usable && member.generation) ? value : null;
     });
     const settings = await readPackagedHostValue<BackendLaunchModelConfigurationView>(cdp, team, 'team.launch.model.configuration.read');

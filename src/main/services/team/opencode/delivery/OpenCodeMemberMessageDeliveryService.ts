@@ -183,6 +183,9 @@ export class OpenCodeMemberMessageDeliveryService {
     input: OpenCodeMemberMessageDeliveryInput
   ): Promise<OpenCodeMemberInboxDelivery> {
     let admissionRequired = true;
+    const peers = this.deps.openCodeVisibleReplyProofService;
+    const knownPeer = async (recipient: string): Promise<boolean> =>
+      (await peers.isConfiguredPeerRecipient?.(teamName, recipient)) ?? false;
     let assertAuthorized = createOpenCodeDeliveryAuthorization(input.isCurrent);
     assertAuthorized();
     const adapter = this.deps.getOpenCodeRuntimeMessageAdapter();
@@ -951,9 +954,7 @@ export class OpenCodeMemberMessageDeliveryService {
           observedDiagnostics: observed.diagnostics,
           turnActivity,
           hasExecutionEvidence,
-          knownPeerRecipient: (await this.deps.openCodeVisibleReplyProofService.isConfiguredPeerRecipient?.(
-            teamName, ledgerRecord.replyRecipient
-          )) ?? false,
+          knownPeerRecipient: await knownPeer(ledgerRecord.replyRecipient),
           nowMs: Date.now(),
           config: this.deps.openCodeStalePendingPolicyConfig,
         });
@@ -1145,8 +1146,7 @@ export class OpenCodeMemberMessageDeliveryService {
             send,
           }),
         sendMessage: async () => {
-          const knownPeerRecipient = (await this.deps.openCodeVisibleReplyProofService.isConfiguredPeerRecipient?.(
-            teamName, input.replyRecipient ?? '')) ?? false;
+          const knownPeerRecipient = await knownPeer(input.replyRecipient ?? '');
           assertCurrentRun();
           admissionRequired = false;
           if (ledgerRecord?.groupChatId && ledger)

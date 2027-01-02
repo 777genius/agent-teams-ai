@@ -8,6 +8,7 @@ import {
 } from '../../core/application';
 import { normalizeTeamRuntimeRecoveryConfig } from '../../core/domain';
 import {
+  HostRuntimeRecoveryAdapter,
   RuntimeRecoveryNotificationAdapter,
   RuntimeRecoverySignalAdapter,
   RuntimeRecoveryTargetAdapter,
@@ -21,6 +22,11 @@ import {
   TeamRuntimeRecoveryStorePaths,
 } from '../infrastructure';
 
+import type {
+  RuntimeRecoveryDeliveryPort,
+  RuntimeRecoveryTargetPort,
+} from '../../core/application';
+import type { CapturedHostReadScope } from '@features/agent-backend/main';
 import type { LeadRuntimeFailureObservation } from '@main/services/team/TeamProvisioningService';
 import type { TeamNotificationPayload } from '@main/utils/teamNotificationBuilder';
 import type {
@@ -44,6 +50,7 @@ interface RelayResult {
     accepted?: boolean;
     responsePending?: boolean;
     responseState?: string;
+    ledgerStatus?: string;
     reason?: string;
   };
 }
@@ -71,6 +78,7 @@ export function createTeamRuntimeRecoveryFeature(deps: {
     onConfigChanged(listener: (section: string) => void): () => void;
   };
   getCurrentContextId(): string;
+  captureHostScope?(): (CapturedHostReadScope & { selected: boolean }) | undefined;
   listActiveTeamNames(): Promise<string[]>;
   isTeamActive(teamName: string): Promise<boolean>;
   /**
@@ -125,13 +133,13 @@ export function createTeamRuntimeRecoveryFeature(deps: {
     getTeamDisplayName: deps.getTeamDisplayName,
     logger: deps.logger,
   });
-  const delivery = new TeamInboxRuntimeRecoveryDeliveryAdapter({
+  const legacyDelivery = new TeamInboxRuntimeRecoveryDeliveryAdapter({
     inboxReader: { getMessagesFor: deps.getInboxMessages },
     inboxWriter: deps.inboxWriter,
     relay: deps.relay,
     getLeadName: deps.getLeadName,
   });
-  const target = new RuntimeRecoveryTargetAdapter({
+  const legacyTarget = new RuntimeRecoveryTargetAdapter({
     config,
     now: () => clock.now(),
     getCurrentContextId: deps.getCurrentContextId,
@@ -151,6 +159,30 @@ export function createTeamRuntimeRecoveryFeature(deps: {
     notifications,
   });
   const outcomes = new ObserveRecoveryOutcome({ clock, repository, notifications });
+  const host = deps.captureHostScope
+    ? new HostRuntimeRecoveryAdapter({
+        captureScope: deps.captureHostScope,
+        repository,
+        getConfig: () => config.getConfig(),
+        now: () => clock.now(),
+      })
+    : undefined;
+  const target: RuntimeRecoveryTargetPort = {
+    preflight: (job) =>
+      job.signal.host
+        ? (host?.preflight(job) ??
+          Promise.resolve({ ok: false, retryable: true, reason: 'host_unavailable' }))
+        : legacyTarget.preflight(job),
+  };
+  const delivery: RuntimeRecoveryDeliveryPort = {
+    deliver: (input) =>
+      input.job.signal.host
+        ? (host?.deliver(input) ??
+          Promise.resolve({ ok: false, retryable: true, reason: 'host_unavailable' }))
+        : legacyDelivery.deliver(input),
+    escalate: (input) =>
+      input.job.signal.host ? Promise.resolve() : legacyDelivery.escalate(input),
+  };
   const cancel = new CancelRuntimeRecoveries({ clock, repository, notifications });
   const dispatcher = new DispatchDueRecoveries({
     clock,
@@ -176,9 +208,26 @@ export function createTeamRuntimeRecoveryFeature(deps: {
     getLeadName: deps.getLeadName,
     getInboxMessages: deps.getInboxMessages,
   });
+  const listActiveTeams = async (): Promise<string[]> => {
+    const legacy = await deps.listActiveTeamNames();
+    if (!host) return legacy;
+    try {
+      const scanned = await host.scan();
+      for (const signal of scanned.signals) await observe.execute(signal);
+      for (const outcome of scanned.completed)
+        await outcomes.markCompleted({
+          teamName: outcome.teamName,
+          recoveryMessageId: outcome.messageId,
+        });
+      return [...new Set([...legacy, ...scanned.teamNames])];
+    } catch (error) {
+      deps.logger?.warn('Host runtime recovery scan failed', { error: String(error) });
+      return legacy;
+    }
+  };
   const scheduler = new TeamRuntimeRecoveryScheduler({
     repository,
-    listActiveTeamNames: deps.listActiveTeamNames,
+    listActiveTeamNames: listActiveTeams,
     dispatch: (teamNames) => dispatcher.execute({ teamNames, claimedBy: `desktop-${process.pid}` }),
     expireUnknownOutcomes: (teamNames) => outcomes.expireUnknownOutcomes(teamNames),
     logger: deps.logger,
@@ -189,7 +238,9 @@ export function createTeamRuntimeRecoveryFeature(deps: {
 
   const reconcileOutcomes = async (teamName: string): Promise<void> => {
     const state = await repository.read(teamName);
-    const awaiting = state.jobs.filter((job) => job.status === 'awaiting_outcome');
+    const awaiting = state.jobs.filter(
+      (job) => job.status === 'awaiting_outcome' && !job.signal.host
+    );
     if (awaiting.length === 0) return;
     const leadName = await deps.getLeadName(teamName);
     const leadMessages = leadName ? await deps.getInboxMessages(teamName, leadName) : [];
@@ -219,7 +270,8 @@ export function createTeamRuntimeRecoveryFeature(deps: {
           await outcomes.markCompleted({ teamName, recoveryMessageId: job.recoveryMessageId });
         } else if (
           job.signal.providerId === 'opencode' &&
-          relay.lastDelivery?.delivered === true &&
+          (relay.lastDelivery?.delivered === true ||
+            relay.lastDelivery?.ledgerStatus === 'failed_terminal') &&
           relay.lastDelivery.responsePending === false &&
           responseState
         ) {
@@ -249,7 +301,32 @@ export function createTeamRuntimeRecoveryFeature(deps: {
         if (!entry.alive || entry.providerId !== 'opencode') continue;
         const advisory = await deps.getMemberAdvisory(teamName, entry.memberName);
         if (advisory) {
-          await signals.observeMemberAdvisory({ teamName, memberName: entry.memberName, advisory });
+          const failedId = advisory.failedMessageId;
+          const state = failedId ? await repository.read(teamName) : null;
+          const causedByRecoveryMessageId =
+            failedId &&
+            state?.jobs.some((job) => {
+              if (job.signal.memberName.toLowerCase() !== entry.memberName.toLowerCase())
+                return false;
+              const prefix = `${job.id}-attempt-`;
+              if (!failedId.startsWith(prefix)) return false;
+              const attempt = Number(failedId.slice(prefix.length));
+              const maxAttempt = job.attempt + (job.status === 'claimed' ? 1 : 0);
+              return (
+                Number.isSafeInteger(attempt) &&
+                attempt > 0 &&
+                attempt <= maxAttempt &&
+                failedId === `${prefix}${attempt}`
+              );
+            })
+              ? failedId
+              : undefined;
+          await signals.observeMemberAdvisory({
+            teamName,
+            memberName: entry.memberName,
+            advisory,
+            causedByRecoveryMessageId,
+          });
         }
       }
       await reconcileOutcomes(teamName);
@@ -310,12 +387,16 @@ export function createTeamRuntimeRecoveryFeature(deps: {
   return {
     start() {
       scheduler.start();
-      void Promise.all([deps.listActiveTeamNames(), repository.listTeamNames()])
+      void Promise.all([listActiveTeams(), repository.listTeamNames()])
         .then(async ([activeTeamNames, persistedTeamNames]) => {
           const active = new Set(activeTeamNames);
           for (const teamName of persistedTeamNames) {
             if (!active.has(teamName) && (await deps.isTeamManagedByThisProfile(teamName))) {
-              await cancel.execute({ teamName, reason: 'team_stopped' });
+              await cancel.execute({
+                teamName,
+                reason: 'team_stopped',
+                matches: (job) => !job.signal.host,
+              });
             }
           }
           for (const teamName of activeTeamNames) scheduleScan(teamName);
@@ -343,7 +424,11 @@ export function createTeamRuntimeRecoveryFeature(deps: {
           .then(async (active) => {
             if (active) scheduleScan(event.teamName);
             else if (await deps.isTeamManagedByThisProfile(event.teamName)) {
-              await cancel.execute({ teamName: event.teamName, reason: 'team_stopped' });
+              await cancel.execute({
+                teamName: event.teamName,
+                reason: 'team_stopped',
+                matches: (job) => !job.signal.host,
+              });
             }
           })
           .catch((error) =>
@@ -366,7 +451,7 @@ export function createTeamRuntimeRecoveryFeature(deps: {
         );
     },
     cancelTeam(teamName, reason) {
-      return cancel.execute({ teamName, reason });
+      return cancel.execute({ teamName, reason, matches: (job) => !job.signal.host });
     },
     async cancelAll(reason) {
       const teamNames = await repository.listTeamNames();

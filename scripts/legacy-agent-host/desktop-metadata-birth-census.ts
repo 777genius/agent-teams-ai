@@ -137,6 +137,11 @@ export function createDesktopLinuxMetadataBirthReader(options: {
     const selected = options.group(); assert.ok(Number.isSafeInteger(selected) && selected > 1);
     if (selected === options.previousGroup && group === undefined) return { births: [] };
     if (group === undefined) group = selected;
+    // After the planned Quit the restarted app owns a new group; this epoch's Host has ended with it.
+    if (quitExpected && host && selected !== group) return { births: [] };
+    // A restarted epoch first reports its dev launcher's group, then the adopted Electron group. The
+    // Host lives only in the latter, so before any Host is captured the epoch follows that one switch.
+    if (!host && selected !== group) { group = selected; anchor = undefined; }
     assert.equal(selected, group, 'one captured app group per physical metadata epoch');
     if (!host) {
       const currentAnchor = procIdentity(group); assert.equal(currentAnchor.alive, true); assert.equal(currentAnchor.groupId, group);
@@ -196,6 +201,9 @@ export function createDesktopLinuxMetadataBirthReader(options: {
           assert.deepEqual({ parentPid: after.parentPid, groupId: after.groupId, birth: after.birth },
             { parentPid: host.parentPid, groupId: host.groupId, birth: host.birth });
           if (!after.alive) return { births: [] };
+          // Linux drops /proc/<pid>/exe as the exiting Host releases its memory, before its state turns Z.
+          // The same birth is still present, so keep it observed; the next sample sees the exit itself.
+          if (missing(error)) return { host: { ...host }, births: [] };
         } catch (again) { if (missing(again)) return { births: [] }; throw again; }
       }
       throw error;

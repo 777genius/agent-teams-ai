@@ -696,6 +696,21 @@ describe('finite captured backend transport facade', () => {
     expect(router.request).toHaveBeenCalledTimes(1);
   });
 
+  it('projects an output-limit code only on the original failed terminal input', async () => {
+    const { router, facade } = setup();
+    const snapshot = {
+      memberId: 'member-1', phase: 'allocated', sealed: false, custody: 'owned',
+      nativeReady: true, attached: true, interactions: [],
+      inputs: [{ inputId: 'input-1', phase: 'terminal', terminal: 'failed', terminalCode: 'output-limit' }],
+    };
+    const request = { ...create, operation: 'runtime.read' as const, payload: { memberId: 'member-1' } };
+    router.request.mockResolvedValueOnce({ ok: true, value: snapshot });
+    const result = await facade.invoke(request);
+    expect(result).toMatchObject({ ok: true, value: { inputs: [{ inputId: 'input-1', terminalCode: 'output-limit' }] } });
+    router.request.mockResolvedValueOnce({ ok: true, value: { ...snapshot, inputs: [{ ...snapshot.inputs[0], terminal: 'succeeded' }] } });
+    expect(await facade.invoke(request)).toEqual({ ok: false, code: 'hold', outcome: 'unknown' });
+  });
+
   it('rejects mismatched host member/receipt projection as UNKNOWN after a possible effect', async () => {
     const { router, facade } = setup();
     router.request.mockResolvedValueOnce({

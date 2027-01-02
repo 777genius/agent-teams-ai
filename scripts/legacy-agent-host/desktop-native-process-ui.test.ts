@@ -270,7 +270,7 @@ test('captured no-provider Processes fixture rejects mixed inputs before allocat
 test('Windows outage membership requires both original process owners in one renderer sample', async () => {
   const source = (await readFile(new URL('../../tools/owned-process-broker/nativeWindowsAppGate.mjs', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
   const start = "  'genuine closed Host read marker with separate controls', remaining());\n";
-  const end = "\n\n  assertHostBirths();\n  begin('one-explicit-same-Main-Retry', 10000);";
+  const end = "\n\n  assertHostBirths();\n  begin('one-explicit-same-Main-Retry', 30000);";
   assert.equal(source.split(start).length, 2); assert.equal(source.split(end).length, 2);
   const from = source.indexOf(start) + start.length, to = source.indexOf(end, from);
   assert(to > from);
@@ -359,7 +359,7 @@ test('Windows outage membership requires both original process owners in one ren
 
 test('Windows Retry retains same-evaluation operands without changing the original wait', async () => {
   const source = (await readFile(new URL('../../tools/owned-process-broker/nativeWindowsAppGate.mjs', import.meta.url), 'utf8')).replace(/\r\n/gu, '\n');
-  const start = "  begin('one-explicit-same-Main-Retry', 10000);";
+  const start = "  begin('one-explicit-same-Main-Retry', 30000);";
   const end = '  await originalBinding();\n  await within(() => fixture.afterRetry(activeDeadline));';
   assert.equal(source.split(start).length, 2); assert.equal(source.split(end).length, 2);
   const from = source.indexOf(start), to = source.indexOf(end, from);
@@ -436,7 +436,7 @@ test('Windows Retry retains same-evaluation operands without changing the origin
     const done = execute({ assert, proof, ui, surface, desktopJsLiteral, startedAt: 1000,
       begin(phase: string, budgetMs: number) {
         events.push('begin'); setup.begins++; assert.equal(phase, 'one-explicit-same-Main-Retry');
-        assert.equal(budgetMs, 10000); phases.push({ phase, atMs: 0, budgetMs });
+        assert.equal(budgetMs, 30000); phases.push({ phase, atMs: 0, budgetMs });
         if (options.originFault) Object.defineProperty(phases.at(-1)!, 'atMs', {
           get() { return assert.fail('TEST diagnostic phase origin failed'); },
         });

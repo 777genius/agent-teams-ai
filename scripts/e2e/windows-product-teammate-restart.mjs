@@ -337,7 +337,10 @@ result.workerAndToolAliveImmediatelyBeforeStop=true;
 stopAttempted=true;
 await hostUi.stopTeam(createdTeam);
 await until('ordinary Host Stop completes',async()=>{
-  const observed=await hostUi.readTeam(createdTeam);
+  // Only while this original Stop is applying may a read cross its mutation boundary.
+  let observed;
+  try{observed=await hostUi.readTeam(createdTeam);}
+  catch(e){if(/^(?:Error: )*Host read crossed a mutation boundary$/u.test(String(e).split('\n',1)[0]))return false;throw e;}
   return observed.alive===false&&!observed.aliveTeams.includes(createdTeam.key);
 },150000);
 await until('original worker, broker and tool births retired',()=>originalBirthsRetired(stopIdentities),60000);

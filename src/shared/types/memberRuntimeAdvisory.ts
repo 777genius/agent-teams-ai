@@ -18,6 +18,7 @@ export interface MemberRuntimeAdvisory {
     | 'unknown';
   message?: string;
   statusCode?: number;
+  failedMessageId?: string;
   planLimit?: RuntimePlanLimit;
   openCodeDelivery?: {
     groupChatId?: string;

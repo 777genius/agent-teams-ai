@@ -676,6 +676,10 @@ export async function prepareDesktopBackendFixture(
             PATH: `${dirname(node)}:/usr/bin:/bin`,
             LEGACY_AGENT_HOST_PROFILE_PATH: profilePath,
             LEGACY_AGENT_HOST_PROFILE_SHA256: digest(profileBytes),
+            // TEST-only: a CI lane may ask for the Host's own CPU profile, written at its exit.
+            ...(process.env.LEGACY_DESKTOP_HOST_CPU_PROFILE === '1'
+              ? { NODE_OPTIONS: `--cpu-prof --cpu-prof-dir=${join(root, 'host-cpu')}` }
+              : {}),
           },
           // This TEST profile verifies workflows, not startup latency. Cold source
           // startup competes with Electron builds; timeout semantics have focused tests.

@@ -12,6 +12,7 @@ import {
   RetainedOpenCodeProbeOriginal,
 } from '../adapters/providers/OpenCodeV2CredentialScope.js';
 import { AcceptedOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
+import { createOpenCodeV2CredentialForgetOperation } from '../adapters/providers/OpenCodeV2CredentialForgetOperation.js';
 import { readOpenCodeCatalog, readOpenCodeRuntimeCatalog } from '../adapters/providers/readOpenCodeCatalog.js';
 import { readOpenCodeV2CatalogLane } from './readOpenCodeV2CatalogLane.js';
 import { createCatalogFailureDiagnostic, type CatalogFailurePhase } from '../diagnostics/catalogFailure.js';
@@ -42,6 +43,7 @@ import type { PreparedOpenCodeV2Credential } from '../adapters/providers/Prepare
 import type { ProviderManagementCatalog } from '../management/contracts.js';
 import type { ProviderProbeProcessSelection as ProcessSelection } from './ProviderModelProbePreparation.js';
 import type { PreparedRuntimeSourceManagement } from './runtimeSourceContracts.js';
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 
 function providerAccountHeld(): never {
   throw new ManagementCommandError('held');
@@ -211,8 +213,9 @@ export async function validateProviderCredential(
   if (
     command.kind === 'credential.refresh' ||
     (profile.nativeGeneration === 'v2' &&
-      (command.kind !== 'credential.set' ||
-        (command.metadata && Object.keys(command.metadata).length)))
+      command.kind === 'credential.set' &&
+      command.metadata &&
+      Object.keys(command.metadata).length)
   )
     throw new ManagementCommandError('invalid');
   if (profile.nativeGeneration !== 'v2' || command.kind !== 'credential.set') return;
@@ -285,7 +288,8 @@ export async function performProviderCredential(
   if (command.kind === 'credential.refresh') throw new ManagementCommandError('invalid');
   const profile = ports.select(command.profileId, command.configRevision);
   if (profile.nativeGeneration === 'v2') {
-    if (command.kind !== 'credential.set') throw new ManagementCommandError('invalid');
+    if (command.kind !== 'credential.set' && command.kind !== 'credential.forget')
+      throw new ManagementCommandError('invalid');
     const catalog = ports.v2Hosts.get(profile.profileId);
     if (catalog) {
       if (!(await catalog.close())) return { ok: false, settled: false };
@@ -305,6 +309,14 @@ export async function performProviderCredential(
       }
     };
     if (!current()) throw new ManagementCommandError('held');
+    if (command.kind === 'credential.forget') {
+      const operation = createOpenCodeV2CredentialForgetOperation(profile, command, current);
+      ports.v2Keys.set(command.commandId, operation);
+      const result = await operation.run();
+      if (result.settled && ports.v2Keys.get(command.commandId) === operation)
+        ports.v2Keys.delete(command.commandId);
+      return result;
+    }
     const prepared = ports.preparedCredentials.get(command);
     if (!prepared || !current()) throw new ManagementCommandError('held');
     prepared.target.assertMatches(profile);
@@ -496,7 +508,12 @@ export async function readProviderCatalog(
     ports.assertWriter();
     if (ports.sealed) throw new OpenCodeManagementError('unavailable');
     return { ...result, runtime: { generation: 'v1' } };
-  } catch (error) { observeFailure(failurePhase); throw error; }
+  } catch (error) {
+    observeFailure(failurePhase);
+    // Name the refused catalog step, so a held read after a restart is not silent.
+    reportUnexpectedHostHold(`catalog.${(failurePhase ?? 'lane').replace(/[0-9]/g, '').replace(/-/g, '.')}`, error);
+    throw error;
+  }
 }
 
 async function prepareSelectedManagementSource(

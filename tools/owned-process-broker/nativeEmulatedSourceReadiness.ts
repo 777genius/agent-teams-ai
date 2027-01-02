@@ -68,7 +68,10 @@ export function captureEmulatedSourceReadinessObservation(provider: string, requ
     assert.equal(binding.runId, definition.launchId, message); assert.equal(binding.memberId, 'alice-id', message);
     assert.deepEqual(before.binding, binding, message); assert.deepEqual(current.binding, binding, message);
     const previous = record(before.attempt), attempt = record(current.attempt), ceilingMs = expected.timeoutMs;
-    assert.equal(previous.claimed, false, message); assert.equal(attempt.claimed, true, message);
+    assert.equal(previous.claimed, false, message);
+    // A Windows custody launch prepares before it claims: Start admits the attempt as 'preparing'.
+    assert.ok(attempt.claimed === true ||
+      (attempt.claimed === false && attempt.reason === 'preparing' && attempt.noAllocation === true), message);
     for (const key of ['attemptId', 'hostIncarnation']) {
       assert.ok(typeof previous[key] === 'string' && previous[key].length > 0, message);
       assert.equal(attempt[key], previous[key], message);

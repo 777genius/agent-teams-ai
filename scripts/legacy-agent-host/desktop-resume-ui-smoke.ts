@@ -24,8 +24,10 @@ const admittedDialog = '[role="dialog"][data-host-launch-plan="resume"][data-hos
 export async function waitForDesktopResumeReadyUi(cdp: UiCdpPort, options: {
   assertOwnedRenderer(): void;
   step(value: Record<string, unknown>): void;
+  /** A cold OpenCode V2 member open alone takes about 100 s on the macOS runner. */
+  timeoutMs?: number;
 }): Promise<void> {
-  const deadline = Date.now() + 60_000;
+  const deadline = Date.now() + (options.timeoutMs ?? 60_000);
   const current = () => {
     options.assertOwnedRenderer();
     assert.ok(Date.now() < deadline, 'Original Resume readiness deadline expired; no submission retry');
@@ -104,8 +106,8 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   const state = () => json(join(ownerRoot, 'state.json'));
   const allSessions = () => readDesktopNativeStopSessions(fixture.root);
   const sessions = async () => (await allSessions()).filter(row => record(row.binding).runId === firstCapture.launchId);
-  const poll = async <T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string): Promise<T> => {
-    const deadline = Date.now() + 60000;
+  const poll = async <T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string, timeoutMs = 60_000): Promise<T> => {
+    const deadline = Date.now() + timeoutMs;
     let value = await read();
     while (!accept(value) && Date.now() < deadline) {
       options.assertOwnedRenderer();
@@ -181,7 +183,10 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   if (opencode) {
     assert.ok(options.metadataGlobal);
     proof.originalGlobalMetadata = options.metadataGlobal;
-    const selected = await captureDesktopOpenCodeProjectMetadata(fixture, options.capturedGroup(), options.metadataGlobal);
+    // After the cold restart the project-scope catalog child can start after the dialog renders; wait for both scopes.
+    const metadataDeadline = Date.now() + 90_000;
+    const selected = await captureDesktopOpenCodeProjectMetadata(fixture, options.capturedGroup(), options.metadataGlobal,
+      { remainingMs: () => metadataDeadline - Date.now(), assertOwnedRenderer: options.assertOwnedRenderer });
     metadataObservation = selected.captured; proof.metadataSources = selected.metadataSources;
     proof.originalMetadataBeforeResume = metadataObservation;
   }
@@ -190,8 +195,15 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   proof.phase = 'resume-submit-attempted';
   try {
   await ui.click('[role="dialog"][data-host-launch-plan="resume"] button', 'original Launch submit exactly once', launchLabels);
-  await waitForDesktopResumeReadyUi(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step });
-  const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true), 'one new technical Runtime generation');
+  const configuredResumeTimeoutMs = Number(
+    process.env.LEGACY_DESKTOP_RESUME_READY_TIMEOUT_MS ?? ''
+  );
+  const opencodeResumeTimeoutMs = Number.isFinite(configuredResumeTimeoutMs) && configuredResumeTimeoutMs > 0
+    ? configuredResumeTimeoutMs
+    : 180_000;
+  await waitForDesktopResumeReadyUi(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step,
+    ...(opencode ? { timeoutMs: opencodeResumeTimeoutMs } : {}) });
+  const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true), 'one new technical Runtime generation', opencode ? opencodeResumeTimeoutMs : undefined);
   const old = restored.find(row => record(row.binding).generation === sourceBinding.generation)!;
   const active = restored.find(row => record(row.binding).generation !== sourceBinding.generation)!;
   assert.ok(old && active); assert.deepEqual(old, source, 'original source including checkpoint remains immutable');

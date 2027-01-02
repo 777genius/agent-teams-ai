@@ -70,7 +70,14 @@ export async function captureClaudeConnection(options: {
       throw new Error('Captured Claude connection changed');
   };
   currentEndpoint();
-  if (options.original && options.original.projectPath !== options.projectPath)
+  // An inherited Auto route never reads a stored key, so one connection serves every project.
+  // A project stamp would make a source shared by projects change, and its Windows launch
+  // admission refuse, whenever another project refreshed it in between.
+  const originalProject = options.original?.projectPath;
+  if (mode === 'auto' && originalProject != null && originalProject !== options.projectPath)
+    throw new Error('Captured credential scope changed');
+  const projectPath = mode === 'auto' ? (originalProject ?? null) : options.projectPath;
+  if (options.original && options.original.projectPath !== projectPath)
     throw new Error('Captured credential scope changed');
   const originalId =
     mode !== 'compatible' && !direct
@@ -93,7 +100,7 @@ export async function captureClaudeConnection(options: {
       ? {
           version: 1,
           mode: 'api_key',
-          projectPath: options.projectPath,
+          projectPath,
           credential:
             stored && key.id ? { source: 'app-vault', id: key.id } : { source: 'environment' },
           apiKey: stored || apiKey,
@@ -103,7 +110,7 @@ export async function captureClaudeConnection(options: {
       : {
           version: 1,
           mode: 'compatible',
-          projectPath: options.projectPath,
+          projectPath,
           baseUrl,
           credential:
             stored && key.id

@@ -43,7 +43,13 @@ it('retains a closed source refusal without private stack or message data', () =
   );
   expect(calls).toBe(1);
   expect(state.rows).toEqual([
-    { stage: 'guard', checkSite: 'source-material', code: 'held', recipeCount: 2 },
+    {
+      stage: 'guard',
+      checkSite: 'source-material',
+      code: 'held',
+      recipeCount: 2,
+      filterCounts: null,
+    },
   ]);
   expect(JSON.stringify(state.rows)).not.toContain('TEST-private');
 });
@@ -94,7 +100,7 @@ it('rethrows the original source refusal without running a foreign stack formatt
   );
   expect(formatted).toBe(0);
   expect(state.rows).toEqual([
-    { stage: 'guard', checkSite: 'unknown', code: 'unknown', recipeCount: 1 },
+    { stage: 'guard', checkSite: 'unknown', code: 'unknown', recipeCount: 1, filterCounts: null },
   ]);
 });
 
@@ -117,6 +123,7 @@ it('excludes private material while retaining failed association relations', () 
       connectionMatches: false,
       transportMatches: true,
       inheritedTransportMatches: true,
+      mismatch: 'association',
     },
   ]);
   expect(JSON.stringify(state.rows)).not.toContain('TEST-private');
@@ -190,7 +197,7 @@ it('names why no single original profile matched a selected management source', 
 // The retained rows stay finite while every original refusal still reaches its caller.
 it('bounds retained refusal diagnostics without swallowing any original error', () => {
   const error = new Error('TEST original refusal');
-  for (let index = 0; index < 20; index++)
+  for (let index = 0; index < 80; index++)
     assert.throws(
       () =>
         observeWindowsSourceSelection(() => {
@@ -199,5 +206,5 @@ it('bounds retained refusal diagnostics without swallowing any original error', 
       (value) => value === error
     );
   expect(state.rows.length).toBeGreaterThan(0);
-  expect(state.rows.length).toBeLessThanOrEqual(8);
+  expect(state.rows.length).toBeLessThanOrEqual(64);
 });

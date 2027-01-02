@@ -19,6 +19,7 @@ import { captureOpenCodeManagementCoordinates } from '../../packages/legacy-agen
 import { deriveProtectedMaterialFingerprint } from '../../packages/legacy-agent-host/dist/management/deriveProtectedMaterialFingerprint.js';
 import { teamHostProfileSchema } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
 import { selectRuntimeSourceSeed } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceGrantAuthority.js';
+import { runtimeSourceSeedMaterial } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceProcessOrigin.js';
 import { PreparedRuntimeSourceSeeds } from '../../packages/legacy-agent-host/dist/composition/PreparedRuntimeSourceSeed.js';
 import {
   emptyRuntimeSourceRevision,
@@ -42,7 +43,7 @@ import {
   readDesktopV2ManagementPublication,
   readDesktopV2ManagementProbePrefix,
 } from './desktop-opencode-v2-management-records.ts';
-import { waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
+import { OPENCODE_SETTINGS_SCOPE_READY_MS, waitOpenCodeSettingsReady } from './desktop-opencode-settings-readiness.ts';
 import { desktopJsLiteral } from './desktop-ui-controls.ts';
 import {
   captureDesktopSourceMetadataLineage,
@@ -361,7 +362,7 @@ test('protected V2 Settings publication and native probe namespace require the e
     const proof = await deriveProtectedMaterialFingerprint(
       {
         domain: 'agent-teams/runtime-source-seed/v2',
-        seed,
+        seed: runtimeSourceSeedMaterial(seed),
       },
       { ...identity.value.fingerprintKdf },
       identity.assertCurrent
@@ -1903,6 +1904,21 @@ test('an unobserved retired metadata birth remains sticky debt even after a late
   });
 });
 
+test('polled source selection may accept a profile born and closed between censuses only by its journal', async () => {
+  await withEarlyMetadata(async ({ root, host, child, ready, write }) => {
+    const options = { root, host, profileHashes: [ready.profileHash], executable: child.command };
+    await write([ready, { ...ready, stage: 'released' }]);
+    assert.throws(() => captureDesktopSourceMetadataLineage({ ...options, observed: [] }), /retired profile/);
+    const accepted = captureDesktopSourceMetadataLineage({ ...options, observed: [], allowUnobservedRetirement: true });
+    assert.deepEqual(accepted.live, []);
+    assert.deepEqual(accepted.partitions[0]?.births, []);
+    assert.throws(
+      () => captureDesktopSourceMetadataLineage({ ...options, observed: [child], allowUnobservedRetirement: true }),
+      /unobserved retired metadata PID is absent/
+    );
+  });
+});
+
 test('a same-profile successor missed between early fences remains sticky missing-birth debt', async () => {
   await withEarlyMetadata(async ({ root, host, child, ready, write }) => {
     const options = { root, host, profileHashes: [ready.profileHash], executable: child.command };
@@ -2752,6 +2768,97 @@ test('planned Quit at the final same-Host read retains births across an observed
     }
   }));
 
+test('planned Quit keeps an exiting Host observed while Linux has already dropped its executable link', () =>
+  withTuple('linux', 'x64', () => {
+    const tree = finiteProcTree();
+    const census = createDesktopMetadataBirthCensus(
+      createDesktopLinuxMetadataBirthReader(tree.options, tree.io)
+    );
+    const before = census.witness();
+    try {
+      census.expectOriginalQuit();
+      tree.links.delete('/proc/10/exe');
+      census.sample();
+      assert.deepEqual(census.witness(), before, 'the same exiting Host birth stays the witness');
+      tree.stat(10, 2, 2, 100, 'Z');
+      census.sample();
+      assert.equal(census.close().originalExitObserved, true);
+    } finally {
+      census.close();
+    }
+  }));
+
+test('a planned Quit ends the original epoch when the restarted app owns a new group', () =>
+  withTuple('linux', 'x64', () => {
+    const tree = finiteProcTree();
+    let group = 2;
+    const census = createDesktopMetadataBirthCensus(
+      createDesktopLinuxMetadataBirthReader({ ...tree.options, group: () => group }, tree.io)
+    );
+    const before = census.witness();
+    try {
+      census.expectOriginalQuit();
+      group = 3;
+      census.sample();
+      assert.deepEqual(census.witness(), before);
+      assert.equal(census.close().originalExitObserved, true);
+    } finally {
+      census.close();
+    }
+  }));
+
+test('a new app group before the planned Quit stays a census failure', () =>
+  withTuple('linux', 'x64', () => {
+    const tree = finiteProcTree();
+    let group = 2;
+    const census = createDesktopMetadataBirthCensus(
+      createDesktopLinuxMetadataBirthReader({ ...tree.options, group: () => group }, tree.io)
+    );
+    try {
+      group = 3;
+      assert.throws(() => census.sample(), /one captured app group/);
+    } finally {
+      census.close();
+    }
+  }));
+
+test('a restarted epoch follows its launcher group to the adopted app group before any Host', () =>
+  withTuple('linux', 'x64', () => {
+    const tree = finiteProcTree();
+    // The dev launcher's own group has no Host descendant.
+    tree.stat(5, 1, 5, 50);
+    tree.put('/proc/5/cmdline', '/TEST/launcher\0');
+    tree.put('/proc/5/task/5/children', '');
+    let group = 5;
+    const census = createDesktopMetadataBirthCensus(
+      createDesktopLinuxMetadataBirthReader({ ...tree.options, group: () => group, previousGroup: 7 }, tree.io)
+    );
+    try {
+      assert.throws(() => census.witness(), /one physically captured original Host/);
+      group = 2;
+      census.sample();
+      assert.equal(census.witness().host.pid, 10);
+      group = 5;
+      assert.throws(() => census.sample(), /one captured app group/);
+    } finally {
+      census.close();
+    }
+  }));
+
+test('an unplanned missing Host executable link stays a census failure', () =>
+  withTuple('linux', 'x64', () => {
+    const tree = finiteProcTree();
+    const census = createDesktopMetadataBirthCensus(
+      createDesktopLinuxMetadataBirthReader(tree.options, tree.io)
+    );
+    try {
+      tree.links.delete('/proc/10/exe');
+      assert.throws(() => census.sample(), /ENOENT|absent|no such/i);
+    } finally {
+      census.close();
+    }
+  }));
+
 test('finite reader tuple restores foreign process descriptors and preserves the production non-Linux refusal', () => {
   const descriptors = () => ({
     platform: Object.getOwnPropertyDescriptor(process, 'platform'),
@@ -2805,9 +2912,9 @@ test('original V2 Settings readiness does not mistake account navigation for a s
     async click(_selector: string, label: string) { actions.push(label); },
     async scrollTo(_selector: string, label: string) { actions.push(label); },
     async waitRead(expression: string, label: string, budget?: number) {
-      if (label === 'original application menu') return true;
+      if (label === 'original application menu' || label === 'original OpenCode Manage layout settled') return true;
       assert.equal(label, 'original OpenCode settings ready');
-      assert.equal(budget, 150_000, 'the original readiness budget is unchanged');
+      assert.equal(budget, OPENCODE_SETTINGS_SCOPE_READY_MS, 'the shared Settings readiness budget');
       if (refuse) throw failure;
       for (const state of [
         { present: false, disabled: false, statuses: [] },
@@ -2834,7 +2941,7 @@ test('original V2 Settings readiness does not mistake account navigation for a s
     },
   };
   const openSettings = runInNewContext(block + '\nopenSettings', {
-    ui, dialog: '[role="dialog"]', waitOpenCodeSettingsReady,
+    ui, dialog: '[role="dialog"]', waitOpenCodeSettingsReady, desktopJsLiteral,
   }) as () => Promise<void>;
   await openSettings();
   assert.deepEqual(observations, [false, false, false, true, true]);

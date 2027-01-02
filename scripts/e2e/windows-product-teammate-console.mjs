@@ -504,7 +504,12 @@ async function run() {
   }, 30_000);
   await wait('original active PowerShell tool retired and product IPC reports stopped', async () => {
     const toolAlive = await ownedStillAlive(heldTool);
-    const state = await hostUi.readTeam(originalTeam);
+    let state;
+    // Only while this original Stop is applying may a read cross its mutation boundary.
+    try { state = await hostUi.readTeam(originalTeam); } catch (error) {
+      if (/^(?:Error: )*Host read crossed a mutation boundary$/u.test(String(error).split('\n', 1)[0])) return false;
+      throw error;
+    }
     return !toolAlive && state.alive === false && !state.aliveTeams.includes(originalTeam.key);
   }, 30_000);
   const focus = await mainInspector.evaluate('globalThis.__winProductFocus');
@@ -678,8 +683,9 @@ try {
     modelErrors: model?.errors ?? [],
     logTail: log.slice(-3500),
     // Closed Create refusal codes and app log counts, read before cleanup removes the profile.
-    createChecks: phase === 'real-product-team-create'
-      ? await readCreateCheckDiagnostics(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR) : undefined,
+    createChecks: phase === 'real-product-team-create' || phase === 'app-managed-teammate-attach'
+      ? await readCreateCheckDiagnostics(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR,
+        { includeWindowsCustody: true }) : undefined,
     appLog: await readAppLogCensus(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR),
   }, null, 2) + '\n');
   console.error('TEST_WINDOWS_CONSOLE_FAILURE', JSON.stringify({

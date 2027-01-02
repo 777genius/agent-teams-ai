@@ -53,6 +53,7 @@ export const OPENCODE_LEAD_PLAIN_TEXT_TURN_END_REASON =
 export const OPENCODE_REPLY_OPTIONAL_TURN_END_REASON = 'opencode_reply_optional_delivery_turn_end';
 export const OPENCODE_STALE_PENDING_TERMINAL_REASON =
   'opencode_stale_pending_observe_window_exhausted';
+export const OPENCODE_SESSION_ERROR_TURN_END_REASON = 'opencode_session_error_turn_end';
 export const OPENCODE_STALE_PENDING_HARD_CAP_REASON =
   'opencode_stale_pending_busy_hard_cap_exceeded';
 export const OPENCODE_STALE_PENDING_PREEMPTED_REASON =
@@ -207,6 +208,42 @@ export function isOpenCodePromptDeliveryStalePending(
 }
 
 /**
+ * The turn answering an accepted prompt ended on an assistant error, for example
+ * because the model provider was unreachable. OpenCode does not resume such a
+ * turn, so observing it further only blocks the lane.
+ *
+ * The bridge must name this assistant message as the latest failed one. A
+ * session that is busy or retrying may still continue and is never settled.
+ */
+function hasOpenCodeSessionErrorTurnEnded(input: {
+  record: OpenCodePromptDeliveryLedgerRecord;
+  observation?: Pick<OpenCodeDeliveryResponseObservation, 'state' | 'assistantMessageId'> | null;
+  observedDiagnostics?: readonly string[];
+  turnActivity?: { active: boolean } | null;
+}): boolean {
+  const { record } = input;
+  const assistantMessageId = input.observation?.assistantMessageId?.trim();
+  if (
+    record.status !== 'accepted' ||
+    record.groupChatId ||
+    record.inboxReadCommittedAt ||
+    !hasOpenCodeAcceptedRuntimePrompt(record) ||
+    input.observation?.state !== 'session_error' ||
+    !assistantMessageId ||
+    input.turnActivity?.active !== false
+  ) {
+    return false;
+  }
+  const diagnostics = (input.observedDiagnostics ?? []).map((diagnostic) => diagnostic.trim());
+  return (
+    diagnostics.some((diagnostic) =>
+      diagnostic.startsWith(`Latest assistant message ${assistantMessageId} failed with `)
+    ) &&
+    !diagnostics.some((diagnostic) => /^opencode session status (?:busy|retry)\b/i.test(diagnostic))
+  );
+}
+
+/**
  * Only positive turn-end evidence may settle an accepted prompt.
  * Reply-optional deliveries settle after turn proof; reply-required deliveries
  * retain their proof contract and fail visibly after the idle stale window.
@@ -238,6 +275,14 @@ export function decideOpenCodeStalePendingResolution(input: {
   config: OpenCodeStalePendingPolicyConfig;
 }): OpenCodeStalePendingResolution {
   const { record } = input;
+  if (hasOpenCodeSessionErrorTurnEnded(input)) {
+    return {
+      action: 'fail_terminal',
+      // Keep the runtime's own error: the advisory and runtime recovery classify it.
+      reason: input.observation?.reason?.trim() || OPENCODE_SESSION_ERROR_TURN_END_REASON,
+      diagnostics: [OPENCODE_SESSION_ERROR_TURN_END_REASON],
+    };
+  }
   // A failed observe pass leaves the record `reconcile_failed`, outside this
   // set, so it gets `none` here on purpose: the retry gate's
   // OPENCODE_PROMPT_DELIVERY_OBSERVATION_UNAVAILABLE_CAP_MS bounds it instead.
@@ -311,7 +356,10 @@ export function decideOpenCodeStalePendingResolution(input: {
   ) {
     return { action: 'settle_plain_text', reason: OPENCODE_LEAD_PLAIN_TEXT_TURN_END_REASON };
   }
-  if (turnCompleted && isOpenCodeReplyOptionalDeliveryContract(record.replyRecipient, input.knownPeerRecipient)) {
+  if (
+    turnCompleted &&
+    isOpenCodeReplyOptionalDeliveryContract(record.replyRecipient, input.knownPeerRecipient)
+  ) {
     return { action: 'settle_plain_text', reason: OPENCODE_REPLY_OPTIONAL_TURN_END_REASON };
   }
 

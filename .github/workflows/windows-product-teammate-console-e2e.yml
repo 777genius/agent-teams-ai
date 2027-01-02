@@ -48,6 +48,11 @@ jobs:
         run: |
           node scripts/ci/install-dependencies-with-retry.mjs
           node scripts/ensure-electron-install.cjs --strict
+      # node-ci skips @electron/rebuild; real Electron loads better-sqlite3 for internal storage (roster reads).
+      - name: Rebuild native modules for Electron
+        env:
+          AGENT_TEAMS_INSTALL_PROFILE: desktop
+        run: node ./scripts/postinstall-electron.cjs
       - name: Build captured Host and ledger prerequisites
         run: pnpm --filter @agent-teams/legacy-agent-host build
       # A cold Vite dependency cache otherwise re-optimizes mid-test, which reloads the renderer.

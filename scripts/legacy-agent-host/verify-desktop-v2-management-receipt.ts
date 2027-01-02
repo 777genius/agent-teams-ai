@@ -61,7 +61,7 @@ export async function verifyDesktopV2ManagementReceipt(repo: string, temporary: 
   assert.equal(engine.kind, 'TEST_NATIVE_V2_EMBEDDED_INPUTS'); assert.equal(engine.status, 'READY');
   assert.equal(engine.sourceHead, head); assert.equal(engine.platform, 'linux-x64');
   assert.equal(engine.stage, 'prepared'); assert.equal(engine.nodeVersion, 'v24.21.0');
-  const bun = object(engine.bun); assert.equal(bun.version, '1.3.11');
+  const bun = object(engine.bun); assert.equal(bun.version, '1.4.2');
   assert.equal(await fileDigest(text(bun.path)), bun.sha256);
   const log = (await bytes(join(temporary, 'host-emulated-opencode-v2-management-ui.log'))).toString('utf8');
   const reports = log.split('\n').filter(line => line.startsWith('{')).map(line => object(JSON.parse(line)));

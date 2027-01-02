@@ -35,6 +35,7 @@ import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { createHostPreparationTiming } from '../diagnostics/preparationTiming.js';
 import { withOriginalCheckRegion, withPhysicalOriginalChecks } from './originalCheckRegion.js';
 import { boundaryCheck } from '../adapters/fs/ownerBoundaryCheck.js';
+import { displayVerdict } from './displayReadCache.js';
 import { prepareRetainedHostLauncher } from './prepareRetainedHostLauncher.js';
 import type { PreparedRuntimeMemberLaunch } from './prepareRetainedHostLauncher.js';
 
@@ -240,8 +241,21 @@ export function prepareRuntimeOpenCodeMember(
   };
   /** Account, credential and file sources call `current` for each nested read. Full physical
    * profile/Team checks bracket this read-only scope; effects and asynchronous work are outside it. */
+  // Inside one synchronous display read, the opening and closing physical checks of every
+  // observation share one successful verdict while no authority write occurs (displayReadCache).
+  // A refusal is never retained, and outside a display read each check runs in full.
+  const displayOwner = {};
+  const assertSnapshotCurrent = lossy(assertSnapshot);
+  const bracket = () => {
+    // The in-memory snapshot and an earlier loss are checked every time, never reused.
+    assertSnapshotCurrent();
+    displayVerdict(displayOwner, 'opencode-member-observation', () => {
+      assertCurrent();
+      return true;
+    });
+  };
   const observe = <T>(read: () => T): T => {
-    assertCurrent();
+    bracket();
     let result: T;
     observing++;
     try {
@@ -257,7 +271,7 @@ export function prepareRuntimeOpenCodeMember(
       lost = true;
       throw new RuntimeOwnerError('hold');
     }
-    assertCurrent();
+    bracket();
     return result;
   };
   // True means the original pending Runtime was also checked by the Launch attempt guard.

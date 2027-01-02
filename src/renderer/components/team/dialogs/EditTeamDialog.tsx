@@ -44,6 +44,7 @@ import {
   LiveHostTeamEditError,
 } from './applyLiveHostTeamEdit';
 import { createEditTeamHostSubmission } from './editTeamHostSubmission';
+import { advanceLiveEditBaseline } from './editTeamLiveBaseline';
 import {
   applyRemovedMembersToSnapshot,
   buildEditTeamSourceSnapshot,
@@ -53,6 +54,7 @@ import {
 } from './editTeamRuntimeChanges';
 import { getInvalidMemberNamesError } from './editTeamValidation';
 import { describeHostTeamOperationError } from './hostTeamOperationErrorMessage';
+import { useEditTeamErrorReset } from './useEditTeamErrorReset';
 import { useEditTeamLiveChanges } from './useEditTeamLiveChanges';
 
 import type { LiveHostTeamEditFailure } from './applyLiveHostTeamEdit';
@@ -73,6 +75,7 @@ interface EditTeamDialogProps {
   open: boolean;
   teamName: string;
   currentName: string;
+  savedDisplayName?: string | null;
   currentDescription: string;
   currentColor: string;
   /**
@@ -91,22 +94,11 @@ interface EditTeamDialogProps {
   onSaved: () => Promise<void> | void;
 }
 
-function useEditTeamErrorReset(
-  setError: (value: string | null) => void,
-  setSaveOutcomeError: (value: string | null) => void,
-  setProjectContextRefused: (value: boolean) => void
-): () => void {
-  return () => {
-    setError(null);
-    setSaveOutcomeError(null);
-    setProjectContextRefused(false);
-  };
-}
-
 export const EditTeamDialog = ({
   open,
   teamName,
   currentName,
+  savedDisplayName,
   currentDescription,
   currentColor,
   currentLeadPrompt,
@@ -146,6 +138,9 @@ export const EditTeamDialog = ({
   const wasOpenRef = useRef(false);
   const initializedTeamNameRef = useRef<string | null>(null);
   const baselineSourceSnapshotRef = useRef<string | null>(null);
+  const liveBaselineRef = useRef<Parameters<typeof applyLiveHostTeamEdit>[0]['baseline'] | null>(
+    null
+  );
   const pendingCommittedSourceSnapshotRef = useRef<string | null>(null);
   const hostSubmissionRef = useRef<ReturnType<typeof createEditTeamHostSubmission> | null>(null);
   const dialogActiveRef = useRef(false);
@@ -197,6 +192,7 @@ export const EditTeamDialog = ({
                 teamName,
                 baseline: {
                   name: currentName,
+                  savedDisplayName,
                   description: currentDescription,
                   color: currentColor,
                   prompt: currentLeadPrompt,
@@ -207,6 +203,14 @@ export const EditTeamDialog = ({
               })
             : null;
         hostSubmissionRef.current = submission;
+        liveBaselineRef.current = structuredClone({
+          name: currentName,
+          savedDisplayName,
+          description: currentDescription,
+          color: currentColor,
+          prompt: currentLeadPrompt,
+          members: currentMembers,
+        });
         setName(currentName);
         setDescription(currentDescription);
         setColor(currentColor);
@@ -243,6 +247,7 @@ export const EditTeamDialog = ({
       setPendingSave(null);
       initializedTeamNameRef.current = null;
       baselineSourceSnapshotRef.current = null;
+      liveBaselineRef.current = null;
       pendingCommittedSourceSnapshotRef.current = null;
     }
     wasOpenRef.current = open;
@@ -250,6 +255,7 @@ export const EditTeamDialog = ({
     open,
     teamName,
     currentName,
+    savedDisplayName,
     currentDescription,
     currentColor,
     currentLeadPrompt,
@@ -342,6 +348,13 @@ export const EditTeamDialog = ({
         )
       );
       if (
+        pendingCommittedSourceSnapshotRef.current !== null &&
+        latestSourceSnapshot !== pendingCommittedSourceSnapshotRef.current
+      ) {
+        setError(t('editTeam.errors.settingsChanged'));
+        return;
+      }
+      if (
         allowedSourceSnapshots.size > 0 &&
         !allowedSourceSnapshots.has(latestSourceSnapshot) &&
         !(
@@ -412,24 +425,33 @@ export const EditTeamDialog = ({
             if (committed) return;
             const prompt = currentLeadPrompt !== undefined ? leadPrompt.trim() : undefined;
             if (submission && liveHostCompound) {
+              const baseline = liveBaselineRef.current;
+              if (!baseline) throw new Error(t('editTeam.errors.savedSettingsUnavailable'));
               await applyLiveHostTeamEdit({
                 teams: api.teams,
                 teamName,
-                baseline: {
-                  name: currentName,
-                  description: currentDescription,
-                  color: currentColor,
-                  prompt: currentLeadPrompt,
-                  members: currentMembers,
+                baseline,
+                next: {
+                  name,
+                  description,
+                  color,
+                  prompt: baseline.prompt !== undefined ? leadPrompt.trim() : undefined,
+                  members: builtMembers,
                 },
-                next: { name, description, color, prompt, members: builtMembers },
                 removed: liveRemovedExistingMembers,
                 changed: liveRuntimeRefreshMemberNames,
                 isCurrent: ownsDialog,
                 onProgress: (done, total) => setLiveProgress({ done, total }),
-                onStepSaved: (_step, saved) => {
+                onStepSaved: (step, saved) => {
                   configSaved = true;
                   committedMembersForSnapshot = saved as ResolvedTeamMember[];
+                  if (liveBaselineRef.current)
+                    liveBaselineRef.current = advanceLiveEditBaseline(
+                      liveBaselineRef.current,
+                      step,
+                      { name, description, color, prompt: leadPrompt },
+                      committedMembersForSnapshot
+                    );
                 },
               });
               membersSaved = true;

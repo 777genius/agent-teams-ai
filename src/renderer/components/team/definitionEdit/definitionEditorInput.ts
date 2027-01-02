@@ -1,8 +1,11 @@
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
+
 import type { ResolvedTeamMember, TeamCreateRequest } from '@shared/types';
 
 /** What the Edit Team dialog shows, taken from the saved team definition. */
 export interface DefinitionEditorInput {
   currentName: string;
+  savedDisplayName: string | null;
   currentDescription: string;
   currentColor: string;
   /** The saved lead instructions of the definition (the next launch uses them). */
@@ -19,8 +22,17 @@ type SavedMember = TeamCreateRequest['members'][number];
  * settings: this is the definition, not a snapshot of one project's run.
  */
 function toEditorMember(member: SavedMember): ResolvedTeamMember {
-  const { name, role, workflow, isolation, providerId, providerBackendId, model, effort, fastMode } =
-    member;
+  const {
+    name,
+    role,
+    workflow,
+    isolation,
+    providerId,
+    providerBackendId,
+    model,
+    effort,
+    fastMode,
+  } = member;
   return {
     name,
     status: 'unknown',
@@ -43,10 +55,13 @@ function toEditorMember(member: SavedMember): ResolvedTeamMember {
 
 export function buildDefinitionEditorInput(
   saved: TeamCreateRequest,
-  logicalTeamName: string
+  logicalTeamName: string,
+  /** Listed names of the team (display name, then owner-observed name) for a Host selection key. */
+  ...listedNames: readonly (string | undefined)[]
 ): DefinitionEditorInput {
   return {
-    currentName: saved.displayName?.trim() || logicalTeamName,
+    currentName: resolveTeamDisplayName(logicalTeamName, saved.displayName, ...listedNames),
+    savedDisplayName: saved.displayName ?? null,
     currentDescription: saved.description ?? '',
     currentColor: saved.color ?? '',
     currentLeadPrompt: saved.prompt ?? '',

@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
+import { buildTeammateRemovedNotice } from '../../src/shared/utils/teammateRemovedNotice.ts';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
@@ -298,10 +299,17 @@ export async function runDesktopEmulatedCollaborationUi(cdp: UiCdpPort, options:
   assert.deepEqual(tombstone.settings, addedReady.member.settings); assert.ok(tombstone.removedAt);
   assert.equal(array(removed.state.members).length, 2);
   const oldGrant = one(array(removed.state.grants), row => row.principalId === addedReady.selection.principalId); assert.equal(oldGrant.revoked, true);
+  // A running Host team tells its lead once about the live removal; that is the only new peer input.
+  const noticeSessions = await poll(sessions, values => completedInputs(byMember(values, 'alice-id'), 4),
+    'original lead receives one Carol removal notice');
+  const leadInputs = array(byMember(noticeSessions, 'alice-id').inputs);
+  assert.deepEqual(leadInputs.slice(0, 3), array(byMember(beforeRemoveSessions, 'alice-id').inputs));
+  assert.ok(String(record(leadInputs[3]!.intent).content).endsWith('\n\n' + buildTeammateRemovedNotice(['carol'])),
+    'the only new lead input is the exact Carol removal notice');
   const removedSessions = await poll(sessions, values => values.some(row => runtimeDigest(row.binding) === runtimeDigest(addedReady.binding) &&
     row.phase === 'closed' && row.custody === 'released'), 'original Carol generation released');
   await poll(async () => processFacts(), values => !values.some(row => row.pid === addedReady.physical.pid), 'original Carol process absent');
-  await unchangedPeers(beforeRemoveSessions, await observeCollaborationPeers(fixture, ['claude', 'codex']));
+  await unchangedPeers(noticeSessions, await observeCollaborationPeers(fixture, ['claude', 'codex']));
   const oldSession = one(removedSessions, row => runtimeDigest(row.binding) === runtimeDigest(addedReady.binding));
   assert.deepEqual(oldSession.inputs, byMember(beforeRemoveSessions, added.memberId).inputs);
   proof.removed = { receipt: removed.receipt, member: tombstone, oldGrant, session: oldSession, originalProcessAbsent: true };
@@ -319,14 +327,14 @@ export async function runDesktopEmulatedCollaborationUi(cdp: UiCdpPort, options:
   assert.notEqual(record(restoredReady.session.config).generation, record(addedReady.session.config).generation);
   assert.notEqual(restoredReady.session.sessionRef, addedReady.session.sessionRef);
   assert.notEqual(restoredReady.physical.pid, addedReady.physical.pid);
-  await unchangedPeers(beforeRemoveSessions, restoredReady.allPhysical);
+  await unchangedPeers(noticeSessions, restoredReady.allPhysical);
   assert.equal((await effects()).filter(row => row.provider === 'opencode' && row.event === 'input' && row.marker === 'TEST_MODEL_PROBE').length, 2);
   await openMember('carol'); const restoredReceipt = await send('TEST_UI_COLLAB_RESTORE');
   const restoreSessions = await poll(sessions, values => values.some(row => runtimeDigest(row.binding) === runtimeDigest(restoredReady.binding) && completedInputs(row, 1)), 'restored original input terminal');
   const restoredReply = one(await records.commands(), row => commandText(row) === 'TEST collaboration Carol restored');
   assert.equal(restoredReply.phase, 'completed'); assert.equal(restoredReply.principalId, restoredReady.selection.principalId);
   assert.deepEqual(one(restoreSessions, row => runtimeDigest(row.binding) === runtimeDigest(addedReady.binding)), oldSession);
-  await unchangedPeers(beforeRemoveSessions, await observeCollaborationPeers(fixture, ['claude', 'codex', 'opencode']));
+  await unchangedPeers(noticeSessions, await observeCollaborationPeers(fixture, ['claude', 'codex', 'opencode']));
   await visible('TEST collaboration Carol restored', true);
   proof.restored = { ...restoredReady, allPhysical: [...restoredReady.allPhysical], reply: restoredReply,
     delivery: await records.delivery(restoredReceipt, restoreSessions), screenshot: await screenshot('restored') };
@@ -334,7 +342,7 @@ export async function runDesktopEmulatedCollaborationUi(cdp: UiCdpPort, options:
   await ui.scrollTo('button[aria-label="Stop"]', 'original whole Team Stop');
   await ui.click('button[aria-label="Stop"]', 'stop original whole team once', 'Stop');
   const stopped = await poll(sessions, values => values.length === 4 && values.every(row => row.phase === 'closed' && row.custody === 'released'), 'all four original generations released');
-  assert.deepEqual(stopped.map(row => array(row.inputs).length).sort(), [1, 2, 2, 3]);
+  assert.deepEqual(stopped.map(row => array(row.inputs).length).sort(), [1, 2, 2, 4]);
   assert.ok(stopped.every(row => array(row.inputs).every(input => input.phase === 'terminal' && input.terminal === 'succeeded')));
   const originalBirths = [...initialPhysical.values(), addedReady.physical, restoredReady.physical];
   await poll(async () => {

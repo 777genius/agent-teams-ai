@@ -1175,6 +1175,7 @@ test('compatible profile projects bounded source refusal relations without priva
       checkSite: 'prepared-references',
       code: 'unknown',
       recipeCount: 1,
+      filterCounts: [6, 6, 6, 1, 0],
     };
     const relation = {
       stage: 'association',
@@ -1184,6 +1185,7 @@ test('compatible profile projects bounded source refusal relations without priva
       connectionMatches: false,
       transportMatches: true,
       inheritedTransportMatches: true,
+      mismatch: 'transport',
     };
     const record = (value) =>
       JSON.stringify({
@@ -1484,6 +1486,30 @@ test('Windows synthetic custody projection retains only opted-in closed launch t
 });
 
 
+test('Windows custody evidence keeps closed staging timings between allocation and prepare', async (t) => {
+  const { userData, logs } = await createCheckFixture(t);
+  const row = (namespace, message, value) => JSON.stringify({
+    v: 1, process: 'main', level: 'diagnostic', namespace, t: '2026-12-27T10:11:12.345Z',
+    message: message + JSON.stringify(value),
+  });
+  await writeFile(path.join(logs, 'app-errors.ndjson'), [
+    row('Host:WindowsLaunch', 'Windows preallocation timing ', { phase: 'remote-launch-chunk', elapsedMs: 612 }),
+    row('Host:WindowsLaunch', 'Windows preallocation timing ', { phase: 'remote-prepare', elapsedMs: 18_950 }),
+    row('Host:WindowsLaunch', 'Windows preallocation timing ', { phase: 'remote-prepare', elapsedMs: 7, secret: 'TEST-private' }),
+    row('Host:WindowsAllocation', 'Windows Main allocation timing ', { phase: 'retained', elapsedMs: 140 }),
+  ].join('\n'));
+  const plain = await readCreateCheckDiagnostics(userData);
+  assert.equal(plain.windowsPreallocationTimings, undefined);
+  const receipt = await readCreateCheckDiagnostics(userData, { includeWindowsCustody: true });
+  assert.deepEqual(receipt.windowsPreallocationTimings, [
+    { phase: 'remote-launch-chunk', elapsedMs: 612 },
+    { phase: 'remote-prepare', elapsedMs: 18_950 },
+  ]);
+  assert.deepEqual(receipt.windowsMainAllocationTimings, [{ phase: 'retained', elapsedMs: 140 }]);
+  assert.deepEqual(receipt.hostRequests, []);
+  assert(!JSON.stringify(receipt).includes('private'));
+});
+
 test('synthetic Windows evidence retains only ordered resume request-builder budgets', async (t) => {
   const { userData, logs } = await createCheckFixture(t);
   const value = { phase: 'resume', reason: 'launch-deadline', dispatched: true, staged: true,
@@ -1498,4 +1524,30 @@ test('synthetic Windows evidence retains only ordered resume request-builder bud
     message: 'Windows launch refusal ' + JSON.stringify(row),
   })).join('\n'));
   assert.deepEqual((await readCreateCheckDiagnostics(userData)).windowsLaunchRefusals, [value]);
+});
+
+test('Windows custody evidence retains only closed launch hold rows', async () => {
+  const { mkdir, mkdtemp, realpath, rm, writeFile } = await import('node:fs/promises');
+  const os = await import('node:os'), path = await import('node:path');
+  const { readCreateCheckDiagnostics } = await import('./real-runtime-diagnostics.mjs');
+  const base = await mkdtemp(path.join(await realpath(os.tmpdir()), 'TEST-holds-'));
+  const userData = path.join(base, 'TEST-oc-AbC123', 'user-data');
+  await mkdir(path.join(userData, 'logs'), { recursive: true });
+  const row = (message) => JSON.stringify({ v: 1, process: 'main', level: 'diagnostic',
+    namespace: 'Feature:AgentBackendLaunchHold', message, t: new Date().toISOString() });
+  const held = { operation: 'team.roster.read', source: 'main', name: 'Error', code: null, outcome: null,
+    message: 'Host saved configuration unavailable', frames: ['readConfiguration'] };
+  try {
+    await writeFile(path.join(userData, 'logs', 'app-errors.ndjson'), [
+      row('Launch operation held ' + JSON.stringify(held)),
+      row('Launch operation held ' + JSON.stringify({ ...held, message: 'TEST-private-secret' })),
+      row('Launch operation held {"operation":"team.roster.read","secret":1}'),
+    ].join('\n') + '\n');
+    const retained = await readCreateCheckDiagnostics(userData, { includeWindowsCustody: true });
+    assert.deepEqual(retained.launchHolds, [held]);
+    assert.equal(retained.launchHoldsTruncated, false);
+    assert.equal((await readCreateCheckDiagnostics(userData)).launchHolds, undefined);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
 });

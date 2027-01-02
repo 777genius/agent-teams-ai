@@ -9,7 +9,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
-import { constants, createReadStream, type BigIntStats } from 'node:fs';
+import { constants, createReadStream, writeSync, type BigIntStats } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -59,6 +59,7 @@ let cdp: {
   close(): Promise<void>;
 } | undefined;
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const LAUNCH_ADMISSION_EVALUATE_MS = 120_000;
 
 type DiagnosticStage =
   | 'startup' | 'native-history' | 'attention-navigation' | 'ui-history' | 'alias-redirect'
@@ -121,6 +122,9 @@ function observeEvaluations(client: NonNullable<typeof cdp>): NonNullable<typeof
   const evaluate = client.evaluate.bind(client);
   client.evaluate = async (...args: [expression: string, timeoutMs?: number]) => {
     const [expression] = args;
+    // On hosted Windows a renderer IPC read can queue in Main behind a slow Launch admission;
+    // the 30 s CDP default then expires while the renderer itself stays responsive.
+    if (args[1] === undefined && globalThis.process?.platform === 'win32') args[1] = 90_000;
     const bridge = expression === rendererBridgeExpression;
     const operation: DiagnosticEvaluation = {
       label: bridge ? 'renderer-bridge' :
@@ -683,29 +687,61 @@ async function stopImportedTeam(f: Fixture): Promise<void> {
   }, SCHEDULED_RUN_SETTLE_MS);
   if (live.length) {
     const selected = live[0]!;
-    await selectProject(f, selected === f.host.a ? 'project-a' : 'project-b');
+    const projectId = selected === f.host.a ? 'project-a' : 'project-b';
+    const selector = '[data-team-name="' + selected.key + '"] button[aria-label="Stop"]';
+    await selectProject(f, projectId);
     await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamTab(' +
       desktopJsLiteral(f.host.logical.key) + ',' + desktopJsLiteral(selected.projectPath) + ')');
-    const selector = '[data-team-name="' + selected.key + '"] button[aria-label="Stop"]';
-    await physicalUi().scrollTo(selector, 'ordinary Stop for original project family');
+    try {
+      await physicalUi().scrollTo(selector, 'ordinary Stop for original project family');
+    } catch (error) {
+      // Name what the renderer showed instead of the live copy's Stop.
+      console.error('TEST_PROJECT_HISTORY_STOP_SELECTION ' + JSON.stringify({
+        stage: diagnosticStage.label, expected: projectId, expectedTeam: selected.key,
+        selection: await cdp.evaluate('(() => { const s = window.__agentTeamsDevStore.getState();' +
+          'return { selectedProjectId: s.selectedProjectId, activeProjectId: s.activeProjectId,' +
+          'shown: [...new Set([...document.querySelectorAll("[data-team-name]")]' +
+          '.map(e => e.getAttribute("data-team-name")))].slice(0, 8),' +
+          'stopButtons: [...document.querySelectorAll("button[aria-label=Stop]")].length,' +
+          'offline: document.body.innerText.includes("Team is offline") }; })()').catch(() => null),
+      }));
+      throw error;
+    }
     await physicalUi().click(selector, 'ordinary Stop for original project family', 'Stop');
   }
+  // The last unmet release condition, reported when the wait times out.
+  let pendingRelease = 'unobserved';
   await observeUntil('original Host project copy stopped', async () => {
-    for (const team of [f.host!.a, f.host!.b]) {
+    for (const [role, team] of [['host-a', f.host!.a], ['host-b', f.host!.b]] as const) {
       try {
-        if (await hostProductRead<boolean>('processAlive', team.key)) return null;
+        if (await hostProductRead<boolean>('processAlive', team.key)) {
+          pendingRelease = role + ':alive';
+          return null;
+        }
       } catch (error) {
         // Ordinary Stop can invalidate an overlapping read. Observe again within
         // this same deadline; a refused read never establishes process release.
-        if (pendingRuntimeRead(error)) return null;
+        if (pendingRuntimeRead(error)) {
+          pendingRelease = role + ':read-pending';
+          return null;
+        }
         throw error;
       }
     }
     const current = nativeProcesses.sample();
-    for (const original of nativeObservations.flatMap(row => [...row.processes, ...row.custodians]))
-      if (current.some(row => row.pid === original.pid && row.birth === original.birth)) return null;
+    const live = (rows: ProcessIdentity[]) => rows.filter(original =>
+      current.some(row => row.pid === original.pid && row.birth === original.birth)).length;
+    const processes = live(nativeObservations.flatMap(row => row.processes));
+    const custodians = live(nativeObservations.flatMap(row => row.custodians));
+    if (processes || custodians) {
+      pendingRelease = `native:${processes}:custodians:${custodians}`;
+      return null;
+    }
     return true;
-  }, SCHEDULED_RUN_SETTLE_MS);
+  }, SCHEDULED_RUN_SETTLE_MS).catch((error: unknown) => {
+    console.error('TEST_PROJECT_HISTORY_STOP_RELEASE ' + JSON.stringify({ stage: diagnosticStage.label, pendingRelease }));
+    throw error;
+  });
 }
 async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<void> {
   assert(f.host && nativeSelection && model);
@@ -736,6 +772,7 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
     const selected = launch.members.find(member => member.memberId === lead.memberId)!;
     assert(selected?.generation && selected.nativeReady && selected.usable);
     let approvedRequestId: string | undefined;
+    let observed: { pendingApprovals: number | null; inputs: string[] } = { pendingApprovals: null, inputs: [] };
     const runtime = await observeUntil('same-generation scheduled native input completed', async () => {
       // Manual project permissions remain enabled. Approve only the nonce-bound identity
       // command through the ordinary Sheet; never persist an Allow all setting.
@@ -743,6 +780,7 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
         const pending = await cdp!.evaluate(`window.__agentTeamsDevStore.getState().pendingApprovals.map(
           ({requestId,teamName,source,toolName,toolInput}) => ({requestId,teamName,source,toolName,command:toolInput?.command}))`) as
           { requestId: string; teamName: string; source: string; toolName: string; command?: string }[];
+        observed = { ...observed, pendingApprovals: pending.length };
         if (pending.length) {
           assert.equal(pending.length, 1, 'Only the scheduled identity command may await approval');
           const approval = pending[0]!;
@@ -760,7 +798,15 @@ async function verifyScheduledNativeEffect(f: Fixture, run: StoredRun): Promise<
       assert.equal(value.generation, selected.generation);
       assert.equal(value.custody, 'owned'); assert.equal(value.attached, true);
       assert(value.inputs.length <= 1, 'Task-first cold launch may deliver the task only once');
+      observed = { ...observed, inputs: value.inputs.map(input => String(input.terminal ?? 'open')) };
       return value.inputs.length === 1 && value.inputs[0]!.terminal === 'succeeded' ? value : null;
+      // The lead was still working the scheduled task after 45 s on hosted Windows; share the run settle budget.
+    }, SCHEDULED_RUN_SETTLE_MS).catch((error: unknown) => {
+      // Which step of the identity round trip was last observed: proof issued, approval, tool result, terminal.
+      console.error('TEST_PROJECT_HISTORY_SCHEDULED_INPUT ' + JSON.stringify({
+        proofIssued: scheduledNativeProof !== undefined, proofCompleted: scheduledNativeProof?.completed ?? false,
+        approved: approvedRequestId !== undefined, ...observed }));
+      throw error;
     });
     const activity = await hostRead<BackendActivitySnapshot>(team, 'runtime.activity.snapshot', {
       memberId: lead.memberId, expectedGeneration: selected.generation });
@@ -824,8 +870,11 @@ async function captureSourceArchive(f: Fixture): Promise<void> {
   const visit = async (directory: string) => {
     for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
       const file = path.join(directory, entry.name);
-      if (entry.isDirectory()) await visit(file);
-      else {
+      if (entry.isDirectory()) {
+        // Application recovery state lives beside the original Team files; it is not source history.
+        if (entry.name === '.team-runtime-recovery') continue;
+        await visit(file);
+      } else {
         assert(entry.isFile(), 'Synthetic archive cannot contain links');
         const index = observations ? replicas.indexOf(file) : -1;
         const observation = index >= 0 ? createHistoryWorkSyncReplicaObservation() : undefined;
@@ -1265,12 +1314,13 @@ async function waitForJson<T = Record<string, unknown>>(
 }
 
 async function ipcOutcome(
-  expression: string
+  expression: string,
+  timeoutMs?: number
 ): Promise<{ ok: boolean; error?: string; value?: Record<string, unknown> }> {
   assert(cdp);
   return await cdp.evaluate('(async () => { try { const value = await (' + expression + ');' +
     ' return { ok: true, value: value && typeof value === "object" ? value : undefined }; }' +
-    ' catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; } })()') as {
+    ' catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; } })()', timeoutMs) as {
     ok: boolean; error?: string; value?: Record<string, unknown>;
   };
 }
@@ -1279,8 +1329,9 @@ async function ipcOutcome(
  * A scheduled run that cannot dispatch ends only after the dispatcher has waited for
  * the agent to become ready (45 checks, 2 s apart: 90 s and a little more, longer on slow CI
  * runners). Every wait for the final status of such a run must be longer than that.
+ * A hosted Windows runner also spends minutes on the Stop and native launch before it.
  */
-const SCHEDULED_RUN_SETTLE_MS = 180_000;
+const SCHEDULED_RUN_SETTLE_MS = process.platform === 'win32' ? 360_000 : 180_000;
 
 async function clickSelector(selector: string, label: string) {
   assert(cdp);
@@ -2677,8 +2728,10 @@ async function verifyLaunchSettings(f: Fixture) {
     const request = { ...dialogRequest(cwd, chosen, omit),
       savedSettingsFingerprint: original.savedSettingsFingerprint,
       command: { commandId, idempotencyKey: commandId } };
+    // The awaited Launch admission (Host preparation, custody and probes) outlasted the 30 s CDP
+    // default on hosted Windows and macOS runners while the renderer itself stayed responsive.
     const result = await ipcOutcome('(async()=>{const {api}=await import("/api/index.ts");return api.teams.launchTeam(' +
-      literal(request) + ');})()');
+      literal(request) + ');})()', LAUNCH_ADMISSION_EVALUATE_MS);
     if (result.ok) assert.equal(result.value?.launchStatus, 'started', 'The original API launch must be admitted');
     return result;
   };
@@ -2899,8 +2952,9 @@ async function verifyBudgetEnforcement(f: Fixture) {
   const hostBlockedCard = 'Boolean((' + hostCard + ')?.querySelector(' +
     JSON.stringify('[aria-label="' + blockedLabel + '"]') + '))';
   await waitFor(hostBlockedCard, 'the same logical budget on the captured Host card');
+  // The refusal follows configuration.read, probe.read and probe.start; each took 9-14 s on hosted Windows.
   await waitFor('/TEAM_BUDGET_BLOCKED.*monthly budget reached/.test((' + dialog + ')?.innerText ?? "")',
-    'the actual exhausted-budget refusal in ordinary Host Launch');
+    'the actual exhausted-budget refusal in ordinary Host Launch', 120_000);
   assert.match(String(await cdp.evaluate('(' + dialog + ')?.innerText')),
     /TEAM_BUDGET_BLOCKED.*monthly budget reached/);
   const submit = 'Array.from((' + dialog + ')?.querySelectorAll("button") ?? [])' +
@@ -3036,8 +3090,10 @@ async function run() {
     const failure = {
       error: String(error), diagnostics, logs: logs.slice(-80),
       // Read this failed profile's bounded logs before teardown removes evidence; collection never issues a Host request.
-      createChecks: diagnostics.stage === 'budget-enforcement'
-        ? await readCreateCheckDiagnostics(f.env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR)
+      // A held launch-settings Launch also retains the closed Main/Host hold rows (launchHolds).
+      createChecks: diagnostics.stage === 'budget-enforcement' || String(diagnostics.stage).startsWith('launch-settings:')
+        ? await readCreateCheckDiagnostics(f.env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR,
+          { includeWindowsCustody: diagnostics.stage !== 'budget-enforcement' })
         : undefined,
       visibleBody: await cdp?.evaluate('document.body?.innerText').catch(() => null),
     };
@@ -3063,10 +3119,12 @@ async function run() {
   } finally {
     // Existing teardown budget, with original PID/birth ownership for every observed native child.
     let teardownFinished = false;
+    // Windows custody stops native children through the broker and needs longer than POSIX
+    // signals; the message is written synchronously because process.exit drops a pending pipe write.
     const cleanupWatchdog = setTimeout(() => {
-      console.error('[project-history-e2e] lingering handles after teardown; exiting harness');
+      writeSync(2, `[project-history-e2e] ${teardownFinished ? 'lingering handles after teardown' : 'teardown budget expired'}; exiting harness\n`);
       process.exit(teardownFinished && success ? 0 : 1);
-    }, 15_000);
+    }, process.platform === 'win32' ? 120_000 : 15_000);
     try { await externalMcpClient?.close(); } catch (error) { cleanupError = error; success = false; }
     try {
       if (nativeProcesses.roots.length) await nativeProcesses.stop();

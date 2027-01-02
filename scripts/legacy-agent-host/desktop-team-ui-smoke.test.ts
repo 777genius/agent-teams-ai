@@ -2521,7 +2521,7 @@ function originalSidebarRevealFixture(t: import('node:test').TestContext, visibl
   const originalKey = JSON.stringify(['TEST team "quoted" \\ name', 'TEST-task']);
   const state = { top: visible ? 200 : 900, key: originalKey, subject, duplicate: false,
     ownerCurrent: true, covered: false, hitRow: false, wheels: 0, rowPresses: 0, rowReleases: 0,
-    dialogPresses: 0, dialogReleases: 0, dialogOpen: false, expectedDialogMatches: false };
+    dialogPresses: 0, dialogReleases: 0, dialogOpen: false, expectedDialogMatches: false, expectedDialogPending: false };
   const refusal = new Error('TEST original sidebar owner revoked');
   const commands: Record<string, unknown>[] = [], steps: Record<string, unknown>[] = [], reads: string[] = [];
   const hooks: { afterRead?(kind: string): void; afterInput?(type: string): void } = {};
@@ -2565,7 +2565,7 @@ function originalSidebarRevealFixture(t: import('node:test').TestContext, visibl
             if (state.covered) return {};
             return y >= 80 && y <= 680 && y >= state.top && y <= state.top + 60 ? (state.hitRow ? row : span) : null;
           } },
-        window: { __TEST_desktopInputEvents: [], expectedOpenTeamDialog: state.expectedDialogMatches ? dialog : {} },
+        window: { __TEST_desktopInputEvents: [], expectedOpenTeamDialog: state.expectedDialogPending ? null : state.expectedDialogMatches ? dialog : {} },
       });
       reads.push(kind); hooks.afterRead?.(kind); return value;
     },
@@ -2616,6 +2616,24 @@ test('original sidebar waits for its scoped Open team dialog before clicking onc
   try {
     await f.ui.clickSidebar(f.subject, { expectedOpenTeamDialog: 'window.expectedOpenTeamDialog' });
     assert.equal(staleReads, 2);
+    assert.deepEqual([f.state.rowPresses, f.state.rowReleases, f.state.dialogPresses, f.state.dialogReleases], [1, 1, 1, 1]);
+  } finally { t.mock.restoreAll(); t.mock.timers.reset(); }
+});
+
+test('original sidebar re-reads a pending scoped Open team dialog at its final read and clicks once', { timeout: 5000 }, async t => {
+  const f = originalSidebarRevealFixture(t, true);
+  f.state.expectedDialogMatches = true;
+  let dialogReads = 0, pendingReads = 0;
+  f.hooks.afterRead = kind => {
+    // A pending expected dialog returns null before any button query.
+    if (f.state.expectedDialogPending) { pendingReads++; f.state.expectedDialogPending = false; return; }
+    if (kind !== 'dialog') return;
+    // Initial, after-hover and two stable samples qualify the target; the final read sees it pending once.
+    if (++dialogReads === 4) f.state.expectedDialogPending = true;
+  };
+  try {
+    await f.ui.clickSidebar(f.subject, { expectedOpenTeamDialog: 'window.expectedOpenTeamDialog' });
+    assert.equal(pendingReads, 1);
     assert.deepEqual([f.state.rowPresses, f.state.rowReleases, f.state.dialogPresses, f.state.dialogReleases], [1, 1, 1, 1]);
   } finally { t.mock.restoreAll(); t.mock.timers.reset(); }
 });
@@ -5122,6 +5140,8 @@ test('finite V2 P11 admission rejects mixed selectors before any fixture or proc
   };
   assert.equal(await select({}), false); assert.equal(await select(allowed), true);
   assert.equal(await select({ ...allowed, LEGACY_DESKTOP_DEV_NODE: '/TEST-node' }), true);
+  // TEST-only Host CPU profiling changes no fixture or model selection.
+  assert.equal(await select({ ...allowed, LEGACY_DESKTOP_HOST_CPU_PROFILE: '1' }), true);
   const finiteHeap = { ...allowed, LEGACY_DESKTOP_TEST_FINITE_HEAP_1536: '1' };
   assert.equal(await select(finiteHeap), true);
   for (const context of [allowed, finiteHeap]) for (const override of [{ LEGACY_DESKTOP_FINITE_V2_MEMBERSHIP: 'yes' }, { LEGACY_DESKTOP_BACKEND_GO: '0' },

@@ -4,6 +4,7 @@ import { CapturedProcess } from './CapturedProcess.js';
 import { runtimeSourceVersionProfile } from './runtimeSourceVersionProfile.js';
 import { RuntimeSourceAdmissionError } from '../../composition/runtimeSourceQualification.js';
 import { ManagementCommandError } from '../../management/commandRecords.js';
+import { reportUnexpectedHostHold } from '../../composition/reportUnexpectedHostHold.js';
 import { managementValuesEqualToProven } from '../../management/identity.js';
 import { runtimeSourceNativeIdentityMatches } from '../../composition/runtimeSourceGrantAuthority.js';
 import {
@@ -37,6 +38,13 @@ import type {
   PreparedRuntimeSourceCandidate,
 } from '../../composition/PreparedRuntimeSourceSeed.js';
 import type { ProtectedRuntimeSourceInput } from '../../composition/runtimeSourceContracts.js';
+
+/** The persisted reason stays native-outcome-unknown; the Host diagnostic names which step refused. */
+function unknownAt(site: string): RuntimeSourceAdmissionError {
+  const error = new RuntimeSourceAdmissionError('native-outcome-unknown');
+  reportUnexpectedHostHold(site, error);
+  return error;
+}
 
 export interface PreparedRuntimeSourceNativeCheck {
   create(isCurrent: () => boolean): RuntimeSourceNativeCheck;
@@ -409,9 +417,9 @@ export class RuntimeSourceNativeVersion implements RuntimeSourceNativeCheck {
 
   private async read(executable: { path: string; sha256: string }): Promise<string> {
     if (this.abort.signal.aborted || !this.isCurrent())
-      throw new RuntimeSourceAdmissionError('native-outcome-unknown');
+      throw unknownAt('runtimeSource.native.before');
     const remaining = this.deadline - performance.now();
-    if (remaining <= 0) throw new RuntimeSourceAdmissionError('native-outcome-unknown');
+    if (remaining <= 0) throw unknownAt('runtimeSource.native.budget');
     const process = this.createProcess(
       runtimeSourceVersionProfile(this.seed, executable),
       () => !this.abort.signal.aborted && this.isCurrent(),
@@ -437,7 +445,7 @@ export class RuntimeSourceNativeVersion implements RuntimeSourceNativeCheck {
           if (error) reject(error);
           else resolve(output);
         };
-        const aborted = () => finish(new RuntimeSourceAdmissionError('native-outcome-unknown'));
+        const aborted = () => finish(unknownAt(bytes > 4096 ? 'runtimeSource.native.output' : 'runtimeSource.native.aborted'));
         this.abort.signal.addEventListener('abort', aborted, { once: true });
         const chunk = (value: Buffer | string, stdout: boolean) => {
           if (settled) return;
@@ -450,19 +458,17 @@ export class RuntimeSourceNativeVersion implements RuntimeSourceNativeCheck {
         };
         child.stdout.on('data', (value: Buffer | string) => chunk(value, true));
         child.stderr.on('data', (value: Buffer | string) => chunk(value, false));
-        child.once('error', () =>
-          finish(new RuntimeSourceAdmissionError('native-outcome-unknown'))
-        );
+        child.once('error', () => finish(unknownAt('runtimeSource.native.spawn')));
         child.once('close', (code: number | null) =>
-          finish(code === 0 ? undefined : new RuntimeSourceAdmissionError('native-outcome-unknown'))
+          finish(code === 0 ? undefined : unknownAt(code === null ? 'runtimeSource.native.signal' : 'runtimeSource.native.exit'))
         );
-        child.stdin.once('error', () =>
-          finish(new RuntimeSourceAdmissionError('native-outcome-unknown'))
-        );
+        // A --version child may print and exit before its unused stdin closes (EPIPE on a hosted
+        // Windows broker pipe). That cannot change the version; stdout and the exit code decide.
+        child.stdin.on('error', () => undefined);
         child.stdin.end();
         if (this.abort.signal.aborted) aborted();
       });
-      if (!this.isCurrent()) throw new RuntimeSourceAdmissionError('native-outcome-unknown');
+      if (!this.isCurrent()) throw unknownAt('runtimeSource.native.after');
       return parseRuntimeSourceNativeVersion(this.seed.provider, raw);
     } finally {
       clearTimeout(timer);

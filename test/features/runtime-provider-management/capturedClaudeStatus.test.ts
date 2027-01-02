@@ -273,3 +273,16 @@ it('the exact finite runtime catalog offers its resolved model while auth and me
     ['extension.capture', { panel: 'mcp', scope: 'project' }],
   ]);
 });
+
+it('deferred and unavailable Claude statuses announce the per-project default contract without a value', async () => {
+  const f = fixture(false);
+  const deferred = await f.port.getStatus({ providerStatusMode: 'defer' });
+  expect(deferred.providers.find((p) => p.providerId === 'anthropic')?.effectiveDefaultModel).toBeNull();
+  expect(deferred.providers.find((p) => p.providerId === 'codex')?.effectiveDefaultModel).toBeUndefined();
+  expect(f.captureClaude).not.toHaveBeenCalled();
+  expect(f.request).not.toHaveBeenCalled();
+  f.captureClaude.mockRejectedValueOnce(new Error('TEST unavailable Claude capture'));
+  const unavailable = await f.port.getProviderStatus('anthropic', { projectPath: '/TEST-workspace' });
+  expect(unavailable.effectiveDefaultModel).toBeNull();
+  expect(unavailable.statusCheckOutcome).not.toBe('authoritative');
+});

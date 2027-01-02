@@ -148,6 +148,27 @@ describe('JsonTeamRuntimeRecoveryRepository', () => {
       return { ino: info.ino, mtimeMs: info.mtimeMs, bytes: await readFile(filePath, 'utf8') };
     }
 
+    it('retains a provider failure code across restarts and rejects a non-string code', async () => {
+      const state = stateWithJob('sandbox-team', 'pending');
+      const { paths } = await setUp({
+        ...state,
+        jobs: state.jobs.map((job) => ({
+          ...job,
+          signal: { ...job.signal, providerCode: 'output-limit' },
+        })),
+      });
+      const repository = new JsonTeamRuntimeRecoveryRepository(paths);
+      expect((await repository.read('sandbox-team')).jobs[0]?.signal.providerCode).toBe('output-limit');
+
+      const invalid = JSON.parse(await readFile(paths.getStatePath('sandbox-team'), 'utf8'));
+      invalid.jobs[0].signal.providerCode = { unexpected: true };
+      await writeFile(paths.getStatePath('sandbox-team'), JSON.stringify(invalid), 'utf8');
+      expect((await repository.read('sandbox-team')).jobs).toEqual([]);
+      expect((await readdir(paths.getTeamDir('sandbox-team'))).some((file) =>
+        file.startsWith('state.json.invalid.')
+      )).toBe(true);
+    });
+
     it('creates no recovery directory, lock or state file when there is nothing to cancel', async () => {
       const { teamDir, cancel } = await setUp();
 

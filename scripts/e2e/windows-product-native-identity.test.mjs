@@ -211,6 +211,12 @@ test('wrong owner, project, native executable, current pointer or unprotected co
   }
 });
 
+test('an inherited Auto connection scoped to no project is the current project source', () => {
+  const f = connectionFixture();
+  f.record.candidate.claudeConnection.projectPath = null;
+  assert.equal(readWindowsClaudeConnectionReference(f.index, f.original, f.projectPath).connection.projectPath, null);
+});
+
 test('a historical matching connection does not substitute for the actual current publication', () => {
   const f = connectionFixture();
   const current = structuredClone(f.record);

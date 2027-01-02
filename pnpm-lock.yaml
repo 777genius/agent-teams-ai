@@ -61,8 +61,8 @@ overrides:
   lodash: ^4.18.1
   lodash-es: ^4.18.1
   markdown-it: 14.3.3
-  js-yaml@3: 3.15.2
-  js-yaml@4: 4.3.2
+  js-yaml@3: 3.15.3
+  js-yaml@4: 4.3.3
   '@nuxt/devtools-kit>vite': 7.3.8
   minimatch@3: 3.1.4
   minimatch@5: 5.1.8
@@ -72,7 +72,7 @@ overrides:
   '@electron/rebuild>node-abi': 4.35.0
   nanoid@3: 3.3.18
   nitropack: 2.13.4
-  node-forge: 1.4.2
+  node-forge: 1.5.0
   path-to-regexp: 8.4.0
   picomatch@2: 2.3.2
   picomatch@4: 4.0.4
@@ -90,7 +90,7 @@ overrides:
   source-map-js: 1.2.2
   srvx: 0.11.13
   svgo: 4.1.0
-  tar: 8.1.0
+  tar: 8.1.12
   form-data: 4.0.6
   tmp: 0.2.7
   undici@6: 6.29.1
@@ -103,7 +103,7 @@ overrides:
   '@nuxt/vite-builder>vite': 7.3.8
   vue: 3.5.43
   vue-i18n: 11.4.25
-  ws: 8.23.1
+  ws: 8.23.4
   yaml: 2.9.0
 
 patchedDependencies:
@@ -546,8 +546,8 @@ importers:
         specifier: ^11.0.5
         version: 11.0.5
       ws:
-        specifier: 8.23.1
-        version: 8.23.1
+        specifier: 8.23.4
+        version: 8.23.4
       yaml:
         specifier: 2.9.0
         version: 2.9.0
@@ -889,8 +889,8 @@ importers:
   packages/legacy-agent-host:
     dependencies:
       '@agent-teams/provider-implementations':
-        specifier: file:../../vendor/provider-migration/lead-resume-0b7ee74e/agent-teams-provider-implementations-0.0.0.tgz
-        version: file:vendor/provider-migration/lead-resume-0b7ee74e/agent-teams-provider-implementations-0.0.0.tgz(supports-color@10.2.2)
+        specifier: file:../../vendor/provider-migration/opencode-recovery-1392dd9/agent-teams-provider-implementations-0.0.0.tgz
+        version: file:vendor/provider-migration/opencode-recovery-1392dd9/agent-teams-provider-implementations-0.0.0.tgz(supports-color@10.2.2)
       '@agent-teams/provider-session-contracts':
         specifier: file:../../vendor/provider-migration/v2-media-aad5c2f8/agent-teams-provider-session-contracts-0.0.0.tgz
         version: file:vendor/provider-migration/v2-media-aad5c2f8/agent-teams-provider-session-contracts-0.0.0.tgz
@@ -979,8 +979,8 @@ packages:
     engines: {node: ^24.18.0 || ^26.0.0, pnpm: '>=11.17.0 <12'}
     hasBin: true
 
-  '@agent-teams/provider-implementations@file:vendor/provider-migration/lead-resume-0b7ee74e/agent-teams-provider-implementations-0.0.0.tgz':
-    resolution: {integrity: sha512-eNOX5oXSNz4nCNwAwV5ApKF/buBZfSy+0dkUxP45zNkX9noG/16PJ3icvfcCPKNdjkKav7CSS0D90jUdKQfbJQ==, tarball: file:vendor/provider-migration/lead-resume-0b7ee74e/agent-teams-provider-implementations-0.0.0.tgz}
+  '@agent-teams/provider-implementations@file:vendor/provider-migration/opencode-recovery-1392dd9/agent-teams-provider-implementations-0.0.0.tgz':
+    resolution: {integrity: sha512-fDBPWSHlbMB5aHYRSOX1/wRWmf0X0B8u9UtUvE1qolEeLzbe3IitEa9AYP8AOsWz/p3QnL2/geNlBp1ioWh08A==, tarball: file:vendor/provider-migration/opencode-recovery-1392dd9/agent-teams-provider-implementations-0.0.0.tgz}
     version: 0.0.0
     engines: {node: '>=24.21.0 <25 || >=26.11.1 <27'}
 
@@ -9463,12 +9463,12 @@ packages:
   js-tokens@9.0.1:
     resolution: {integrity: sha512-mxa9E9ITFOt0ban3j6L5MpjwegGz6lBQmM1IJkWeBZGcMxto50+eWdjC/52xDbS2vy0k7vIMK0Fe2wfL9OQSpQ==}
 
-  js-yaml@3.15.2:
-    resolution: {integrity: sha512-6EuL879VkRA+1Cz578mKMiKvjPNEuk6+r1JaFzoSWejZmtf7xWbIyw1e3KkxlkzTIt9Taw6JBhEppG7utc1P+w==}
+  js-yaml@3.15.3:
+    resolution: {integrity: sha512-QsPdBRWuIiRWy9ig+QjZEKaDTc89F1q8fvfiT2ZKPEm0iZbIxsL3zeivFQY0qyGNIartbFz2UEm8RGgMU5mVBQ==}
     hasBin: true
 
-  js-yaml@4.3.2:
-    resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
+  js-yaml@4.3.3:
+    resolution: {integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==}
     hasBin: true
 
   jsdoc-type-pratt-parser@7.1.1:
@@ -10248,8 +10248,8 @@ packages:
       encoding:
         optional: true
 
-  node-forge@1.4.2:
-    resolution: {integrity: sha512-rRtAR5XLJ8gCKd9du4qrKAsgCG1ObGP4gLeNJMa4vYSeq4bmBMOJk5IHkrviBV0q7uoAJlVd8HEQYQSVUb4FGQ==}
+  node-forge@1.5.0:
+    resolution: {integrity: sha512-tgu4P1sZf7VLoFb6MYApMTG1R2wEItBN7GFtY180fgwO7ePGH7yIzRK97YsRiRJJZZTwEFOHnz+naCvz8DJgMQ==}
     engines: {node: '>= 6.13.0'}
 
   node-gyp-build@4.8.4:
@@ -12132,8 +12132,8 @@ packages:
   tar-stream@3.1.8:
     resolution: {integrity: sha512-U6QpVRyCGHva435KoNWy9PRoi2IFYCgtEhq9nmrPPpbRacPs9IH4aJ3gbrFC8dPcXvdSZ4XXfXT5Fshbp2MtlQ==}
 
-  tar@8.1.0:
-    resolution: {integrity: sha512-0QsCa04wk0hddEWM4hSNMtgewhgvFTW+KzMKJzsSIGO2/snEWyaD9s72p9Is8SXHvbd6sxjInzzT39/yxOWTTw==}
+  tar@8.1.12:
+    resolution: {integrity: sha512-4XjYPYgLAbjmPxcXv/3CNUO3aNJ17yVhYGbGLlI7ZUnT9BU8Jy24Vs1+6IhLzx3DGPdTom1SNkuvvXblX4CH2w==}
     engines: {node: '>=22'}
 
   teex@1.0.1:
@@ -13144,8 +13144,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -13357,7 +13357,7 @@ snapshots:
       typescript: 7.0.2
       yaml: 2.9.0
 
-  '@agent-teams/provider-implementations@file:vendor/provider-migration/lead-resume-0b7ee74e/agent-teams-provider-implementations-0.0.0.tgz(supports-color@10.2.2)':
+  '@agent-teams/provider-implementations@file:vendor/provider-migration/opencode-recovery-1392dd9/agent-teams-provider-implementations-0.0.0.tgz(supports-color@10.2.2)':
     dependencies:
       '@agent-teams/provider-session-contracts': file:vendor/provider-migration/v2-media-aad5c2f8/agent-teams-provider-session-contracts-0.0.0.tgz
       '@anthropic-ai/claude-agent-sdk': 0.3.305(@anthropic-ai/sdk@0.122.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.0(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
@@ -13433,7 +13433,7 @@ snapshots:
   '@apidevtools/json-schema-ref-parser@14.2.1(@types/json-schema@7.0.15)':
     dependencies:
       '@types/json-schema': 7.0.15
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
 
   '@babel/code-frame@7.29.7':
     dependencies:
@@ -14300,7 +14300,7 @@ snapshots:
       eslint: 9.39.4(jiti@2.7.0)(supports-color@10.2.2)
       h3: 1.15.11
       tinyglobby: 0.2.17
-      ws: 8.23.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -14321,7 +14321,7 @@ snapshots:
       globals: 14.0.0
       ignore: 5.3.2
       import-fresh: 3.3.1
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       minimatch: 3.1.4
       strip-json-comments: 3.1.1
     transitivePeerDependencies:
@@ -14796,7 +14796,7 @@ snapshots:
       '@typescript-eslint/typescript-estree': 8.57.1(supports-color@10.2.2)(typescript@5.9.3)
       debug: 4.4.3(supports-color@10.2.2)
       fast-glob: 3.3.3
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       json5: 2.2.3
       pathe: 1.1.2
       picocolors: 1.1.1
@@ -14994,7 +14994,7 @@ snapshots:
       node-fetch: 2.7.0(encoding@0.1.13)
       nopt: 8.1.0
       semver: 7.8.5
-      tar: 8.1.0
+      tar: 8.1.12
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -15227,7 +15227,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.5.2(magic-string@0.30.21)(magicast@0.5.4)(oxc-parser@0.143.0)(unplugin@3.3.0(esbuild@0.28.1)(rollup@4.59.0)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(sass@1.98.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.0))))(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(sass@1.98.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.0))
       vite-plugin-vue-tracer: 1.5.0(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(sass@1.98.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.0))(vue@3.5.43(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.23.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -17578,7 +17578,7 @@ snapshots:
   '@rollup/plugin-yaml@4.1.2(rollup@4.59.0)':
     dependencies:
       '@rollup/pluginutils': 5.3.0(rollup@4.59.0)
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       tosource: 2.0.0-alpha.3
     optionalDependencies:
       rollup: 4.59.0
@@ -18143,7 +18143,7 @@ snapshots:
       '@terminal-platform/runtime-types': file:vendor/terminal-platform/sdk/terminal-platform-runtime-types-0.1.0.tgz
       '@terminal-platform/workspace-adapter-websocket': file:vendor/terminal-platform/sdk/terminal-platform-workspace-adapter-websocket-0.1.0.tgz
       '@terminal-platform/workspace-contracts': file:vendor/terminal-platform/sdk/terminal-platform-workspace-contracts-0.1.0.tgz
-      ws: 8.23.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -19522,7 +19522,7 @@ snapshots:
       hosted-git-info: 4.1.0
       isbinaryfile: 5.0.7
       jiti: 2.7.0
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       json5: 2.2.3
       lazy-val: 1.0.5
       minimatch: 10.2.3
@@ -19531,7 +19531,7 @@ snapshots:
       proper-lockfile: 4.1.2
       resedit: 1.7.2
       semver: 7.7.4
-      tar: 8.1.0
+      tar: 8.1.12
       temp-file: 3.4.0
       tiny-async-pool: 1.3.0
       unzipper: 0.12.5
@@ -19901,7 +19901,7 @@ snapshots:
       fs-extra: 10.1.0
       http-proxy-agent: 7.0.2(supports-color@10.2.2)
       https-proxy-agent: 7.0.6(supports-color@10.2.2)
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       sanitize-filename: 1.6.3
       source-map-support: 0.5.21
       stat-mode: 1.0.0
@@ -20684,7 +20684,7 @@ snapshots:
       app-builder-lib: 26.17.0(dmg-builder@26.17.0)(electron-builder-squirrel-windows@26.17.0)(supports-color@10.2.2)
       builder-util: 26.16.0(supports-color@10.2.2)
       fs-extra: 10.1.0
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
     transitivePeerDependencies:
       - electron-builder-squirrel-windows
       - supports-color
@@ -20808,7 +20808,7 @@ snapshots:
     dependencies:
       builder-util-runtime: 9.7.0(supports-color@10.2.2)
       fs-extra: 10.1.0
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       lazy-val: 1.0.5
       lodash.escaperegexp: 4.1.2
       lodash.isequal: 4.5.0
@@ -22104,7 +22104,7 @@ snapshots:
 
   gray-matter@4.0.3:
     dependencies:
-      js-yaml: 3.15.2
+      js-yaml: 3.15.3
       kind-of: 6.0.3
       section-matter: 1.0.0
       strip-bom-string: 1.0.0
@@ -22158,7 +22158,7 @@ snapshots:
       buffer-image-size: 0.6.4
       entities: 7.0.1
       whatwg-mimetype: 3.0.0
-      ws: 8.23.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -22834,12 +22834,12 @@ snapshots:
 
   js-tokens@9.0.1: {}
 
-  js-yaml@3.15.2:
+  js-yaml@3.15.3:
     dependencies:
       argparse: 1.0.10
       esprima: 4.0.1
 
-  js-yaml@4.3.2:
+  js-yaml@4.3.3:
     dependencies:
       argparse: 2.0.1
 
@@ -22948,7 +22948,7 @@ snapshots:
       fast-glob: 3.3.3
       formatly: 0.3.0
       jiti: 2.6.1
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       minimist: 1.2.8
       oxc-resolver: 11.16.4
       picocolors: 1.1.1
@@ -23063,7 +23063,7 @@ snapshots:
       http-shutdown: 1.2.2
       jiti: 2.7.0
       mlly: 1.8.2
-      node-forge: 1.4.2
+      node-forge: 1.5.0
       pathe: 2.0.3
       std-env: 4.1.0
       tinyclip: 0.1.12
@@ -23988,7 +23988,7 @@ snapshots:
     optionalDependencies:
       encoding: 0.1.13
 
-  node-forge@1.4.2: {}
+  node-forge@1.5.0: {}
 
   node-gyp-build@4.8.4: {}
 
@@ -24000,7 +24000,7 @@ snapshots:
       nopt: 9.0.0
       proc-log: 6.1.0
       semver: 7.8.5
-      tar: 8.1.0
+      tar: 8.1.12
       tinyglobby: 0.2.17
       undici: 6.29.1
       which: 6.0.1
@@ -26322,7 +26322,7 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
-  tar@8.1.0: {}
+  tar@8.1.12: {}
 
   teex@1.0.1:
     dependencies:
@@ -27551,7 +27551,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.23.1: {}
+  ws@8.23.4: {}
 
   wsl-utils@0.3.1:
     dependencies:

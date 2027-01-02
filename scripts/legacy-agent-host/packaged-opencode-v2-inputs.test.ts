@@ -9,7 +9,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { candidateDigest } from './candidate-closure.ts';
-import { packagedOpenCodeV2Scenario, preservePackagedOpenCodeV2DependencyLinks, readPackagedOpenCodeV2, renameCapturedPackagedBundle } from './packaged-opencode-v2-inputs.ts';
+import { packagedOpenCodeV2Scenario, preservePackagedOpenCodeV2DependencyLinks, PACKAGED_BUNDLE_RENAME_RETRY, readPackagedOpenCodeV2, renameCapturedPackagedBundle } from './packaged-opencode-v2-inputs.ts';
 import type { PackagedOpenCodeV2Manifest } from './packaged-opencode-v2-inputs.ts';
 import type { TestContext } from 'node:test';
 
@@ -35,7 +35,7 @@ async function fixture(t: TestContext) {
   const platform = `${process.platform}-${process.arch}`;
   const executable = process.platform === 'win32' ? 'node.exe' : 'node';
   const bunName = process.platform === 'win32' ? 'bun.exe' : 'bun';
-  const bunVersion = process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.3.11';
+  const bunVersion = process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.4.2';
   async function put(name: string, bytes: string | Buffer, executable = false) {
     const file = join(resourcesRoot, name);
     await mkdir(dirname(file), { recursive: true });
@@ -308,7 +308,7 @@ test('initial packaged relocation retries only the same directory into its empty
         await assert.rejects(renameCapturedPackagedBundle(source, destination), error => error === failure);
       else await assert.rejects(renameCapturedPackagedBundle(source, destination), /relocation binding changed/);
     } finally { t.mock.restoreAll(); }
-    assert.equal(attempts, disposition === 'transient' ? 2 : disposition === 'persistent' ? 6 : 1);
+    assert.equal(attempts, disposition === 'transient' ? 2 : disposition === 'persistent' ? PACKAGED_BUNDLE_RENAME_RETRY.maxAttempts : 1);
     if (disposition === 'transient') {
       await assert.rejects(fs.lstat(source), { code: 'ENOENT' });
       const after = await fs.lstat(destination, { bigint: true });

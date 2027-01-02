@@ -18,7 +18,7 @@ import { validateTeamCommand, validateTeamText } from './validateTeamCommand.js'
 import { teamCommandFingerprint } from './teamCommandFingerprint.js';
 import { validateHostCostCommand } from './hostCostCommand.js';
 import { validateWorkSyncNudge } from './workSyncNudge.js';
-import { validateGoalOrigin } from './validateGoal.js';
+import { validateGoalOrigin, validateGoalSource } from './validateGoal.js';
 import type { CommandReceipt } from './contracts.js';
 import type { ReviewCommandReceipt } from './reviewCommandContracts.js';
 import type { TeamStore } from './ports.js';
@@ -136,6 +136,20 @@ export function validateCommandEntry(value: TeamCommandEntry): TeamCommandEntry 
     validateHostCostCommand(value);
     validateWorkSyncNudge(value);
     validateGoalOrigin(value.goal);
+    if (value.nativeInputSource) {
+      if (value.command.operation !== 'message.send' || value.group || value.crossTeam || value.goal ||
+          value.nativeInputSource.binding.backendId !== value.binding.backendId ||
+          value.nativeInputSource.binding.teamId !== value.binding.teamId)
+        throw new TeamOwnerError('hold');
+      validateGoalSource(value.nativeInputSource);
+    }
+    if (value.recoverySource) {
+      if (value.command.operation !== 'message.send' || value.group || value.crossTeam || value.goal ||
+          value.nativeInputSource || value.recoverySource.binding.backendId !== value.binding.backendId ||
+          value.recoverySource.binding.teamId !== value.binding.teamId)
+        throw new TeamOwnerError('hold');
+      validateGoalSource(value.recoverySource);
+    }
     if (value.commandId !== value.command.commandId ||
       value.fingerprint !== teamCommandFingerprint(value)) throw new TeamOwnerError('hold');
     return value;

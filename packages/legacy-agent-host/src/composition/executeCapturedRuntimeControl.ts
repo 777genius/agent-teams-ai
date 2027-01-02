@@ -2,10 +2,8 @@ import { z } from 'zod';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { managementValuesEqual } from '../management/identity.js';
-import { readMemberProfileOriginal, readMemberProfilePairs } from './createMemberEntry.js';
-import { sameRuntimeTeam } from './sameRuntimeTeam.js';
+import { readMemberProfilePairs } from './createMemberEntry.js';
 import { stopLeadRestart } from './executeLeadSettingsRestart.js';
-import { selectedLaunchConfiguration } from './launchConfiguration.js';
 import {
   attachMemberModelReadiness,
   captureActionModelReadiness,
@@ -28,7 +26,10 @@ import { captureTeamAccountRead } from './captureTeamAccountRead.js';
 import { readCapturedTeamModelReadiness } from './TeamLaunchComposition.js';
 import { resolveRuntimeControlEntry } from './resolveRuntimeControlEntry.js';
 import { readRemovedMemberStop } from './readRemovedMemberStop.js';
+import { captureRuntimePreparationContinuation } from './captureRuntimePreparationContinuation.js';
 import { checkCapturedPromptOperation } from './checkCapturedPromptOperation.js';
+import { checkRuntimeRecoveryEffects } from './checkRuntimeRecoveryEffects.js';
+import { boundProductCommandReceipt } from '../team/boundProductCommandReceipt.js';
 import { interactionPreviewInput } from './HostInteractionControls.js';
 import {
   runtimeMember as member,
@@ -36,6 +37,7 @@ import {
   runtimeActivityCursor as activityCursor,
   runtimeInteraction as interaction,
   runtimeReadWithPromptProof,
+  runtimeRecoverySend,
 } from './runtimeControlValues.js';
 import { decodeActivityCursor } from './runtimeActivityProjection.js';
 import { rejectedChange, restoreMemberSession } from './restoreMemberSession.js';
@@ -107,7 +109,9 @@ export async function executeCapturedRuntimeControl(
   if (operation === 'approval.settings.read' || operation === 'approval.settings.update')
     return options.interactionControls.executeSettings(options.teams.get(teamId), operation, raw);
   const parsed =
-    operation === 'interaction.preview.read'
+    operation === 'recovery.send'
+      ? runtimeRecoverySend.parse(raw)
+      : operation === 'interaction.preview.read'
       ? interactionPreviewInput.parse(raw)
       : operation === 'checkpoints.read'
         ? member.extend({ expectedGeneration: id }).strict().parse(raw)
@@ -213,6 +217,35 @@ export async function executeCapturedRuntimeControl(
         restore: operation === 'restore',
       });
   assertAuthority?.();
+  if (operation === 'recovery.send') {
+    if (!commandId || entry.profile.provider !== 'opencode' || !('profileIdentity' in entry))
+      throw new RuntimeOwnerError('forbidden');
+    const request = runtimeRecoverySend.parse(raw), observed = options.runtime.readSession(entry.binding);
+    const record = observed.record;
+    const matching = record?.inputs.filter(input => input.intent.inputId === request.inputId) ?? [];
+    if (!observed.attached || matching.length !== 1 || matching[0]!.intent.messageId !== request.sourceMessageId)
+      throw new RuntimeOwnerError('hold');
+    const failed = matching[0]!;
+    const member = entry.team.connection.readRoster().members.find(value => value.memberId === entry.binding.memberId);
+    if (!member || member.name !== entry.team.owner.connect(entry.profile.principalId).readRoster().members
+      .find(value => value.memberId === entry.binding.memberId)?.name) throw new RuntimeOwnerError('hold');
+    const command = { commandId, operation: 'message.send' as const,
+      payload: { to: member.name, text: request.text, messageId: commandId, actionMode: 'do' as const } };
+    const prior = entry.team.connection.lookup(commandId, command);
+    if (!prior || !['completed', 'rejected'].includes(prior.phase)) {
+      const proof = checkRuntimeRecoveryEffects({ entry, record, runtime: options.runtime,
+        hostIncarnation: options.hostIncarnation, inputId: request.inputId,
+        assertReadCurrent: () => { assertAuthority?.(); } });
+      if (proof.effects !== 'none' || proof.sourceMessageId !== request.sourceMessageId)
+        throw new RuntimeOwnerError('hold');
+    }
+    assertAuthority?.();
+    const receipt = entry.team.owner.executeRuntimeRecovery({ principalId: options.principalId,
+      actorPrincipalId: entry.profile.principalId, failed, command,
+      assertCurrent: () => { assertAuthority?.(); } });
+    options.kick();
+    return boundProductCommandReceipt(receipt);
+  }
   if (operation === 'checkpoints.read') return { ...readMemberCheckpoints(entry, options.runtime) };
   if (operation === 'restore') {
     if (!('profileIdentity' in entry)) throw new RuntimeOwnerError('hold');
@@ -653,148 +686,26 @@ export async function executeCapturedRuntimeControl(
     throw new RuntimeOwnerError('forbidden');
   const projected = options.projection(entry, record);
   if (operation !== 'read') return projected;
-  const proof = runtimeReadWithPromptProof.parse(raw).nativePromptProof;
-  if (!proof) return projected;
+  const { nativePromptProof: proof, recoveryInputId } = runtimeReadWithPromptProof.parse(raw);
+  if (!proof && !recoveryInputId) return projected;
   if (!projected || typeof projected !== 'object' || Array.isArray(projected))
-    return { nativePromptCurrent: false };
+    return { ...(proof ? { nativePromptCurrent: false } : {}), ...(recoveryInputId ? { recoveryEffects: 'unknown' } : {}) };
+  const recovery = recoveryInputId ? checkRuntimeRecoveryEffects({ entry, record,
+    runtime: options.runtime, hostIncarnation: options.hostIncarnation, inputId: recoveryInputId,
+    assertReadCurrent: () => {
+      if ('assertOriginal' in entry) entry.assertOriginal();
+      entry.team.owner.withLaunchAuthority(options.principalId, 'read', () => undefined);
+    } }) : undefined;
   return {
     ...projected,
-    nativePromptCurrent: checkCapturedPromptOperation({
+    ...(proof ? { nativePromptCurrent: checkCapturedPromptOperation({
       entry,
       record,
       projection: projected,
       hostIncarnation: options.hostIncarnation,
       proof,
-    }),
-  };
-}
-
-/** Only this selected preparation may advance from absent pairs to its own published proof. */
-function captureRuntimePreparationContinuation(
-  original: MemberEntry | RuntimeMemberObservation,
-  assertAuthority: () => void
-) {
-  const team = original.team,
-    owner = team.owner;
-  const metadata = () => ({
-    definition: team.definition,
-    capture: team.capture,
-    configurationRevision: team.configurationRevision,
-    launchId: team.launchId,
-    operatorPrincipalId: team.operatorPrincipalId,
-    profile: original.profile,
-    binding: original.binding,
-    delivery: original.delivery,
-    config: original.config,
-    selection: original.selection,
-    configuration: 'assertOriginal' in original ? original.configuration : undefined,
-    pairs: 'assertOriginal' in original ? original.profilePairs : undefined,
-  });
-  const captured = structuredClone(metadata());
-  const oldPairs = structuredClone(
-    'assertOriginal' in original ? original.profilePairs : readMemberProfilePairs(original)
-  );
-  let prepared: MemberEntry | undefined,
-    accepting = true,
-    lost = false;
-  function held(): never {
-    lost = true;
-    throw new RuntimeOwnerError('hold');
-  }
-  const assertCurrent = () => {
-    if (lost) held();
-    try {
-      assertAuthority();
-      if (
-        original.team !== team ||
-        team.owner !== owner ||
-        !managementValuesEqual(metadata(), captured)
-      )
-        held();
-      if (!prepared) {
-        if ('assertOriginal' in original) original.assertOriginal();
-        else readMemberProfilePairs(original);
-        return;
-      }
-      const entry = prepared;
-      if (
-        !sameRuntimeTeam(entry.team, team, captured) ||
-        !managementValuesEqual(entry.binding, captured.binding) ||
-        !managementValuesEqual(entry.delivery, captured.delivery) ||
-        !managementValuesEqual(entry.config, captured.config) ||
-        Object.entries(captured.profile).some(
-          ([key, value]) => !managementValuesEqual(Reflect.get(entry.profile, key), value)
-        ) ||
-        (captured.configuration !== undefined &&
-          !managementValuesEqual(
-            selectedLaunchConfiguration(entry.profile),
-            captured.configuration
-          ))
-      )
-        held();
-      const pairs = readMemberProfilePairs(entry),
-        current = readMemberProfileOriginal(entry);
-      const skipped =
-        captured.definition.members.find((member) => member.memberId === entry.profile.memberId)
-          ?.launchPolicy === 'skip';
-      const initialSelection = {
-        binding: captured.binding,
-        generation: entry.profile.generation,
-        skipped,
-        workAllowed: !skipped,
-        ...pairs,
-      };
-      let selection = captured.selection;
-      if (oldPairs === undefined && selection === undefined && current.pairs !== undefined)
-        selection = initialSelection;
-      if (
-        (!managementValuesEqual(
-          { selection: entry.selection },
-          { selection: captured.selection }
-        ) &&
-          (entry.selection !== undefined ||
-            !managementValuesEqual(
-              { selection: captured.selection },
-              { selection: initialSelection }
-            ))) ||
-        (oldPairs !== undefined && !managementValuesEqual(pairs, oldPairs)) ||
-        !managementValuesEqual({ selection: current.selection }, { selection })
-      )
-        held();
-    } catch (error) {
-      lost = true;
-      throw error;
-    }
-  };
-  return {
-    assertCurrent,
-    onPrepared(entries: readonly MemberEntry[]) {
-      if (!accepting || prepared) held();
-      assertCurrent();
-      const matches = entries.filter((entry) =>
-        managementValuesEqual(entry.binding, captured.binding)
-      );
-      const selected = matches[0];
-      if (
-        matches.length !== 1 ||
-        !selected ||
-        (!('assertOriginal' in original) && selected !== original)
-      )
-        held();
-      prepared = selected;
-      assertCurrent();
-    },
-    close() {
-      accepting = false;
-    },
-    assertInstalled(entry: MemberEntry | undefined) {
-      assertCurrent();
-      if (
-        !prepared ||
-        entry !== prepared ||
-        readMemberProfileOriginal(prepared).pairs === undefined
-      )
-        held();
-    },
+    }) } : {}),
+    ...(recovery ? { recoveryEffects: recovery.effects,
+      ...(recovery.sourceMessageId ? { recoverySourceMessageId: recovery.sourceMessageId } : {}) } : {}),
   };
 }

@@ -45,6 +45,19 @@ export function settleCliProviderStatusLoading(
       };
 }
 
+/**
+ * An Anthropic-compatible endpoint verifies its catalog and runtime default before any model test
+ * grants launch. That fresh catalog is display evidence for the inherited Default; launch stays
+ * withheld. Other providers keep revoking the catalog together with launch authority.
+ */
+function hasFreshAnthropicStatusCatalog(provider: CliProviderStatus): boolean {
+  return (
+    provider.providerId === 'anthropic' &&
+    hasAuthoritativeProviderStatusEvidence(provider) &&
+    isProviderModelCatalogExactReady(provider)
+  );
+}
+
 function mergeProviderCatalogCache(
   incomingProvider: CliProviderStatus,
   currentProvider: CliProviderStatus
@@ -53,8 +66,9 @@ function mergeProviderCatalogCache(
   const catalogRetained =
     incomingProvider.modelCatalog == null && currentProvider.modelCatalog != null;
   const authoritativeCatalogReplacement =
-    hasAuthoritativeProviderLaunchEvidence(incomingProvider) &&
-    isProviderModelCatalogExactReady(incomingProvider);
+    (hasAuthoritativeProviderLaunchEvidence(incomingProvider) &&
+      isProviderModelCatalogExactReady(incomingProvider)) ||
+    hasFreshAnthropicStatusCatalog(incomingProvider);
   const displayPair = selectProviderModelDisplayPair(
     incomingProvider,
     currentProvider,
@@ -66,8 +80,12 @@ function mergeProviderCatalogCache(
     !hasAuthoritativeProviderLaunchEvidence(incomingProvider) ||
     catalogRetained ||
     displayPairRetained;
+  // Launch stays unproved, but a fresh incoming catalog is not stale for it.
+  const catalogUnproved =
+    launchUnproved &&
+    !(authoritativeCatalogReplacement && !catalogRetained && !displayPairRetained);
   const modelCatalog =
-    retainedCatalog && launchUnproved
+    retainedCatalog && catalogUnproved
       ? { ...retainedCatalog, status: 'stale' as const }
       : retainedCatalog;
   // A partial response means the refresh is still in flight from the user's
@@ -117,7 +135,7 @@ function mergeProviderCatalogCache(
     connection: incomingProvider.connection ?? currentProvider.connection,
     modelCatalog,
     modelCatalogRefreshState:
-      modelCatalog && launchUnproved
+      modelCatalog && catalogUnproved
         ? catalogRefreshPending
           ? 'loading'
           : 'error'
@@ -146,6 +164,26 @@ export function revokeProviderLaunchAuthority(provider: CliProviderStatus): CliP
         ? 'loading'
         : 'error'
       : provider.modelCatalogRefreshState,
+  };
+}
+
+/**
+ * A fresh status without launch authority still reports an authoritative runtime default:
+ * an Anthropic-compatible endpoint verifies its default before any model test enables launch.
+ */
+function revokeStatusLaunchAuthority(provider: CliProviderStatus): CliProviderStatus {
+  const revoked = revokeProviderLaunchAuthority(provider);
+  if (!hasAuthoritativeProviderStatusEvidence(provider)) return revoked;
+  return {
+    ...revoked,
+    effectiveDefaultModel: provider.effectiveDefaultModel,
+    // Its fresh catalog stays ready too; only launch authority is withheld.
+    ...(hasFreshAnthropicStatusCatalog(provider)
+      ? {
+          modelCatalog: provider.modelCatalog,
+          modelCatalogRefreshState: provider.modelCatalogRefreshState,
+        }
+      : {}),
   };
 }
 
@@ -227,7 +265,12 @@ export function reconcileCliProviderSnapshot(
     currentProvider.catalogScope !== incomingProvider.catalogScope &&
     (currentProvider.catalogScope || incomingProvider.catalogScope)
   ) {
-    return revokeProviderLaunchAuthority(incomingProvider);
+    // Another scope's evidence must not merge into this one. A saved Anthropic connection changes
+    // the captured Claude target, so its incoming status is a fresh read of its own scope:
+    // reconcile it as that scope's first read. Other providers keep the revocation.
+    return incomingProvider.providerId === 'anthropic'
+      ? reconcileCliProviderSnapshot(undefined, incomingProvider)
+      : revokeProviderLaunchAuthority(incomingProvider);
   }
   const mergedProvider = currentProvider
     ? mergeProviderCatalogCache(incomingProvider, currentProvider)
@@ -243,5 +286,5 @@ export function reconcileCliProviderSnapshot(
   ) {
     return mergedProvider;
   }
-  return revokeProviderLaunchAuthority(mergedProvider);
+  return revokeStatusLaunchAuthority(mergedProvider);
 }

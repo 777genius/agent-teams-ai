@@ -19,6 +19,7 @@ import { bracketedCheck } from '../dist/adapters/fs/verificationPass.js';
 import { DEFAULT_HOST_LIMITS } from '../dist/contracts.js';
 import {
   HostCustodyClient,
+  HOST_CUSTODY_LAUNCH_MS,
   HOST_CUSTODY_MAX_ALLOCATIONS,
   HOST_CUSTODY_READY_METHOD,
   hostCustodyRequestSchema,
@@ -1439,7 +1440,7 @@ test('Windows resume cutoff retains the original queue and builder budgets witho
     },
   });
   try {
-    clock += 19_980;
+    clock += HOST_CUSTODY_LAUNCH_MS - 20;
     blocked = true;
     const refused = assert.rejects(f.resume(5), /Original Main custody unavailable/);
     await held.promise;

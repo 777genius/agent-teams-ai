@@ -276,6 +276,7 @@ export type RuntimeRecoveryReasonCode =
   | 'rate_limited'
   | 'auth_error'
   | 'codex_native_timeout'
+  | 'output_limit_reached'
   | 'network_error'
   | 'filesystem_error'
   | 'provider_overloaded'
@@ -810,6 +811,8 @@ export interface TeamGetDataOptions {
 }
 
 export interface TeamViewSnapshot {
+  /** Original Host saved name, or null when absent; undefined when unavailable. */
+  hostSavedDisplayName?: string | null;
   autonomousGoal?: AgentBackendContracts.AutonomousGoalStatus;
   autonomousGoalAvailable?: boolean;
   teamName: string;

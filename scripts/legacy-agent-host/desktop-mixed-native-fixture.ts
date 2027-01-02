@@ -26,6 +26,22 @@ import type { TeamHostProfile } from '../../packages/legacy-agent-host/dist/comp
 import type { DesktopFiniteMembership } from './desktop-live-membership-controlled.ts';
 import type { DesktopProjectExecutionOwner } from './desktop-created-project-selection.ts';
 
+export const MIXED_OPENCODE_V2_OPEN_MS = 180_000;
+/** The generated product Host profile request budget (buildHostProfile.ts); Main caps readiness at 170 s of it. */
+export const MIXED_OPENCODE_V2_REQUEST_MS = 300_000;
+
+/**
+ * A live Add or Restore of an OpenCode V2 member runs its native-local readiness probe and the member open
+ * inside one team.roster.replace request. The 60 s TEST client budget refused that at model-readiness while
+ * the probe was still finishing; use the product's 180 s request budget for a mixed V2 Team.
+ */
+export function mixedOwnerClientProfile(ownerProfile: Record<string, unknown>, profileSha256: string, openCodeV2: boolean) {
+  return {
+    env: { ...record(ownerProfile.env), LEGACY_AGENT_HOST_PROFILE_SHA256: profileSha256 },
+    ...(openCodeV2 ? { requestTimeoutMs: MIXED_OPENCODE_V2_REQUEST_MS } : {}),
+  };
+}
+
 const record = (value: unknown): Record<string, unknown> => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
   return value as Record<string, unknown>;
@@ -175,7 +191,8 @@ export function readMixedLiveMembershipIdentity(root: string, provider: 'claude'
       target.memberId, String(decision.requestDigest));
     principalId = `agent:${fresh}`; commandId = target.commandId;
     assert.equal(published.principalId, principalId);
-    const { configurationDigest: _digest, runtimeGeneration: _generation, ...origin } = captured;
+    // The Host revision omits the same derived fields as nativeMemberRuntimeCapture.
+    const { configurationDigest: _digest, configurationIdentity: _identity, runtimeGeneration: _generation, ...origin } = captured;
     assert.equal(selected.configRevision, `live-${runtimeDigest(origin)}`);
   }
   const grants = rows(state.grants, 1024).filter(row => row.principalId === principalId && row.revoked !== true);
@@ -230,6 +247,7 @@ export async function startDesktopMixedModels(root: () => string, options: {
     allowModelProbes: true,
     nativeModelProbeLimit: 9,
     modelProbePhase: () => claudeProbePhase,
+    coldReadbackProbeLimit: options.nativeGeneration === 'v2' ? 2 : 1,
     mixedGroups: true,
     uiGeneratedMessageIds: true,
     memberName: 'team-lead',
@@ -315,11 +333,14 @@ export async function startDesktopMixedModels(root: () => string, options: {
             settingsExpected.length);
         },
       },
-      beginColdReadbackProbes: () => {
+      beginColdReadbackProbes: (configurationProbeCount: number) => {
         assert.equal(claudeProbePhase, 'native', 'one original cold readback phase');
         const nativeProbeCount = claude.probes.length;
-        assert.ok(nativeProbeCount >= 8 && nativeProbeCount <= 9,
-          'seven configuration probes and one or two original Launch probes');
+        // Create/Edit checks reuse fresh verified receipts, so their count is read at Launch; Launch may
+        // likewise reuse one instead of probing again.
+        assert.ok(Number.isSafeInteger(configurationProbeCount) && configurationProbeCount >= 1 &&
+          nativeProbeCount >= configurationProbeCount && nativeProbeCount <= configurationProbeCount + 2,
+          'configuration probes and at most two original Launch probes');
         assert.deepEqual(claude.failures, []);
         claudeProbePhase = 'cold-readback';
         return nativeProbeCount;
@@ -521,13 +542,19 @@ stream_max_retries = 0
       developerInstructions: codexContext,
     },
   };
-  const opencode = options.openCodeV2 ? await prepareDesktopOpenCodeV2Recipe({
-    repo: join(import.meta.dirname, '../..'), root: base.root, node: base.node,
-    selection: { ...options.openCodeV2, endpoint: options.openCodeEndpoint,
-      managementEndpoint: options.openCodeManagementEndpoint,
-      modelUrl: options.models.opencode.url, settingsProjectModel: true },
-    identity: common('opencode'),
-  }) : {
+  const v2Selection = options.openCodeV2;
+  const opencode = v2Selection ? await (async () => {
+    const recipe = await prepareDesktopOpenCodeV2Recipe({
+      repo: join(import.meta.dirname, '../..'), root: base.root, node: base.node,
+      selection: { ...v2Selection, endpoint: options.openCodeEndpoint,
+        managementEndpoint: options.openCodeManagementEndpoint,
+        modelUrl: options.models.opencode.url, settingsProjectModel: true },
+      identity: common('opencode'),
+    });
+    // Beside a Claude lead and a Codex member on one hosted macOS runner the cold V2 open took 104 s
+    // (run 52099665559) and later exceeded 120 s; give this three-runtime TEST team a 180 s budget.
+    return { ...recipe, limits: { ...recipe.limits, timeoutMs: MIXED_OPENCODE_V2_OPEN_MS } };
+  })() : {
     ...common('opencode'),
     provider: 'opencode' as const,
     protocolRevision: '1.19.4' as const,
@@ -632,8 +659,10 @@ stream_max_retries = 0
       timeoutMs: 15000,
       modelProbeTimeoutMs: 30000,
     },
-    ...(options.openCodeV2 ? [desktopOpenCodeV2ManagementProfile(opencode,
-      options.openCodeManagementEndpoint, `${profile.owner.profileId}:opencode`)] : [{
+    // A live add consumes the V2 member readiness only after its slow member preparation, which
+    // outlasted a 120 s probe window on CI; use the product window (MODEL_PROBE_WINDOW_MS) here.
+    ...(options.openCodeV2 ? [{ ...desktopOpenCodeV2ManagementProfile(opencode,
+      options.openCodeManagementEndpoint, `${profile.owner.profileId}:opencode`), modelProbeTimeoutMs: 180_000 }] : [{
       provider: 'opencode',
       profileId: `${profile.owner.profileId}:opencode`,
       accountBinding: opencode.accountBinding,
@@ -677,10 +706,7 @@ stream_max_retries = 0
   readTeamHostProfile(base.profilePath, digest(profileBytes));
   assert.ok(Array.isArray(descriptor.owners) && descriptor.owners.length === 1);
   const ownerProfile = record(record(descriptor.owners[0]).profile);
-  ownerProfile.env = {
-    ...record(ownerProfile.env),
-    LEGACY_AGENT_HOST_PROFILE_SHA256: digest(profileBytes),
-  };
+  Object.assign(ownerProfile, mixedOwnerClientProfile(ownerProfile, digest(profileBytes), Boolean(options.openCodeV2)));
   const descriptorBytes = JSON.stringify(descriptor);
   await writeFile(base.descriptorPath, descriptorBytes, { mode: 0o600 });
   return {

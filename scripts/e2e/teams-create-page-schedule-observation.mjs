@@ -329,20 +329,36 @@ function installScheduleOptionObservation(browser, document, option, point, expe
   } catch { record.setup = 'failed'; dispose(); return false; }
 }
 
+const scheduleOptionValuePattern = /^(?:[a-z0-9-]+|host-team:[A-Za-z0-9%._~-]+)$/;
+
 export function scheduleOptionObservationSource(teamName) {
   try {
-    if (typeof teamName !== 'string' || teamName.length > 256 || !/^[a-z0-9-]+$/.test(teamName)) return '';
+    if (typeof teamName !== 'string' || teamName.length > 256 || !scheduleOptionValuePattern.test(teamName)) return '';
     return `if (target) { try { (${installScheduleOptionObservation.toString()})(window, document, element, target, ${JSON.stringify(teamName)}); } catch {} }`;
   } catch { return ''; }
 }
 
-export async function observeScheduleTeamSelection(client, teamName) {
+/**
+ * A fixture imported earlier is listed under its Host selection key, with its original name as the label.
+ * Read the value of the single option labelled with the fixture name; the click still targets that option.
+ */
+export async function resolveScheduleTeamOptionValue(client, teamName) {
+  const labelled = "Array.from(document.querySelectorAll('[cmdk-item]'))" +
+    ".filter(option => option.querySelector('p')?.textContent?.trim() === " + JSON.stringify(teamName) + ")";
+  await client.waitFor(labelled + '.length === 1', 'one schedule option labelled with the fixture team', 30_000);
+  const value = await client.evaluate('(' + labelled + ")[0]?.getAttribute('data-value') ?? null");
+  assert(typeof value === 'string' && value.length <= 256 && scheduleOptionValuePattern.test(value) &&
+    (value === teamName || value.startsWith('host-team:')), 'Schedule option for the fixture team has an unexpected value');
+  return value;
+}
+
+export async function observeScheduleTeamSelection(client, teamName, optionValue = teamName) {
   const teamOption = "Array.from(document.querySelectorAll('[cmdk-item]'))" +
-    ".find(option => option.getAttribute('data-value') === " + JSON.stringify(teamName) +
+    ".find(option => option.getAttribute('data-value') === " + JSON.stringify(optionValue) +
     " && option.textContent?.includes(" + JSON.stringify(teamName) + "))";
   let outcome = 'failure';
   try {
-    await client.click(teamOption, null, teamName);
+    await client.click(teamOption, null, optionValue);
     await client.waitFor(
       "document.querySelector('[role=dialog] button[role=combobox]')?.textContent?.trim() === " +
         JSON.stringify(teamName) + " && document.querySelector('#schedule-saved-prompt-reviewed')",
@@ -351,7 +367,7 @@ export async function observeScheduleTeamSelection(client, teamName) {
   } finally {
     try {
       const snapshot = await client.evaluate(`(() => { try {
-        return window.__teamsScheduleOptionObservation?.read(${JSON.stringify(teamName)}, ${JSON.stringify(outcome)}) ?? null;
+        return window.__teamsScheduleOptionObservation?.read(${JSON.stringify(optionValue)}, ${JSON.stringify(outcome)}) ?? null;
       } catch { return null; } })()`);
       process.stderr.write(`${JSON.stringify({ label: 'schedule-team-option-observation', snapshot, cleanupConfirmed: snapshot?.cleanupComplete === true })}\n`);
     } catch {

@@ -8,7 +8,7 @@ import { CapturedManagementOutcomeError } from './capturedManagementCatalog';
 
 import type * as Dto from '../../../contracts';
 
-/** Credential action that the OpenCode V2 generation does not offer yet. */
+/** Credential action or selection that the OpenCode V2 generation does not support. */
 export class CapturedCredentialActionUnsupported extends Error {
   constructor(readonly forget: boolean) {
     super('This OpenCode V2 credential action is unavailable');

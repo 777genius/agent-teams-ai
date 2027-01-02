@@ -2,6 +2,8 @@ import { assertRuntimeAccountTemplateViewOriginal, type RuntimeAccountTemplateVi
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { withCheckBracket } from '../adapters/fs/verificationPass.js';
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
+import { takeRuntimeSourceRefusalSite } from './runtimeSourceRefusalSite.js';
 import { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 import { RuntimeSourceIndex } from './RuntimeSourceIndex.js';
 import { ManagementFingerprintIdentity } from './ManagementFingerprintIdentity.js';
@@ -80,10 +82,28 @@ async function settledPreparation<T>(flight: {
   result: Promise<T>;
   settlement: Promise<Readonly<{ confirmed: boolean }>>;
 }): Promise<T> {
+  // The flight already ran its synchronous checks, so a site set by them is still unread here.
   const [result, settlement] = await Promise.allSettled([flight.result, flight.settlement]);
-  if (settlement.status !== 'fulfilled' || !settlement.value.confirmed)
+  const site = takeRuntimeSourceRefusalSite();
+  if (site && result.status !== 'fulfilled') reportUnexpectedHostHold(`preparation.refused.${site}`, result.reason);
+  if (settlement.status !== 'fulfilled' || !settlement.value.confirmed) {
+    // Name which half refused: an unconfirmed settlement and a rejected one read the same.
+    reportUnexpectedHostHold(
+      settlement.status === 'fulfilled'
+        ? `preparation.settlement.unconfirmed.${result.status === 'fulfilled' ? 'result' : 'failed'}`
+        : 'preparation.settlement.rejected',
+      settlement.status === 'fulfilled'
+        ? result.status === 'fulfilled'
+          ? new Error('unconfirmed')
+          : result.reason
+        : settlement.reason
+    );
     throw new ManagementCommandError('held');
-  if (result.status !== 'fulfilled') throw result.reason;
+  }
+  if (result.status !== 'fulfilled') {
+    reportUnexpectedHostHold('preparation.result', result.reason);
+    throw result.reason;
+  }
   return result.value;
 }
 
@@ -103,11 +123,15 @@ export function createHostProviderManagementComposition(
   let originalLost = false;
   const assertHostOriginal = () => {
     if (originalLost) throw new ManagementCommandError('held');
+    let step = 'writer';
     try {
       assertCleanupWriter();
+      step = 'profile';
       if (!managementValuesEqual(profile, originalHost)) throw new ManagementCommandError('held');
     } catch (error) {
       originalLost = true;
+      // A lost Host original holds every later management command; name its first cause.
+      reportUnexpectedHostHold(`host.original.${step}`, error);
       throw error;
     }
   };
@@ -326,10 +350,14 @@ export function createHostProviderManagementComposition(
     let lost = false;
     const assertOriginal = () => {
       if (lost) throw new ManagementCommandError('held');
+      let step = 'host';
       try {
         assertHostOriginal();
+        step = 'runtime';
         runtimeOriginal?.assertCurrent();
+        step = 'management';
         managementOriginal?.assertCurrent();
+        step = 'input';
         if (
           input.profileId !== coordinates.profileId ||
           input.configRevision !== coordinates.configRevision ||
@@ -339,6 +367,7 @@ export function createHostProviderManagementComposition(
           throw new ManagementCommandError('held');
       } catch (error) {
         lost = true;
+        if (step !== 'host') reportUnexpectedHostHold(`selection.original.${step}`, error);
         throw error;
       }
     };
@@ -362,9 +391,16 @@ export function createHostProviderManagementComposition(
         });
         const preparing = () => withCheckBracket(() => {
           stable();
-          assertOperation();
-          if (captured.cutoff !== undefined && (!Number.isFinite(captured.cutoff) || Date.now() >= captured.cutoff))
+          try {
+            assertOperation();
+          } catch (error) {
+            reportUnexpectedHostHold('selection.operation', error);
+            throw error;
+          }
+          if (captured.cutoff !== undefined && (!Number.isFinite(captured.cutoff) || Date.now() >= captured.cutoff)) {
+            reportUnexpectedHostHold('selection.cutoff', new Error('expired'));
             throw new ManagementCommandError('held');
+          }
           stable();
         });
         observe('prepare-source-failed');

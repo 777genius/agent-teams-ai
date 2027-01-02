@@ -58,7 +58,7 @@ jobs:
            "bundle": "release/mac/Agent Teams AI.app"},
           {"platform": "win32-x64", "arch": "x64", "os": "win32", "runner": "windows-2022", "pack": "pack:win:x64",
            "bundle": "release/win-unpacked"},
-          {"platform": "win32-arm64", "arch": "arm64", "os": "win32", "runner": "windows-11-arm",
+          {"platform": "win32-arm64", "arch": "arm64", "os": "win32", "runner": "windows-11-arm", "timeout-minutes": 120,
            "pack": "pack:win:arm64", "bundle": "release/win-arm64-unpacked"},
           {"platform": "linux-x64", "arch": "x64", "os": "linux",
            "runner": "${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}", "pack": "pack:linux",

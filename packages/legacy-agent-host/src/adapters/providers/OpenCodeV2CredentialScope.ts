@@ -565,6 +565,24 @@ export class OpenCodeV2CredentialScope {
     };
   }
 
+  /** An explicit user removal of this provider's key; never a connect or rollback path. */
+  prepareForget(): { before: CapturedOpenCodeV2Key; forget(): CapturedOpenCodeV2Key } {
+    const before = this.capture();
+    let attempted = false;
+    return {
+      before,
+      forget: () => {
+        if (attempted || !verificationFence(() => before.isCurrent())) held();
+        attempted = true;
+        if (!before.present) throw new ManagementCommandError('conflict');
+        this.write(undefined, before);
+        const after = this.capture();
+        if (after.present) held();
+        return after;
+      },
+    };
+  }
+
   /** Used only with the native client's owned rollback, never exposed as the V2 Forget action. */
   rollbackPublished(key: string, published: CapturedOpenCodeV2Key, before: CapturedOpenCodeV2Key): void {
     if (before.present) return;

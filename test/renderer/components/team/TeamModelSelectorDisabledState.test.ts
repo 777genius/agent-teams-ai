@@ -4830,7 +4830,8 @@ describe('TeamModelSelector disabled Codex models', () => {
       silent: false,
       checkReason: 'launch_preflight',
     });
-    expect(onValueChange).toHaveBeenCalledWith('');
+    // A degraded static catalog cannot disprove an explicit selection; it is kept, never offered.
+    expect(onValueChange).not.toHaveBeenCalledWith('');
     expect(host.textContent).not.toContain('Mythos 5');
     onValueChange.mockClear();
 

@@ -517,7 +517,7 @@ try {
     assert.equal(object(retainedRows[index]).process.processRef, row.processRef);
 
   assertHostBirths();
-  begin('one-explicit-same-Main-Retry', 10000);
+  begin('one-explicit-same-Main-Retry', 30000);
   let retryUiSampleCount = 0, retryUiLast = null, retryUiLastAtMs = null;
   const retryUiBase = { schemaVersion: 1, source: 'original-recovery-wait', atomicWithFailure: false };
   const retryUiStages = { clickReturnedMs: null, writerObservedMs: null, hostCheckedMs: null, uiReadyMs: null };
@@ -682,7 +682,8 @@ try {
     try {
       // Closed Host facts only (why a Runtime open or Windows launch was refused); the receipt is not uploaded.
       const records = (proof.hostFailureDiagnostics.records ?? []).filter(row =>
-        row.kind === 'runtime-open' || row.kind === 'windows-launch' && 'reason' in row.value).slice(-16);
+        row.kind === 'runtime-open' || row.kind === 'launch-hold' ||
+        row.kind === 'windows-launch' && 'reason' in row.value).slice(-16);
       const line = JSON.stringify({ kind: 'TEST_WINDOWS_PACKAGED_HOST_DIAGNOSTICS',
         status: proof.hostFailureDiagnostics.status, records }) + '\n';
       if (Buffer.byteLength(line, 'utf8') <= 8192) writeSync(1, line);

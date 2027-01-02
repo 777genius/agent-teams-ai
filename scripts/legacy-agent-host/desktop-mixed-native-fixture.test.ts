@@ -34,7 +34,9 @@ import {
   type SettingsModelProbe,
 } from '../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/model.ts';
 import {
+  MIXED_OPENCODE_V2_REQUEST_MS,
   mixedDesktopTeamName,
+  mixedOwnerClientProfile,
   readMixedCapturedPrincipal,
   readMixedLiveMembershipIdentity,
 } from './desktop-mixed-native-fixture.ts';
@@ -289,6 +291,39 @@ test('Claude cold Launch phase permits one fresh preflight, never a same-phase r
   assert.equal(model.observations.length, 0, 'preflight never becomes a business turn');
 });
 
+test('a mixed V2 cold Launch may renew the Claude proof once, never a third time', async (t) => {
+  let phase: 'native' | 'cold-readback' = 'native';
+  const model = await startNativeTeamModel({
+    allowModelProbes: true,
+    modelProbePhase: () => phase,
+    coldReadbackProbeLimit: 2,
+    principalId: () => { throw new Error('no grant before launch'); },
+  });
+  t.after(() => model.close());
+  const send = () => fetch(model.url + '/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: 'claude-opus-4-6', output_config: { effort: 'medium' },
+      messages: [{ role: 'user', content: 'Reply only OK. Do not use tools, access files or run commands.' }],
+      tools: [],
+    }),
+  });
+  assert.equal((await send().then(async r => { await r.text(); return r; })).status, 200);
+  phase = 'cold-readback';
+  for (let i = 0; i < 2; i++) {
+    const response = await send();
+    assert.equal(response.status, 200);
+    await response.text();
+  }
+  const third = await send();
+  assert.equal(third.status, 400);
+  await third.text();
+  assert.equal(model.probes.filter(probe => probe.phase === 'cold-readback').length, 2);
+  assert.equal(model.failures.length, 1);
+  assert.match(model.failures[0]!, /finite native cold-readback model probe budget/);
+});
+
 test('Claude mixed opt-in allows nine native probes and refuses the tenth without a business grant', async (t) => {
   let principalReads = 0;
   const model = await startNativeTeamModel({
@@ -326,7 +361,7 @@ test('Claude mixed opt-in allows nine native probes and refuses the tenth withou
   assert.equal(principalReads, 0, 'preflight budget never resolves a business principal');
 });
 
-for (const hotCount of [8, 9] as const) {
+for (const hotCount of [6, 8, 9] as const) {
   test(`Claude mixed ${hotCount} native probes permit exactly one cold preflight, then refuse replay`, async (t) => {
     let phase: 'native' | 'cold-readback' = 'native';
     let principalReads = 0;
@@ -1467,4 +1502,17 @@ test('mixed allocation uses the captured opening clock even when the observer se
   assert.equal(mixedRuntimeOpeningDeadline({ binding, events: [later] }, binding, sourceId, 120_000), undefined);
   assert.equal(mixedRuntimeOpeningDeadline({ binding: { ...binding, generation: 'TEST-other' }, events: [opening] },
     binding, sourceId, 120_000), undefined);
+});
+
+test('a mixed V2 Team gives its live roster requests the product Host request budget', () => {
+  const original = { env: { HOME: '/TEST-home', LEGACY_AGENT_HOST_PROFILE_SHA256: 'old' }, requestTimeoutMs: 60_000 };
+  assert.deepEqual(mixedOwnerClientProfile(original, 'new', true), {
+    env: { HOME: '/TEST-home', LEGACY_AGENT_HOST_PROFILE_SHA256: 'new' },
+    requestTimeoutMs: MIXED_OPENCODE_V2_REQUEST_MS,
+  });
+  assert.equal(MIXED_OPENCODE_V2_REQUEST_MS, 300_000);
+  const v1 = mixedOwnerClientProfile(original, 'new', false);
+  assert.deepEqual(v1, { env: { HOME: '/TEST-home', LEGACY_AGENT_HOST_PROFILE_SHA256: 'new' } });
+  assert.equal(Object.hasOwn(v1, 'requestTimeoutMs'), false, 'V1 keeps the original TEST client budget');
+  assert.equal(original.requestTimeoutMs, 60_000);
 });

@@ -115,16 +115,25 @@ export function retainV2ColdInstallation(evidence) {
 }
 
 /** The selected Host reports its original source, not the installer's native binary path. */
-export function assertV2InstalledSelection(installation, status, support) {
+export function assertV2InstalledSelection(installation, status, support, { restartPending = false } = {}) {
   assert(installation?.installationCompleted === true && installation.run === 'cold-install',
     'Completed cold installation and owned cleanup required before qualification');
-  assert(status?.installed === true && status.state === 'ready' && !status.error &&
-    status.nativeGeneration === 'v2' && status.v2Support === 'ready' &&
-    ['captured-host', 'app-managed'].includes(status.source) &&
-    /^[a-f0-9]{64}$/.test(status.sourceRevision ?? ''),
-  'Ready original V2 Host selection required after installation');
-  assert.equal(status.version, support.native.version, 'Selected native version changed');
-  assert.equal(status.engineVersion, support.engineVersion, 'Selected execution engine changed');
+  if (restartPending && status?.state === 'failed') {
+    // A support-only repair inside the running app publishes the new support for the next start;
+    // the support-repair-restart run then requires the ready original selection.
+    assert(status.installed === true && status.error === RESTART_REQUIRED && status.v2Support === 'ready' &&
+      status.source === 'app-managed', 'Explicit V2 support restart instruction required after repair');
+    assert.equal(status.version, support.native.version, 'Selected native version changed');
+    assert.equal(status.compatibleV2Version, support.engineVersion, 'Selected execution engine changed');
+  } else {
+    assert(status?.installed === true && status.state === 'ready' && !status.error &&
+      status.nativeGeneration === 'v2' && status.v2Support === 'ready' &&
+      ['captured-host', 'app-managed'].includes(status.source) &&
+      /^[a-f0-9]{64}$/.test(status.sourceRevision ?? ''),
+    'Ready original V2 Host selection required after installation');
+    assert.equal(status.version, support.native.version, 'Selected native version changed');
+    assert.equal(status.engineVersion, support.engineVersion, 'Selected execution engine changed');
+  }
   assert.deepEqual(support.native, installation.v2Support.native,
     'Installed native selection or bytes changed after installation');
   if (status.binaryPath !== undefined)

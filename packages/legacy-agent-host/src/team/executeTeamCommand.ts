@@ -28,7 +28,7 @@ import type { TaskRecovery } from './TaskRecovery.js';
 import type { TeamStore, TeamPolicyPort, TeamInputPreflight, TeamInputPreparation } from './ports.js';
 import type { TeamBinding, TeamGrant, TeamCommand, CommandReceipt } from './contracts.js';
 import type { TeamGoals } from './TeamGoals.js';
-import type { GoalCommandPreparation } from './goalContracts.js';
+import type { GoalCommandPreparation, GoalInputSource } from './goalContracts.js';
 
 export interface TeamCommandExecution {
   binding: TeamBinding;
@@ -63,7 +63,8 @@ function attachmentOriginals(options: TeamCommandExecution, command: TeamCommand
 function captureTeamCommand(options: TeamCommandExecution, principalId: string, command: TeamCommand,
   crossTeam?: CapturedCrossTeamIntent, group?: CapturedGroupIntent,
   prepareHostCost?: PrepareHostCost, prepareWorkSyncNudge?: PrepareWorkSyncNudge,
-  expected?: CommandCapture, goalPreparation?: GoalCommandPreparation): CommandCapture {
+  expected?: CommandCapture, goalPreparation?: GoalCommandPreparation, nativeInputSource?: GoalInputSource,
+  recoveryInputSource?: GoalInputSource): CommandCapture {
   const captured = (receipt: CommandReceipt, previous: CommandReceipt | null, grant: TeamGrant): CommandCapture => ({
     receipt, previous, grant: structuredClone(grant),
     selection: structuredClone(command.operation === 'message.send'
@@ -140,6 +141,12 @@ function captureTeamCommand(options: TeamCommandExecution, principalId: string, 
       throw new TeamOwnerError('hold');
   }
   const goal = receipt ? receipt.goal : options.goals?.prepare(principalId, command, deliveryBinding, goalPreparation);
+  const nativeSource = receipt ? receipt.nativeInputSource : expected ? expected.receipt.nativeInputSource : nativeInputSource;
+  const recoverySource = receipt ? receipt.recoverySource : expected ? expected.receipt.recoverySource : recoveryInputSource;
+  if (nativeSource && (command.operation !== 'message.send' || goal || group || crossTeam))
+    throw new TeamOwnerError('forbidden');
+  if (recoverySource && (command.operation !== 'message.send' || goal || group || crossTeam || nativeSource))
+    throw new TeamOwnerError('forbidden');
   const fingerprint = teamCommandFingerprint({
     binding: options.binding,
     principalId,
@@ -153,6 +160,8 @@ function captureTeamCommand(options: TeamCommandExecution, principalId: string, 
     ...(hostCommand ? { hostCommand } : {}),
     ...(workSyncNudge ? { workSyncNudge } : {}),
     ...(goal ? { goal } : {}),
+    ...(nativeSource ? { nativeInputSource: nativeSource } : {}),
+    ...(recoverySource ? { recoverySource } : {}),
     ...(leadRoster ? { leadRoster } : {}),
   });
   if (receipt) {
@@ -208,6 +217,8 @@ function captureTeamCommand(options: TeamCommandExecution, principalId: string, 
       ...(hostCommand ? { hostCommand } : {}),
       ...(workSyncNudge ? { workSyncNudge } : {}),
       ...(goal ? { goal } : {}),
+      ...(nativeSource ? { nativeInputSource: structuredClone(nativeSource) } : {}),
+      ...(recoverySource ? { recoverySource: structuredClone(recoverySource) } : {}),
       ...(taskStartLeadName ? { taskStartLeadName } : {}),
       ...(messageRecipientRole ? { messageRecipientRole } : {}),
       ...(leadRoster ? { leadRoster: structuredClone(leadRoster) } : {}),
@@ -345,14 +356,20 @@ export function executeTeamCommand(
   group?: CapturedGroupIntent,
   prepareHostCost?: PrepareHostCost,
   prepareWorkSyncNudge?: PrepareWorkSyncNudge,
-  goalPreparation?: GoalCommandPreparation
+  goalPreparation?: GoalCommandPreparation,
+  nativeInputSource?: GoalInputSource,
+  assertNativeTeamInput?: () => void,
+  recoveryInputSource?: GoalInputSource
 ): CommandReceipt {
   validateTeamCommand(rawCommand);
   const command = structuredClone(rawCommand);
   assertNoPreparingConflict(options.preparation?.state, command);
-  return options.store.fenced(() => commitCapturedCommand(options,
-    captureTeamCommand(options, principalId, command, crossTeam, group, prepareHostCost, prepareWorkSyncNudge,
-      undefined, goalPreparation)));
+  return options.store.fenced(() => {
+    assertNativeTeamInput?.();
+    return commitCapturedCommand(options,
+      captureTeamCommand(options, principalId, command, crossTeam, group, prepareHostCost, prepareWorkSyncNudge,
+        undefined, goalPreparation, nativeInputSource, recoveryInputSource));
+  });
 }
 
 export interface PreparedTeamCommandContext {
@@ -407,16 +424,20 @@ function immutableReceipt(receipt: CommandReceipt): unknown {
 export function executePreparedTeamCommand(options: TeamCommandExecution, principalId: string,
   rawCommand: TeamCommand, rawContext: PreparedTeamCommandContext = {},
   rawGoalPreparation?: GoalCommandPreparation,
-  assertOriginalGoalInput?: () => void): Promise<CommandReceipt> {
+  assertOriginalGoalInput?: () => void,
+  rawNativeInputSource?: GoalInputSource,
+  assertOriginalNativeInput?: () => void): Promise<CommandReceipt> {
   const preparation = options.preparation;
   if (!preparation || preparation.state.sealed) return Promise.reject(new TeamOwnerError('hold'));
   validateTeamCommand(rawCommand);
   const command = structuredClone(rawCommand), context = { ...rawContext }, state = preparation.state;
   const goalPreparation = rawGoalPreparation && structuredClone(rawGoalPreparation);
+  const nativeInputSource = rawNativeInputSource && structuredClone(rawNativeInputSource);
   assertOriginalGoalInput?.();
+  assertOriginalNativeInput?.();
   assertRequest(context);
   const signature = digest({ principalId, command, hostCost: !!context.prepareHostCost,
-    workSyncNudge: !!context.prepareWorkSyncNudge, goalPreparation });
+    workSyncNudge: !!context.prepareWorkSyncNudge, goalPreparation, nativeInputSource });
   const prior = state.flights.get(command.commandId);
   if (prior) {
     if (prior.signature !== signature) return Promise.reject(new TeamOwnerError('conflict'));
@@ -429,7 +450,7 @@ export function executePreparedTeamCommand(options: TeamCommandExecution, princi
   }
   assertNoPreparingConflict(state, command);
   const capture = options.store.fenced(() => captureTeamCommand(options, principalId, command,
-    undefined, undefined, context.prepareHostCost, context.prepareWorkSyncNudge, undefined, goalPreparation));
+    undefined, undefined, context.prepareHostCost, context.prepareWorkSyncNudge, undefined, goalPreparation, nativeInputSource));
   if (['completed', 'rejected'].includes(capture.receipt.phase)) return Promise.resolve(capture.receipt);
   const settlement = Promise.withResolvers<void>();
   const flight: CommandFlight = { signature, capture, completion: Promise.withResolvers<CommandReceipt>(),
@@ -443,7 +464,7 @@ export function executePreparedTeamCommand(options: TeamCommandExecution, princi
     try {
       assertRequest(context);
       const next = captureTeamCommand(options, principalId, command, undefined, undefined,
-        undefined, undefined, capture, goalPreparation);
+        undefined, undefined, capture, goalPreparation, nativeInputSource);
       if (digest(next.grant) !== digest(capture.grant) || digest(next.selection) !== digest(capture.selection) ||
           digest(next.attachments) !== digest(capture.attachments)) throw new TeamOwnerError('hold');
       if (digest(next.previous) !== digest(capture.previous)) {
@@ -502,6 +523,7 @@ export function executePreparedTeamCommand(options: TeamCommandExecution, princi
       const proofs = await Promise.all(results);
       if ((await Promise.all(dependencies)).some(confirmed => !confirmed)) throw new TeamOwnerError('hold');
       assertOriginalGoalInput?.();
+      assertOriginalNativeInput?.();
       const receipt = options.store.fenced(() => {
         check();
         for (const proof of proofs) {

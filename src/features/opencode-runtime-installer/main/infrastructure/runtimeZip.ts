@@ -28,7 +28,7 @@ function assertName(name: string): void {
       unsafe(name);
   }
 }
-function extras(buffer: Buffer): Map<number, Buffer> {
+function extras(buffer: Buffer, location: 'central' | 'local'): Map<number, Buffer> {
   const result = new Map<number, Buffer>();
   for (let cursor = 0; cursor < buffer.length; ) {
     if (cursor + 4 > buffer.length) malformed();
@@ -36,9 +36,11 @@ function extras(buffer: Buffer): Map<number, Buffer> {
       size = buffer.readUInt16LE(cursor + 2);
     cursor += 4;
     if (cursor + size > buffer.length || result.has(id)) malformed();
-    // Accept only ZIP64 sizes, NTFS/extended timestamps and Unix uid/gid.
+    // Accept ZIP64 sizes, NTFS/extended timestamps and fixed-width Unix metadata.
     // Other fields (including local 'xl') can override paths or entry types.
-    if (![0x0001, 0x000a, 0x5455, 0x7875].includes(id)) unsafe('unsupported ZIP extra metadata');
+    const infoZipUnix = id === 0x5855 && size === (location === 'central' ? 8 : 12);
+    if (!infoZipUnix && ![0x0001, 0x000a, 0x5455, 0x7875].includes(id))
+      unsafe('unsupported ZIP extra metadata');
     // This allowlist is the current Compress-Archive/Info-ZIP runtime producer
     // contract. Unknown extra fields fail closed until explicitly qualified.
     result.set(id, buffer.subarray(cursor, cursor + size));
@@ -199,7 +201,8 @@ export function assertSafeRuntimeZip(
       if (!key || paths.has(key)) unsafe(`duplicate ZIP path: ${text}`);
       paths.set(key, type === 0x4000 || (attributes & 0x10) !== 0 || text.endsWith('/'));
       const extra = extras(
-        central.subarray(cursor + 46 + nameSize, cursor + 46 + nameSize + extraSize)
+        central.subarray(cursor + 46 + nameSize, cursor + 46 + nameSize + extraSize),
+        'central'
       );
       let compressed = central.readUInt32LE(cursor + 20),
         uncompressed = central.readUInt32LE(cursor + 24),
@@ -264,7 +267,7 @@ export function assertSafeRuntimeZip(
         body = read(entry.offset + 30, nameSize + extraSize);
       if (!body.subarray(0, nameSize).equals(entry.name))
         unsafe('ZIP local/central filename mismatch');
-      const extra = extras(body.subarray(nameSize));
+      const extra = extras(body.subarray(nameSize), 'local');
       entry.dataOffset = entry.offset + 30 + body.length;
       localEnd = entry.dataOffset + entry.compressed;
       if (localEnd > centralOffset) malformed();

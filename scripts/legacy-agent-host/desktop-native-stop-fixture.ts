@@ -64,7 +64,12 @@ export async function prepareDesktopNativeStop(options: {
   assert.ok(executable);
   const openCodeModel = options.openCode?.model, preparation = openCodeModel?.configuredLaunchPreparation;
   if (options.openCode) assert.ok(preparation, 'the selected OpenCode setup requires its original preparation port');
-  const readinessMs = options.openCode ? 180_000 : 45_000;
+  const configuredReadinessMs = Number(process.env.LEGACY_DESKTOP_OPENCODE_SETUP_TIMEOUT_MS ?? '');
+  const readinessMs = options.openCode
+    ? Number.isFinite(configuredReadinessMs) && configuredReadinessMs > 0
+      ? configuredReadinessMs
+      : 180_000
+    : 45_000;
   const setupDeadline = options.openCode ? Date.now() + readinessMs : undefined;
   const remainingSetupMs = () => {
     if (setupDeadline === undefined) return undefined;

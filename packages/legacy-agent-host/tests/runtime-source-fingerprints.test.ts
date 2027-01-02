@@ -39,6 +39,7 @@ import {
   captureOriginalRuntimeSourceMaterial,
 } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { runtimeSourceSeedMaterial } from '../dist/composition/runtimeSourceProcessOrigin.js';
 import { captureManagementRuntimeSourceLauncherSelection } from '../dist/composition/captureRuntimeProcessOrigin.js';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
 import { createRuntimeSourceMethods } from '../dist/composition/createRuntimeSourceMethods.js';
@@ -341,7 +342,7 @@ async function retainedOpenCodeCredentialFixture(t: TestContext) {
     platform: process.platform,
     arch: process.arch,
     requiredBunVersion:
-      process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.3.11',
+      process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.4.2',
     engineVersions: ['2.1.4'],
     files: Object.entries(files).map(([path, bytes]) => ({
       path,
@@ -2505,13 +2506,25 @@ async function independentMaterial(value: unknown, salt: string): Promise<string
   return bytes.toString('hex');
 }
 
+test('a repaired V2 support directory keeps the seed selection; its manifest and engine still count', async (t) => {
+  const f = await candidateMaterialFixture(t);
+  assert(f.seed.provider === 'opencode' && f.seed.embedded);
+  const moved = { ...f.seed, embedded: { ...f.seed.embedded, directory: f.seed.embedded.directory + '-repaired' } };
+  assert.deepEqual(runtimeSourceSeedMaterial(moved), runtimeSourceSeedMaterial(f.seed));
+  const changed = { ...f.seed, embedded: { ...f.seed.embedded, manifestSha256: 'f'.repeat(64) } };
+  assert.notDeepEqual(runtimeSourceSeedMaterial(changed), runtimeSourceSeedMaterial(f.seed));
+});
+
 test('protected candidate uses complete raw C and the unchanged D under one actual Header', async (t) => {
   const f = await candidateMaterialFixture(t),
     descriptor = f.identity.value.fingerprintKdf;
   const proof = await f.prepared.prepareCandidate(f.grant, f.candidate, f.current, () => {});
   const identity = f.prepared.candidateIdentity(proof, f.grant, f.candidate);
+  // A repaired V2 support instance changes only its directory; the selection excludes it.
+  assert(f.seed.provider === 'opencode' && f.seed.embedded);
+  const { directory: _directory, ...embedded } = f.seed.embedded;
   const expectedSeed = await independentMaterial(
-    { domain: 'agent-teams/runtime-source-seed/v2', seed: f.seed },
+    { domain: 'agent-teams/runtime-source-seed/v2', seed: { ...f.seed, embedded } },
     descriptor.salt
   );
   assert.equal(
@@ -3353,6 +3366,54 @@ async function fencedMaterialFixture(t: TestContext) {
   };
   return { ...f, make };
 }
+
+test('restores a V2 receipt whose original seed included the support directory', async t => {
+  const f = await mixedSourceMetadataFixture(t);
+  const descriptor = f.identity.value.fingerprintKdf;
+  const fingerprint = await independentMaterial(
+    { domain: 'agent-teams/runtime-source-seed/v2', seed: f.seed }, descriptor.salt
+  );
+  const selectionDigest = runtimeDigest({
+    domain: 'agent-teams/runtime-source-selection/v2', grant: f.grant,
+    seed: { fingerprint, fingerprintKdf: descriptor },
+  });
+  const sourceIdentity = { ...f.sourceIdentity, selectionDigest };
+  const { receipt } = f.append({ grant: f.grant, commandId: 'TEST-v2-old-seed',
+    expectedRevision: emptyRuntimeSourceRevision(f.grant.targetId), candidate: f.candidate,
+    sourceIdentity, predecessor: { kind: 'seed' } });
+  const original = {
+    receipt, grant: f.grant, candidate: f.candidate, seed: f.seed,
+    proofs: new PreparedRuntimeSourceSeeds(), assertOriginal: f.current,
+  };
+  const material = captureOriginalRuntimeSourceMaterial(original);
+  await material.prepare(() => {});
+  material.assertCurrent();
+
+  assert(f.seed.provider === 'opencode' && f.seed.embedded);
+  const altered = {
+    ...f.seed,
+    embedded: { ...f.seed.embedded, manifestSha256: 'f'.repeat(64) },
+  };
+  const invalid = captureOriginalRuntimeSourceMaterial({
+    ...original, seed: altered, proofs: new PreparedRuntimeSourceSeeds(),
+  });
+  await assert.rejects(invalid.prepare(() => {}));
+
+  const next = await mixedSourceMetadataFixture(t);
+  assert(next.seed.provider === 'opencode' && next.seed.embedded);
+  const { receipt: currentReceipt } = next.append({
+    grant: next.grant, commandId: 'TEST-v2-repaired-seed',
+    expectedRevision: emptyRuntimeSourceRevision(next.grant.targetId), candidate: next.candidate,
+    sourceIdentity: next.sourceIdentity, predecessor: { kind: 'seed' },
+  });
+  const moved = { ...next.seed, embedded: { ...next.seed.embedded, directory: next.seed.embedded.directory + '-repaired' } };
+  const repaired = captureOriginalRuntimeSourceMaterial({
+    receipt: currentReceipt, grant: next.grant, candidate: next.candidate, seed: moved,
+    proofs: new PreparedRuntimeSourceSeeds(), assertOriginal: next.current,
+  });
+  await repaired.prepare(() => {});
+  repaired.assertCurrent();
+});
 
 test('fenced material read checks one exact original before and after without nested history fanout', async t => {
   const f = await fencedMaterialFixture(t), a = f.make();

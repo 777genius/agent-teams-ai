@@ -256,6 +256,28 @@ test('Host display reads rerun custody checks and stay fresh after writes with T
 });
 
 
+test('Runtime read shares verdicts only inside itself and observes a revocation at once', async (t) => {
+  const f = await launchedHost(t);
+  const pairReads = t.mock.method(PreparedRuntimeProfileIdentity, 'readMemberPairs');
+  const read = () => f.rpc<RuntimeReadValue>('runtime.read', { memberId: 'worker-id' });
+  const first = await read();
+  assert.equal(first.ok, true);
+  assert.equal(first.value!.nativeReady, true);
+  const before = pairReads.mock.callCount();
+  assert.equal((await read()).value!.nativeReady, true);
+  assert.ok(pairReads.mock.callCount() > before, 'every Runtime read observes member profile proofs again');
+
+  // An in-process authority write is never served from the previous read's verdicts.
+  const state = f.store.fenced(() => f.store.read<{ grants: { memberName: string; revoked?: boolean }[] }>('state.json'));
+  assert.ok(state);
+  const revoked = structuredClone(state);
+  revoked.grants = revoked.grants.filter((grant) => grant.memberName !== 'worker');
+  f.store.fenced(() => f.store.write('state.json', revoked));
+  const refused = await read();
+  assert.ok(!refused.ok || refused.value!.nativeReady === false, 'the revoked worker is not ready');
+  f.store.fenced(() => f.store.write('state.json', state));
+});
+
 test('Host display readiness does not revive an original guard already refused by Runtime read', async (t) => {
   const f = await launchedHost(t);
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });

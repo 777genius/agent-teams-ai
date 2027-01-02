@@ -55,7 +55,8 @@ export interface OpenCodePromptDeliveryWatchdogCoordinatorPorts {
   visibleReplyProofService: Pick<
     OpenCodeVisibleReplyProofService,
     'applyDestinationProof' | 'materializePlainTextReplyIfNeeded' | 'getConfiguredLeadName'
-  > & Partial<Pick<OpenCodeVisibleReplyProofService, 'isConfiguredPeerRecipient'>>;
+  > &
+    Partial<Pick<OpenCodeVisibleReplyProofService, 'isConfiguredPeerRecipient'>>;
   maybeSyncRuntimePermissionsAfterDelivery(input: {
     teamName: string;
     runId?: string | null;
@@ -135,15 +136,15 @@ export class OpenCodePromptDeliveryWatchdogCoordinator {
     visibleReply?: OpenCodeVisibleReplyProof | null;
     ledgerRecord?: OpenCodePromptDeliveryLedgerRecord | null;
   }): Promise<boolean> {
-    const recipient = input.ledgerRecord?.replyRecipient?.trim().toLowerCase();
-    const needsRoster = input.teamName && input.ledgerRecord && !input.ledgerRecord.groupChatId &&
-      recipient !== 'user' && recipient !== 'system';
-    const configuredLeadName = needsRoster
-      ? await this.ports.visibleReplyProofService.getConfiguredLeadName(input.teamName ?? '')
-      : undefined;
-    const knownPeerRecipient = needsRoster && recipient
-      ? await this.ports.visibleReplyProofService.isConfiguredPeerRecipient?.(input.teamName ?? '', recipient) ?? false
-      : false;
+    const recipient = input.ledgerRecord?.replyRecipient?.trim().toLowerCase() ?? '';
+    const team = input.teamName ?? '';
+    const peers = this.ports.visibleReplyProofService;
+    const direct = Boolean(input.ledgerRecord && !input.ledgerRecord.groupChatId);
+    const needsRoster = Boolean(team) && direct && recipient !== 'user' && recipient !== 'system';
+    const configuredLeadName = needsRoster ? await peers.getConfiguredLeadName(team) : undefined;
+    const askPeer = needsRoster && recipient !== '';
+    const peer = askPeer ? peers.isConfiguredPeerRecipient?.(team, recipient) : false;
+    const knownPeerRecipient = (await peer) ?? false;
     return isOpenCodeDeliveryResponseReadCommitAllowed({
       ...input,
       configuredLeadName,

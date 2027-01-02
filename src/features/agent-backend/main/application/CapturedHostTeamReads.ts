@@ -215,6 +215,20 @@ export class CapturedHostTeamReads {
     return this.readConfiguration(selection, true);
   }
 
+  /** A Host profile Team has no Desktop saved settings, so it has no Gateway-managed member. */
+  async hasSavedSettings(selection: string): Promise<boolean> {
+    const connection = this.connection(selection);
+    const result = await this.scope.feature.facade.observeRoster(connection.handle, randomUUID(), {
+      isCurrent: () => {
+        this.assertCurrent();
+        return true;
+      },
+    });
+    this.assertCurrent();
+    if (!result.ok) throw new Error('Host saved configuration unavailable');
+    return Boolean((result.value as BackendRosterConfiguration).savedSettings);
+  }
+
   private async readConfiguration(selection: string, observeOnly = false) {
     const connection = this.connection(selection);
     const read = async (operation: 'team.roster.read' | 'team.lifecycle.read') => {

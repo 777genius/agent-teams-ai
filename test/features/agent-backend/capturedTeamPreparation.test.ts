@@ -817,8 +817,8 @@ describe('explicit Team check renewal', () => {
   // a sufficiently fresh proof, while old preparations retain their exact original.
   it.each([
     [1, 120_000, true],
-    [1, 180_000, false],
-    [4, 180_000, true],
+    [1, 300_000, false],
+    [4, 300_000, true],
   ] as const)(
     'renews short-lived completed OpenCode evidence only for a new explicit preparation (%s participants, %s ms)',
     async (participants, remainingMs, renewed) => {

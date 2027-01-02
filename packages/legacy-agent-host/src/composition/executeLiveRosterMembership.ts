@@ -2,6 +2,7 @@ import { TeamOwnerError } from '../team/contracts.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { digest } from '../team/identity.js';
 import { replaceRosterPayloadSchema, replaceRosterSchema } from '../team/rosterSchema.js';
+import { liveRosterCaptureViewSchema } from '../team/rosterContracts.js';
 import {
   isCurrentCapturedLiveRosterReceipt,
   parseLiveRosterPrivateInput,
@@ -68,6 +69,7 @@ import type { RetainedNativeLaunch } from './createRuntimeNativeMemberCreation.j
 import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
 import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
+import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
 
 export interface LiveRosterOperation {
   teamId: string;
@@ -316,7 +318,12 @@ async function prepareModel(
       kind: 'team',
       teamBindingDigest: runtimeDigest(flight.team.definition.binding),
       actionDigest: runtimeDigest({ commandId: flight.input.commandId, context }),
-      selectionDigest: runtimeDigest({ payload: flight.input.payload, capture: captured.view }),
+      // The digest input is the canonical payload and the capture as the owner stores them, so it
+      // does not depend on the key order of Main's wire payload or of the in-memory capture view.
+      selectionDigest: runtimeDigest({
+        payload: replaceRosterPayloadSchema.parse(flight.input.payload),
+        capture: liveRosterCaptureViewSchema.parse(captured.view),
+      }),
       sourceRevision: captured.view.captureDigest,
       rosterRevision: flight.receipt.liveMembership.input.expectedRevision,
       workspace: captured.profile.cwd,
@@ -574,6 +581,8 @@ async function captureFirst(
     flight.owner.captured(flight.original, flight.captured.view);
     return parseLiveRosterResponse({ ok: true, liveRosterCapture: flight.captured.view });
   } catch (error) {
+    // An Add or Remove capture failure otherwise holds silently; name its error class.
+    if (flight.intent.kind !== 'update') reportUnexpectedHostHold('liveRoster.capture', error);
     // The current member still runs with its saved settings, so a finite refusal keeps them.
     return flight.intent.kind === 'update' ? rejectReleased(options, flight, error) : hold(flight);
   } finally {

@@ -12,6 +12,7 @@ import { hasUntrustedOpenCodeBinaryOverride } from '../../composition/openCodeV2
 import { selectOpenCodeV2ManagementModel } from '../../composition/openCodeV2ModelSelection.js';
 import { ManagementCommandError } from '../../management/commandRecords.js';
 import { managementDigest, managementValuesEqual } from '../../management/identity.js';
+import { PURPOSE_PROBE_MAX_MS } from '../../management/readinessEpoch.js';
 import { openCodeManagementProfileSchema } from '../../management/profile.js';
 import { createOpenCodeV2EmbeddedServer } from './OpenCodeV2EmbeddedServer.js';
 import type { AcceptedOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
@@ -72,7 +73,7 @@ export function createOpenCodeV2ModelProbe(
   const observeCloseFailure = options.coordination ? undefined
     : createOpenCodeProbeCloseDiagnostic(profile, input.commandId, captured);
   const purposeBound = options.coordination || options.readiness !== undefined;
-  const timeoutMs = purposeBound ? Math.min(profile.modelProbeTimeoutMs ?? 90000, 90000)
+  const timeoutMs = purposeBound ? Math.min(profile.modelProbeTimeoutMs ?? 90000, PURPOSE_PROBE_MAX_MS)
     : profile.modelProbeTimeoutMs ?? 90000;
   const directories = new Map<string, { dev: bigint; ino: bigint }>();
   try {
@@ -504,17 +505,22 @@ export function createOpenCodeV2ModelProbe(
     const handed = await driver.submit({ inputId, operationRef, content: prompt });
     observePhase?.('first-submit-returned', handed);
     if (!handed.ok) return false;
-    let hasText = false;
+    let hasText = false, observedEvent = false;
     for await (const event of driver.observe()) {
       assertCurrent(combined);
+      // Passive timing only: shows which post-submit V2 event a slow or expired probe was still waiting for.
+      if (!observedEvent) { observedEvent = true; observePhase?.('observe-first-event'); }
       if (
         event.sessionRef !== driver.sessionRef ||
         event.inputId !== inputId ||
         event.operationRef !== operationRef
       )
         return false;
-      if (event.kind === 'text') hasText ||= event.text.trim().length > 0;
-      else if (event.kind === 'result') {
+      if (event.kind === 'text') {
+        if (!hasText && event.text.trim().length > 0) observePhase?.('observe-text');
+        hasText ||= event.text.trim().length > 0;
+      } else if (event.kind === 'result') {
+        observePhase?.('observe-result');
         // V2 emits failed only for the original qualified execution.failed + idle
         // cut. Transport/cancellation/output failures are not a rejection proof.
         const consumed = event.outcome;

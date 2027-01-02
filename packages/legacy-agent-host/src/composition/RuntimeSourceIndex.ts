@@ -260,7 +260,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   }
   private readSourceAuthority() {
     return readInstalledRuntimeSourceAuthority(
-      this.options.sourceAuthority ?? fail('held'),
+      this.options.sourceAuthority,
       this.profile
     );
   }

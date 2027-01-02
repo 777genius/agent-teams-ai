@@ -20,8 +20,10 @@ import { raceOpenCodeV2Revocation } from './OpenCodeV2RevocationWait.js';
 import { createOpenCodeV2RequestAdmission } from './OpenCodeV2RequestAdmission.js';
 import { bindOpenCodeV2AttachmentPort } from './OpenCodeV2AttachmentPort.js';
 import { openCodeV2MediaRevision } from './OpenCodeV2MediaReceipt.js';
+import { displayCurrent } from '../../composition/displayReadCache.js';
 import type { MemberProvider, MemberProviderContext } from './MemberProvider.js';
 import type { Session } from '@agent-teams/provider-session-contracts';
+import { reportOpenCodeV2MemberRefusal } from './openCodeV2MemberRefusal.js';
 import type { OpenCodeV2OwnedSession } from './OpenCodeV2OwnedSession.js';
 export type { OpenCodeV2OwnedSession } from './OpenCodeV2OwnedSession.js';
 // The native executable witness must be a canonical SHA-256, not merely two
@@ -191,20 +193,24 @@ export function createOpenCodeV2MemberProvider(
     runtimeDigest(context.profile) === originalProfile &&
     context.instructions === capturedInstructions && !inheritedBinaryOverride();
 
+  // Within one synchronous display read a successful lease verdict is shared (displayReadCache);
+  // a refusal is never retained and still latches revocation below.
+  const displayOwner = {};
   const current = () => {
     if (sealed || qualificationRevoked) return false;
-    try {
-      // Only literal boolean true is a valid captured Host lease. A Promise,
-      // boxed boolean, number or arbitrary truthy object is not authority.
-      if (captureUnchanged() && capturedIsCurrent() === true &&
-          // Allocation reads the Runtime store. Once admitted, lifetime checks
-          // must use the captured fence-safe lease, including inside dispatch.
-          (wasEverReady || capturedCanAllocate() === true) && captureUnchanged()) return true;
-    } catch {
-      // A failed Host authority callback cannot grant an existing native
-      // process another turn. Treat errors as permanent lease revocation,
-      // not a transient readiness probe or a recoverable model failure.
-    }
+    // Only literal boolean true is a valid captured Host lease. A Promise,
+    // boxed boolean, number or arbitrary truthy object is not authority.
+    // Allocation reads the Runtime store. Once admitted, lifetime checks
+    // must use the captured fence-safe lease, including inside dispatch.
+    // A failed Host authority callback cannot grant an existing native
+    // process another turn. Treat errors as permanent lease revocation,
+    // not a transient readiness probe or a recoverable model failure.
+    let refusal = 'lease check threw';
+    if (displayCurrent(displayOwner, 'opencode-v2-lease', () => {
+      refusal = !captureUnchanged() ? 'capture changed before lease' : capturedIsCurrent() !== true ? 'lease not current'
+        : !wasEverReady && capturedCanAllocate() !== true ? 'allocation refused' : !captureUnchanged() ? 'capture changed after lease' : '';
+      if (refusal) throw new Error('opencode-v2-lease');
+    })) return true; else reportOpenCodeV2MemberRefusal('lease', refusal);
     // A temporarily lost Host authority is not a renewable V2 lease.
     // Latch revocation even if the captured lease becomes current again before
     // the next asynchronous native readiness check.
@@ -442,6 +448,7 @@ export function createOpenCodeV2MemberProvider(
           } finally {
             try {
               if (!accepted) {
+                reportOpenCodeV2MemberRefusal('probe', qualificationRevoked ? 'refused after lease loss' : 'refused');
                 qualificationRevoked = true;
                 ready = false;
                 initialEvidence = undefined;
@@ -518,6 +525,7 @@ export function createOpenCodeV2MemberProvider(
                 // Quarantine this capture: UNKNOWN delivery must not silently
                 // become eligible for a later dispatch if readiness recovers.
                 if (reply.ok && (!admissionSettled() || readinessEpoch !== dispatchedEpoch)) {
+                  reportOpenCodeV2MemberRefusal('submit', 'acknowledged during reattestation');
                   if (!await finishOwned('submit')) throw new Error('opencode.v2.owner-cleanup-unknown');
                   return { ok: false as const, code: 'unknown' as const };
                 }
@@ -551,6 +559,8 @@ export function createOpenCodeV2MemberProvider(
                 // native event or an explicit seal() call. The private feed
                 // offers no cancellation subscription, so monitor only while
                 // an observer is active; an idle next() must not stay live.
+                // Each check is a full physical Team/profile observation, so a 250 ms
+                // period kept a busy Host saturated; revocation is still seen within 1 s.
                 const leaseWatch = setInterval(() => {
                   try {
                     if (!current()) wakeRevocation();
@@ -559,7 +569,7 @@ export function createOpenCodeV2MemberProvider(
                     qualificationRevoked = true;
                     void finishOwned('observer-authority');
                   }
-                }, 250);
+                }, 1_000);
                 leaseWatch.unref();
                 let exhausted = false;
                 let authorityLost = false;

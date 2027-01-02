@@ -8,6 +8,7 @@ import {
 } from './runtimeSourceContracts.js';
 import type { RuntimeSourceFamilyAuthority } from './runtimeSourceContracts.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
+import { refuseRuntimeSourceAt as refuse } from './runtimeSourceRefusalSite.js';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -542,10 +543,9 @@ export function captureRuntimeSourceGrantAuthority(
 ) {
   const grant = protectedRuntimeSourceGrantSchema.parse(raw);
   const view = readActualAuthority();
+  if (view.kind !== grant.sourceAuthority.kind) refuse('kind');
+  if (profile.owner.ownerId !== grant.ownerId || profile.owner.revision !== grant.ownerRevision) refuse('owner');
   if (
-    view.kind !== grant.sourceAuthority.kind ||
-    profile.owner.ownerId !== grant.ownerId ||
-    profile.owner.revision !== grant.ownerRevision ||
     grant.teamScopes.some(
       (scope) =>
         !profile.teams.some(
@@ -556,7 +556,7 @@ export function captureRuntimeSourceGrantAuthority(
         )
     )
   )
-    held();
+    refuse('teams');
   const owner = {
     ownerId: profile.owner.ownerId,
     profileId: profile.owner.profileId,
@@ -581,7 +581,7 @@ export function captureRuntimeSourceGrantAuthority(
       row.profileId !== grant.profileId ||
       row.configRevision !== grant.configRevision
     )
-      held();
+      refuse('row');
     const actual = view.descriptor.handles
       .filter(
         (handle) =>
@@ -598,7 +598,7 @@ export function captureRuntimeSourceGrantAuthority(
       [
         ...new Set(rows.map((row) => JSON.stringify([row.teamId, row.projectId, row.workspaceId]))),
       ].sort();
-    if (!isDeepStrictEqual(scopes(actual), scopes(grant.teamScopes))) held();
+    if (!isDeepStrictEqual(scopes(actual), scopes(grant.teamScopes))) refuse('handles');
     authority = {
       version: 1,
       kind: 'desktop',
@@ -619,7 +619,7 @@ export function captureRuntimeSourceGrantAuthority(
         ? [index]
         : []
     );
-    if (matches.length !== 1) held();
+    if (matches.length !== 1) refuse('slot');
     authority = {
       version: 1,
       kind: 'host-profile',
@@ -631,7 +631,7 @@ export function captureRuntimeSourceGrantAuthority(
     contextId: grant.contextId,
     projectPath: grant.projectPath,
   });
-  if (address.sourceId !== grant.targetId) held();
+  if (address.sourceId !== grant.targetId) refuse('address');
   const original = structuredClone(raw);
   const assertCurrent = () => {
     readActualAuthority();
@@ -695,10 +695,10 @@ export function captureRuntimeSourceFamily(
   const owner = current.authority.owner;
   const familyFor = (original: RuntimeSourceGrant): string => {
     current.assertCurrent();
-    if (original.runtimeId !== 'opencode' || original.ownerId !== profile.owner.ownerId) held();
+    if (original.runtimeId !== 'opencode' || original.ownerId !== profile.owner.ownerId) refuse('familyOwner');
     let authority: RuntimeSourceFamilyAuthority;
     if (view.kind === 'desktop') {
-      if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'desktop') held();
+      if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'desktop') refuse('familyKind');
       const rows =
         view.descriptor.management?.filter(
           (row) =>
@@ -710,7 +710,7 @@ export function captureRuntimeSourceFamily(
             row.profileId === original.profileId &&
             row.configRevision === original.configRevision
         ) ?? [];
-      if (rows.length !== 1) held();
+      if (rows.length !== 1) refuse('familyRow');
       if (!('sourceAuthority' in original)) {
         const historicalOwner = historicalDesktopOwnerPreimage(view.owner);
         if (
@@ -718,7 +718,7 @@ export function captureRuntimeSourceFamily(
           (!historicalOwner ||
             legacyDesktopRuntimeSourceTargetId(rows[0]!, historicalOwner) !== original.targetId)
         )
-          held();
+          refuse('familyLegacy');
       }
       authority = {
         version: 1,
@@ -732,7 +732,7 @@ export function captureRuntimeSourceFamily(
         },
       };
     } else {
-      if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'host-profile') held();
+      if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'host-profile') refuse('familyKind');
       const matches = (profile.management ?? []).flatMap((row, index) => {
         if (row.provider !== 'opencode' || row.profileId !== original.profileId) return [];
         const selected: RuntimeSourceFamilyAuthority = {
@@ -753,14 +753,14 @@ export function captureRuntimeSourceFamily(
           ? [selected]
           : [];
       });
-      if (matches.length !== 1) held();
+      if (matches.length !== 1) refuse('familySlot');
       authority = matches[0]!;
     }
     const address = runtimeSourceFamilyAddress(authority, {
       contextId: original.contextId,
       projectPath: original.projectPath,
     });
-    if ('sourceAuthority' in original && address.sourceId !== original.targetId) held();
+    if ('sourceAuthority' in original && address.sourceId !== original.targetId) refuse('familyAddress');
     current.assertCurrent();
     return address.familyId;
   };

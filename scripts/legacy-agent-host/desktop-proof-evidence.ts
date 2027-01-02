@@ -38,12 +38,13 @@ export async function verifyDesktopProofInputsAfterCleanup(
 /** Preserve exact source and scope facts in the existing evidence owner. */
 export function captureDesktopProofScope(evidence: Record<string, unknown>, options: {
   repo: string; mode: string; emulatedOnly: boolean; emulatedManagementMode: boolean; emulatedRuntimeMode: boolean;
-  unopenedCrossTeamPolicies: boolean;
+  unopenedCrossTeamPolicies: boolean; finiteMembership?: boolean;
 }): void {
   const { repo, mode, emulatedOnly, emulatedManagementMode, emulatedRuntimeMode, unopenedCrossTeamPolicies } = options;
   assert.equal(unopenedCrossTeamPolicies, emulatedOnly && mode === 'task-board-cross-team-ui');
   if (unopenedCrossTeamPolicies) assert.ok(!emulatedManagementMode && !emulatedRuntimeMode);
-  if (mode === 'codex-login-ui' || emulatedOnly) evidence.source = {
+  // The finite V2 membership receipt is verified against the exact CI source head too.
+  if (mode === 'codex-login-ui' || emulatedOnly || options.finiteMembership) evidence.source = {
     head: execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(),
     dirty: execFileSync('/usr/bin/git', ['status', '--porcelain', '--untracked-files=no'], { cwd: repo, encoding: 'utf8' }).trim().length > 0,
   };

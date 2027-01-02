@@ -1,3 +1,5 @@
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+
 import type { TeamSummary } from '@shared/types';
 
 /**
@@ -11,12 +13,15 @@ export function resolveTeamDisplayName(
 ): string {
   for (const candidate of candidates) {
     const trimmed = candidate?.trim();
-    if (trimmed) return trimmed;
+    // A Host selection key is an id, never a name, even when it was saved as one.
+    if (trimmed && !isHostTeamSelectionKey(trimmed)) return trimmed;
   }
   return teamName;
 }
 
 /** Use the owner-observed name for Create validation, including after a stopped legacy import. */
-export function resolveTeamCreateName(team: Pick<TeamSummary, 'teamName' | 'budgetTeamName'>): string {
+export function resolveTeamCreateName(
+  team: Pick<TeamSummary, 'teamName' | 'budgetTeamName'>
+): string {
   return team.budgetTeamName ?? team.teamName;
 }

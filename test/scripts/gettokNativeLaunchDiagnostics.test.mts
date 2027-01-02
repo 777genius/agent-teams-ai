@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, open, rm, writeFile } from 'node:fs/promises';
+import fsPromises, { lstat, mkdir, open, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -23,6 +24,7 @@ import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRu
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 
 import type { DesktopFixture, Locator, Page } from '../../scripts/e2e/gettok-native/support.mts';
+import type { NativeReadinessObservation } from '../../scripts/e2e/gettok-native/readinessDiagnostics.mts';
 import type { StatOptions } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 
@@ -72,7 +74,8 @@ function hostRenderer(
         configReady: true,
       },
     },
-  })
+  }),
+  pendingPublication: () => boolean = () => false
 ): Page {
   let accepted = false;
   // The rendered dialog has one submit button, "Launch team"; a pattern locator resolves to it when it matches.
@@ -106,6 +109,7 @@ function hostRenderer(
       if (input) return api[input.section]![input.method]!(...input.args);
       if (typeof fn === 'string' && fn.includes('provisioningRuns')) {
         assert(accepted, 'Readiness must belong to the rendered launch intent');
+        if (pendingPublication()) return new Promise<never>(() => undefined);
         let reads = 0;
         const realm = {
           window: {
@@ -127,7 +131,7 @@ function hostRenderer(
       }
       if (typeof fn === 'string' && fn.includes('currentProvisioningRunIdByTeam')) {
         assert(accepted, 'A Host run can only be observed after the rendered launch intent');
-        return hostRun;
+        return publication().currentProvisioningRunIdByTeam[hostTeam];
       }
       if (typeof fn === 'string' && fn.includes('errorNoticePresent')) {
         const current = typeof dialog === 'function' ? dialog() : dialog;
@@ -408,15 +412,19 @@ await test('public API errors and invalid ownership inputs expose only unavailab
 for (const fault of [
   'none',
   'in-budget-native-readiness',
+  'delayed-acceptance',
   'late-native-readiness',
   'competing-status-read',
   'fresh-status-pending',
+  'closing-ui-pending',
+  'fresh-status-error',
   'fresh-not-ready',
   'fresh-failed',
   'fresh-wrong-run',
   'fresh-wrong-team',
   'fresh-missing-config',
   'owner-changed-after-fresh',
+  'provisioning-owner-changed-after-fresh',
   'readiness-evidence-pending',
   'diagnostics-known',
   'diagnostics-empty',
@@ -452,6 +460,7 @@ for (const fault of [
     const calls: string[] = [];
     const stages: string[] = [];
     const evidence: { name: string; value: unknown }[] = [];
+    const originalStatusError = new Error('Original fresh status failure');
     const observations = {
       dialogs: [] as unknown[],
       submissions: 0,
@@ -529,15 +538,25 @@ for (const fault of [
     // within the actual-readiness budget. Readers never cause the completion or its publication.
     // The original joined qualification allows 240 seconds even if the Host allows longer.
     const readinessDeadlineMs = 240_000;
+    const acceptanceDelayMs = fault === 'delayed-acceptance' ? 30_000 : 0;
     const ownerCompletionMs = fault === 'late-native-readiness' ? 270_000 :
-      fault === 'in-budget-native-readiness' ? 230_000 : 150_000;
+      fault === 'in-budget-native-readiness' || fault === 'delayed-acceptance'
+        ? acceptanceDelayMs + 230_000 : 150_000;
     let ownerCompleted = false;
     const otherRun = hostTeamRunId('project-owner', 'another-launch', 'roster');
     const published: PublishedLaunchState = {
-      currentProvisioningRunIdByTeam: { [hostTeam]: hostRun },
-      currentRuntimeRunIdByTeam: { [hostTeam]: hostRun },
+      currentProvisioningRunIdByTeam: {
+        [hostTeam]: acceptanceDelayMs ? 'pending:launch' : hostRun,
+      },
+      currentRuntimeRunIdByTeam: { [hostTeam]: acceptanceDelayMs ? undefined : hostRun },
       provisioningRuns: {},
     };
+    if (acceptanceDelayMs) {
+      setTimeout(() => {
+        published.currentProvisioningRunIdByTeam[hostTeam] = hostRun;
+        published.currentRuntimeRunIdByTeam[hostTeam] = hostRun;
+      }, acceptanceDelayMs);
+    }
     const ownerReady = new Promise<void>((resolve) => {
       setTimeout(() => {
         ownerCompleted = true;
@@ -597,11 +616,14 @@ for (const fault of [
             statusReads++;
             assert.equal(ownerCompleted, true, 'No fresh Host read competes with pending UI readiness');
             if (fault === 'fresh-status-pending') return new Promise<never>(() => undefined);
+            if (fault === 'fresh-status-error') throw originalStatusError;
             await ownerReady;
             if (fault === 'competing-status-read' && statusReads === 1)
               throw new Error('Stale Host launch read');
             if (fault === 'owner-changed-after-fresh')
               published.currentRuntimeRunIdByTeam[hostTeam] = otherRun;
+            if (fault === 'provisioning-owner-changed-after-fresh')
+              published.currentProvisioningRunIdByTeam[hostTeam] = otherRun;
             return {
               runId: fault === 'fresh-wrong-run' ? otherRun : hostRun,
               teamName: fault === 'fresh-wrong-team' ? hostExecution : hostTeam,
@@ -654,7 +676,8 @@ for (const fault of [
       () => {
         calls.push(ownerCompleted ? 'ui-ready-publication' : 'ui-pending-publication');
         return published;
-      }
+      },
+      () => fault === 'closing-ui-pending' && statusReads > 0
     );
     const desktop = {
       page,
@@ -679,7 +702,13 @@ for (const fault of [
       }
     );
     await flush();
-    t.mock.timers.tick(Math.min(ownerCompletionMs, readinessDeadlineMs) - 1);
+    if (acceptanceDelayMs) {
+      assert(!stages.includes('wait-native-readiness'));
+      t.mock.timers.tick(acceptanceDelayMs);
+      await flush();
+      assert(stages.includes('wait-native-readiness'));
+    }
+    t.mock.timers.tick(Math.min(ownerCompletionMs - acceptanceDelayMs, readinessDeadlineMs) - 1);
     await flush();
     assert.equal(
       settled ? await pending : undefined,
@@ -697,6 +726,7 @@ for (const fault of [
       'late-native-readiness',
       'readiness-pending',
       'fresh-status-pending',
+      'closing-ui-pending',
       'fresh-not-ready',
       'prior-run-row',
       'pending-owners',
@@ -734,6 +764,7 @@ for (const fault of [
       [
         'none',
         'in-budget-native-readiness',
+        'delayed-acceptance',
         'competing-status-read',
         'readiness-evidence-pending',
         'diagnostics-known',
@@ -806,7 +837,10 @@ for (const fault of [
         ]
       );
       const progress = evidence.find((row) => row.name === 'runtime-progress.json')?.value;
-      assert.deepEqual(progress, {
+      assert(progress && typeof progress === 'object' && 'readinessReadObservation' in progress);
+      const { readinessReadObservation: observation, ...publication } = progress;
+      assert(observation);
+      assert.deepEqual(publication, {
         source: 'published-ui',
         runId: hostRun,
         teamName: hostTeam,
@@ -829,7 +863,8 @@ for (const fault of [
         'The caller cannot start paid turns before all launch checks'
       );
       assert(result.error instanceof Error);
-      if (!noReadyPublication && fault !== 'saved-pending' && fault !== 'bindings-pending')
+      if (fault === 'fresh-status-error') assert.equal(result.error, originalStatusError);
+      else if (!noReadyPublication && fault !== 'saved-pending' && fault !== 'bindings-pending')
         assert.equal(result.error.name, 'AssertionError');
       else
         assert.equal(
@@ -880,9 +915,56 @@ for (const fault of [
     ].includes(fault);
     assert.equal(statusReads === 0, withoutReadyUi);
     if (fault === 'competing-status-read') assert.equal(statusReads, 2);
+    const captured = evidence.find((row) => row.name === 'runtime-progress.json')?.value ??
+      evidence.find((row) => row.name === 'launch-failure-diagnostics.json')?.value;
+    assert(captured && typeof captured === 'object' && 'readinessReadObservation' in captured);
+    const readObservation = captured.readinessReadObservation as NativeReadinessObservation;
+    assert.equal(readObservation.diagnosticOnly, true);
+    assert.deepEqual(readObservation.phases.map((row) => row.phase), [
+      'ui-progress-read', 'fresh-host-status', 'closing-ui-progress',
+    ]);
+    assert(Object.isFrozen(readObservation));
+    assert(readObservation.phases.every((row) => Object.isFrozen(row)));
+    assert.equal(readObservation.staleStatusReads, fault === 'competing-status-read' ? 1 : 0);
+    const fresh = readObservation.phases[1];
+    const closing = readObservation.phases[2];
+    assert.equal(fresh?.calls, statusReads, 'Observation must not issue another fresh read');
+    if (fault === 'fresh-status-pending') {
+      assert.equal(fresh?.pending, 1);
+      assert.equal(fresh?.lastResult, 'pending');
+      assert.equal(closing?.calls, 0);
+    }
+    if (fault === 'closing-ui-pending') {
+      assert.equal(fresh?.returned, 1);
+      assert.equal(closing?.pending, 1);
+      assert.equal(closing?.lastResult, 'pending');
+    }
+    if (fault === 'competing-status-read') {
+      assert.equal(fresh?.rejected, 1);
+      assert.equal(fresh?.returned, 1);
+    }
+    if (fault === 'fresh-status-error') assert.equal(fresh?.rejected, 1);
+    assert(!JSON.stringify(readObservation).includes(secret));
     assert(observations.publications.length > 0, 'The actual UI projection is exercised');
   });
 }
+
+await test('legacy launch diagnostic retains a bounded timed-out classification', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const evidence: { name: string; value: unknown }[] = [];
+  const desktop = {
+    dirs: {},
+    page: { evaluate: () => new Promise<never>(() => undefined) },
+    evidence: async (name: string, value: unknown) => { evidence.push({ name, value }); },
+  } as unknown as DesktopFixture;
+  const pending = captureNativeLaunchDiagnostics(desktop, team, runId);
+  await flush();
+  t.mock.timers.tick(5000);
+  await pending;
+  assert.equal(evidence.length, 1);
+  assert.equal(evidence[0]?.name, 'launch-failure-diagnostics.json');
+  assert.equal((evidence[0]?.value as { observation: string }).observation, 'timed_out');
+});
 
 for (const delayed of ['durable read', 'durable write', 'classification write']) {
   await test(`failed Host diagnostics bound a delayed ${delayed}`, async (t) => {
@@ -1134,12 +1216,15 @@ await test(
         gatewayProvider: { listGatewayBindings: () => [lead] },
         teams: {
           getSavedRequest: () => ({ model: 'gateway/model', prompt: '', members: [] }),
-          getProvisioningStatus: () => ({
-            runId: hostRun,
-            teamName: hostTeam,
-            state: 'ready',
-            configReady: true,
-          }),
+          getProvisioningStatus: (...args) => {
+            calls.push(args);
+            return {
+              runId: hostRun,
+              teamName: hostTeam,
+              state: 'ready',
+              configReady: true,
+            };
+          },
           getProjectContextView: () => ({
             mode: 'per_project',
             state: 'ready',
@@ -1168,7 +1253,7 @@ await test(
       );
       assert.deepEqual(
         calls,
-        [[hostTeam, hostRun]],
+        [[hostRun], [hostTeam, hostRun]],
         'No additional Host status or control request'
       );
       const retained = evidence.find(
@@ -1238,12 +1323,19 @@ await test(
           let bindingDescriptor: (() => number) | undefined;
           let bindingStats = 0;
           let lateStats = 0;
+          let expired = false;
+          const pathStat = fsPromises.lstat;
+          t.mock.method(fsPromises, 'lstat', (...args: Parameters<typeof pathStat>) => {
+            if (expired) lateStats++;
+            return Reflect.apply(pathStat, fsPromises, args);
+          });
+          syncBuiltinESMExports();
           t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
           t.mock.method(
             prototype,
             'stat',
             async function (this: FileHandle, options?: StatOptions) {
-              if (Date.now() >= 6000) lateStats++;
+              if (expired) lateStats++;
               const value = await stat.call(this, options);
               if (value.ino === inode) {
                 bindingDescriptor = () => this.fd;
@@ -1278,6 +1370,8 @@ await test(
             await failure;
             assert.equal(evidence.length, 1, 'The original failure classification is retained');
             assert.equal(evidence[0]?.name, 'launch-failure-diagnostics.json');
+            expired = true;
+            t.mock.timers.setTime(1000);
             gate.resolve();
             const result = await observed!;
             assert.equal(
@@ -1299,8 +1393,12 @@ await test(
             assert.deepEqual(calls, [[hostTeam, hostRun]]);
           } finally {
             gate.resolve();
-            await failure;
-            if (observed) await observed;
+            try {
+              await Promise.allSettled([failure, observed]);
+            } finally {
+              t.mock.restoreAll();
+              syncBuiltinESMExports();
+            }
           }
         }
       );

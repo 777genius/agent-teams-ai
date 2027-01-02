@@ -1,4 +1,5 @@
 import { reportUnexpectedHostHold } from './reportUnexpectedHostHold.js';
+import { withDisplayRead } from './displayReadCache.js';
 import { readRuntimeSourceOriginals } from './runtimeSourceOriginals.js';
 import type { RuntimeSourceOriginalsInput } from './runtimeSourceOriginalsSchema.js';
 import { executeLiveRosterMembership, liveRosterAdmission as liveRosterAdmissionOf } from './executeLiveRosterMembership.js';
@@ -74,7 +75,7 @@ export function createRuntimeHostMethods(options: {
   const methods: Record<string, HostMethod> = {};
   for (const operation of RUNTIME_CONTROL_OPERATIONS) {
     methods[`runtime.${operation}`] = {
-      lane: ['open', 'dispatch', 'restore'].includes(operation) ? 'work' : 'control',
+      lane: ['open', 'dispatch', 'restore', 'recovery.send'].includes(operation) ? 'work' : 'control',
       async handle(raw): Promise<JsonValue> {
         try {
           const input = options.parse(raw, `runtime.${operation}`);
@@ -466,7 +467,7 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
       });
       await context.initialization.beforeOperation(operation);
       context.assertAvailable(teamId);
-      return executeCapturedRuntimeControl(
+      const control = () => executeCapturedRuntimeControl(
         {
           teams: context.options.teams,
           hostIncarnation: context.hostIncarnation,
@@ -514,6 +515,9 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
         commandId,
         readiness
       );
+      // A runtime read is one synchronous display read up to its projection: its member and
+      // observation custody questions share their verdicts there (displayReadCache).
+      return operation === 'read' ? withDisplayRead(control) : control();
     };
     return ['open', 'restore', 'dispatch'].includes(operation)
       ? context.trackOpening(run, {

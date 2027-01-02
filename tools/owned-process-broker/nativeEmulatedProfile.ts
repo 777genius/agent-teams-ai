@@ -40,6 +40,9 @@ import type { SelectedHostProfile } from '../../src/features/agent-backend/main/
 import type { TeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
 import type { RuntimeMemberProfile } from '../../packages/legacy-agent-host/dist/composition/runtimeProfile.js';
 
+/** The product Host profile's request timeout (src/main/composition/buildHostProfile.ts). */
+const PRODUCT_HOST_REQUEST_TIMEOUT_MS = 180_000;
+
 export const fileHash = (path: string) =>
   createHash('sha256').update(readFileSync(path)).digest('hex');
 
@@ -271,7 +274,10 @@ export async function prepareEmulatedProfile(
       LEGACY_AGENT_HOST_PROFILE_SHA256: fileHash(source),
     },
     startupTimeoutMs: 10000,
-    requestTimeoutMs: 15000,
+    // OpenCode runtime.open prepares, launches and opens one native member inside this single request; on
+    // hosted Windows runners it takes 13-16 s, so 15 s alone times out. Match the OpenCode source profile
+    // budget (emulatedSourceOpenCodeRequestTimeoutMs in nativeEmulatedSourceReadiness.ts).
+    requestTimeoutMs: provider === 'opencode' ? 60_000 : 15000,
     writeTimeoutMs: 5000,
     shutdownTimeoutMs: 1000,
   };
@@ -310,6 +316,8 @@ export function createEmulatedSourceLaunch(options: {
   }[];
   evidence: Record<string, unknown>;
   lastRuntimeViewDigest: string | undefined;
+  /** Team readiness poll budget; the default when absent. */
+  readinessBudgetMs?: number;
   sourceRef(value: Pick<RuntimeSourceSummary, 'sourceId' | 'revision'>): {
     sourceId: string;
     revision: string;
@@ -420,7 +428,10 @@ export function createEmulatedSourceLaunch(options: {
     let startedLaunch: Record<string, unknown> | undefined;
     if (provider === 'opencode') {
       // Reuse the original Main aggregate phases with this fixture's private native inputs.
-      const budget = captureRequestReadinessBudget(fixture.host.requestTimeoutMs);
+      // Product Main gives a Launch the selected Host's requestTimeoutMs (180 s in buildHostProfile)
+      // as its readiness window. This TEST profile's 60 s request ceiling bounds observation and
+      // requests only; on hosted Windows a cold OpenCode probe and launch outlasted it as a window.
+      const budget = captureRequestReadinessBudget(PRODUCT_HOST_REQUEST_TIMEOUT_MS);
       const definition = fixture.profile.teams[team]!,
         selectedHandle = descriptor.handles[team]!;
       const bindingRoot = join(fixture.root, 'TEST-source-main-bindings');
@@ -561,7 +572,7 @@ export function createEmulatedSourceLaunch(options: {
           return view.nativeReady === true;
         },
         'Original source Team readiness',
-        undefined,
+        options.readinessBudgetMs,
         memberReadinessDeadline,
         observation && 'attemptDeadlineMs' in observation
           ? observation.attemptDeadlineMs

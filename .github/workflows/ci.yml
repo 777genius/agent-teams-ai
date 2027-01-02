@@ -577,7 +577,7 @@ jobs:
         needs.plan.outputs.full == 'true' && needs.plan.outputs.reuse == 'false' &&
         ((github.event_name == 'workflow_dispatch' && inputs.stage1_desktop) ||
         (github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository &&
-        (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394)))))
+        (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1437 || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394)))))
       ) ||
       (
         needs.plan.result == 'success' &&
@@ -594,7 +594,7 @@ jobs:
         github.event.pull_request.head.ref == 'fix/frontend-parity-completion-20261113'
       )
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -654,6 +654,10 @@ jobs:
             scripts/legacy-agent-host/opencode-v2-next-cli.ts \
             scripts/legacy-agent-host/desktop-runtime-source-selection.native.ts \
             scripts/legacy-agent-host/desktop-runtime-source-selection.ts \
+            scripts/legacy-agent-host/desktop-runtime-source-selection-records.ts \
+            scripts/legacy-agent-host/desktop-opencode-1420-inputs.ts \
+            scripts/legacy-agent-host/desktop-opencode-free-snapshot.ts \
+            scripts/legacy-agent-host/desktop-opencode-free-snapshot.test.ts \
             scripts/legacy-agent-host/desktop-retained-opencode-app.ts \
             scripts/legacy-agent-host/desktop-retained-opencode-app-profile.ts \
             scripts/legacy-agent-host/desktop-retained-opencode-app-profile.test.ts \
@@ -661,6 +665,7 @@ jobs:
             scripts/legacy-agent-host/desktop-retained-opencode-model.ts \
             scripts/legacy-agent-host/desktop-retained-opencode-model.test.ts
           node --test scripts/legacy-agent-host/desktop-opencode-v2-fixture.test.ts
+          node --test scripts/legacy-agent-host/desktop-opencode-free-snapshot.test.ts
           node --test scripts/legacy-agent-host/desktop-retained-opencode-model.test.ts scripts/legacy-agent-host/desktop-retained-opencode-app-profile.test.ts scripts/legacy-agent-host/desktop-retained-open-diagnostics.test.ts scripts/e2e/pr-monitor/keyring-readiness.test.ts
       - name: Prepare existing verified V2 graph and original Bun
         run: node --import tsx scripts/legacy-agent-host/prepare-opencode-v2-native.ts
@@ -703,6 +708,16 @@ jobs:
           assert.ok(!/[\r\n]/.test(pin.manifestPath));
           appendFileSync(process.env.GITHUB_ENV, `LEGACY_LINUX_CHILD_EXEC_MANIFEST=${pin.manifestPath}\nLEGACY_LINUX_CHILD_EXEC_SHA256=${pin.manifestSha256}\n`);
           NODE
+      - name: Verify large OpenCode CLI and wrapper Host selection
+        run: |
+          set -euo pipefail
+          issue1420_root="$(mktemp -d "$RUNNER_TEMP/TEST-opencode-1420-XXXXXX")"
+          printf '{"name":"test-opencode-1420","private":true}\n' > "$issue1420_root/package.json"
+          pnpm --dir "$issue1420_root" add --ignore-scripts --save-exact @opencode/cli-linux-x64@2.6.7
+          issue1420_native="$(realpath "$issue1420_root/node_modules/@opencode/cli-linux-x64/bin/opencode")"
+          printf 'TEST_OPENCODE_267_EXECUTABLE=%s\n' "$issue1420_native" >> "$GITHUB_ENV"
+          TEST_OPENCODE_267_EXECUTABLE="$issue1420_native" \
+            pnpm exec vitest run test/main/composition/captureDefaultHostOpenCode.test.ts
       - name: Exercise original OpenCode Install Refresh and Update controls once
         env:
           OPENCODE_V1_UI_SOURCE_SELECTION_GO: '1'
@@ -723,6 +738,58 @@ jobs:
           set -euo pipefail
           node scripts/legacy-agent-host/prepare-opencode-source-selection.ts
           dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --opencode-source-selection 2>&1 | tee "$RUNNER_TEMP/opencode-source-selection-v2.log"
+      - name: Exercise large CLI and transparent launcher through Desktop and Host
+        env:
+          OPENCODE_V2_UI_SOURCE_SELECTION_GO: '1'
+          OPENCODE_V2_UI_SOURCE_INPUTS_RECEIPT: ${{ runner.temp }}/opencode-source-selection-v2-inputs.json
+        run: |
+          set -euo pipefail
+          issue1420_bin="$(mktemp -d "$RUNNER_TEMP/TEST-opencode-wrapper-XXXXXX")"
+          printf '#!/bin/sh\nexec "%s" "$@"\n' "$TEST_OPENCODE_267_EXECUTABLE" > "$issue1420_bin/opencode"
+          chmod 700 "$issue1420_bin/opencode"
+          for mode in direct wrapper; do
+            selected="$TEST_OPENCODE_267_EXECUTABLE"
+            if [ "$mode" = wrapper ]; then selected="$issue1420_bin/opencode"; fi
+            TEST_OPENCODE_1420_NATIVE="$TEST_OPENCODE_267_EXECUTABLE" \
+              TEST_OPENCODE_1420_DISCOVERY="$selected" \
+              OPENCODE_SOURCE_SELECTION_RECEIPT="$RUNNER_TEMP/opencode-source-selection-1420-$mode.json" \
+              dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --opencode-source-selection \
+              2>&1 | tee "$RUNNER_TEMP/opencode-source-selection-1420-$mode.log"
+          done
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync, realpathSync } from 'node:fs';
+          import { join } from 'node:path';
+          for (const mode of ['direct', 'wrapper']) {
+            const receipt = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, `opencode-source-selection-1420-${mode}.json`), 'utf8'));
+            assert.equal(receipt.status, 'PASS'); assert.equal(receipt.cleanup, true);
+            assert.deepEqual(receipt.cleanupErrors, []); assert.deepEqual(receipt.modelFailures, []);
+            assert.equal(receipt.namespaces.length, 1);
+            assert.equal(receipt.issue1420.nativePath, realpathSync(process.env.TEST_OPENCODE_267_EXECUTABLE));
+            assert.match(receipt.issue1420.nativeSha256, /^[a-f0-9]{64}$/);
+            assert.match(receipt.issue1420.discoverySha256, /^[a-f0-9]{64}$/);
+            assert.equal(receipt.issue1420.discoveryPath === receipt.issue1420.nativePath, mode === 'direct');
+            const phase = receipt.namespaces[0];
+            assert.equal(phase.status, 'PASS');
+            const native = phase.publicationA.selected.candidate.nativeCli;
+            assert.equal(native.version, '2.6.7');
+            assert.equal(native.executable.path, realpathSync(process.env.TEST_OPENCODE_267_EXECUTABLE));
+            assert.match(native.executable.sha256, /^[a-f0-9]{64}$/);
+            assert.equal(native.executable.sha256, receipt.issue1420.nativeSha256);
+            assert.equal(phase.catalog.providerId, 'test-local');
+            assert.equal(phase.catalog.catalogState, 'fresh');
+            assert.ok(phase.catalog.modelCount > 0);
+            assert.equal(phase.catalog.modelId, 'test-local/TEST-model');
+            assert.equal(phase.freeCatalog.providerId, 'opencode');
+            assert.equal(phase.freeCatalog.catalogState, 'fresh');
+            assert.ok(phase.freeCatalog.modelCount > 0);
+            assert.equal(phase.freeCatalog.snapshotModel, 'opencode/big-pickle');
+            assert.match(phase.freeCatalog.snapshotSha256, /^[a-f0-9]{64}$/);
+            assert.equal(phase.freeModelVisibleAndSelectable, true);
+            assert.equal(phase.teams.length, 1);
+            assert.equal(phase.teams[0].marker, 'TEST_SOURCE_PATH_A');
+          }
+          NODE
       - name: Require original V2 source owners Repair member selection and cold history
         if: always()
         run: |
@@ -1156,6 +1223,7 @@ jobs:
       LEGACY_DESKTOP_NATIVE_MEMBER_CREATE: ${{ matrix.native_member_create || '' }}
       LEGACY_DESKTOP_RESUME_PROVIDER: ${{ matrix.resume_provider || '' }}
       LEGACY_DESKTOP_OPENCODE_GENERATION: ${{ matrix.opencode_generation || '' }}
+      STAGE1_HOST_CPU_PROFILE: ${{ matrix.mode == 'native-mixed-create-launch-ui' && '1' || '' }}
       LEGACY_DESKTOP_CHAT_ATTACHMENTS: ${{ matrix.chat_attachments || '' }}
       OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       OPENCODE_V2_TEST_PLATFORM: darwin-arm64
@@ -1426,8 +1494,8 @@ jobs:
           import { readNativeProviderArtifact, verifyNativeProviderArtifact } from './packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
           const provider = await readNativeProviderArtifact(process.cwd());
           assert.deepEqual(provider, {
-            path: 'vendor/provider-migration/lead-resume-0b7ee74e/agent-teams-provider-implementations-0.0.0.tgz',
-            sha256: '0b7ee74e327fe41618c4e800c6554fed4842b7362beda94b053326b3349231bd',
+            path: 'vendor/provider-migration/opencode-recovery-1392dd9/agent-teams-provider-implementations-0.0.0.tgz',
+            sha256: 'ba9a5fc20ca06065e163f65f449eb35625df43c0d8c03adc548957d95dfa89e9',
           });
           await verifyNativeProviderArtifact(process.cwd(), provider);
           const stage = process.env.CODEX_CANDIDATE_STAGE;
@@ -1460,8 +1528,8 @@ jobs:
           LEGACY_CODEX_TEAM_GO=1 \
           LEGACY_CODEX_CANDIDATE_VERSION=0.169.0 \
           LEGACY_CODEX_CANDIDATE_INPUTS="$candidate_stage/input-pins.json" \
-          LEGACY_NATIVE_PROVIDER_ARTIFACT=vendor/provider-migration/lead-resume-0b7ee74e/agent-teams-provider-implementations-0.0.0.tgz \
-          LEGACY_NATIVE_PROVIDER_SHA256=0b7ee74e327fe41618c4e800c6554fed4842b7362beda94b053326b3349231bd \
+          LEGACY_NATIVE_PROVIDER_ARTIFACT=vendor/provider-migration/opencode-recovery-1392dd9/agent-teams-provider-implementations-0.0.0.tgz \
+          LEGACY_NATIVE_PROVIDER_SHA256=ba9a5fc20ca06065e163f65f449eb35625df43c0d8c03adc548957d95dfa89e9 \
           "$selected_node" --test packages/legacy-agent-host/tests/native-codex-team.native.ts 2>&1 | tee "$RUNNER_TEMP/stage1-codex-0169-candidate.log"
           "$selected_node" --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -1475,7 +1543,7 @@ jobs:
           assert.equal(receipt.status, 'PASS'); assert.equal(receipt.cleanup, true);
           assert.equal(receipt.nativeVersion, 'codex-cli 0.169.0');
           assert.equal(receipt.scope, 'public-D Codex 0.169.0 candidate Darwin ARM64');
-          assert.equal(receipt.artifacts.provider.sha256, '0b7ee74e327fe41618c4e800c6554fed4842b7362beda94b053326b3349231bd');
+          assert.equal(receipt.artifacts.provider.sha256, 'ba9a5fc20ca06065e163f65f449eb35625df43c0d8c03adc548957d95dfa89e9');
           assert.equal(receipt.artifacts.node.version, 'v24.21.0');
           assert.equal(receipt.artifacts.inputs.archive.sha256, 'd67d443253294438a21fde15753d7c1174e6a32147d842eb84428479d664c93d');
           assert.equal(receipt.catalog.originalChildExited, true);
@@ -1531,7 +1599,8 @@ jobs:
           if [ -n "$STAGE1_QUIT_SCENARIO" ]; then
             export LEGACY_DESKTOP_QUIT_SCENARIO="$STAGE1_QUIT_SCENARIO"
           fi
-          "$selected_node" scripts/legacy-agent-host/desktop-backend-smoke.ts 2>&1 | tee "$RUNNER_TEMP/stage1-desktop-$STAGE1_VARIANT.log"
+          # Only the desktop runs profile the Host; fixture unit tests keep its exact environment.
+          LEGACY_DESKTOP_HOST_CPU_PROFILE="$STAGE1_HOST_CPU_PROFILE" "$selected_node" scripts/legacy-agent-host/desktop-backend-smoke.ts 2>&1 | tee "$RUNNER_TEMP/stage1-desktop-$STAGE1_VARIANT.log"
       - name: Capture original successful lifecycle receipt for cold readback
         if: ${{ matrix.readback }}
         run: |
@@ -1749,7 +1818,7 @@ jobs:
           NODE
           if [ "$STAGE1_MODE" = native-mixed-create-launch-ui ]; then
             selected_node=resources/legacy-agent-host/node/v24.21.0/darwin-arm64/node
-            LEGACY_DESKTOP_MIXED_MEMBERSHIP_UI=1 "$selected_node" scripts/legacy-agent-host/desktop-backend-smoke.ts 2>&1 | tee "$RUNNER_TEMP/stage1-live-membership-$STAGE1_VARIANT.log"
+            LEGACY_DESKTOP_HOST_CPU_PROFILE="$STAGE1_HOST_CPU_PROFILE" LEGACY_DESKTOP_MIXED_MEMBERSHIP_UI=1 "$selected_node" scripts/legacy-agent-host/desktop-backend-smoke.ts 2>&1 | tee "$RUNNER_TEMP/stage1-live-membership-$STAGE1_VARIANT.log"
             "$selected_node" --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { readFileSync, realpathSync } from 'node:fs';
@@ -1801,7 +1870,7 @@ jobs:
           assert.equal(cold.status, 'PASS'); assert.equal(cold.secondEpoch.status, 'PASS');
           assert.equal(cold.firstQuit.attempted, true); assert.equal(cold.firstCleanup.writerLockReleased, true);
           assert.equal(cold.originalHistoryDigest, cold.secondEpoch.originalHistoryDigest);
-          assert.deepEqual(cold.originalSavedTeamBindings.map(row => row.members.length).sort(), [1, 3]);
+          assert.deepEqual(cold.originalSavedTeamBindings.map(row => row.members.length).sort(), [1, 2, 2]);
           for (const cleanup of [cold.firstCleanup, cold.secondCleanup, receipt.cleanup]) {
             assert.equal(cleanup.appExitCode, 0); assert.equal(cleanup.appSignalCode, null);
             assert.equal(cleanup.capturedHostAbsent, true); assert.deepEqual(cleanup.remaining, []);
@@ -2364,6 +2433,7 @@ jobs:
             /private/tmp/TEST-desktop-backend-*/*.ndjson
             /private/tmp/TEST-desktop-backend-*/userData/logs/app-errors*.ndjson
             /private/tmp/TEST-desktop-backend-*/hoststore/**
+            /private/tmp/TEST-desktop-backend-*/host-cpu/**
             /private/tmp/TEST-desktop-backend-*/owner-routing/**
             /private/tmp/TEST-desktop-backend-*/userData/agent-backend/bindings/**
             /private/tmp/TEST-desktop-backend-*/claude/teams/test-stopped-legacy/**
@@ -2686,7 +2756,7 @@ jobs:
             needs.plan.outputs.full == 'true' && needs.plan.outputs.reuse == 'false' &&
             ((github.event_name == 'workflow_dispatch' && inputs.stage1_desktop) ||
             (github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository &&
-            (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394)))))
+            (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1437 || (github.event.pull_request.base.ref == 'main' && (github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' || github.event.pull_request.number == 1394)))))
           ) ||
           (
             needs.plan.result == 'success' &&

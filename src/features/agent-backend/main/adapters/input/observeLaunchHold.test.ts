@@ -101,3 +101,37 @@ it('retains only a fixed Host phrase of a plain Main error', () => {
     null,
   ]);
 });
+
+it('projects a Main hold of a member open the same way as a launch mutation', () => {
+  const plain = new Error('TEST-private-credential-value');
+  plain.stack =
+    'Error: TEST-private-credential-value\n    at prepareCapturedRuntimeTransport (/TEST-private-path/x.cjs:1:2)';
+  observeMainLaunchHold('runtime.open', plain);
+  observeHostLaunchHold('runtime.open', { ok: false, code: 'hold', outcome: 'unknown' });
+  expect(state.rows).toEqual([
+    {
+      operation: 'runtime.open',
+      source: 'main',
+      name: 'Error',
+      code: null,
+      outcome: null,
+      message: null,
+      frames: ['prepareCapturedRuntimeTransport'],
+    },
+    { operation: 'runtime.open', source: 'host', reason: null, outcome: 'unknown' },
+  ]);
+});
+
+it('projects a held roster read or Add, which the Add dialog shows only as unavailable', () => {
+  observeMainLaunchHold('team.roster.read', new Error('Host saved configuration unavailable'));
+  observeHostLaunchHold('team.roster.replace', {
+    ok: false,
+    code: 'hold',
+    outcome: 'not-dispatched',
+  });
+  observeHostLaunchHold('team.lifecycle.read', { ok: false, code: 'hold', outcome: 'unknown' });
+  expect(state.rows.map((row) => (row as { operation: unknown }).operation)).toEqual([
+    'team.roster.read',
+    'team.roster.replace',
+  ]);
+});

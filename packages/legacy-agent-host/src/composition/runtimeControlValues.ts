@@ -16,10 +16,17 @@ const runtimeQuestionKey = z
   .refine((value) => !value.includes('\0') && Buffer.byteLength(value) <= 16 * 1024);
 /** Read-only, optional original-operation proof; never accepted by control/mutation routes. */
 export const runtimeReadWithPromptProof = runtimeMember.extend({
+  recoveryInputId: runtimeControlId.optional(),
   nativePromptProof: z.object({
     inputId: runtimeControlId,
     operationRef: runtimeControlId,
   }).strict().optional(),
+}).strict();
+export const runtimeRecoverySend = runtimeMember.extend({
+  expectedGeneration: runtimeControlId,
+  inputId: runtimeControlId,
+  sourceMessageId: runtimeControlId,
+  text: z.string().min(1).max(48_000),
 }).strict();
 export const runtimeActivityCursor = z
   .string()
@@ -50,7 +57,7 @@ export const runtimeInteraction = runtimeMember
 
 /** One finite registration list for the same control payload/dispatch seam. */
 export const RUNTIME_CONTROL_OPERATIONS = [
-  'open', 'read', 'dispatch', 'stop', 'interrupt', 'interaction', 'reconcile',
+  'open', 'read', 'dispatch', 'stop', 'interrupt', 'interaction', 'reconcile', 'recovery.send',
   'checkpoint', 'checkpoints.read', 'restore', 'activity.snapshot', 'activity.feed',
   'approval.settings.read', 'approval.settings.update', 'interaction.preview.read',
 ] as const;

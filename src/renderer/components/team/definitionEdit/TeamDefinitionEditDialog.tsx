@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
+import { useStore } from '@renderer/store';
 
 import { EditTeamDialog } from '../TeamDetailLazyDialogs';
 
@@ -43,7 +44,16 @@ export const TeamDefinitionEditDialog = ({
       api.teams.processAlive(logicalTeamName),
     ]);
     if (!saved) throw new Error(t('detail.editDefinition.notFound'));
-    return { input: buildDefinitionEditorInput(saved, logicalTeamName), alive };
+    const listed = useStore.getState().teamByName[logicalTeamName];
+    return {
+      input: buildDefinitionEditorInput(
+        saved,
+        logicalTeamName,
+        listed?.displayName,
+        listed?.budgetTeamName
+      ),
+      alive,
+    };
   }, [logicalTeamName, t]);
 
   useEffect(() => {
@@ -73,6 +83,7 @@ export const TeamDefinitionEditDialog = ({
       open
       teamName={logicalTeamName}
       currentName={input.currentName}
+      savedDisplayName={input.savedDisplayName}
       currentDescription={input.currentDescription}
       currentColor={input.currentColor}
       currentLeadPrompt={input.currentLeadPrompt}

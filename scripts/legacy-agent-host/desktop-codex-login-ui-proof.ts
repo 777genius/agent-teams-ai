@@ -66,6 +66,10 @@ export async function runDesktopCodexLoginUiProof(
   const dialogButtons = '[role="dialog"] button';
   const openManage = async () => {
     await ui.scrollTo(manage, 'show original Codex Manage action');
+    // Provider status rows above Manage can still resize after it is enabled; a press on the old point misses it.
+    await ui.waitRead(`(async()=>{const box=()=>{const r=document.querySelector(${desktopJsLiteral(manage)})?.getBoundingClientRect();
+      return r?[r.x,r.y,r.width,r.height].join():'';};const first=box();await new Promise(done=>setTimeout(done,750));
+      return first!==''&&first===box();})()`, 'original Codex Manage action layout settled', 30_000);
     await ui.click(manage, 'open original Codex settings dialog');
   };
   await openManage();

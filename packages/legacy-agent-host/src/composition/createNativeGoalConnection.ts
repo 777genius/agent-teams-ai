@@ -26,6 +26,14 @@ export function createNativeGoalConnection(options: {
 }) {
   const { entry } = options, owner = entry.team.owner, principalId = entry.profile.principalId;
   const ordinary = owner.connect(principalId);
+  const publicReceipt = (receipt: ReturnType<TeamMcpConnection['execute']>) => {
+    const { nativeInputSource: _nativeInputSource, recoverySource: _recoverySource, ...visible } = receipt;
+    return visible;
+  };
+  const lookup: TeamMcpConnection['lookup'] = (...args) => {
+    const receipt = ordinary.lookup(...args);
+    return receipt ? publicReceipt(receipt) : receipt;
+  };
   const captureWorkSyncTeam = (raw: Parameters<typeof owner.captureNativeMcpAuthority>[2]) =>
     owner.goals.association(raw)
       ? owner.goals.captureWorkSyncProof(principalId, raw)
@@ -49,12 +57,29 @@ export function createNativeGoalConnection(options: {
     const active = record?.inputs.filter(input => input.phase === 'claimed' || input.phase === 'consumed') ?? [];
     return active.length === 1 && owner.goals.association(active[0]!.intent) ? captureGoal() : undefined;
   };
+  // Failure to capture proof must not change ordinary message delivery. It only makes
+  // that message unavailable as proof for an automatic recovery decision.
+  const activeMessageSource = (command: Parameters<TeamMcpConnection['execute']>[0]) => {
+    if (command.operation !== 'message.send') return undefined;
+    try {
+      const captured = captureWorkSync();
+      if (captured.team.mode !== 'do') return undefined;
+      return { captured, source: { binding: captured.team.source, inputId: captured.original.inputId,
+        operationRef: captured.original.operationRef, inputFingerprint: captured.original.fingerprint } };
+    } catch { return undefined; }
+  };
   const execute: TeamMcpConnection['execute'] = (command, cost, nudge) => {
     options.assertCurrent();
     try {
       const captured = activeGoal();
-      if (captured) return owner.executeGoalCommand(principalId, command, { source: captured.source });
-      return ordinary.execute(command, cost, nudge);
+      if (captured) return publicReceipt(owner.executeGoalCommand(principalId, command, { source: captured.source }));
+      const message = activeMessageSource(command);
+      if (message) {
+        message.captured.assertCurrent();
+        return publicReceipt(owner.executeNativeMessage(principalId, command, message.source,
+          message.captured.assertTeamCurrent, cost, nudge));
+      }
+      return publicReceipt(ordinary.execute(command, cost, nudge));
     } finally { options.onProgress(); }
   };
   const prepared = ordinary.executePrepared?.bind(ordinary);
@@ -62,21 +87,28 @@ export function createNativeGoalConnection(options: {
     options.assertCurrent();
     try {
       const captured = activeGoal();
+      const message = captured ? undefined : activeMessageSource(command);
+      const originalContext = context;
       const assertCurrent = () => {
-        options.assertCurrent(); captured?.assertTeamCurrent();
-        const result: unknown = context.assertCurrent?.();
+        options.assertCurrent(); captured?.assertTeamCurrent(); message?.captured.assertTeamCurrent();
+        const result: unknown = originalContext.assertCurrent?.();
         if (result !== undefined) { void Promise.resolve(result).catch(() => {}); throw new TeamOwnerError('forbidden'); }
-        options.assertCurrent(); captured?.assertTeamCurrent();
+        options.assertCurrent(); captured?.assertTeamCurrent(); message?.captured.assertTeamCurrent();
       };
       captured?.assertCurrent();
+      message?.captured.assertCurrent();
       assertCurrent();
       const receipt = captured
         ? await owner.executePreparedGoalCommand(principalId, command, { source: captured.source },
-            captured.assertCurrent, { ...context, assertCurrent })
-        : await prepared(command, { ...context, assertCurrent });
+            captured.assertCurrent, { ...originalContext, assertCurrent })
+        : message
+          ? await owner.executePreparedNativeMessage(principalId, command, message.source,
+              message.captured.assertCurrent, { ...originalContext, assertCurrent })
+          : await prepared(command, { ...originalContext, assertCurrent });
       captured?.assertCurrent();
+      message?.captured.assertCurrent();
       assertCurrent();
-      return receipt;
+      return publicReceipt(receipt);
     } finally { options.onProgress(); }
   } : undefined;
   const goals: NonNullable<TeamMcpConnection['goals']> = {
@@ -103,5 +135,5 @@ export function createNativeGoalConnection(options: {
       }
     },
   };
-  return { execute, ...(executePrepared ? { executePrepared } : {}), goals, captureWorkSync, captureWorkSyncTeam };
+  return { execute, lookup, ...(executePrepared ? { executePrepared } : {}), goals, captureWorkSync, captureWorkSyncTeam };
 }

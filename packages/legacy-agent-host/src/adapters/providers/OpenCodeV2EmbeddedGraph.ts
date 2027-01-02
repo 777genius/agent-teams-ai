@@ -116,7 +116,7 @@ export async function verifyOpenCodeV2EmbeddedGraph(
   // The selected manifest hash, not the user's CLI dist-tag, binds this choice.
   const requiredBunVersion =
     selection.platform === 'linux' && selection.arch === 'x64'
-      ? '1.3.11'
+      ? '1.4.2'
       : selection.platform === 'darwin' && ['arm64', 'x64'].includes(selection.arch)
         ? '1.4.4'
         : selection.platform === 'win32' && ['arm64', 'x64'].includes(selection.arch)

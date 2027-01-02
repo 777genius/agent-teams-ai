@@ -31,18 +31,22 @@ import { startMainSelectionTiming, timeMainPhase } from './capturedHostMainTimin
 import { createOriginalRegionCheck } from './capturedOriginalRegionCheck';
 import {
   matchesWindowsSourceAssociation,
-  matchesWindowsSourceOriginObserved as matchesWindowsSourceOrigin,
   observeWindowsSourceSelection,
   projectWindowsSourcePrivateReferences,
   sameWindowsSourceCoordinates as sameSourceCoordinates,
   selectWindowsSourceOriginal,
+  windowsSourceOriginDetail,
+  windowsSourceOriginMismatch,
 } from './capturedWindowsSourceAssociation';
 import {
   applyWindowsEnvironmentSource,
   matchesWindowsLaunchEnvironment,
 } from './matchesWindowsLaunchEnvironment';
 
-import type { WindowsOriginalSourceAssociation } from './capturedWindowsSourceAssociation';
+import type {
+  WindowsOriginalSourceAssociation,
+  WindowsSourceOriginDetail,
+} from './capturedWindowsSourceAssociation';
 import type {
   WindowsEnvironmentRecipe,
   WindowsPolicyPlugin,
@@ -67,6 +71,8 @@ import type {
   RuntimeSourceGrant,
   RuntimeSourcePublishIntent,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
+
+type OriginArgs = Parameters<typeof windowsSourceOriginDetail>;
 
 export type SelectedWindowsProcessProfile = NativeProcessProfile & {
   provider: 'claude' | 'codex' | 'opencode';
@@ -637,23 +643,32 @@ export class CapturedWindowsRuntimeSources {
 
   private preparedReferences(
     raw: RuntimeSourceProcessOrigin,
-    identity?: CapturedHostFingerprintIdentity
+    identity?: CapturedHostFingerprintIdentity,
+    observeMatches?: (counts: number[], detail: WindowsSourceOriginDetail | null) => void
   ): ReturnType<typeof projectWindowsSourcePrivateReferences> {
     const origin = runtimeSourceProcessOriginSchema.parse(raw);
-    const selected = [...this.recipes.values()].filter(
-      (cell): cell is SourceRecipe =>
-        cell.kind === 'launcher' &&
-        !cell.pending &&
-        cell.value !== undefined &&
-        (!identity || cell.identity.value === identity.value) &&
-        sameSourceCoordinates(cell.selection, origin) &&
-        matchesWindowsSourceOrigin(
-          this.context,
-          cell.value.selected,
-          cell.original,
-          origin,
-          cell.value.base ? { base: cell.value.base, identity: cell.identity } : undefined
-        )
+    // Each filter stage keeps its own count so a refusal names the stage that emptied the selection.
+    const launchers = [...this.recipes.values()].filter(
+      (cell): cell is SourceRecipe => cell.kind === 'launcher'
+    );
+    const ready = launchers.filter((cell) => !cell.pending && cell.value !== undefined);
+    const current = ready.filter((cell) => !identity || cell.identity.value === identity.value);
+    const coordinates = current.filter((cell) => sameSourceCoordinates(cell.selection, origin));
+    const relate = <T>(cell: SourceRecipe, relation: (...args: OriginArgs) => T): T =>
+      relation(
+        this.context,
+        cell.value!.selected,
+        cell.original,
+        origin,
+        cell.value!.base ? { base: cell.value!.base, identity: cell.identity } : undefined
+      );
+    // Quiet: sibling misses must not spend the refusal budget; a refusal records the relation.
+    const selected = coordinates.filter(
+      (cell) => relate(cell, windowsSourceOriginMismatch) === null
+    );
+    observeMatches?.(
+      [launchers, ready, current, coordinates, selected].map((rows) => rows.length),
+      !selected.length && coordinates[0] ? relate(coordinates[0], windowsSourceOriginDetail) : null
     );
     if (selected.length !== 1) unavailable();
     identity?.assertCurrent();
@@ -666,7 +681,13 @@ export class CapturedWindowsRuntimeSources {
     raw: RuntimeSourceProcessOrigin,
     identity: CapturedHostFingerprintIdentity
   ): void {
-    observeWindowsSourceSelection(() => this.preparedReferences(raw, identity), this.recipes.size);
+    let observed: [number[], WindowsSourceOriginDetail | null] | null = null;
+    observeWindowsSourceSelection(
+      () => this.preparedReferences(raw, identity, (...row) => (observed = row)),
+      this.recipes.size,
+      () => observed?.[0] ?? null,
+      () => observed?.[1] ?? null
+    );
   }
 
   readPreparedReferences(raw: RuntimeSourceProcessOrigin) {

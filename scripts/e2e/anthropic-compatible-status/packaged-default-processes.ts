@@ -187,6 +187,14 @@ export class DefaultProcessLedger {
       // The persistent Host is an observed owner, not an unfinished provider turn.
       // Its descendants remain work, and final Quit below still requires its retirement.
       if (originalHost && identity.pid === originalHost.pid) continue;
+      // Windows attaches a console host to the console-subsystem Host for the Host's whole life.
+      if (
+        originalHost &&
+        process.platform === 'win32' &&
+        identity.parent === originalHost.pid &&
+        /[\\/]conhost\.exe$/i.test(identity.executable ?? '')
+      )
+        continue;
       let executable = identity.executable;
       if (!executable && process.platform === 'linux') {
         executable = await readlink(`/proc/${identity.pid}/exe`).catch(() => undefined);

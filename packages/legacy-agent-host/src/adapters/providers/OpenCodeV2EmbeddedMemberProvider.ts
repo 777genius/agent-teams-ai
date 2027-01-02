@@ -2,6 +2,7 @@ import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createOpenCodePollDelay } from './openCodePollDelay.js';
+import { reportOpenCodeV2MemberRefusal } from './openCodeV2MemberRefusal.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   createOpenCodeV2OwnedSessionClient,
@@ -25,6 +26,7 @@ import { managementValuesEqual } from '../../management/identity.js';
 import { runtimeDigest } from '../../runtime/identity.js';
 import { capturedMcpSourceCurrent } from '../../mcp-catalog/capturedSource.js';
 import { hasUntrustedOpenCodeBinaryOverride } from '../../composition/openCodeV2Environment.js';
+import { displayCurrent } from '../../composition/displayReadCache.js';
 import {
   openCodeV2ImageMimes,
   openCodeV2MediaMimes,
@@ -140,10 +142,14 @@ export function createOpenCodeV2EmbeddedMemberProvider(
   // Each native request checks this several times; one bracketed observation keeps the
   // nested account/credential reads from each re-entering the Team authority fence.
   const observePrepared = context.observePreparedOpenCode;
+  // A display read asks isReady, initial evidence and attachment capabilities of one member; they
+  // share one successful bracketed observation inside that synchronous read (displayReadCache).
+  const displayOwner = {};
   const current = () => {
     if (!observePrepared) return readCurrent();
-    try { return observePrepared(readCurrent) === true; }
-    catch { return false; }
+    return displayCurrent(displayOwner, 'opencode-v2-prepared', () => {
+      if (observePrepared(readCurrent) !== true) throw new Error('opencode-v2-prepared');
+    });
   };
   let nativeCredential: OpenCodeV2OwnedSessionSelection['credential'];
   const matchesSelection = (observed: Awaited<ReturnType<OwnedClient['readSession']>>) =>
@@ -385,6 +391,9 @@ export function createOpenCodeV2EmbeddedMemberProvider(
         config,
         ...(attachments ? { mediaSessionId: nativeSessionId } : {}),
         endpoint: profile.endpoint,
+        // The member open runs within the profile's own deadline; the 120 s server default cut
+        // a healthy embedded start off on a loaded host before that deadline.
+        startupTimeoutMs: Math.min(Math.max(profile.limits.timeoutMs, 120_000), 180_000),
         canAllocate: () => current() && context.canAllocate(),
         canCaptureRegisteredProcess: () =>
           current() && (context.canCaptureRegisteredProcess?.() ?? context.isCurrent()),
@@ -502,8 +511,10 @@ export function createOpenCodeV2EmbeddedMemberProvider(
       nativeImages = false;
       nativeDocuments = false;
       const pause = createOpenCodePollDelay(50);
+      const refused = (reason: string) => { reportOpenCodeV2MemberRefusal('probe', reason); return false; };
       for (;;) {
-        if (scoped.aborted || !current() || Date.now() >= deadline) return false;
+        if (scoped.aborted || !current() || Date.now() >= deadline)
+          return refused(scoped.aborted ? 'embedded probe aborted' : Date.now() >= deadline ? 'embedded probe deadline' : 'embedded probe lost currency');
         const accepted = await withReadOnlyClient(scoped, deadline, async (client) => {
           const identity = await client.identity();
           if (identity.pid !== nativePin?.pid || identity.version !== embedded.version)
@@ -519,7 +530,10 @@ export function createOpenCodeV2EmbeddedMemberProvider(
           const receipt = context.endpoint.getCatalogReceipt?.();
           // Missing tools/list may still be warming up, but a refused original
           // allocation cannot become current through more native polling.
-          if (receipt === undefined && context.canAllocate() !== true) return unavailable();
+          if (receipt === undefined && context.canAllocate() !== true) {
+            reportOpenCodeV2MemberRefusal('probe', 'catalog receipt missing and allocation refused');
+            return unavailable();
+          }
           if (
             !mcp.every((row) => row.status === 'connected') ||
             !isDeepStrictEqual(mcp.map((row) => row.name).sort(), requiredServerNames) ||
@@ -542,7 +556,8 @@ export function createOpenCodeV2EmbeddedMemberProvider(
         });
         // The result is detached and fully re-attested. A late successful read
         // cannot renew the original absolute launch/probe budget.
-        if (scoped.aborted || !current() || Date.now() >= deadline) return false;
+        if (scoped.aborted || !current() || Date.now() >= deadline)
+          return refused(scoped.aborted ? 'embedded read aborted' : Date.now() >= deadline ? 'embedded read deadline' : 'embedded read lost currency');
         if (accepted) {
           configuration.bindRunningSession();
           nativeImages = accepted.images;

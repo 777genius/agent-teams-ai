@@ -14,6 +14,7 @@ import {
   registerVisiblePhysicalTeam,
 } from '@renderer/store/team/teamViewVisibility';
 import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
+import { resolveTeamDisplayName } from '@renderer/utils/teamDisplayName';
 import { useShallow } from 'zustand/react/shallow';
 
 import { TeamDefinitionEditDialog } from './definitionEdit/TeamDefinitionEditDialog';
@@ -74,7 +75,11 @@ export const ProjectScopedTeamDetailView = ({
       selectedWorktreeId: state.selectedWorktreeId,
       selectedProjectId: state.selectedProjectId,
       activeProjectId: state.activeProjectId,
-      logicalDisplayName: state.teamByName[teamName]?.displayName ?? teamName,
+      logicalDisplayName: resolveTeamDisplayName(
+        teamName,
+        state.teamByName[teamName]?.displayName,
+        state.teamByName[teamName]?.budgetTeamName
+      ),
     }))
   );
   // A launch can start in Create Team or Team List, before this view owns a launchRef.
@@ -335,7 +340,7 @@ export const ProjectScopedTeamDetailView = ({
           <TeamDetailView
             teamName={teamName}
             logicalTeamName={context.logicalTeamName}
-            teamDisplayName={context.logicalTeamName}
+            teamDisplayName={logicalDisplayName}
             retainedHistory
             isActive={isActive}
             isPaneFocused={isPaneFocused}

@@ -9,6 +9,10 @@ import {
   decodeDesktopBackendDescriptor,
   readCapturedProfile,
 } from '../owned-process/readCapturedProfile.js';
+import {
+  refuseRuntimeSourceAt as refuse,
+  takeRuntimeSourceRefusalSite,
+} from './runtimeSourceRefusalSite.js';
 import { teamHostProfileSchema } from './teamHostProfile.js';
 
 import type { ProfileWriterLease } from '../adapters/profile/ProfileWriterLease.js';
@@ -116,6 +120,7 @@ export class InstalledRuntimeSourceAuthority {
   readonly #original: InstalledSourceOriginal;
   readonly #check = {};
   #lost = false;
+  #lostSite = '';
 
   constructor(token: symbol, original: InstalledSourceOriginal) {
     if (token !== installationToken) held();
@@ -125,26 +130,40 @@ export class InstalledRuntimeSourceAuthority {
 
   #assertParent(): void {
     const { profile, snapshot, lease } = this.#original;
-    assertAcquiredProfileWriterLease(lease, snapshot.owner.storageRoot);
-    if (!isDeepStrictEqual(profile, snapshot)) held();
+    try {
+      assertAcquiredProfileWriterLease(lease, snapshot.owner.storageRoot);
+    } catch {
+      refuse('authLease');
+    }
+    if (!isDeepStrictEqual(profile, snapshot)) refuse('authSnap');
   }
 
   #assertOriginal(): void {
-    if (this.#lost) held();
+    if (this.#lost) refuse(`lost${this.#lostSite}`);
     try {
       // One physical verdict per verification pass; a refusal is never shared.
       passCheck(this.#check, () => {
         this.#assertParent();
         try {
-          this.#original.raw?.assertCurrent();
-          this.#original.descriptor?.assertCurrent();
+          try {
+            this.#original.raw?.assertCurrent();
+          } catch {
+            refuse('authRaw');
+          }
+          try {
+            this.#original.descriptor?.assertCurrent();
+          } catch {
+            refuse('authDesc');
+          }
         } finally {
           this.#assertParent();
         }
       });
     } catch {
       this.#lost = true;
-      held();
+      const site = takeRuntimeSourceRefusalSite() ?? 'Unknown';
+      this.#lostSite = site.charAt(0).toUpperCase() + site.slice(1);
+      refuse(site);
     }
   }
 
@@ -152,9 +171,10 @@ export class InstalledRuntimeSourceAuthority {
     issuer: InstalledRuntimeSourceAuthority,
     profile: TeamHostProfile
   ): RuntimeSourceInstallationView {
-    if (typeof issuer !== 'object' || issuer === null || !(#original in issuer)) held();
+    if (typeof issuer !== 'object' || issuer === null || !(#original in issuer))
+      refuse('authIssuer');
     // A different caller's profile is not a loss of this installed original.
-    if (issuer.#original.profile !== profile) held();
+    if (issuer.#original.profile !== profile) refuse('authProfile');
     issuer.#assertOriginal();
     return issuer.#original.view;
   }
@@ -238,8 +258,8 @@ export function assertInstalledRuntimeSourceAuthority(
 
 /** Frozen metadata only; callers must retain and recheck the actual issuer separately. */
 export function readInstalledRuntimeSourceAuthority(
-  issuer: InstalledRuntimeSourceAuthority,
+  issuer: InstalledRuntimeSourceAuthority | undefined,
   profile: TeamHostProfile
 ): RuntimeSourceInstallationView {
-  return readActualInstallation(issuer, profile);
+  return readActualInstallation(issuer ?? refuse('authAbsent'), profile);
 }

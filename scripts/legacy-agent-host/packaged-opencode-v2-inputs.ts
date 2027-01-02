@@ -9,7 +9,7 @@ import { candidateDigest } from './candidate-closure.ts';
 import type { CandidatePackage } from './candidate-closure.ts';
 import type { StagedNode } from './stage-node.ts';
 import type { PackagedNativeHostInputs } from '../../packages/legacy-agent-host/tests/opencode-v2-embedded-host.native.ts';
-import { RENAME_TREE_RETRY, retryOnTransientFsError } from '../../packages/task-change-ledger/src/review/io/transientFsRetry.ts';
+import { retryOnTransientFsError } from '../../packages/task-change-ledger/src/review/io/transientFsRetry.ts';
 
 export interface PackagedOpenCodeV2Capture {
   resourcesRoot: string;
@@ -43,6 +43,13 @@ const inside = (root: string, target: string) => {
   return value !== '' && value !== '..' && !value.startsWith(`..${sep}`) && !isAbsolute(value);
 };
 
+/** A just-exited packaged tree can stay locked by Windows for several seconds; the shared
+ * tree budget (about 2 s) gave up while a cancelled scenario's handles were still closing. */
+export const PACKAGED_BUNDLE_RENAME_RETRY = {
+  maxAttempts: 16,
+  delayMs: (attempt: number) => Math.min(150 * attempt, 1_000),
+};
+
 /** Windows TEST relocation/restoration only; a retry never proves process cleanup. */
 export async function renameCapturedPackagedBundle(source: string, destination: string): Promise<void> {
   const parent = dirname(destination);
@@ -71,7 +78,7 @@ export async function renameCapturedPackagedBundle(source: string, destination: 
       throw new Error('Captured packaged relocation binding changed', { cause: error });
     }
     await fs.rename(source, destination);
-  }, RENAME_TREE_RETRY);
+  }, PACKAGED_BUNDLE_RENAME_RETRY);
 }
 
 /** No acquisition, repair, PATH lookup or source fallback occurs in the reader. */
@@ -170,7 +177,7 @@ export async function readPackagedOpenCodeV2(capture: PackagedOpenCodeV2Capture)
   const entry = await verified(manifest.hostEntry, manifest.hostEntrySha256);
   assert.equal(manifest.bun.path, `native/opencode-v2/${process.platform === 'win32' ? 'bun.exe' : 'bun'}`);
   const bun = await verified(manifest.bun.path, manifest.bun.sha256, true);
-  assert.equal(manifest.bun.version, process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.3.11');
+  assert.equal(manifest.bun.version, process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.4.2');
   assert.equal(manifest.engine.version, '2.1.4');
   assert.equal(manifest.engine.directory, 'native/opencode-v2/engine');
   const engine = await selected(manifest.engine.directory);

@@ -395,7 +395,26 @@ export function separateJoinedDirectoryRead(directory) {
   return { walk: directory.filter((record) => record !== joined[0]), sharedReads: 1 };
 }
 
-export async function qualifyUIRefresh(records, completed, expectation) {
+/**
+ * The Dashboard re-reads its connected-source count (summary, filter "connected", cached) after
+ * the re-check invalidates the directory read token. That passive count read is not part of the
+ * measured refresh, the same as the pre-Settings connected-summary proof.
+ */
+export function isPassiveConnectedCountRead(record) {
+  const input = record?.input;
+  return (
+    record?.method === 'loadProviderDirectory' &&
+    input?.runtimeId === 'opencode' &&
+    input.summary === true &&
+    input.filter === 'connected' &&
+    input.refresh === false &&
+    (input.cursor ?? null) === null &&
+    input.query == null
+  );
+}
+
+export async function qualifyUIRefresh(measured, completed, expectation) {
+  const records = measured.filter((record) => !isPassiveConnectedCountRead(record));
   assert.equal(completed?.state, 'ready');
   assert(!completed.diagnostics?.message);
   assert(records.length, 'Missing measured UI completions');
@@ -724,9 +743,30 @@ export async function verifyPackaged({
       'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
     );
     assert(discovery.installed && !discovery.launchError, 'Selected Host resolution failed');
+    // After a support repair the restarted Host re-verifies the repaired V2 graph before it
+    // publishes the runtime source; until then its management catalog is held. Retry only that
+    // exact refusal, only for this run and within a bounded window.
+    // Hosted Windows re-hashes the repaired graph (about 24,600 files) far slower than other runners.
+    const heldVersionStartedAt = Date.now();
+    const heldVersionUntil = data.run === 'support-repair-restart'
+      ? heldVersionStartedAt + (process.platform === 'win32' ? 300000 : 120000) : 0;
     const readOriginalVersion = async () => {
-      await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
-      return probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
+      for (let attempt = 1; ; attempt++) {
+        await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
+        try {
+          const value = await probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
+          if (attempt > 1) evidence.heldVersionElapsedMs = Date.now() - heldVersionStartedAt;
+          return value;
+        } catch (error) {
+          if (Date.now() >= heldVersionUntil ||
+              error?.message !== 'opencodeVersion: Error: Provider management outcome unavailable') {
+            if (attempt > 1) evidence.heldVersionElapsedMs = Date.now() - heldVersionStartedAt;
+            throw error;
+          }
+          evidence.heldVersionReads = attempt;
+          await pause(1000);
+        }
+      }
     };
     let version, v1Selection;
     evidence.host = await packagedHostProvenance(data, async () => {
@@ -826,7 +866,8 @@ export async function verifyPackaged({
       if (coldInstall) {
         assert.equal(version.binaryPath.toLowerCase(), evidence.v2Support.native.binaryPath.toLowerCase());
       } else {
-        assertV2InstalledSelection(data.coldInstallation, version, evidence.v2Support);
+        assertV2InstalledSelection(data.coldInstallation, version, evidence.v2Support,
+          { restartPending: data.run === 'support-repair' });
         if (data.run === 'cold') {
           evidence.coldRestart = verifyV2ColdRestart(data.coldInstallation, evidence);
           evidence.freshDefaultInstall = data.coldInstallation.freshDefaultInstall;
@@ -882,6 +923,15 @@ export async function verifyPackaged({
       else retainV1ColdInstallation(evidence);
       await shot('installed-restart-required');
       return; // passed stays false; the runner must stop/drain before the full cold run.
+    }
+    if (v2Repair && data.run === 'support-repair' && version.state === 'failed') {
+      // The repaired support is verified above, and the selection check accepted only the explicit
+      // restart instruction; support-repair-restart proves it ready through full qualification.
+      evidence.qualification = 'support-repair-restart-pending';
+      evidence.providerQualified = false;
+      await shot('support-repair-restart-required');
+      evidence.passed = true;
+      return;
     }
     assert(
       version.installed && selectedVersion && version.state === 'ready' && !version.error,
@@ -1289,6 +1339,32 @@ export async function verifyPackaged({
       } else evidence.clipboardUnavailable = 'No diagnostic alert/copy control';
     } catch (capture) {
       evidence.clipboardError = String(capture);
+    }
+    try {
+      // TEST-only: the existing closed Host OpenCode diagnostics (namespace + message), last 80 rows.
+      const logs = await readFile(path.join(data.userData, 'logs/app-errors.ndjson'), 'utf8');
+      const rows = logs.split('\n').flatMap((line) => {
+        try {
+          const row = JSON.parse(line);
+          return typeof row?.namespace === 'string' && /^(?:Host:(?:OpenCode|Management|RuntimeSource|UnexpectedHold)|RuntimeProvider:Management|Feature:AgentBackendConnections)/.test(row.namespace)
+            ? [{ namespace: row.namespace, message: String(row.message ?? '').slice(0, 400) }] : [];
+        } catch { return []; }
+      });
+      // Catalog request stages repeat per poll. The Host reports only its first 32 catalog failures, so
+      // keep the first 30 failure phases, the last 10 ordinary stages and the last 50 other rows.
+      const stage = (row) => row.message.startsWith('OpenCode catalog request stage');
+      const ordinary = /"phase":"(?:main-admitted|queued|joined|started|returned)"/;
+      const stages = rows.filter((row) => stage(row) && ordinary.test(row.message));
+      const failures = rows.filter((row) => stage(row) && !ordinary.test(row.message));
+      // The Host names at most 32 unexpected holds per process; keep them all, they name the cause.
+      const holds = rows.filter((row) => row.namespace === 'Host:UnexpectedHold');
+      const others = rows.filter((row) => !stage(row) && row.namespace !== 'Host:UnexpectedHold');
+      await save('host-opencode-diagnostics.ndjson',
+        [...holds.slice(0, 64), ...others.slice(-50), ...failures.slice(0, 30), ...stages.slice(-10)]
+          .map((row) => JSON.stringify(row)).join('\n'));
+      evidence.hostOpenCodeDiagnosticRows = rows.length;
+    } catch (capture) {
+      evidence.hostOpenCodeDiagnosticsError = String(capture).slice(0, 200);
     }
     throw error;
   } finally {

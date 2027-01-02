@@ -238,6 +238,14 @@ export function classifyRuntimeFailure(signal: RuntimeFailureSignal): RuntimeFai
     return result('protocol_proof_missing', 'observe_only', normalizedDetail, { statusCode });
   }
 
+  if (providerCode === 'unavailable' && signal.providerId === 'opencode') {
+    return result('backend_error', 'retry_transient', normalizedDetail, { statusCode });
+  }
+
+  if (providerCode === 'output-limit') {
+    return result('output_limit_reached', 'retry_transient', normalizedDetail, { statusCode });
+  }
+
   if (statusCode === 429) {
     return result('rate_limited', retryAt ? 'retry_at_reset' : 'manual', normalizedDetail, {
       statusCode,

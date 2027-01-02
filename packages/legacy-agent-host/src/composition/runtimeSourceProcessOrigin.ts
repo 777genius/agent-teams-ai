@@ -155,6 +155,16 @@ export function runtimeSourceRecipeMaterial(profile: SourceRecipeIdentity) {
   };
 }
 
+/**
+ * Seed selection material. A repaired OpenCode V2 support instance moves to a new directory
+ * with the same pinned manifest and engine version; that directory is not part of the selection.
+ */
+export function runtimeSourceSeedMaterial(seed: ProviderManagementProfile): unknown {
+  if (seed.provider !== 'opencode' || seed.embedded === undefined) return seed;
+  const { directory: _directory, ...embedded } = seed.embedded;
+  return { ...seed, embedded };
+}
+
 /** Projection after the actual legacy reference was resolved by its existing owner. */
 export function legacyRuntimeSourceProcessOrigin(
   reference: RuntimeSourceReference,

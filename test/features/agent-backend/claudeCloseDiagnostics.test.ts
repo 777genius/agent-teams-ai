@@ -303,7 +303,8 @@ const probePhases = ['run', 'graph-start', 'graph-done', 'native-launch', 'nativ
   'credential', ...credentialPhases, 'credential-returned', 'attestation', ...catalogPhases,
   'catalog-read-returned', 'catalog-current-returned', 'catalog-repeat', 'attestation-returned',
   'attestation-observe-returned', 'session-create', 'session-current-returned', 'session-create-returned', 'driver-open', 'first-submit',
-  ...driverReadinessPhases, 'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned'] as const;
+  ...driverReadinessPhases, 'driver-open-returned', 'first-submit-current-returned', 'first-submit-returned',
+  'observe-first-event', 'observe-text', 'observe-result'] as const;
 const startupFailurePhases = ['startup-timer-aborted', 'startup-parent-aborted', 'startup-lifecycle-aborted', 'startup-failed'] as const;
 const allowedProbePhases = [...probePhases, ...startupFailurePhases];
 
@@ -320,7 +321,7 @@ test('probe phase observations retain captured hashes, a lazy clock and at most 
   assert.equal(clockReads, 0, 'unknown phases cannot consume a sequence slot or read the clock');
   for (const phase of allowedProbePhases) { observe(phase); clock += 7; }
   for (let repeat = 0; repeat < 20; repeat++) for (const phase of allowedProbePhases) observe(phase);
-  assert.equal(lines.length, allowedProbePhases.length); assert.equal(lines.length, 72);
+  assert.equal(lines.length, allowedProbePhases.length); assert.equal(lines.length, 75);
   assert.equal(clockReads, allowedProbePhases.length, 'duplicate transitions do not read the clock or write again');
   assert.ok(lines.every(line => Buffer.byteLength(line) < 8192));
   assert.equal(lines.join('').includes(secret), false);

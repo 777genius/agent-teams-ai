@@ -67,7 +67,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event.pull_request.head.repo.full_name == github.repository
     needs: [select-matrix]
     runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
-    timeout-minutes: 45
+    # The Darwin V2 job runs two journeys whose cold V2 member opens take about 100 s each.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select-matrix.outputs.matrix) }}
@@ -125,7 +126,7 @@ jobs:
           pnpm --filter @agent-teams/legacy-agent-host build
           pnpm --filter agent-teams-controller build
           pnpm --filter agent-teams-mcp build
-          node --test scripts/legacy-agent-host/desktop-backend-observations.test.ts scripts/legacy-agent-host/desktop-file-digest.test.ts scripts/legacy-agent-host/desktop-team-ui-smoke.test.ts scripts/legacy-agent-host/test-child-process-trace.test.ts scripts/legacy-agent-host/desktop-emulated-settings.test.ts scripts/legacy-agent-host/desktop-emulated-codex-catalog.test.ts scripts/legacy-agent-host/desktop-resume-records.test.ts scripts/legacy-agent-host/desktop-captured-app-exit.test.ts scripts/legacy-agent-host/desktop-relaunch-cdp-listener.test.ts scripts/legacy-agent-host/desktop-opencode-v2-management-records.test.ts scripts/legacy-agent-host/desktop-proof-currency-budget.test.ts scripts/legacy-agent-host/desktop-opencode-v2-management-process.test.ts scripts/legacy-agent-host/desktop-opencode-v2-lifecycle.test.ts
+          node --test scripts/legacy-agent-host/desktop-backend-observations.test.ts scripts/legacy-agent-host/desktop-run-readiness.test.ts scripts/legacy-agent-host/desktop-file-digest.test.ts scripts/legacy-agent-host/desktop-team-ui-smoke.test.ts scripts/legacy-agent-host/test-child-process-trace.test.ts scripts/legacy-agent-host/desktop-emulated-settings.test.ts scripts/legacy-agent-host/desktop-emulated-codex-catalog.test.ts scripts/legacy-agent-host/desktop-resume-records.test.ts scripts/legacy-agent-host/desktop-captured-app-exit.test.ts scripts/legacy-agent-host/desktop-relaunch-cdp-listener.test.ts scripts/legacy-agent-host/desktop-opencode-v2-management-records.test.ts scripts/legacy-agent-host/desktop-proof-currency-budget.test.ts scripts/legacy-agent-host/desktop-opencode-v2-management-process.test.ts scripts/legacy-agent-host/desktop-opencode-v2-lifecycle.test.ts
           node --test test/scripts/installDependenciesWithRetry.test.mjs
           if [[ "$HOST_EMULATED_LANE" == skills ]]; then
             node --test scripts/e2e/pr-monitor/keyring-readiness.test.ts
@@ -500,6 +501,9 @@ jobs:
           LEGACY_DESKTOP_READBACK_RECEIPT_SHA256: ${{ steps.review.outputs.receipt_sha256 }}
         run: |
           set -euo pipefail
+          root="${{ steps.review.outputs.root }}"
+          cp "$root/sentinel-invocations.ndjson" "$root/sentinel-invocations-review-ui.ndjson"
+          : > "$root/sentinel-invocations.ndjson"
           xvfb-run --auto-servernum --server-args='-screen 0 1600x1000x24 -nolisten tcp' \
             bash -euo pipefail -c 'export LEGACY_DESKTOP_TEST_DISPLAY="$DISPLAY" LEGACY_DESKTOP_TEST_XAUTHORITY="$XAUTHORITY"; exec node scripts/legacy-agent-host/desktop-backend-smoke.ts' \
             2>&1 | tee "$RUNNER_TEMP/host-emulated-review-readback-ui.log"
@@ -565,6 +569,7 @@ jobs:
           LEGACY_DESKTOP_MIXED_MEMBERSHIP_UI: '1'
           LEGACY_DESKTOP_OPENCODE_GENERATION: v2
           LEGACY_DESKTOP_FINITE_V2_MEMBERSHIP: '1'
+          LEGACY_DESKTOP_HOST_CPU_PROFILE: '1'
         run: |
           set -euo pipefail
           unset LEGACY_DESKTOP_EMULATED_ONLY
@@ -586,11 +591,14 @@ jobs:
       - &v2_journey
         name: Exercise original OpenCode V2 native Desktop journey (${{ env.HOST_EMULATED_V2_LANE }})
         if: ${{ !cancelled() && steps.inputs.outcome == 'success' && steps.v2-native.outcome == 'success' && env.HOST_EMULATED_V2_LANE }}
-        timeout-minutes: 12
+        # Launch, cold restart and Resume each wait out a cold V2 member open on the macOS runner.
+        timeout-minutes: 18
         env:
           HOST_EMULATED_LANE: ${{ env.HOST_EMULATED_V2_LANE }}
           LEGACY_DESKTOP_PROOF_MODE: ${{ env.HOST_EMULATED_V2_MODE }}
           LEGACY_DESKTOP_OPENCODE_GENERATION: v2
+          LEGACY_DESKTOP_RESUME_READY_TIMEOUT_MS: '300000'
+          LEGACY_DESKTOP_OPENCODE_SETUP_TIMEOUT_MS: '300000'
         run: |
           set -euo pipefail
           unset LEGACY_DESKTOP_EMULATED_ONLY LEGACY_DESKTOP_QUIT_SCENARIO LEGACY_DESKTOP_RESUME_PROVIDER LEGACY_DESKTOP_CHAT_ATTACHMENTS
@@ -598,7 +606,8 @@ jobs:
           case "$HOST_EMULATED_LANE:$LEGACY_DESKTOP_PROOF_MODE:$HOST_EMULATED_V2_READBACK_MODE" in
             opencode-v2-review:native-review-ui:native-review-readback-ui|opencode-v2-quit-active:native-quit-ui:native-quit-readback-ui) ;;
             opencode-v2-quit-pending-open:native-quit-ui:native-quit-readback-ui) export LEGACY_DESKTOP_QUIT_SCENARIO=pending-open ;;
-            opencode-v2-resume:native-resume-ui:) export LEGACY_DESKTOP_RESUME_PROVIDER=opencode ;;
+            # The Host CPU profile shows what slows its cold V2 model check on the macOS runner.
+            opencode-v2-resume:native-resume-ui:) export LEGACY_DESKTOP_RESUME_PROVIDER=opencode LEGACY_DESKTOP_HOST_CPU_PROFILE=1 ;;
             opencode-v2-chat-attachments:native-conversation-ui:native-readback-ui) export LEGACY_DESKTOP_CHAT_ATTACHMENTS=1 ;;
             *) printf 'Unsupported original V2 journey selection\n' >&2; exit 1 ;;
           esac
@@ -1156,7 +1165,9 @@ jobs:
                 mode === 'review-ui' || mode === 'review-readback-ui' ||
                 mode === 'team-ui' || mode === 'emulated-collaboration-ui') {
               const census = receipt.finalSentinelCensus;
-              const log = join(root, 'sentinel-invocations.ndjson');
+              const modeLog = join(root, `sentinel-invocations-${mode}.ndjson`);
+              let log = join(root, 'sentinel-invocations.ndjson');
+              try { lstatSync(modeLog); log = modeLog; } catch { /* Single-run lanes retain the shared journal. */ }
               assert.ok(lstatSync(log).isFile());
               assert.equal(realpathSync(log), log);
               const actual = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
@@ -1413,7 +1424,7 @@ jobs:
               assert.deepEqual(attachments.finiteReadback, { previewRetained: true, downloadedBytesRetained: true, downloadClicks: 0 });
               assert.equal(proof.stopped.sessions.length, 4); assert.equal(proof.stopped.originalBirths.length, 4);
               assert.equal(proof.stopped.originalProcessesAbsent, true);
-              assert.deepEqual(proof.stopped.sessions.map(row => row.inputs.length).sort(), [1, 2, 2, 3]);
+              assert.deepEqual(proof.stopped.sessions.map(row => row.inputs.length).sort(), [1, 2, 2, 4]); // The lead also receives the Host teammate-removed notice.
               for (const session of proof.stopped.sessions) {
                 assert.equal(session.phase, 'closed'); assert.equal(session.custody, 'released');
                 assert.ok(session.inputs.every(row => row.phase === 'terminal' && row.terminal === 'succeeded'));
@@ -2071,6 +2082,7 @@ jobs:
             ${{ runner.temp }}/TEST-desktop-backend-*/host-profile.json
             ${{ runner.temp }}/TEST-desktop-backend-*/desktop-descriptor.json
             ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/management-commands/*.json
+            ${{ runner.temp }}/TEST-desktop-backend-*/host-cpu/*.cpuprofile
             ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/runtime-sources/index.json
             ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/runtime-sessions/*.json
             ${{ runner.temp }}/TEST-desktop-backend-*/hoststore/teams/*/inboxes/*.json
