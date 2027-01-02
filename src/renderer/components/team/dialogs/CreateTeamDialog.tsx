@@ -172,7 +172,11 @@ import {
   storeShortLivedProviderPrepareModelResults,
 } from './providerPrepareShortLivedCache';
 import { getProvisioningModelIssue } from './provisioningModelIssues';
-import { alignProvisioningChecks } from './provisioningProviderChecks';
+import {
+  alignProvisioningChecks,
+  retainEqualProvisioningChecks as retainChecks,
+  retainEqualProvisioningWarnings as retainWarnings,
+} from './provisioningProviderChecks';
 import { ProvisioningProviderRuntimeSettingsDialog } from './ProvisioningProviderRuntimeSettingsDialog';
 import {
   deriveEffectiveProvisioningPrepareState,
@@ -1029,7 +1033,6 @@ export const CreateTeamDialog = ({
     selectedModelChecksByProviderSignature,
     selectedMemberProviders,
   ]);
-
   useEffect(() => {
     if (multimodelEnabled) {
       return;
@@ -1044,9 +1047,7 @@ export const CreateTeamDialog = ({
       setMembers(nextMembers);
     }
   }, [members, multimodelEnabled, selectedProviderId, setMembers]);
-
   useProviderReadinessRevalidation(open, selectedMemberProviders, cliStatus);
-
   const handleCodexReconnect = useCallback(
     (mode: 'browser' | 'device_code' = 'browser') => {
       void (async () => {
@@ -1055,7 +1056,6 @@ export const CreateTeamDialog = ({
     },
     [codexAccount]
   );
-
   useEffect(() => {
     if (
       submissionFence.busy ||
@@ -1111,8 +1111,8 @@ export const CreateTeamDialog = ({
       prepareProviderRequestSeqByIdRef.current.clear();
       prepareWarningsByProviderIdRef.current.clear();
       setPrepareState('failed');
-      setPrepareWarnings([]);
-      setPrepareChecks([]);
+      setPrepareWarnings((previous) => retainWarnings(previous, []));
+      setPrepareChecks((previous) => retainChecks(previous, []));
       setPrepareMessage(t('create.prepare.unsupportedPreload'));
       return;
     }
@@ -1154,15 +1154,15 @@ export const CreateTeamDialog = ({
         (providerId) => prepareWarningsByProviderIdRef.current.get(providerId) ?? []
       );
     const commitChecks = (nextChecks: ProvisioningProviderCheck[]): void => {
-      prepareChecksRef.current = nextChecks;
-      setPrepareChecks(nextChecks);
+      prepareChecksRef.current = retainChecks(prepareChecksRef.current, nextChecks);
+      setPrepareChecks((previous) => retainChecks(previous, nextChecks));
     };
     const applyPrepareOutcome = (
       nextChecks: ProvisioningProviderCheck[],
       pendingMessage: string | null
     ): void => {
       const selectedWarnings = getSelectedWarnings();
-      setPrepareWarnings(selectedWarnings);
+      setPrepareWarnings((previous) => retainWarnings(previous, selectedWarnings));
       if (nextChecks.some((check) => check.status === 'pending' || check.status === 'checking')) {
         setPrepareState('loading');
         setPrepareMessage(pendingMessage);

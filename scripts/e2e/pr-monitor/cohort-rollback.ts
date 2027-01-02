@@ -231,9 +231,13 @@ async function command(commandName: string, args: string[], cwd: string, timeout
 }
 
 async function download(url: string): Promise<Buffer> {
+  const token = (process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN)?.trim();
   const result = await fetch(url, {
     signal: AbortSignal.timeout(60_000),
-    headers: { Accept: 'application/vnd.github.raw+json' },
+    headers: {
+      Accept: 'application/vnd.github.raw+json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
   });
   assert(result.ok, `Cannot fetch pinned qualification input (${result.status})`);
   const bytes = Buffer.from(await result.arrayBuffer());

@@ -186,6 +186,7 @@ export function useMentionDetection({
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [dropdownPosition, setDropdownPosition] = useState<DropdownPosition | null>(null);
+  const dropdownPositionRef = useRef<DropdownPosition | null>(null);
   const triggerIndexRef = useRef<number>(-1);
   const activeTriggerCharRef = useRef<string | null>(null);
   // Track current query in a ref so detectTrigger can avoid resetting selectedIndex
@@ -198,6 +199,7 @@ export function useMentionDetection({
     setQuery('');
     setSelectedIndex(0);
     setDropdownPosition(null);
+    dropdownPositionRef.current = null;
     triggerIndexRef.current = -1;
     activeTriggerCharRef.current = null;
     queryRef.current = '';
@@ -208,10 +210,20 @@ export function useMentionDetection({
       const textarea = textareaRef.current;
       if (!textarea) return;
       const coords = getCaretCoordinates(textarea, triggerIdx, text);
-      setDropdownPosition({
+      const nextPosition = {
         top: coords.top + coords.height + MENTION_DROPDOWN_OFFSET_PX,
         left: 0,
-      });
+      };
+      const previous = dropdownPositionRef.current;
+      if (
+        previous &&
+        Object.is(previous.top, nextPosition.top) &&
+        previous.left === nextPosition.left
+      ) {
+        return;
+      }
+      dropdownPositionRef.current = nextPosition;
+      setDropdownPosition(nextPosition);
     },
     [textareaRef]
   );
@@ -266,12 +278,12 @@ export function useMentionDetection({
         triggerIndexRef.current = trigger.triggerIndex;
         activeTriggerCharRef.current = trigger.triggerChar;
         queryRef.current = trigger.query;
-        setActiveTriggerChar(trigger.triggerChar);
-        setQuery(trigger.query);
-        setIsOpen(true);
         // Only reset selection when trigger/query actually changed —
         // preserves keyboard navigation index across redundant selectionchange events
         if (!sameQuery) {
+          setActiveTriggerChar(trigger.triggerChar);
+          setQuery(trigger.query);
+          setIsOpen(true);
           setSelectedIndex(0);
         }
         computeDropdownPosition(trigger.triggerIndex, value);

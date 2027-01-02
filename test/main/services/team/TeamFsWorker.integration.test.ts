@@ -5,6 +5,9 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { Worker } from 'worker_threads';
 
 import { createPersistedLaunchSummaryProjection } from '../../../../src/main/services/team/TeamLaunchSummaryProjection';
+import { buildTaskTableRows } from '../../../../src/renderer/components/team/kanban/table/taskTableProjection';
+
+import type { TeamTask } from '../../../../src/shared/types';
 
 interface WorkerResponse {
   id: string;
@@ -741,6 +744,56 @@ describe('team-fs-worker integration', () => {
       expect(second.diag?.cacheMisses).toBe(0);
       expect(second.diag?.persistentCacheLoads).toBe(1);
       expect(second.diag?.persistentCacheHits).toBe(1);
+    } finally {
+      await secondWorker.terminate();
+    }
+  });
+
+  it('filters malformed dependency identifiers from fresh and persisted task projections', async () => {
+    const workerPath = await getWorkerPath();
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'team-fs-worker-'));
+    const tasksBase = path.join(tempDir, 'tasks');
+    const projectionCacheBase = path.join(tempDir, 'projection-cache');
+    const tasksDir = path.join(tasksBase, 'dependency-team');
+    await fs.mkdir(tasksDir, { recursive: true });
+    await fs.writeFile(path.join(tasksDir, '1.json'), JSON.stringify({
+      id: '1', subject: 'Task', status: 'pending',
+      blocks: ['2', null, 42], blockedBy: ['3', null, 42],
+    }));
+
+    const firstWorker = createWorker(workerPath);
+    try {
+      const fresh = await callGetAllTasks(firstWorker, tasksBase, projectionCacheBase);
+      expect(fresh.tasks[0]).toMatchObject({ blocks: ['2'], blockedBy: ['3'] });
+      const tasks = fresh.tasks as TeamTask[];
+      const rows = buildTaskTableRows(
+        tasks, tasks, { teamName: 'dependency-team', reviewers: [], tasks: {} }, new Set()
+      );
+      expect(rows[0]).toMatchObject({ blockedByCount: 1, blocked: true });
+      expect(fresh.diag?.persistentCacheWrites).toBe(1);
+    } finally {
+      await firstWorker.terminate();
+    }
+
+    // A cache written by an older version can contain malformed identifiers too.
+    const cacheDir = path.join(projectionCacheBase, 'v1');
+    const [cacheFile] = await fs.readdir(cacheDir);
+    const cachePath = path.join(cacheDir, cacheFile);
+    const cache = JSON.parse(await fs.readFile(cachePath, 'utf8'));
+    cache.entries['1.json'].result.task.blocks = ['2', null, 42];
+    cache.entries['1.json'].result.task.blockedBy = ['3', null, 42];
+    await fs.writeFile(cachePath, JSON.stringify(cache));
+
+    const secondWorker = createWorker(workerPath);
+    try {
+      const restored = await callGetAllTasks(secondWorker, tasksBase, projectionCacheBase);
+      expect(restored.diag?.persistentCacheHits).toBe(1);
+      expect(restored.tasks[0]).toMatchObject({ blocks: ['2'], blockedBy: ['3'] });
+      const tasks = restored.tasks as TeamTask[];
+      const rows = buildTaskTableRows(
+        tasks, tasks, { teamName: 'dependency-team', reviewers: [], tasks: {} }, new Set()
+      );
+      expect(rows[0]).toMatchObject({ blockedByCount: 1, blocked: true });
     } finally {
       await secondWorker.terminate();
     }
