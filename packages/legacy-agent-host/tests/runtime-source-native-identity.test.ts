@@ -601,7 +601,7 @@ test(
         schemaVersion: 1,
         platform: process.platform,
         arch: process.arch,
-        requiredBunVersion: process.platform === 'darwin' ? '1.4.4' : '1.3.11',
+        requiredBunVersion: process.platform === 'darwin' ? '1.4.4' : '1.4.2',
         engineVersions: ['2.1.4'],
         files: Object.entries(files).map(([path, bytes]) => ({
           path,

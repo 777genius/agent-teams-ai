@@ -68,7 +68,7 @@ async function prepare() {
     assert.deepEqual(selected.engineVersions, ['2.1.4']);
     assert.equal(
       selected.requiredBunVersion,
-      process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.3.11'
+      process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.4.2'
     );
     assert.match(lock.releaseRepository, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
     assert.match(lock.releaseTag, /^[A-Za-z0-9_.-]+$/);

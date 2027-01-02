@@ -45,7 +45,7 @@ assert.equal(input.sourceHead, head); assert.equal(input.nativeProviders, 'OpenC
 const engine = await json(join(temporary, 'host-emulated-opencode-v2-inputs.json'));
 assert.equal(engine.kind, 'TEST_NATIVE_V2_EMBEDDED_INPUTS'); assert.equal(engine.status, 'READY');
 assert.equal(engine.sourceHead, head); assert.equal(engine.platform, 'linux-x64'); assert.equal(engine.nodeVersion, 'v24.21.0');
-assert.equal(engine.stage, 'prepared'); assert.equal(record(engine.bun).version, '1.3.11');
+assert.equal(engine.stage, 'prepared'); assert.equal(record(engine.bun).version, '1.4.2');
 const management = await originalReceipt(temporary, 'host-emulated-opencode-v2-management-ui.log');
 const current = await originalReceipt(temporary, 'host-emulated-opencode-v2-live-membership-ui.log');
 assert.notEqual(current.root, management.root, 'management retains its separate no-Runtime TEST root');

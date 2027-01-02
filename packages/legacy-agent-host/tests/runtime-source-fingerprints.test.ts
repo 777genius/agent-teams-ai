@@ -342,7 +342,7 @@ async function retainedOpenCodeCredentialFixture(t: TestContext) {
     platform: process.platform,
     arch: process.arch,
     requiredBunVersion:
-      process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.3.11',
+      process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.4.2',
     engineVersions: ['2.1.4'],
     files: Object.entries(files).map(([path, bytes]) => ({
       path,

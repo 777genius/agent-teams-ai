@@ -2813,8 +2813,8 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     const installed = await service.install({ generation: 'v2' }, 'captured-host');
     expect(installed).toMatchObject({ installed: true, state: 'ready', version });
     const binaryPath = installed.binaryPath!;
-    // Sparse TEST file, never executed: the official 2.4.2 Windows native entry has this length.
-    await truncate(binaryPath, 278_504_840);
+    // Sparse TEST file, never executed: one byte beyond the current bundled runtime limit.
+    await truncate(binaryPath, 367_001_601);
     const before = await lstat(binaryPath);
     const manifestPath = path.join(tempRoot!, 'data', 'runtimes', 'opencode', 'current.json');
     const manifest = await readFile(manifestPath, 'utf8');
@@ -2866,7 +2866,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     const { version } = await mockV2Download();
     const service = createNativeOnlyInstaller();
     const previous = await service.install({ generation: 'v2' }, 'captured-host');
-    await truncate(previous.binaryPath!, 278_504_840);
+    await truncate(previous.binaryPath!, 367_001_601);
     const before = await lstat(previous.binaryPath!);
     const repaired = await service.install({ generation: 'v2' });
     expect(repaired).toMatchObject({ installed: true, state: 'ready', version });
@@ -2877,8 +2877,8 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
   });
 
   it('keeps the bundled runtime native byte bound exact for fresh package admission', () => {
-    expect(legacyOpenCodeRuntimeBinarySizeError(268_435_456)).toBeNull();
-    expect(legacyOpenCodeRuntimeBinarySizeError(268_435_457)).toContain('exceeds the size');
+    expect(legacyOpenCodeRuntimeBinarySizeError(367_001_600)).toBeNull();
+    expect(legacyOpenCodeRuntimeBinarySizeError(367_001_601)).toContain('exceeds the size');
   });
 
   it.skipIf(!qualifiedV2Available)('keeps the prior native selection when fresh V2 support acquisition fails', async () => {
