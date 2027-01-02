@@ -1071,6 +1071,7 @@ export default interface Resources {
       "manualOther": "Download the latest installer for your operating system from our website. Quit Agent Teams, install the update, then open the app again.",
       "noReleaseNotes": "No release notes available.",
       "openLinkFailed": "Could not open your browser. Open this address manually:",
+      "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
       "recovery": {
         "generic": "The automatic update failed. You can install the latest version manually from our official website.",
         "network": "The update failed because of a connection or temporary server problem. Check your connection and try again, or install the latest version manually.",
@@ -1085,6 +1086,10 @@ export default interface Resources {
     "updates": {
       "downloadedRestartTooltip": "Update downloaded, restart to apply",
       "newVersionAvailable": "New version available",
+      "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+      "restartToRollback": "Restart to finish rollback",
+      "rollbackToStable": "Back to stable",
+      "rollbackTooltip": "Download and install the last stable version",
       "restartNow": "Restart now",
       "restartToUpdate": "Restart to update",
       "updateApp": "Update app",

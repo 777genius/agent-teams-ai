@@ -103,6 +103,23 @@ describe('promote-existing-draft', () => {
     expect(layout.sourceAssets).toContain('Agent.Teams.AI.Setup.2.9.0-arm64.exe');
   });
 
+  it('recognizes prerelease tags without treating them as stable releases', () => {
+    const stable = parsePromotionConfig({
+      RELEASE_REPOSITORY: '777genius/agent-teams-ai',
+      RELEASE_TAG: 'v2.20.0',
+    });
+    const beta = parsePromotionConfig({
+      RELEASE_REPOSITORY: '777genius/agent-teams-ai',
+      RELEASE_TAG: 'v2.20.0-beta.1',
+    });
+    expect(stable.isPrerelease).toBe(false);
+    expect(beta.isPrerelease).toBe(true);
+    expect(beta.version).toBe('2.20.0-beta.1');
+    expect(getPromotionLayout(beta.version).feedSources.windowsX64).toBe(
+      'Agent.Teams.AI.Setup.2.20.0-beta.1.exe'
+    );
+  });
+
   it('rejects ambiguous publication settings', () => {
     expect(() =>
       parsePromotionConfig({

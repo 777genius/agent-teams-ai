@@ -670,6 +670,7 @@
     "deleteTask": "Suprimir la tarea"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "Cerrar diálogo",
     "updateAvailable": "Actualización disponible",
     "updateReady": "Actualización",
@@ -814,6 +815,10 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+    "restartToRollback": "Restart to finish rollback",
+    "rollbackToStable": "Back to stable",
+    "rollbackTooltip": "Download and install the last stable version",
     "restartToUpdate": "Reinicie a la actualización",
     "updateApp": "Aplicación actualizada",
     "downloadedRestartTooltip": "Actualizar descargado, reiniciar para aplicar",
