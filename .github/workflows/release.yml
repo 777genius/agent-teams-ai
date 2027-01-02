@@ -17,6 +17,11 @@ on:
         required: true
         default: false
         type: boolean
+      publish_prerelease_as_latest:
+        description: Publish a prerelease-tagged release as a normal GitHub latest release
+        required: false
+        default: false
+        type: boolean
 
       prepared_run_id: { type: string, description: Full220 prepared stage run ID }
       prepared_run_attempt: { type: string, description: Full220 prepared stage run attempt }
@@ -37,6 +42,7 @@ env:
   IS_RELEASE_BUILD: ${{ github.event_name == 'workflow_dispatch' }}
   RELEASE_TAG: ${{ inputs.release_tag }}
   PUBLISH_RELEASE: ${{ inputs.publish_release }}
+  PUBLISH_PRERELEASE_AS_LATEST: ${{ inputs.publish_prerelease_as_latest }}
 
 jobs:
   signing-custody:

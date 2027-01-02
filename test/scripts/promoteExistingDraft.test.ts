@@ -13,6 +13,7 @@ import {
   getMacUpdaterMinimumSystemVersion,
   getPromotionLayout,
   parsePromotionConfig,
+  validateRelease,
 } from '../../scripts/ci/promote-existing-draft.mjs';
 
 const temporaryDirectories: string[] = [];
@@ -118,6 +119,38 @@ describe('promote-existing-draft', () => {
     expect(getPromotionLayout(beta.version).feedSources.windowsX64).toBe(
       'Agent.Teams.AI.Setup.2.20.0-beta.1.exe'
     );
+  });
+
+  it('keeps prerelease tags as prereleases by default and supports normal latest beta releases', () => {
+    const defaultConfig = parsePromotionConfig({
+      RELEASE_REPOSITORY: '777genius/agent-teams-ai',
+      RELEASE_TAG: 'v2.20.0-beta.1',
+    });
+    const latestConfig = parsePromotionConfig({
+      RELEASE_REPOSITORY: '777genius/agent-teams-ai',
+      RELEASE_TAG: 'v2.20.0-beta.1',
+      PUBLISH_PRERELEASE_AS_LATEST: 'true',
+    });
+    expect(defaultConfig.publishPrereleaseAsLatest).toBe(false);
+    expect(latestConfig.publishPrereleaseAsLatest).toBe(true);
+
+    const release = {
+      tagName: 'v2.20.0-beta.1',
+      isDraft: true,
+      isPrerelease: false,
+      name: 'v2.20.0-beta.1',
+      body: 'Beta release',
+    };
+    expect(() => validateRelease(release, defaultConfig)).not.toThrow();
+    expect(() => validateRelease(release, latestConfig)).not.toThrow();
+    const publishedDefault = { ...defaultConfig, allowPublishedRecovery: true };
+    const publishedLatest = { ...latestConfig, allowPublishedRecovery: true };
+    expect(() =>
+      validateRelease({ ...release, isDraft: false, isPrerelease: false }, publishedDefault)
+    ).toThrow('must be marked as a prerelease');
+    expect(() =>
+      validateRelease({ ...release, isDraft: false, isPrerelease: true }, publishedLatest)
+    ).toThrow('must be published as a normal latest release');
   });
 
   it('rejects ambiguous publication settings', () => {

@@ -100,6 +100,11 @@ export function parsePromotionConfig(environment = process.env) {
 
   const dryRun = parseBoolean(environment.PROMOTE_DRY_RUN, 'PROMOTE_DRY_RUN', false);
   const publishRelease = parseBoolean(environment.PUBLISH_RELEASE, 'PUBLISH_RELEASE', false);
+  const publishPrereleaseAsLatest = parseBoolean(
+    environment.PUBLISH_PRERELEASE_AS_LATEST,
+    'PUBLISH_PRERELEASE_AS_LATEST',
+    false
+  );
   const allowPublishedRecovery = parseBoolean(
     environment.ALLOW_PUBLISHED_RELEASE_RECOVERY,
     'ALLOW_PUBLISHED_RELEASE_RECOVERY',
@@ -116,6 +121,7 @@ export function parsePromotionConfig(environment = process.env) {
     isPrerelease,
     dryRun,
     publishRelease,
+    publishPrereleaseAsLatest,
     allowPublishedRecovery,
     outputDirectory: environment.PROMOTION_OUTPUT_DIR
       ? path.resolve(environment.PROMOTION_OUTPUT_DIR)
@@ -284,7 +290,7 @@ async function uploadWithRetry({ repository, tag, filePath, environment }) {
   }
 }
 
-function validateRelease(release, config) {
+export function validateRelease(release, config) {
   if (release.tagName !== config.tag) {
     throw new Error(`Release tag is ${release.tagName}, expected ${config.tag}`);
   }
@@ -294,8 +300,13 @@ function validateRelease(release, config) {
   if (release.isPrerelease && !config.isPrerelease) {
     throw new Error(`${config.tag} is a prerelease`);
   }
-  if (!release.isDraft && !release.isPrerelease && config.isPrerelease) {
-    throw new Error(`${config.tag} must be marked as a prerelease`);
+  if (!release.isDraft && config.isPrerelease) {
+    if (config.publishPrereleaseAsLatest && release.isPrerelease) {
+      throw new Error(`${config.tag} must be published as a normal latest release`);
+    }
+    if (!config.publishPrereleaseAsLatest && !release.isPrerelease) {
+      throw new Error(`${config.tag} must be marked as a prerelease`);
+    }
   }
   if (UPDATER_SKIP_MARKER.test(`${release.name || ''}\n${release.body || ''}`)) {
     throw new Error(`${config.tag} contains an updater skip marker`);
@@ -506,22 +517,25 @@ export async function promoteExistingDraft({
     }
 
     if (config.publishRelease) {
-      const publishArgs = [
-        'release',
-        'edit',
-        config.tag,
-        '--repo',
-        config.repository,
-        '--draft=false',
-        ...(config.isPrerelease ? ['--prerelease'] : ['--latest']),
-      ];
-      runGh(publishArgs, { environment });
+      const publishAsPrerelease = config.isPrerelease && !config.publishPrereleaseAsLatest;
+      runGh(
+        [
+          'release',
+          'edit',
+          config.tag,
+          '--repo',
+          config.repository,
+          '--draft=false',
+          ...(publishAsPrerelease ? ['--prerelease'] : ['--prerelease=false', '--latest']),
+        ],
+        { environment }
+      );
       runCommand('bash', ['scripts/ci/verify-published-updater-release.sh'], {
         environment: {
           ...environment,
           RELEASE_REPOSITORY: config.repository,
           RELEASE_TAG: config.tag,
-          RELEASE_PRERELEASE: config.isPrerelease ? 'true' : 'false',
+          RELEASE_PUBLISH_MODE: publishAsPrerelease ? 'prerelease' : 'latest',
           REDRAFT_INCOMPLETE_RELEASE: 'true',
         },
       });

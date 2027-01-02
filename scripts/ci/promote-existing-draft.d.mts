@@ -24,6 +24,7 @@ export interface PromotionConfig {
   isPrerelease: boolean;
   dryRun: boolean;
   publishRelease: boolean;
+  publishPrereleaseAsLatest: boolean;
   allowPublishedRecovery: boolean;
   outputDirectory: string | null;
 }
@@ -43,6 +44,16 @@ export function parsePromotionConfig(
 ): PromotionConfig;
 export function buildUpdaterFeeds(input: UpdaterFeedInput): Promise<Record<string, string>>;
 export function getMacUpdaterMinimumSystemVersion(macMinimumSystemVersion: unknown): string;
+export function validateRelease(
+  release: {
+    tagName: string;
+    isDraft: boolean;
+    isPrerelease: boolean;
+    name?: string | null;
+    body?: string | null;
+  },
+  config: Pick<PromotionConfig, 'tag' | 'allowPublishedRecovery'>
+): void;
 export function promoteExistingDraft(options?: {
   environment?: Record<string, string | undefined>;
   now?: () => Date;

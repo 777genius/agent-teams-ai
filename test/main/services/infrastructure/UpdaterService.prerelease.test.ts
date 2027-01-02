@@ -2,6 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({
   handlers: new Map<string, (info: unknown) => void>(),
+  releaseList: [] as Array<{
+    tag_name: string;
+    prerelease: boolean;
+    draft: boolean;
+    body: string;
+  }>,
   fetch: vi.fn(),
   send: vi.fn(),
   appVersion: '2.18.0-beta.1',
@@ -11,6 +17,7 @@ const fixture = vi.hoisted(() => ({
     checkForUpdates: vi.fn(),
     downloadUpdate: vi.fn(),
     quitAndInstall: vi.fn(),
+    setFeedURL: vi.fn(),
   },
 }));
 
@@ -65,7 +72,14 @@ function stubCandidate(version: string, body: string, prerelease: boolean): void
       return Promise.resolve({ ok: true, text: () => Promise.resolve(macFeed(version)) });
     }
     if (target.includes('/releases?')) {
-      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            { tag_name: `v${version}`, prerelease, draft: false, body },
+            ...fixture.releaseList,
+          ]),
+      });
     }
     return Promise.resolve({
       ok: true,
@@ -83,12 +97,14 @@ describe('UpdaterService prerelease channel', () => {
   beforeEach(() => {
     fixture.handlers.clear();
     fixture.appVersion = '2.18.0-beta.1';
+    fixture.releaseList = [];
     vi.clearAllMocks();
     fixture.autoUpdater.allowPrerelease = false;
     fixture.autoUpdater.allowDowngrade = false;
     fixture.autoUpdater.checkForUpdates.mockResolvedValue(undefined);
     fixture.autoUpdater.downloadUpdate.mockResolvedValue(undefined);
     fixture.autoUpdater.quitAndInstall.mockReset();
+    fixture.autoUpdater.setFeedURL.mockReset();
     new UpdaterService();
   });
 
@@ -133,6 +149,15 @@ describe('UpdaterService prerelease channel', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fixture.fetch).not.toHaveBeenCalled();
+    expect(fixture.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps a stable install off beta versions published as normal releases', async () => {
+    fixture.appVersion = '2.18.0';
+    stubCandidate('2.18.1-beta.1', 'Beta notes.', false);
+    announce('2.18.1-beta.1');
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fixture.send).not.toHaveBeenCalled();
   });
 
@@ -221,6 +246,60 @@ describe('UpdaterService prerelease channel', () => {
 
     await service.quitAndInstall();
     expect(fixture.autoUpdater.quitAndInstall).toHaveBeenCalledWith(true, true);
+  });
+
+  it('rolls back to the newest stable release when the latest release is a beta tag', async () => {
+    fixture.appVersion = '2.20.0-beta.1';
+    fixture.fetch.mockImplementation((url: string) => {
+      const target = String(url);
+      if (target.includes('/releases?')) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve([
+              { tag_name: 'v2.20.0-beta.2', prerelease: false, draft: false, body: 'Beta.' },
+              { tag_name: 'v2.19.1', prerelease: false, draft: false, body: '[skip-updater]' },
+              { tag_name: 'v2.19.0', prerelease: false, draft: false, body: 'Stable notes.' },
+              { tag_name: 'v2.18.7', prerelease: false, draft: false, body: 'Older notes.' },
+            ]),
+        });
+      }
+      if (target.includes('/releases/tags/v2.19.0')) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              tag_name: 'v2.19.0',
+              prerelease: false,
+              draft: false,
+              body: 'Stable notes.',
+            }),
+          text: () => Promise.resolve(''),
+        });
+      }
+      if (target.endsWith('.yml')) {
+        return Promise.resolve({ ok: true, text: () => Promise.resolve(macFeed('2.19.0')) });
+      }
+      return Promise.resolve({ ok: true, text: () => Promise.resolve('') });
+    });
+    fixture.autoUpdater.checkForUpdates.mockImplementationOnce(() => {
+      announce('2.19.0');
+      return Promise.resolve();
+    });
+    const service = new UpdaterService();
+    await service.rollbackToStable();
+
+    await vi.waitFor(() =>
+      expect(fixture.send).toHaveBeenCalledWith(
+        null,
+        'updater:status',
+        expect.objectContaining({ type: 'available', version: '2.19.0' })
+      )
+    );
+    expect(fixture.autoUpdater.setFeedURL).toHaveBeenCalledWith({
+      provider: 'generic',
+      url: 'https://github.com/777genius/agent-teams-ai/releases/download/v2.19.0',
+    });
   });
 
   it('reports rollback requests made during another update operation', async () => {
