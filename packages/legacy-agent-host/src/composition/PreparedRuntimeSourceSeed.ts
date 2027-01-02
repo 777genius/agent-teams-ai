@@ -1,14 +1,12 @@
 import type { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeeds.js';
 export { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeeds.js';
 
-import {
-  ManagementCommandError,
-  storedRuntimeSourceCommandSchema,
-} from '../management/commandRecords.js';
+import { storedRuntimeSourceCommandSchema } from '../management/commandRecords.js';
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
 import { refuseRuntimeSourceAt } from './runtimeSourceRefusalSite.js';
 import { isDeepStrictEqual, types } from 'node:util';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
+import { OriginalProofRead, checkOriginal, checkVoid, held, originalReadToken } from './runtimeSourceProofRead.js';
 import { verificationInterval, withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { deriveProtectedMaterialFingerprint } from '../management/deriveProtectedMaterialFingerprint.js';
 import {
@@ -37,39 +35,9 @@ import type {
   ProtectedRuntimeSourceInput,
 } from './runtimeSourceContracts.js';
 
-function held(): never {
-  throw new ManagementCommandError('held');
-}
 const seedToken = Symbol('prepared-runtime-source-seed');
 const candidateToken = Symbol('prepared-runtime-source-candidate');
 const baseToken = Symbol('prepared-runtime-source-base');
-const originalReadToken = Symbol('prepared-runtime-source-original-read');
-
-/** Issued only for one pure identity tuple read; never passed to an original/user callback. */
-class OriginalProofRead {
-  #live = true;
-  constructor(readonly parents: ReadonlySet<() => void>) {}
-  static includes(read: OriginalProofRead | undefined, parent: () => void): boolean {
-    return this.live(read) && read.parents.has(parent);
-  }
-  static live(read: OriginalProofRead | undefined): read is OriginalProofRead {
-    return typeof read === 'object' && read !== null && #live in read && read.#live;
-  }
-  close(): void { this.#live = false; }
-}
-function checkOriginal(parent: () => void, read?: OriginalProofRead): void {
-  if (read !== undefined) {
-    if (!OriginalProofRead.includes(read, parent)) held();
-  } else checkVoid(parent);
-}
-
-function checkVoid(check: () => void): void {
-  const result: unknown = check();
-  if (result !== undefined) {
-    void Promise.resolve(result).catch(() => {});
-    held();
-  }
-}
 
 /** Narrow OpenCode BASE proof, retained by the existing selected original holder. */
 export class PreparedRuntimeSourceBase {
@@ -640,6 +608,7 @@ export function captureOriginalRuntimeSourceMaterial(options: {
   const seed = structuredClone(options.seed);
   let seedProof: PreparedRuntimeSourceSeed | undefined;
   let candidateProof: PreparedRuntimeSourceCandidate | undefined;
+  let legacySelectionDigest: string | undefined;
   let candidateFlight: Promise<PreparedRuntimeSourceCandidate> | undefined;
   const waiters = new Set<() => void>();
   const assertCapturedInputs = (raw: {
@@ -681,8 +650,12 @@ export function captureOriginalRuntimeSourceMaterial(options: {
     if ('sourceIdentity' in receipt) {
       const actual = readActualSeedMaterialIdentity.call(seedProof ?? held(), candidateProof ?? held(),
         protectedRuntimeSourceGrantSchema.parse(grant), candidate, stable);
-      if (actual.selectionDigest !== receipt.selectionDigest ||
-          !isDeepStrictEqual(actual.sourceIdentity, receipt.sourceIdentity)) refuseRuntimeSourceAt('materialIdentity');
+      const oldSelection = legacySelectionDigest === receipt.selectionDigest;
+      const identity = oldSelection
+        ? { ...actual.sourceIdentity, selectionDigest: receipt.selectionDigest }
+        : actual.sourceIdentity;
+      if ((!oldSelection && actual.selectionDigest !== receipt.selectionDigest) ||
+          !isDeepStrictEqual(identity, receipt.sourceIdentity)) refuseRuntimeSourceAt('materialIdentity');
       return;
     }
     stable(read);
@@ -690,7 +663,8 @@ export function captureOriginalRuntimeSourceMaterial(options: {
     const selected = read === undefined
       ? (seedProof ?? held()).selectionDigest(grant)
       : readActualSeedSelection.call(seedProof ?? held(), grant, read);
-    if (selected !== receipt.selectionDigest) refuseRuntimeSourceAt('materialSelection');
+    if (selected !== receipt.selectionDigest && legacySelectionDigest !== receipt.selectionDigest)
+      refuseRuntimeSourceAt('materialSelection');
     stable(read);
   };
   // A loss first seen by a check bracket's closing check does not call these losers or loseSeed:
@@ -766,6 +740,25 @@ export function captureOriginalRuntimeSourceMaterial(options: {
             stable,
             preparing
           );
+        preparing();
+        if (
+          receipt.selectionFingerprintKdf !== undefined &&
+          seed.provider === 'opencode' &&
+          seed.embedded !== undefined &&
+          (seedProof ?? held()).selectionDigest(grant) !== receipt.selectionDigest
+        ) {
+          const legacyProof = await deriveProtectedMaterialFingerprint(
+            { domain: 'agent-teams/runtime-source-seed/v2', seed },
+            receipt.selectionFingerprintKdf,
+            preparing
+          );
+          preparing();
+          legacySelectionDigest = runtimeDigest({
+            domain: 'agent-teams/runtime-source-selection/v2',
+            grant,
+            seed: legacyProof,
+          });
+        }
         preparing();
         if ('sourceIdentity' in receipt) {
           if (!candidateFlight) {

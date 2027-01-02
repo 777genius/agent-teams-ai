@@ -63,6 +63,8 @@ import type {
 } from '../../../src/shared/types';
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron';
 
+const supportedTestNode = (version: string): boolean =>
+  /^v24\.(?:2[1-9]|[3-9]\d|\d{3,})\.\d+$/u.test(version);
 const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const digest = async (path: string) => hash(await readFile(path));
 const sourcePaths = [
@@ -341,7 +343,9 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   );
   phase = 'fixture';
   const node = await realpath(process.env.AGENT_BACKEND_TEST_NODE ?? process.execPath);
-  expect(execFileSync(node, ['--version'], { env: {}, encoding: 'utf8' }).trim()).toBe('v24.21.0');
+  const nodeVersion = execFileSync(node, ['--version'], { env: {}, encoding: 'utf8' }).trim();
+  // The Host entry admits Node 24.21+ only; the descriptor records the exact one in use.
+  expect(supportedTestNode(nodeVersion)).toBe(true);
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-oauth-host-desktop-management-')));
   console.log(`TEST management E2E receipt: ${join(root, 'desktop-management-receipt.json')}`);
   for (const name of [
@@ -427,7 +431,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         profile: {
           profileId: owner.profileId,
           nodeExecutable: node,
-          nodeVersion: 'v24.21.0',
+          nodeVersion,
           nodeSha256: owner.nodeSha256,
           hostEntry,
           hostEntrySha256: owner.hostEntrySha256,
@@ -1743,4 +1747,4 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     throw new AggregateError(failures, 'TEST management scenario or qualification failed', {
       cause: failures[0],
     });
-}, 60000);
+}, Number(process.env.AGENT_BACKEND_E2E_TIMEOUT_MS ?? 60_000));

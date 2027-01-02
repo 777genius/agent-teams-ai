@@ -261,6 +261,7 @@ export class BackendOperationsFacade {
             (runtime &&
               request.operation !== 'runtime.open' &&
               request.operation !== 'runtime.dispatch' &&
+              request.operation !== 'runtime.recovery.send' &&
               request.operation !== 'runtime.restore'),
           ...(guard ? { guard } : {}),
           ...(readiness ? { localModelReadinessContext: readiness } : {}),

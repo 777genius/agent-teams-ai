@@ -44,12 +44,22 @@ function appendProcessedSignal(state: RuntimeRecoveryTeamState, signalId: string
 
 function findActiveCausedJob(
   state: RuntimeRecoveryTeamState,
-  recoveryMessageId: string | undefined
+  signal: RuntimeFailureSignal
 ): RuntimeRecoveryJob | undefined {
+  const recoveryMessageId = signal.causedByRecoveryMessageId;
   if (!recoveryMessageId) return undefined;
   return state.jobs.find(
     (candidate) =>
       ['claimed', 'awaiting_outcome'].includes(candidate.status) &&
+      (signal.host
+        ? !!candidate.signal.host &&
+          candidate.signal.contextId === signal.contextId &&
+          candidate.signal.host.handleId === signal.host.handleId &&
+          candidate.signal.host.ownerResourceRef === signal.host.ownerResourceRef &&
+          candidate.signal.host.teamResourceRef === signal.host.teamResourceRef &&
+          candidate.signal.host.memberId === signal.host.memberId &&
+          candidate.signal.host.generation === signal.host.generation
+        : !candidate.signal.host) &&
       (candidate.recoveryMessageId === recoveryMessageId ||
         buildRuntimeRecoveryMessageId(candidate) === recoveryMessageId)
   );
@@ -117,7 +127,7 @@ export class ObserveRuntimeFailure {
           if (state.processedSignalIds.includes(signal.id)) {
             return { state, result: { outcome: 'duplicate' } };
           }
-          const causedJob = findActiveCausedJob(state, signal.causedByRecoveryMessageId);
+          const causedJob = findActiveCausedJob(state, signal);
           if (causedJob) {
             const failedJob: RuntimeRecoveryJob = {
               ...causedJob,
@@ -193,7 +203,7 @@ export class ObserveRuntimeFailure {
         if (state.processedSignalIds.includes(signal.id)) {
           return { state, result: { outcome: 'duplicate' } as const };
         }
-        const causedJob = findActiveCausedJob(state, signal.causedByRecoveryMessageId);
+        const causedJob = findActiveCausedJob(state, signal);
         if (causedJob) {
           const chainedPlan = planRuntimeRecovery({
             signal,

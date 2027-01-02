@@ -82,8 +82,8 @@ export async function checked(cdp: UiCdpPort, ui: Controls, selector: string, va
   );
 }
 
-/** Original controls only. Called before switching the visible Create form to save-only. */
-export async function configureMixedCreateSettings(cdp: UiCdpPort, ui: Controls) {
+/** Original controls only, on the visible Create form. */
+export async function configureMixedCreateSettings(cdp: UiCdpPort, ui: Controls, saveOnly: () => Promise<void>) {
   await ui.scrollTo(
     '[data-testid="create-team-page"] button[aria-label*=" provider,"]',
     'original explicit lead model'
@@ -145,6 +145,7 @@ export async function configureMixedCreateSettings(cdp: UiCdpPort, ui: Controls)
     'NATIVE_TEAM_ONE',
     'original saved initial lead prompt'
   );
+  await saveOnly();
   await expand(cdp, ui, 'Optional team details', '[data-testid="create-team-page"]');
   await replace(
     cdp,
@@ -153,8 +154,8 @@ export async function configureMixedCreateSettings(cdp: UiCdpPort, ui: Controls)
     mixedDescription,
     'original team description'
   );
-  await ui.scrollTo('[data-testid="create-team-page"] button[aria-label="blue"]', 'original blue Team color');
-  await ui.click('[data-testid="create-team-page"] button[aria-label="blue"]', 'original blue Team color');
+  await ui.click('[data-testid="create-team-page"] button[aria-label="blue"]', 'original blue Team color',
+    undefined, undefined, { scrollBeforeClick: { label: 'original blue Team color', requireCenterHit: true } });
 }
 
 /** Check configured intent independently of effective provider recipes. */

@@ -14,6 +14,7 @@ export type RuntimeFailureSource =
   | 'lead_stream'
   | 'agent_error_mailbox'
   | 'member_runtime_advisory'
+  | 'host_runtime'
   | 'legacy_message_scan';
 
 export type RuntimeFailureReasonCode = RuntimeRecoveryReasonCode;
@@ -48,6 +49,15 @@ export interface RuntimeFailureSignal {
   causedByRecoveryMessageId?: string;
   innerRecoveryAttempts?: number;
   taskRefs?: TeamRuntimeRecoveryTaskRef[];
+  /** Original captured Host scope; never substitute another owner or generation. */
+  host?: {
+    handleId: string;
+    ownerResourceRef: string;
+    teamResourceRef: string;
+    memberId: string;
+    generation: string;
+    inputId: string;
+  };
 }
 
 export type AgentErrorMetadataV1 = SharedAgentErrorMetadataV1;

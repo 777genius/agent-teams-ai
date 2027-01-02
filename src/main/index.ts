@@ -1931,6 +1931,7 @@ async function initializeServices(): Promise<void> {
     teamsBasePath: getTeamsBasePath(),
     configManager,
     getCurrentContextId: () => contextRegistry.getActive().id,
+    captureHostScope: captureDesktopAgentBackendHttpScope,
     listActiveTeamNames: async () => teamProvisioningService.getAliveTeams(),
     isTeamActive: async (teamName) => teamProvisioningService.isTeamAlive(teamName),
     isTeamManagedByThisProfile: (teamName) =>

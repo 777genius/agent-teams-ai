@@ -641,6 +641,7 @@ export class TeamMemberRuntimeAdvisoryService {
       observedAt: decision.observedAt,
       reasonCode: decision.reasonCode,
       message,
+      failedMessageId: latestError.inboxMessageId,
       ...(latestError.groupChatId || latestError.replyRecipient === 'user'
         ? {
             openCodeDelivery: {

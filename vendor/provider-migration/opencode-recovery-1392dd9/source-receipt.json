@@ -1,0 +1,22 @@
+{
+  "sourceCommit": "1392dd90eb1147ca105d5cbc2815d2a48b43ec6b",
+  "sourceBase": "dbc16e966b3b7ad944df62359f39ea067e47a347",
+  "sourceRepository": "https://github.com/agent-teams-ai/old-provider-implementations",
+  "sourceBranch": "fix/stage1-opencode-recovery",
+  "artifactSha256": "ba9a5fc20ca06065e163f65f449eb35625df43c0d8c03adc548957d95dfa89e9",
+  "qualification": "Candidate archive built from sourceCommit with pnpm pack on darwin-arm64 Node 24.21.0. The OpenCode protocol pagination and wire recovery tests (20) and the package typecheck passed. Full Desktop qualification is tracked in the Stage 1 plan.",
+  "normalPack": true,
+  "packedJsPatched": false,
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "11.22.0"
+  },
+  "sourceManifestSha256": "e3f42d88154d02545985d2fd1c08e0c44cced6b70dd6771abbb15446dd5405c9",
+  "packages": {
+    "provider-implementations": {
+      "file": "agent-teams-provider-implementations-0.0.0.tgz",
+      "sha256": "ba9a5fc20ca06065e163f65f449eb35625df43c0d8c03adc548957d95dfa89e9",
+      "bytes": 206316
+    }
+  }
+}

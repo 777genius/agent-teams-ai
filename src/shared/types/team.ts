@@ -276,6 +276,7 @@ export type RuntimeRecoveryReasonCode =
   | 'rate_limited'
   | 'auth_error'
   | 'codex_native_timeout'
+  | 'output_limit_reached'
   | 'network_error'
   | 'filesystem_error'
   | 'provider_overloaded'

@@ -19,13 +19,11 @@ export function shouldInheritCompatibleLeadDefault(input: {
 }): boolean {
   const { providerStatus } = input;
   const catalog = providerStatus?.modelCatalog;
-  // A stale catalog withholds launch authority, but its listing still shows the endpoint does not
-  // offer the model; Default then lets the runtime use its own configured default.
   if (
     !providerStatus ||
     !catalog ||
     catalog.providerId !== 'anthropic' ||
-    (catalog.status !== 'ready' && catalog.status !== 'stale') ||
+    catalog.status !== 'ready' ||
     catalog.models.length === 0
   )
     return false;

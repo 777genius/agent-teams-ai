@@ -131,7 +131,10 @@ describe('TeamProvisioningOpenCodePromptDeliveryWatchdogSchedulerFactory', () =>
     expect(logger.diagnostic).toHaveBeenCalledWith('diagnostic');
   });
 
-  it('wakes the rows queued behind a terminal record exactly once', async () => {
+  it.each([
+    { reason: 'opencode_stale_pending_observe_window_exhausted' },
+    { reason: 'Cannot connect to API: ECONNREFUSED', responseState: 'session_error' },
+  ])('wakes the rows queued behind a terminal record exactly once: $reason', async (terminal) => {
     // A terminal ledger write emits no inbox event, so the rows queued behind
     // the failed one need a wake of their own. Exactly one path issues it: the
     // lane-wide re-relay below. Any second source of that wake - a periodic
@@ -152,7 +155,7 @@ describe('TeamProvisioningOpenCodePromptDeliveryWatchdogSchedulerFactory', () =>
           delivered: false,
           accepted: true,
           ledgerStatus: 'failed_terminal',
-          reason: 'opencode_stale_pending_observe_window_exhausted',
+          ...terminal,
         },
       })
     );

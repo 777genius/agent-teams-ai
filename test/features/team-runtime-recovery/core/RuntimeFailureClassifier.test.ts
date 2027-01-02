@@ -22,6 +22,17 @@ function signal(overrides: Partial<RuntimeFailureSignal> = {}): RuntimeFailureSi
 }
 
 describe('classifyRuntimeFailure', () => {
+  it('classifies the typed OpenCode unavailability code as transient', () => {
+    expect(classifyRuntimeFailure(signal({ detail: 'provider unavailable', providerId: 'opencode', providerCode: 'unavailable' }))).toMatchObject({
+      reasonCode: 'backend_error', disposition: 'retry_transient',
+    });
+  });
+
+  it('classifies the typed output-limit code without relying on provider wording', () => {
+    expect(classifyRuntimeFailure(signal({ detail: 'model stopped', providerCode: 'output-limit' }))).toMatchObject({
+      reasonCode: 'output_limit_reached', disposition: 'retry_transient',
+    });
+  });
   it.each([
     ['API Error: 529 overloaded_error', undefined, 'provider_overloaded', 'retry_transient'],
     [

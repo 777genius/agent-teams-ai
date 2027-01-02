@@ -43,6 +43,9 @@ export function buildRuntimeRecoveryPrompt(input: {
     taskLabels ? `Affected tasks: ${taskLabels}.` : null,
     'Before continuing, inspect the current task state, recent transcript, changed files/diff, and any external actions that may already have completed.',
     'Do not blindly repeat commands, tool calls, messages, writes, or external side effects.',
+    input.reasonCode === 'output_limit_reached'
+      ? 'Your previous response reached its output limit. Continue in smaller steps.'
+      : null,
     input.targetKind === 'lead'
       ? 'Resume coordination from the first incomplete step and verify teammate state before delegating again.'
       : 'Resume your assigned work from the first incomplete step.',

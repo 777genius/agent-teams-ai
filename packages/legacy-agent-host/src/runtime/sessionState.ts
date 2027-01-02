@@ -187,6 +187,8 @@ export function applyRuntimeEvent(
     else {
       input.phase = 'terminal';
       input.terminal = event.outcome;
+      if (event.outcome === 'failed' && (event.code === 'output-limit' || event.code === 'unavailable'))
+        input.terminalCode = event.code;
     }
     for (const interaction of record.interactions)
       if (interaction.inputId === input.intent.inputId && interaction.phase !== 'resolved')

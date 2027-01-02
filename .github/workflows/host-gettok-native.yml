@@ -48,7 +48,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/') }}
 
 env:
-  GETTOK_SERVER_REVISION: 412c63909125223282f98b9f2f126f9efa5f1357
+  GETTOK_SERVER_REVISION: 965155b898ad4001d7426970c56220303b7306b2
   GETTOK_DESKTOP_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
   GETTOK_POSTGRES_BIN: /usr/lib/postgresql/18/bin
 
@@ -142,7 +142,7 @@ jobs:
           pnpm --filter @agent-teams/legacy-agent-host build
           pnpm typecheck:workspace
           pnpm build
-          node --test test/scripts/gettokNative*.test.mts
+          node --test test/scripts/gettokNative*.test.mts scripts/e2e/gettok-native/gatewayBindingDiagnostics.test.mts
       - name: Prepare browser inputs and source evidence
         run: |
           node --input-type=module <<'NODE' >> "$GITHUB_ENV"

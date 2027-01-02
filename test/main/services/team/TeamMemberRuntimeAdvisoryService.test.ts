@@ -543,6 +543,7 @@ describe('TeamMemberRuntimeAdvisoryService', () => {
 
     expect(advisory).toMatchObject({
       kind: 'api_error',
+      failedMessageId: 'msg-1',
       reasonCode: 'quota_exhausted',
     });
     expect(advisory?.message).toContain('Insufficient credits');

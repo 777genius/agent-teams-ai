@@ -97,6 +97,8 @@ function validate(record: RuntimeSessionRecord): void {
       ].includes(input.phase) ||
       (input.phase === 'terminal' &&
         !['succeeded', 'failed', 'cancelled'].includes(input.terminal ?? '')) ||
+      (input.terminalCode !== undefined &&
+        (!['output-limit', 'unavailable'].includes(input.terminalCode) || input.phase !== 'terminal' || input.terminal !== 'failed')) ||
       runtimeDigest(normalizeBinding(input.intent.binding)) !== bindingKey ||
       deliveryFingerprint(input.intent) !== input.fingerprint ||
       inputIds.has(input.intent.inputId) ||

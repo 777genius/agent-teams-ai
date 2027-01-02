@@ -870,8 +870,11 @@ async function captureSourceArchive(f: Fixture): Promise<void> {
   const visit = async (directory: string) => {
     for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
       const file = path.join(directory, entry.name);
-      if (entry.isDirectory()) await visit(file);
-      else {
+      if (entry.isDirectory()) {
+        // Application recovery state lives beside the original Team files; it is not source history.
+        if (entry.name === '.team-runtime-recovery') continue;
+        await visit(file);
+      } else {
         assert(entry.isFile(), 'Synthetic archive cannot contain links');
         const index = observations ? replicas.indexOf(file) : -1;
         const observation = index >= 0 ? createHistoryWorkSyncReplicaObservation() : undefined;

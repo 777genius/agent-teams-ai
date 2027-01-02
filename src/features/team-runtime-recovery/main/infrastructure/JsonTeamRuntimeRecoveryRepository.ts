@@ -36,6 +36,7 @@ const SIGNAL_SOURCES = new Set([
   'lead_stream',
   'agent_error_mailbox',
   'member_runtime_advisory',
+  'host_runtime',
   'legacy_message_scan',
 ]);
 
@@ -54,6 +55,14 @@ function isDateString(value: unknown): value is string {
 function isOptionalString(value: unknown): boolean {
   return value == null || typeof value === 'string';
 }
+function isRecoveryHost(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    ['handleId', 'ownerResourceRef', 'teamResourceRef', 'memberId', 'generation', 'inputId'].every(
+      (key) => isNonEmptyString(value[key]) && value[key].length <= 512
+    )
+  );
+}
 
 function isRuntimeFailureSignal(value: unknown, teamName: string): boolean {
   if (!isRecord(value)) return false;
@@ -71,11 +80,16 @@ function isRuntimeFailureSignal(value: unknown, teamName: string): boolean {
     isOptionalString(value.runId) &&
     isOptionalString(value.runtimeSessionId) &&
     isOptionalString(value.providerId) &&
+    isOptionalString(value.providerCode) &&
     isOptionalString(value.providerBackendId) &&
     isOptionalString(value.model) &&
     isOptionalString(value.sourceMessageId) &&
     isOptionalString(value.failedMessageId) &&
     isOptionalString(value.causedByRecoveryMessageId) &&
+    (value.host == null || isRecoveryHost(value.host)) &&
+    (value.source === 'host_runtime'
+      ? isRecoveryHost(value.host) && isNonEmptyString(value.failedMessageId)
+      : value.host == null) &&
     (value.statusCode == null ||
       (typeof value.statusCode === 'number' &&
         Number.isInteger(value.statusCode) &&

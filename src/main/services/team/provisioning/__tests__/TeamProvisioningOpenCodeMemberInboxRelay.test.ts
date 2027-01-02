@@ -353,6 +353,38 @@ describe('TeamProvisioningOpenCodeMemberInboxRelay', () => {
     expect(deliver).not.toHaveBeenCalled();
   });
 
+  it('returns the original terminal error when reading an already failed delivery', async () => {
+    const terminal = ledgerRecord({
+      status: 'failed_terminal',
+      inboxMessageId: 'failed-message',
+      responseState: 'session_error',
+      lastReason: 'API Error: 503 provider unavailable',
+    });
+    const ports = createRelayPorts({
+      readInboxMessages: vi.fn().mockResolvedValue([message({ messageId: 'failed-message' })]),
+      createOpenCodePromptDeliveryLedger: vi.fn(() => ({
+        getByInboxMessage: vi.fn().mockResolvedValue(terminal),
+      })) as unknown as RelayOpenCodeMemberInboxMessagesPorts['createOpenCodePromptDeliveryLedger'],
+    });
+    const result = await relayOpenCodeMemberInboxMessagesWithPorts(
+      {
+        teamName: 'team',
+        memberName: 'worker',
+        relayKey: 'terminal-read',
+        options: { onlyMessageId: 'failed-message', source: 'manual' },
+      },
+      ports
+    );
+    expect(result.lastDelivery).toMatchObject({
+      delivered: false,
+      responsePending: false,
+      responseState: 'session_error',
+      ledgerStatus: 'failed_terminal',
+      reason: 'API Error: 503 provider unavailable',
+    });
+    expect(ports.deliverOpenCodeMemberMessage).not.toHaveBeenCalled();
+  });
+
   it('keeps a group terminal handoff fenced while still delivering fresh DM', async () => {
     const terminal = ledgerRecord({
       status: 'failed_terminal',

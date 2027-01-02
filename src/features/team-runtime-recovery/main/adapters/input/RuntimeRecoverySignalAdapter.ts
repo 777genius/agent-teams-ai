@@ -138,6 +138,7 @@ export class RuntimeRecoverySignalAdapter {
     teamName: string;
     memberName: string;
     advisory: MemberRuntimeAdvisory;
+    causedByRecoveryMessageId?: string;
   }): Promise<ObserveRuntimeFailureResult> {
     const snapshot = await this.deps.getRuntimeSnapshot(input.teamName);
     const entry = findRuntimeEntry(snapshot, input.memberName);
@@ -152,6 +153,7 @@ export class RuntimeRecoverySignalAdapter {
       targetKind: 'member',
       detail: input.advisory.message ?? input.advisory.reasonCode ?? input.advisory.kind,
       statusCode: input.advisory.statusCode,
+      causedByRecoveryMessageId: input.causedByRecoveryMessageId,
       retryAfterMs: input.advisory.retryDelayMs,
       resetAt: input.advisory.retryUntil,
       runId: snapshot.runId ?? undefined,
@@ -167,6 +169,7 @@ export class RuntimeRecoverySignalAdapter {
     job: RuntimeRecoveryJob;
     recoveryMessageId: string;
     responseState: string;
+    providerCode?: 'output-limit' | 'unavailable';
     detail: string;
     observedAt: string;
   }): Promise<ObserveRuntimeFailureResult> {
@@ -177,6 +180,10 @@ export class RuntimeRecoverySignalAdapter {
       phase: 'terminal',
       observedAt: input.observedAt,
       detail: input.detail,
+      statusCode: undefined,
+      providerCode: input.providerCode,
+      retryAfterMs: undefined,
+      resetAt: undefined,
       causedByRecoveryMessageId: input.recoveryMessageId,
     });
   }

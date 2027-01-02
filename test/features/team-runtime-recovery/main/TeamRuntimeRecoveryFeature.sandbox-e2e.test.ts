@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { InboxMessage, SendMessageRequest, TeamAgentRuntimeSnapshot } from '@shared/types';
 
+let observedAdvisory: import('@shared/types').MemberRuntimeAdvisory | null = null;
+
 const TEAM_NAME = 'sandbox-runtime-recovery';
 const RUN_ID = 'sandbox-run-1';
 
@@ -147,7 +149,7 @@ async function createHarness(memberNames: string[]): Promise<SandboxHarness> {
         },
         relay: (...args) => relay(...args),
         getTask: async () => null,
-        getMemberAdvisory: async () => null,
+        getMemberAdvisory: async () => observedAdvisory,
         getOpenCodeBusyStatus: async () => ({ busy: false }),
         addNotification: async (payload) => {
           notifications.push(payload);
@@ -502,4 +504,58 @@ describe('TeamRuntimeRecoveryFeature sandbox E2E', () => {
     expect(recoveryRows.map((message) => message.runtimeRecovery?.attempt)).toEqual([1, 2]);
     expect(harness.relay).toHaveBeenCalledTimes(3);
   });
+});
+
+
+it('does not create a new job for a late advisory from an exhausted recovery turn', async () => {
+  const harness = await createHarness(['open-agent']);
+  harness.snapshot.members['open-agent']!.providerId = 'opencode';
+  harness.snapshot.members['open-agent']!.providerBackendId = 'opencode-cli';
+  seedTerminalFailures(harness, ['open-agent']);
+  harness.relay.mockImplementation(async () => ({
+    kind: 'opencode_member' as const,
+    relayed: 1,
+    lastDelivery: {
+      delivered: true,
+      accepted: true,
+      responsePending: harness.relay.mock.calls.length % 2 === 1,
+      responseState: harness.relay.mock.calls.length % 2 === 1 ? 'pending' : 'session_error',
+      reason: 'API Error: 529 overloaded_error',
+    },
+  }));
+  const feature = harness.createFeature();
+  feature.start();
+  try {
+    feature.noteTeamChange({ type: 'inbox', teamName: TEAM_NAME });
+    await waitFor(async () => (await harness.repository.read(TEAM_NAME)).jobs.length === 1, 'initial job');
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await forceAllJobsDue(harness);
+      await waitFor(async () => {
+        const job = (await harness.repository.read(TEAM_NAME)).jobs[0];
+        return job?.attempt === attempt && job.status === 'awaiting_outcome';
+      }, 'recovery turn accepted');
+      feature.noteTeamChange({ type: 'member-turn-settled', teamName: TEAM_NAME });
+      await waitFor(async () => {
+        const job = (await harness.repository.read(TEAM_NAME)).jobs[0];
+        return job?.attempt === attempt && job.status === (attempt === 1 ? 'pending' : 'failed_terminal');
+      }, 'recovery outcome reconciled');
+    }
+    const before = await harness.repository.read(TEAM_NAME);
+    const exhausted = before.jobs[0]!;
+    observedAdvisory = {
+      kind: 'api_error', observedAt: new Date().toISOString(),
+      message: 'API Error: 529 overloaded_error', statusCode: 529,
+      failedMessageId: `${exhausted.id}-attempt-${exhausted.attempt}`,
+    };
+    feature.noteTeamChange({ type: 'member-turn-settled', teamName: TEAM_NAME });
+    await waitFor(async () => (await harness.repository.read(TEAM_NAME)).processedSignalIds.some(id => id.startsWith('advisory:')), 'late advisory');
+    const after = await harness.repository.read(TEAM_NAME);
+    expect(after.jobs).toHaveLength(1);
+    expect(after.jobs[0]).toMatchObject({ id: exhausted.id, status: 'failed_terminal' });
+    expect(harness.relay).toHaveBeenCalledTimes(4);
+  } finally {
+    observedAdvisory = null;
+    await feature.dispose();
+    await rm(harness.root, { recursive: true, force: true });
+  }
 });

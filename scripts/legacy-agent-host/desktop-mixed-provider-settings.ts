@@ -236,6 +236,14 @@ export async function createMixedProviderSettingsProof(options: {
     models.settingsProbes.begin(step); // One intent, before the original physical click.
     // The target may sit below the dialog's own clip; require the real hit point to reach it before the click.
     await ui.scrollTo(selector, label, text, 12, { requireCenterHit: true });
+    if (step === 'global-default' || step === 'project-default') {
+      await ui.waitRead(`(async()=>{const target=()=>{const e=document.querySelector(${desktopJsLiteral(selector)});
+        const r=e?.getBoundingClientRect();const hit=r&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+        return e&&!e.disabled&&r&&hit&&(e===hit||e.contains(hit))?[e,r.x,r.y,r.width,r.height]:null;};
+        const first=target();await new Promise(done=>setTimeout(done,750));const next=target();
+        return first!==null&&next!==null&&first.every((value,index)=>value===next[index]);})()`,
+        label + ' layout settled', 30_000);
+    }
     const clickStartedAt = Date.now();
     await ui.click(selector, label, text);
     // Names, phases and timings only (no environment, arguments or secrets); kept on timeout without changing the deadline.
