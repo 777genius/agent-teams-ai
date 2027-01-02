@@ -46,8 +46,8 @@ describe('app version parsing and ordering', () => {
       '2.20.0',
     ];
     for (let index = 1; index < ordered.length; index += 1) {
-      expect(compareAppVersions(ordered[index - 1]!, ordered[index]!)).toBe(-1);
-      expect(compareAppVersions(ordered[index]!, ordered[index - 1]!)).toBe(1);
+      expect(compareAppVersions(ordered[index - 1], ordered[index])).toBe(-1);
+      expect(compareAppVersions(ordered[index], ordered[index - 1])).toBe(1);
     }
     expect(compareAppVersions('v2.20.0+build1', '2.20.0+build2')).toBe(0);
     expect(compareAppVersions('2.20.0', 'not-a-version')).toBeNull();
