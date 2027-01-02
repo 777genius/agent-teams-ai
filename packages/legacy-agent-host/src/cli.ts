@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 import { createHostServer } from './index.js';
 
-// The packaged runtime is Node 24.21; the workspace toolchain may run the same CLI on Node 26.
-const [major = 0, minor = 0, patch = 0] = process.versions.node.split('.').map(Number);
-const supported =
-  major === 24 ? minor >= 21 : major === 26 ? minor > 15 || (minor === 15 && patch >= 1) : false;
-if (!supported) {
-  process.stderr.write('legacy-agent-host requires Node >=24.21.0 <25 || >=26.15.1 <27\n');
+const major = Number(process.versions.node.split('.')[0]);
+const minor = Number(process.versions.node.split('.')[1]);
+if (major !== 24 || minor < 21) {
+  process.stderr.write('legacy-agent-host requires Node >=24.21.0 <25\n');
   process.exit(1);
 }
 
