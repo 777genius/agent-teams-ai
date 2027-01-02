@@ -23,12 +23,12 @@ import type { CapturedHostReadScope, CapturedHostTeamReads } from '@features/age
 type HostScope = CapturedHostReadScope & { selected: boolean };
 type Binding = CapturedHostTeamReads['bindings'][number];
 type HostIdentity = NonNullable<RuntimeFailureSignal['host']>;
-type Capture = {
+interface Capture {
   scope: HostScope;
   catalog: CapturedHostTeamReads;
   binding: Binding;
   teamName: string;
-};
+}
 type PermanentFailure = 'context_changed' | 'host_source_changed' | 'host_rejected';
 
 const PERMANENT_REFUSAL_CODES = new Set(['invalid', 'conflict', 'forbidden']);
@@ -168,9 +168,9 @@ export class HostRuntimeRecoveryAdapter
       const matching = runtime.inputs.filter((input) => input.inputId === host.inputId);
       if (
         matching.length !== 1 ||
-        matching[0]!.phase !== 'terminal' ||
-        matching[0]!.terminal !== 'failed' ||
-        matching[0]!.terminalCode !== job.signal.providerCode
+        matching[0].phase !== 'terminal' ||
+        matching[0].terminal !== 'failed' ||
+        matching[0].terminalCode !== job.signal.providerCode
       )
         return { ok: false, retryable: false, reason: 'host_source_changed' };
       return {
@@ -307,8 +307,8 @@ export class HostRuntimeRecoveryAdapter
             );
             if (
               result.length === 1 &&
-              result[0]!.phase === 'terminal' &&
-              result[0]!.terminal === 'succeeded'
+              result[0].phase === 'terminal' &&
+              result[0].terminal === 'succeeded'
             )
               completed.push({ teamName: capture.teamName, messageId: job.recoveryMessageId! });
           }
@@ -341,9 +341,9 @@ export class HostRuntimeRecoveryAdapter
             const exact = proof.inputs.filter((input) => input.inputId === failed.inputId);
             if (
               exact.length !== 1 ||
-              exact[0]!.phase !== 'terminal' ||
-              exact[0]!.terminal !== 'failed' ||
-              exact[0]!.terminalCode !== failed.terminalCode
+              exact[0].phase !== 'terminal' ||
+              exact[0].terminal !== 'failed' ||
+              exact[0].terminalCode !== failed.terminalCode
             )
               continue;
             const sourceId = proof.recoverySourceMessageId;

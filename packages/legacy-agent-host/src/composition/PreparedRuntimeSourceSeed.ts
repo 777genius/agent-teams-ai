@@ -1,14 +1,12 @@
 import type { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeeds.js';
 export { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeeds.js';
 
-import {
-  ManagementCommandError,
-  storedRuntimeSourceCommandSchema,
-} from '../management/commandRecords.js';
+import { storedRuntimeSourceCommandSchema } from '../management/commandRecords.js';
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
 import { refuseRuntimeSourceAt } from './runtimeSourceRefusalSite.js';
 import { isDeepStrictEqual, types } from 'node:util';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
+import { OriginalProofRead, checkOriginal, checkVoid, held, originalReadToken } from './runtimeSourceProofRead.js';
 import { verificationInterval, withVerificationPass } from '../adapters/fs/verificationPass.js';
 import { deriveProtectedMaterialFingerprint } from '../management/deriveProtectedMaterialFingerprint.js';
 import {
@@ -37,39 +35,9 @@ import type {
   ProtectedRuntimeSourceInput,
 } from './runtimeSourceContracts.js';
 
-function held(): never {
-  throw new ManagementCommandError('held');
-}
 const seedToken = Symbol('prepared-runtime-source-seed');
 const candidateToken = Symbol('prepared-runtime-source-candidate');
 const baseToken = Symbol('prepared-runtime-source-base');
-const originalReadToken = Symbol('prepared-runtime-source-original-read');
-
-/** Issued only for one pure identity tuple read; never passed to an original/user callback. */
-class OriginalProofRead {
-  #live = true;
-  constructor(readonly parents: ReadonlySet<() => void>) {}
-  static includes(read: OriginalProofRead | undefined, parent: () => void): boolean {
-    return this.live(read) && read.parents.has(parent);
-  }
-  static live(read: OriginalProofRead | undefined): read is OriginalProofRead {
-    return typeof read === 'object' && read !== null && #live in read && read.#live;
-  }
-  close(): void { this.#live = false; }
-}
-function checkOriginal(parent: () => void, read?: OriginalProofRead): void {
-  if (read !== undefined) {
-    if (!OriginalProofRead.includes(read, parent)) held();
-  } else checkVoid(parent);
-}
-
-function checkVoid(check: () => void): void {
-  const result: unknown = check();
-  if (result !== undefined) {
-    void Promise.resolve(result).catch(() => {});
-    held();
-  }
-}
 
 /** Narrow OpenCode BASE proof, retained by the existing selected original holder. */
 export class PreparedRuntimeSourceBase {

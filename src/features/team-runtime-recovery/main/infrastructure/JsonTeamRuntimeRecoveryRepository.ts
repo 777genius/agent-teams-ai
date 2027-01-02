@@ -59,7 +59,7 @@ function isRecoveryHost(value: unknown): boolean {
   return (
     isRecord(value) &&
     ['handleId', 'ownerResourceRef', 'teamResourceRef', 'memberId', 'generation', 'inputId'].every(
-      (key) => isNonEmptyString(value[key]) && (value[key] as string).length <= 512
+      (key) => isNonEmptyString(value[key]) && value[key].length <= 512
     )
   );
 }
