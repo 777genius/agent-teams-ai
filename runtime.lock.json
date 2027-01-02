@@ -1,40 +1,40 @@
 {
-  "version": "0.0.164",
+  "version": "0.0.166",
   "cliVersion": "2.777.777",
-  "sourceRef": "v0.0.164",
+  "sourceRef": "v0.0.166",
   "sourceRepository": "777genius/agent_teams_orchestrator",
   "releaseRepository": "777genius/agent_teams_orchestrator_binaries",
-  "releaseTag": "runtime-v0.0.164",
+  "releaseTag": "runtime-v0.0.166",
   "assets": {
     "darwin-arm64": {
-      "file": "agent-teams-runtime-darwin-arm64-v0.0.164.tar.gz",
+      "file": "agent-teams-runtime-darwin-arm64-v0.0.166.tar.gz",
       "archiveKind": "tar.gz",
       "binaryName": "claude-multimodel",
-      "sha256": "db99267d0f4274bf8113993fb40bb3a7cf74b75853fd9ed8679df21ce4abd30d"
+      "sha256": "f1f53634deada17b70848462f82abd90a8b45305c67ca28f60333c7c85545cfd"
     },
     "darwin-x64": {
-      "file": "agent-teams-runtime-darwin-x64-v0.0.164.tar.gz",
+      "file": "agent-teams-runtime-darwin-x64-v0.0.166.tar.gz",
       "archiveKind": "tar.gz",
       "binaryName": "claude-multimodel",
-      "sha256": "8d4c2ba02a451d162e1c97659f6b7db5700555a017d284d06348d229e6bdb263"
+      "sha256": "6f49b3d370b6b81982731085814e3b759742c9d181e3f5b795048240d6ca5059"
     },
     "linux-x64": {
-      "file": "agent-teams-runtime-linux-x64-v0.0.164.tar.gz",
+      "file": "agent-teams-runtime-linux-x64-v0.0.166.tar.gz",
       "archiveKind": "tar.gz",
       "binaryName": "claude-multimodel",
-      "sha256": "9ef94b816b7ef6a839e58cd22f53f23a262df6e42ce4a99cdbde8cd3978f1d98"
+      "sha256": "d6698dac174eefcec717f8c60f0695d696d960464e236c62f667ed2b81707c22"
     },
     "win32-arm64": {
-      "file": "agent-teams-runtime-win32-arm64-v0.0.164.zip",
+      "file": "agent-teams-runtime-win32-arm64-v0.0.166.zip",
       "archiveKind": "zip",
       "binaryName": "claude-multimodel.exe",
-      "sha256": "934d338499970b805b87ec6b11975348aa12d647641c38ff15067f10aa698d68"
+      "sha256": "f0b57714c4c67df620c9a7f4095d11e2e4c049534c993b6797887e0162c84276"
     },
     "win32-x64": {
-      "file": "agent-teams-runtime-win32-x64-v0.0.164.zip",
+      "file": "agent-teams-runtime-win32-x64-v0.0.166.zip",
       "archiveKind": "zip",
       "binaryName": "claude-multimodel.exe",
-      "sha256": "6631f6bd502aadb3049ec6a87add35aab5c9c494bb1799450979c6985d74bc7c"
+      "sha256": "3c522134e4cb189bb26af9de054152317172267513e5e60cb98d3497210fde03"
     }
   },
   "opencodeV2": {
@@ -65,8 +65,8 @@
   "opencodeV2Delivery": {
     "darwin-arm64": {
       "schemaVersion": 1,
-      "runtimeVersion": "0.0.164",
-      "sourceCommit": "92425cf91bb517ddc3137f394d9e51222981929d",
+      "runtimeVersion": "0.0.166",
+      "sourceCommit": "d21b99184979b81855a9f3b308a67dabe7f8c5d1",
       "bridgeProtocol": 1,
       "platform": "darwin",
       "arch": "arm64",
@@ -75,24 +75,24 @@
         "2.1.4"
       ],
       "archive": {
-        "file": "agent-teams-opencode-v2-support-darwin-arm64-v0.0.164.zip",
+        "file": "agent-teams-opencode-v2-support-darwin-arm64-v0.0.166.zip",
         "kind": "zip",
-        "sha256": "75c9bbcb6e51f2037f482ad326ac202a55bf2e71cd6f7e64d5a9fc6e00adf68f",
-        "bytes": 58089580,
+        "sha256": "e23720b27b1565643f16a2283a68006ffbb852cc9290c3747f8087323c5b8df7",
+        "bytes": 58104030,
         "entries": 24620,
-        "expandedBytes": 206176297
+        "expandedBytes": 206225891
       },
       "manifest": {
         "file": "opencode-v2-engine-manifest.json",
-        "sha256": "a4a4217c6d4b7a689810ea489a8b620f5d89a26298fc18e504622437641b622e",
+        "sha256": "a8272c0d4673a5edbcddf52ad16a1e16e90b4093a792b7552ab31ef7460277c7",
         "bytes": 6704220,
         "files": 24619
       }
     },
     "darwin-x64": {
       "schemaVersion": 1,
-      "runtimeVersion": "0.0.164",
-      "sourceCommit": "92425cf91bb517ddc3137f394d9e51222981929d",
+      "runtimeVersion": "0.0.166",
+      "sourceCommit": "d21b99184979b81855a9f3b308a67dabe7f8c5d1",
       "bridgeProtocol": 1,
       "platform": "darwin",
       "arch": "x64",
@@ -101,24 +101,24 @@
         "2.1.4"
       ],
       "archive": {
-        "file": "agent-teams-opencode-v2-support-darwin-x64-v0.0.164.zip",
+        "file": "agent-teams-opencode-v2-support-darwin-x64-v0.0.166.zip",
         "kind": "zip",
-        "sha256": "470e832344d4936fd33d5af9fca516e824eb014382093c196de59e8876d01b21",
-        "bytes": 59393365,
+        "sha256": "6ebadcf5c5afc709fe85348855c559d392d3598c378a7f798af82699c3e415a3",
+        "bytes": 59407817,
         "entries": 24620,
-        "expandedBytes": 209654411
+        "expandedBytes": 209704005
       },
       "manifest": {
         "file": "opencode-v2-engine-manifest.json",
-        "sha256": "c2907631f2e20323ea8047f0930f76bf046a28a86860c73b32f6592876e4e1fc",
+        "sha256": "bb56f21ed9974cbeafd6bd8aeefd66b98e03c6f700c9ab5c37b372ebf0339310",
         "bytes": 6704112,
         "files": 24619
       }
     },
     "linux-x64": {
       "schemaVersion": 1,
-      "runtimeVersion": "0.0.164",
-      "sourceCommit": "92425cf91bb517ddc3137f394d9e51222981929d",
+      "runtimeVersion": "0.0.166",
+      "sourceCommit": "d21b99184979b81855a9f3b308a67dabe7f8c5d1",
       "bridgeProtocol": 1,
       "platform": "linux",
       "arch": "x64",
@@ -127,24 +127,24 @@
         "2.1.4"
       ],
       "archive": {
-        "file": "agent-teams-opencode-v2-support-linux-x64-v0.0.164.zip",
+        "file": "agent-teams-opencode-v2-support-linux-x64-v0.0.166.zip",
         "kind": "zip",
-        "sha256": "f16ebd0b3abf4ce25c8044ac9df4521ad949d502cb2ddc97e6841d5fc7f6423c",
-        "bytes": 71502107,
+        "sha256": "e4ea05dfc1bcb402d9e407fadb2a4ba1aff0753f96e2b7af77645852afc6fbbe",
+        "bytes": 71517034,
         "entries": 24665,
-        "expandedBytes": 241283572
+        "expandedBytes": 241333168
       },
       "manifest": {
         "file": "opencode-v2-engine-manifest.json",
-        "sha256": "c36fc309f028af50650096ba1fe7827d58c1ed530487346cf3e993a566672f52",
+        "sha256": "509f0bce418022e4fb91ce4f1ac4a0420560fee84869c7ce9fc72d287b3dd415",
         "bytes": 6717370,
         "files": 24664
       }
     },
     "win32-arm64": {
       "schemaVersion": 1,
-      "runtimeVersion": "0.0.164",
-      "sourceCommit": "92425cf91bb517ddc3137f394d9e51222981929d",
+      "runtimeVersion": "0.0.166",
+      "sourceCommit": "d21b99184979b81855a9f3b308a67dabe7f8c5d1",
       "bridgeProtocol": 1,
       "platform": "win32",
       "arch": "arm64",
@@ -153,24 +153,24 @@
         "2.1.4"
       ],
       "archive": {
-        "file": "agent-teams-opencode-v2-support-win32-arm64-v0.0.164.zip",
+        "file": "agent-teams-opencode-v2-support-win32-arm64-v0.0.166.zip",
         "kind": "zip",
-        "sha256": "c40331180910f313fdc22e50d35aef82f9bc3954d47ff5055c38e988468050c1",
-        "bytes": 61771888,
+        "sha256": "44ce4d89813a67321cf14f1edcd5cb59a80a33f89279e9f1d9e5d8193d74faa6",
+        "bytes": 61786257,
         "entries": 24629,
-        "expandedBytes": 219964848
+        "expandedBytes": 220014442
       },
       "manifest": {
         "file": "opencode-v2-engine-manifest.json",
-        "sha256": "68286356092cc95a876d2fd2d7451a2937be44e00578afd7dd8b300773003129",
+        "sha256": "98374c501028f0c1dab6445872026d78f6a21f21e9e2e97f4c7ae994e56ed00a",
         "bytes": 6707056,
         "files": 24628
       }
     },
     "win32-x64": {
       "schemaVersion": 1,
-      "runtimeVersion": "0.0.164",
-      "sourceCommit": "92425cf91bb517ddc3137f394d9e51222981929d",
+      "runtimeVersion": "0.0.166",
+      "sourceCommit": "d21b99184979b81855a9f3b308a67dabe7f8c5d1",
       "bridgeProtocol": 1,
       "platform": "win32",
       "arch": "x64",
@@ -179,16 +179,16 @@
         "2.1.4"
       ],
       "archive": {
-        "file": "agent-teams-opencode-v2-support-win32-x64-v0.0.164.zip",
+        "file": "agent-teams-opencode-v2-support-win32-x64-v0.0.166.zip",
         "kind": "zip",
-        "sha256": "e343c433706a98db116b945bca565f09dba17f05fbe260f7b8020e40b5acc135",
-        "bytes": 63646657,
+        "sha256": "8217532ea8cc08b732a515028dd65b90f0a905217bf90b95ca12009551ac5e1e",
+        "bytes": 63661015,
         "entries": 24632,
-        "expandedBytes": 226214633
+        "expandedBytes": 226264227
       },
       "manifest": {
         "file": "opencode-v2-engine-manifest.json",
-        "sha256": "0bfb5fa9bb6f74da78957e4ce37e5951f7ac10872d392bc098d58c8b0e261ea4",
+        "sha256": "b7b77fff0f733d2797b22ec5af934073742b3d63e98981027d00f1f223619394",
         "bytes": 6707620,
         "files": 24631
       }
