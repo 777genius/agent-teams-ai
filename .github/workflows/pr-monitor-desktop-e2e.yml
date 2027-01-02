@@ -2,7 +2,7 @@ name: PR Monitor real Electron E2E
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - '.github/workflows/pr-monitor-desktop-e2e.yml'
       - 'src/features/pr-monitor/**'
@@ -41,6 +41,7 @@ concurrency:
 
 jobs:
   desktop:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-heavy-e2e')
     name: GitHub CLI and device authorization through real Electron
     runs-on: ubuntu-latest
     timeout-minutes: 45

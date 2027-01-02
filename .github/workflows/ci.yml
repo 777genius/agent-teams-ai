@@ -213,6 +213,7 @@ jobs:
       - name: Setup captured Host Node.js
         uses: actions/setup-node@v6
         with:
+          cache: pnpm
           node-version: 24.21.0
 
       - name: Capture exact Host test runtime
@@ -635,6 +636,7 @@ jobs:
       - name: Restore the exact Host runtime for the original proof
         uses: actions/setup-node@v6
         with:
+          cache: pnpm
           node-version: 24.21.0
       - name: Build existing Host and stage checksum-pinned current V2 base
         env:

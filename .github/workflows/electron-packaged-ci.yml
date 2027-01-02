@@ -181,6 +181,8 @@ jobs:
       - name: Select exact Host Node for candidate staging
         uses: actions/setup-node@v6
         with:
+          cache: pnpm
+          cache-dependency-path: packaged-source/pnpm-lock.yaml
           node-version: 24.21.0
       - name: Prepare actual pinned V2 Bun, engine and admitted process custody
         env:

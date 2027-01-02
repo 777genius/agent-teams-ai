@@ -10,7 +10,7 @@ on:
       - 'pnpm-lock.yaml'
       - '.github/workflows/kanban-table-desktop-e2e.yml'
   pull_request:
-    types: [opened, synchronize, ready_for_review]
+    types: [opened, synchronize, ready_for_review, labeled]
     paths:
       - 'src/renderer/components/team/kanban/**'
       - 'src/renderer/components/team/TeamDetailView.tsx'
@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   table-desktop:
-    if: github.event.pull_request.draft != true
+    if: (github.event.pull_request.draft != true) && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-heavy-e2e'))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
