@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   table-desktop:
-    if: github.event.pull_request.draft != true
+    if: (github.event.pull_request.draft != true) && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-heavy-e2e'))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

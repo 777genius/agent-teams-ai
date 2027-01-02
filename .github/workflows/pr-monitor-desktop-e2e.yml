@@ -41,6 +41,7 @@ concurrency:
 
 jobs:
   desktop:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-heavy-e2e')
     name: GitHub CLI and device authorization through real Electron
     runs-on: ubuntu-latest
     timeout-minutes: 45
