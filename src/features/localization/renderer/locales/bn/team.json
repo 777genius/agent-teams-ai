@@ -1130,7 +1130,8 @@
       "comments": "মন্তব্য",
       "description": "বিবরণ",
       "taskLogs": "কাজের লগ",
-      "workflowHistory": "কর্ম চিহ্নকারী পূর্ববর্তী তথ্য"
+      "workflowHistory": "কর্ম চিহ্নকারী পূর্ববর্তী তথ্য",
+      "acceptanceCriteria": "গ্রহণযোগ্যতার মানদণ্ড"
     },
     "unassigned": "বরাদ্দ নয়",
     "workflow": {
@@ -1186,6 +1187,20 @@
       "approved": "অনুমোদন করা হয়েছে",
       "needsFix": "সংশোধন করুন",
       "inReview": "পর্যালোচনা"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "মূল্যায়ন করা হয়নি",
+        "verified": "যাচাই করা হয়েছে",
+        "violated": "লঙ্ঘন করা হয়েছে",
+        "needs_evidence": "আরও প্রমাণ প্রয়োজন"
+      },
+      "recordedBy": "রেকর্ড করেছেন {{recordedBy}}",
+      "provenanceMissing": "রেকর্ডিংয়ের উৎস রেকর্ড করা হয়নি",
+      "evidence": "প্রমাণ: {{evidenceReference}}",
+      "evidenceMissing": "কোনো প্রমাণের রেফারেন্স রেকর্ড করা হয়নি",
+      "claimNotice": "রেকর্ড করা দাবি — স্বাধীনভাবে যাচাই করা হয়নি",
+      "idConflict": "ডুপ্লিকেট মানদণ্ড আইডি — অন্য একটি রেকর্ড করা মানদণ্ডও এই আইডি ব্যবহার করে"
     }
   },
   "tasks": {

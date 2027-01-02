@@ -25,6 +25,7 @@ import {
   History,
   ImageIcon,
   Info,
+  ListChecks,
   Loader2,
   MessageSquare,
   Pencil,
@@ -34,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 
+import { TaskAcceptanceCriteriaSection } from './TaskAcceptanceCriteriaSection';
 import { TaskDetailCommentImages } from './TaskDetailCommentImages';
 import {
   TaskImplementationDurationBadge,
@@ -227,6 +229,20 @@ export const TaskDetailBody = ({
           />
         ) : null}
       </CollapsibleTeamSection>
+
+      {currentTask.acceptanceCriteria?.length ? (
+        <CollapsibleTeamSection
+          variant="flat"
+          title={t('taskDetail.sections.acceptanceCriteria')}
+          icon={<ListChecks size={14} />}
+          badge={currentTask.acceptanceCriteria.length}
+          contentClassName="pl-2.5"
+          headerClassName={TASK_SECTION_HEADER_CLASS}
+          defaultOpen
+        >
+          <TaskAcceptanceCriteriaSection criteria={currentTask.acceptanceCriteria} />
+        </CollapsibleTeamSection>
+      ) : null}
 
       {showTeamIO ? (
         <CollapsibleTeamSection

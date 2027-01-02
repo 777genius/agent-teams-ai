@@ -10,6 +10,7 @@ import * as path from 'path';
 
 import { estimateCachedValueBytes } from './cacheMemoryEstimate';
 import { getTeamFsWorkerClient } from './TeamFsWorkerClient';
+import { normalizeAcceptanceCriteria } from './teamTaskAcceptanceCriteriaNormalization';
 import { isValidMimeTypeString, unescapeLiteralNewlines } from './teamTaskFieldNormalization';
 import {
   listTaskFileNames,
@@ -30,7 +31,12 @@ import type {
 } from '@shared/types';
 
 const logger = createLogger('Service:TeamTaskReader');
-const MAX_TASK_FILE_BYTES = 2 * 1024 * 1024;
+/**
+ * Hard cap on one persisted task file. Files larger than this are skipped by
+ * every reader path, so writers must enforce the same budget before writing
+ * (see `teamTaskAcceptanceCriteriaUpdate` and `TeamTaskWriter.updateFields`).
+ */
+export const MAX_TASK_FILE_BYTES = 2 * 1024 * 1024;
 const ALL_TASKS_CACHE_TTL_MS = 30_000;
 const TASK_FILE_CACHE_MAX_ENTRIES = 512;
 const TASK_FILE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
@@ -604,6 +610,7 @@ export class TeamTaskReader {
             typeof (parsed.sourceMessage as Record<string, unknown>).timestamp === 'string'
               ? (parsed.sourceMessage as SourceMessageSnapshot)
               : undefined,
+          acceptanceCriteria: normalizeAcceptanceCriteria(parsed.acceptanceCriteria),
         } satisfies Record<keyof TeamTask, unknown>;
         if (task.status === 'deleted') {
           if (canUseProjectionCache) {

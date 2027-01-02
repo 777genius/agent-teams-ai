@@ -1130,7 +1130,8 @@
       "comments": "이름 *",
       "description": "이름 *",
       "taskLogs": "작업 로그",
-      "workflowHistory": "사업소개"
+      "workflowHistory": "사업소개",
+      "acceptanceCriteria": "인수 기준"
     },
     "unassigned": "지정되지 않음",
     "workflow": {
@@ -1186,6 +1187,20 @@
       "approved": "이름 *",
       "needsFix": "문제 해결",
       "inReview": "관련 기사"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "평가되지 않음",
+        "verified": "확인됨",
+        "violated": "위반됨",
+        "needs_evidence": "추가 증거 필요"
+      },
+      "recordedBy": "{{recordedBy}}이(가) 기록함",
+      "provenanceMissing": "기록 출처가 기록되지 않음",
+      "evidence": "증거: {{evidenceReference}}",
+      "evidenceMissing": "기록된 증거 참조 없음",
+      "claimNotice": "기록된 주장 — 독립적으로 확인되지 않음",
+      "idConflict": "중복된 기준 ID — 다른 기록된 기준도 이 ID를 사용합니다"
     }
   },
   "tasks": {
