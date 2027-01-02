@@ -479,3 +479,31 @@ test('writable owned generations are removed without an additional permission ce
   await removeOwnedRuntimePayload(root);
   assert.equal(fs.existsSync(root), false);
 });
+
+test('owned removal tolerates a directory disappearing after lstat', { skip: process.platform === 'win32' }, async (context) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'TEST-cache-remove-race-'));
+  const child = path.join(root, 'child');
+  fs.mkdirSync(child);
+  const remove = fs.promises.rm;
+  const lstat = fs.promises.lstat;
+  let firstRemoval = true;
+  try {
+    context.mock.method(fs.promises, 'rm', async (target: fs.PathLike, options: fs.RmOptions) => {
+      if (firstRemoval) {
+        firstRemoval = false;
+        throw Object.assign(new Error('TEST initial readonly removal'), { code: 'EACCES' });
+      }
+      await remove(target, options);
+    });
+    context.mock.method(fs.promises, 'lstat', async (...args: Parameters<typeof lstat>) => {
+      const result = await lstat(...args);
+      if (args[0] === child) fs.rmdirSync(child);
+      return result;
+    });
+    await removeOwnedRuntimePayload(root);
+    assert.equal(fs.existsSync(root), false);
+  } finally {
+    context.mock.restoreAll();
+    await remove(root, { recursive: true, force: true });
+  }
+});

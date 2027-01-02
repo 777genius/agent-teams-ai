@@ -10,6 +10,8 @@ on:
       - scripts/e2e/opencode-diagnostics/**
       - scripts/electron-builder/afterPack.cjs
       - scripts/lib/runtime-payload-cache.mjs
+      - scripts/lib/runtime-bun-version.mts
+      - src/features/opencode-runtime-installer/core/domain/v2Delivery.ts
       - scripts/stage-opencode-console-wrapper.mjs
       - tools/opencode-console-wrapper/**
       - src/main/services/runtime/ClaudeMultimodelBridgeService.ts

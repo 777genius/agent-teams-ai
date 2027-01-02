@@ -16,9 +16,10 @@ import {
   provePty,
   runtimeEnvironment,
   serverIdentity,
-  stagedOpenCodeV2Graphs,
   stagedFile,
+  stagedOpenCodeV2Graphs,
 } from '../../../scripts/electron-builder/smokePackagedRuntime.ts';
+import { expectedRuntimeBunVersion } from '../../../scripts/lib/runtime-bun-version.mts';
 
 // These are assertion/containment fixtures. Real native execution is mandatory
 // in the five-platform packaged pipeline and cannot be proven by these files.
@@ -32,6 +33,21 @@ function fixture(run: (root: string) => void) {
 }
 
 describe('bundled runtime smoke contract', () => {
+  it('uses the qualified platform Bun pin and rejects a different delivery identity', () => {
+    const lock = JSON.parse(fs.readFileSync(path.resolve('runtime.lock.json'), 'utf8'));
+    const expected = expectedRuntimeBunVersion(lock, 'linux', 'x64');
+    expect(expected).toBe(lock.opencodeV2Delivery['linux-x64'].requiredBunVersion);
+    const changed = structuredClone(lock);
+    changed.opencodeV2Delivery['linux-x64'].requiredBunVersion = '1.5.0';
+    expect(expectedRuntimeBunVersion(changed, 'linux', 'x64')).toBe('1.5.0');
+    expect(expectedRuntimeBunVersion({}, 'linux', 'x64')).toBe('1.3.11');
+    expect(() => expectedRuntimeBunVersion(lock, 'linux', 'arm64')).toThrow();
+    const hash = 'a'.repeat(64);
+    const identity = { schema: 1, platform: 'linux', arch: 'x64', bunVersion: expected,
+      bunSha256: hash, entrySha256: hash };
+    expect(deliveryIdentity(identity, 'linux', 'x64', hash, hash, expected)).toEqual(identity);
+    expect(() => deliveryIdentity({ ...identity, bunVersion: '0.0.0' }, 'linux', 'x64', hash, hash, expected)).toThrow();
+  });
   it('refuses a previously observed live child before any success-finalization signal', async () => {
     vi.useFakeTimers();
     const ledger = new DefaultProcessLedger();
@@ -193,10 +209,10 @@ describe('bundled runtime smoke contract', () => {
       bunSha256: bun,
       entrySha256: entry,
     };
-    expect(deliveryIdentity(value, 'win32', 'arm64', bun, entry)).toEqual(value);
+    expect(deliveryIdentity(value, 'win32', 'arm64', bun, entry, '1.4.3')).toEqual(value);
     const linux = { ...value, platform: 'linux', arch: 'x64', bunVersion: '1.4.2' };
-    expect(deliveryIdentity(linux, 'linux', 'x64', bun, entry)).toEqual(linux);
-    expect(() => deliveryIdentity({ ...linux, bunVersion: '1.3.11' }, 'linux', 'x64', bun, entry)).toThrow();
+    expect(deliveryIdentity(linux, 'linux', 'x64', bun, entry, '1.4.2')).toEqual(linux);
+    expect(() => deliveryIdentity({ ...linux, bunVersion: '1.3.11' }, 'linux', 'x64', bun, entry, '1.4.2')).toThrow();
     for (const patch of [
       { schema: 2 },
       { platform: 'linux' },
@@ -206,7 +222,7 @@ describe('bundled runtime smoke contract', () => {
       { entrySha256: bun },
     ]) {
       expect(() =>
-        deliveryIdentity({ ...value, ...patch }, 'win32', 'arm64', bun, entry)
+        deliveryIdentity({ ...value, ...patch }, 'win32', 'arm64', bun, entry, '1.4.3')
       ).toThrow();
     }
   });

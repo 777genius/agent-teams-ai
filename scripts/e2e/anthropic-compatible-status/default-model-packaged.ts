@@ -8,6 +8,7 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:f
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { expectedRuntimeBunVersion } from '../../lib/runtime-bun-version.mts';
 import {
   configuredDefault,
   diagnosticModel,
@@ -330,7 +331,7 @@ try {
   );
   assert.equal(
     (evidence.bunVersion as { stdout: string }).stdout.trim(),
-    process.platform === 'win32' ? '1.4.3' : process.platform === 'darwin' ? '1.4.4' : '1.4.2'
+    expectedRuntimeBunVersion(delivery.lock, process.platform, process.arch)
   );
   app = spawn(
     data.artifact.app.path,

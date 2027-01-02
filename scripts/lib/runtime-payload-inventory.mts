@@ -140,9 +140,16 @@ export async function removeOwnedRuntimePayload(root: string): Promise<void> {
       }
       // lstat deliberately excludes links: cleanup must never chmod their targets.
       if (!stat.isDirectory()) return [];
-      if ((stat.mode & 0o700) !== 0o700)
-        await fs.promises.chmod(directory, (stat.mode & 0o7777) | 0o700);
-      return fs.promises.readdir(directory, { withFileTypes: true });
+      try {
+        if ((stat.mode & 0o700) !== 0o700)
+          await fs.promises.chmod(directory, (stat.mode & 0o7777) | 0o700);
+        return await fs.promises.readdir(directory, { withFileTypes: true });
+      } catch (error: unknown) {
+        // A previous recursive removal may still retire this owned directory
+        // between lstat and chmod/readdir. Other failures remain fatal.
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        throw error;
+      }
     });
     await scope.settle(
       entries

@@ -7,6 +7,10 @@ on:
     paths:
       - 'scripts/e2e/provider-real-runtime-*.ts'
       - 'scripts/e2e/opencode-alice-bob-local-model.mjs'
+      - 'scripts/e2e/anthropic-compatible-status/packaged-default-processes.ts'
+      - 'scripts/e2e/anthropic-compatible-status/packaged-default-cdp.ts'
+      - 'scripts/e2e/opencode-diagnostics/platform.mjs'
+      - 'scripts/lib/runtime-payload-inventory.mts'
       - 'scripts/e2e/opencode-peer-model-fixture.ts'
       - 'scripts/e2e/group-chat-model-server.ts'
       - 'scripts/e2e/group-chat-model-server.test.ts'
@@ -37,6 +41,10 @@ on:
     paths:
       - 'scripts/e2e/provider-real-runtime-*.ts'
       - 'scripts/e2e/opencode-alice-bob-local-model.mjs'
+      - 'scripts/e2e/anthropic-compatible-status/packaged-default-processes.ts'
+      - 'scripts/e2e/anthropic-compatible-status/packaged-default-cdp.ts'
+      - 'scripts/e2e/opencode-diagnostics/platform.mjs'
+      - 'scripts/lib/runtime-payload-inventory.mts'
       - 'scripts/e2e/opencode-peer-model-fixture.ts'
       - 'scripts/e2e/group-chat-model-server.ts'
       - 'scripts/e2e/group-chat-model-server.test.ts'
