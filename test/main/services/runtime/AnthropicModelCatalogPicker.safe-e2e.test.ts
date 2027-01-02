@@ -194,10 +194,10 @@ describe('Anthropic model catalog picker safe e2e', () => {
       },
     ]);
     expect(normalizeTeamModelForUi('anthropic', 'claude-fable-5', provider)).toBe('claude-fable-5');
-    expect(normalizeTeamModelForUi('anthropic', 'claude-mythos-5', provider)).toBe('');
-    expect(getTeamModelSelectionError('anthropic', 'claude-mythos-5', provider)).toContain(
-      'not available for the current Anthropic runtime'
+    expect(normalizeTeamModelForUi('anthropic', 'claude-mythos-5', provider)).toBe(
+      'claude-mythos-5'
     );
+    expect(getTeamModelSelectionError('anthropic', 'claude-mythos-5', provider)).toBeNull();
     expect(() =>
       validateRuntimeLaunchSelection({
         actorLabel: 'Member jack',
@@ -207,7 +207,21 @@ describe('Anthropic model catalog picker safe e2e', () => {
         anthropicFastModeDefault: false,
         getProviderLabel: () => 'Anthropic',
       })
-    ).toThrow('current runtime does not list it as launchable');
+    ).not.toThrow();
+    expect(normalizeTeamModelForUi('anthropic', 'claude-opus-4-1', provider)).toBe('');
+    expect(getTeamModelSelectionError('anthropic', 'claude-opus-4-1', provider)).toContain(
+      'not available for the current Anthropic runtime'
+    );
+    expect(() =>
+      validateRuntimeLaunchSelection({
+        actorLabel: 'Member jack',
+        providerId: 'anthropic',
+        model: 'claude-opus-4-1',
+        facts: createLaunchFacts(provider),
+        anthropicFastModeDefault: false,
+        getProviderLabel: () => 'Anthropic',
+      })
+    ).toThrow('which Claude Code no longer supports');
   });
 
   it('launches a curated model when model discovery degraded to static fallback', () => {

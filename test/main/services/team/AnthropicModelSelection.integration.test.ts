@@ -135,7 +135,7 @@ describe('Anthropic model selection across renderer and runtime launch', () => {
     }
   );
 
-  it('keeps an unsupported explicit model exact and rejects it against authoritative catalog truth', () => {
+  it('keeps an unsupported explicit model exact and launches it as a custom model id', () => {
     const catalog: CliProviderModelCatalog = {
       schemaVersion: 1,
       providerId: 'anthropic',
@@ -190,7 +190,7 @@ describe('Anthropic model selection across renderer and runtime launch', () => {
         anthropicFastModeDefault: false,
         getProviderLabel: () => 'Anthropic',
       })
-    ).toThrow('does not list it as launchable');
+    ).not.toThrow();
   });
 
   it.each(['claude-opus-5', 'claude-opus-5-5'])('preserves %s with the 200K limit', (model) => {

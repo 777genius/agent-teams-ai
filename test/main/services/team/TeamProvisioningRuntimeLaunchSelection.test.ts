@@ -220,7 +220,7 @@ describe('TeamProvisioningRuntimeLaunchSelection', () => {
     ).not.toThrow();
   });
 
-  it('keeps a live Anthropic account catalog authoritative', () => {
+  it('allows an explicit custom Anthropic model id with a live account catalog', () => {
     const facts = createAnthropicCatalogFacts('anthropic-models-api');
 
     expect(hasAuthoritativeAnthropicLaunchCatalog(facts)).toBe(true);
@@ -233,9 +233,7 @@ describe('TeamProvisioningRuntimeLaunchSelection', () => {
         anthropicFastModeDefault: false,
         getProviderLabel: () => 'Anthropic',
       })
-    ).toThrow(
-      'Member jack resolves to Anthropic model "claude-sonnet-5", but the current runtime does not list it as launchable.'
-    );
+    ).not.toThrow();
   });
 
   it('rejects stale Codex models even when the live catalog is dynamic', () => {
