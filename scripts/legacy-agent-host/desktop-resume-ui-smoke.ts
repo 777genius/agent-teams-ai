@@ -106,8 +106,8 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   const state = () => json(join(ownerRoot, 'state.json'));
   const allSessions = () => readDesktopNativeStopSessions(fixture.root);
   const sessions = async () => (await allSessions()).filter(row => record(row.binding).runId === firstCapture.launchId);
-  const poll = async <T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string): Promise<T> => {
-    const deadline = Date.now() + 60000;
+  const poll = async <T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string, timeoutMs = 60_000): Promise<T> => {
+    const deadline = Date.now() + timeoutMs;
     let value = await read();
     while (!accept(value) && Date.now() < deadline) {
       options.assertOwnedRenderer();
@@ -198,16 +198,12 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   const configuredResumeTimeoutMs = Number(
     process.env.LEGACY_DESKTOP_RESUME_READY_TIMEOUT_MS ?? ''
   );
+  const opencodeResumeTimeoutMs = Number.isFinite(configuredResumeTimeoutMs) && configuredResumeTimeoutMs > 0
+    ? configuredResumeTimeoutMs
+    : 180_000;
   await waitForDesktopResumeReadyUi(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step,
-    ...(opencode
-      ? {
-          timeoutMs:
-            Number.isFinite(configuredResumeTimeoutMs) && configuredResumeTimeoutMs > 0
-              ? configuredResumeTimeoutMs
-              : 180_000,
-        }
-      : {}) });
-  const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true), 'one new technical Runtime generation');
+    ...(opencode ? { timeoutMs: opencodeResumeTimeoutMs } : {}) });
+  const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true), 'one new technical Runtime generation', opencode ? opencodeResumeTimeoutMs : undefined);
   const old = restored.find(row => record(row.binding).generation === sourceBinding.generation)!;
   const active = restored.find(row => record(row.binding).generation !== sourceBinding.generation)!;
   assert.ok(old && active); assert.deepEqual(old, source, 'original source including checkpoint remains immutable');
