@@ -41,6 +41,8 @@ on:
       - scripts/ci/install-dependencies-with-retry.mjs
       - test/scripts/installDependenciesWithRetry.test.mjs
       - .github/workflows/opencode-v2-stage1-preflight.yml
+      - .github/workflows/opencode-v2-engine-release.yml
+      - packages/opencode-v2-engine/**
   workflow_dispatch:
   # Intel macOS (darwin-x64) coverage outside PRs: docs/ci-qualification.md#intel-macos-lanes.
   schedule:

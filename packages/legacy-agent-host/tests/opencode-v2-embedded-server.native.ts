@@ -40,9 +40,9 @@ test(
     assert.equal(await realpath(bun), bun);
     assert.ok((await lstat(directory)).isDirectory() && (await lstat(bun)).isFile());
     const repo = path.resolve(import.meta.dirname, '../../..');
-    const lock = JSON.parse(await readFile(path.join(repo, 'runtime.lock.json'), 'utf8'));
+    const lock = JSON.parse(await readFile(path.join(repo, 'opencode-v2.lock.json'), 'utf8'));
     const delivery = lock.opencodeV2Delivery?.['linux-x64'];
-    assert.equal(lock.version, '0.0.164');
+    assert.equal(lock.version, '1.0.0');
     assert.equal(delivery?.requiredBunVersion, '1.4.2');
     assert.equal(manifestSha256, delivery.manifest.sha256);
     assert.equal(bunSha256, lock.opencodeV2Executors?.['linux-x64']?.binary?.sha256);
