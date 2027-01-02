@@ -2,7 +2,7 @@ name: Notification Channels real Electron E2E
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - '.github/workflows/notification-channels-desktop-e2e.yml'
       - 'src/features/notification-channels/**'

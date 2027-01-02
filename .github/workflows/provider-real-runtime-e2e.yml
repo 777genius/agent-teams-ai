@@ -32,7 +32,7 @@ on:
       - '.github/workflows/provider-real-runtime-e2e.yml'
       - 'runtime.lock.json'
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
     paths:
       - 'scripts/e2e/provider-real-runtime-*.ts'
       - 'scripts/e2e/opencode-alice-bob-local-model.mjs'

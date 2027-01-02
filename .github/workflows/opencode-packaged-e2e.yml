@@ -53,7 +53,7 @@ on:
         type: string
         default: ''
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
     paths:
       - .github/workflows/opencode-packaged-e2e.yml
       - src/main/services/infrastructure/CliInstallerService.ts
@@ -109,10 +109,6 @@ permissions:
 # Called by the V2 wrapper. Workflow-level concurrency would inherit the
 # caller's workflow identity and could cancel/block its own parent.
 # The packaged job retains isolated V1/V2 PR supersession below.
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate-native-inputs:

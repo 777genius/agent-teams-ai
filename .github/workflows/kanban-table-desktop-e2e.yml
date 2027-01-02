@@ -10,7 +10,7 @@ on:
       - 'pnpm-lock.yaml'
       - '.github/workflows/kanban-table-desktop-e2e.yml'
   pull_request:
-    types: [opened, synchronize, ready_for_review]
+    types: [opened, synchronize, ready_for_review, labeled]
     paths:
       - 'src/renderer/components/team/kanban/**'
       - 'src/renderer/components/team/TeamDetailView.tsx'

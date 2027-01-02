@@ -2,7 +2,7 @@ name: PR Monitor real Electron E2E
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - '.github/workflows/pr-monitor-desktop-e2e.yml'
       - 'src/features/pr-monitor/**'

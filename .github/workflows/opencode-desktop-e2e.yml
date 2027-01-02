@@ -3,7 +3,7 @@ name: OpenCode diagnostics desktop E2E
 on:
   workflow_dispatch:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
     paths:
       - scripts/e2e/opencode-diagnostics-desktop.mjs
       - src/renderer/store/index.ts

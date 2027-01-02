@@ -2,7 +2,7 @@ name: OpenCode V2 Stage1 static preflight (TEST only)
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
     paths:
       # The preflight test reads the actual Stage1 runtime lock and builds
       # the pinned provider package; changing either must invalidate its proof.
