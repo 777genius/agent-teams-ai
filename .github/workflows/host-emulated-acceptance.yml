@@ -2,8 +2,10 @@ name: Host Emulated Acceptance
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * *'
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
     paths:
       - '.github/workflows/host-emulated-acceptance.yml'
       - '.github/actions/prepare-host-emulated-inputs/**'
@@ -44,41 +46,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/') }}
 
 jobs:
+  select-matrix:
+    name: Select Host Emulated matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: select
+        env:
+          WORKFLOW_EVENT: ${{ github.event_name }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node scripts/ci/host-emulated-matrix.mjs >> "$GITHUB_OUTPUT"
+
   offline-desktop-scenario:
     name: Offline Host Desktop (${{ matrix.platform || 'linux-x64' }}, ${{ matrix.lane }})
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [select-matrix]
     runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        lane: [team, taskboard, skills, cross-team, collaboration, extensions, import, import-lifecycle, management, codex-login, codex, claude, claude-lifecycle, opencode, review, selection, processes]
-        include:
-          - lane: installer
-            runner: macos-15
-            platform: darwin-arm64
-          - lane: opencode-v2-management
-            runner: ubuntu-latest
-            platform: linux-x64
-          # The Darwin V2 journeys share one installed and prepared tuple. Each journey
-          # keeps its own logs, receipts, summary and step names, and runs even after an
-          # earlier journey of the same job fails. The installer lane stays separate:
-          # its captured inputs forbid native providers.
-          - lane: opencode-v2-review-quit
-            runner: macos-15
-            platform: darwin-arm64
-            candidate-build: 24H241
-            v2Journeys:
-              - { lane: opencode-v2-review, mode: native-review-ui, readback: native-review-readback-ui }
-              - { lane: opencode-v2-quit-active, mode: native-quit-ui, readback: native-quit-readback-ui }
-              - { lane: opencode-v2-quit-pending-open, mode: native-quit-ui, readback: native-quit-readback-ui }
-          - lane: opencode-v2-resume-chat
-            runner: macos-15
-            platform: darwin-arm64
-            candidate-build: 24H241
-            v2Journeys:
-              - { lane: opencode-v2-resume, mode: native-resume-ui, readback: '' }
-              - { lane: opencode-v2-chat-attachments, mode: native-conversation-ui, readback: native-readback-ui }
+      matrix: ${{ fromJSON(needs.select-matrix.outputs.matrix) }}
     defaults:
       run:
         shell: bash
@@ -124,6 +116,7 @@ jobs:
       - name: Restore the exact Host test runtime after the frozen install
         uses: actions/setup-node@v6
         with:
+          cache: pnpm
           node-version: 24.21.0
       - name: Build existing Desktop prerequisites and verify admission
         run: |
@@ -153,6 +146,7 @@ jobs:
         if: matrix.lane == 'team'
         uses: actions/setup-node@v6
         with:
+          cache: pnpm
           node-version-file: .node-version
       # Workspace typecheck, typed lint and MCP lint run on the same head in CI
       # (validate and lint jobs), which Full qualification requires before merge.
@@ -328,6 +322,7 @@ jobs:
         if: always() && matrix.lane == 'team'
         uses: actions/setup-node@v6
         with:
+          cache: pnpm
           node-version: 24.21.0
       - name: Capture package-manager and Host inputs without vendor executables
         id: inputs
@@ -2145,7 +2140,7 @@ jobs:
 
   offline-frontend-tests:
     name: Offline frontend tests (${{ matrix.shard }}/4)
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -2210,7 +2205,7 @@ jobs:
 
   offline-desktop:
     name: Offline Host Desktop
-    if: ${{ always() && !cancelled() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ always() && !cancelled() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event.pull_request.head.repo.full_name == github.repository) }}
     needs: [offline-desktop-scenario, offline-frontend-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5

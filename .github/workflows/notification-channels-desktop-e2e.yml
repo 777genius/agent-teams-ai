@@ -2,7 +2,7 @@ name: Notification Channels real Electron E2E
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - '.github/workflows/notification-channels-desktop-e2e.yml'
       - 'src/features/notification-channels/**'
@@ -32,6 +32,7 @@ concurrency:
 
 jobs:
   desktop:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-heavy-e2e')
     name: Real Electron + standalone Node E2E with isolated vault
     runs-on: ubuntu-24.04
     timeout-minutes: 55

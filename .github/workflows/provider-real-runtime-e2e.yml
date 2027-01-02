@@ -32,7 +32,7 @@ on:
       - '.github/workflows/provider-real-runtime-e2e.yml'
       - 'runtime.lock.json'
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
     paths:
       - 'scripts/e2e/provider-real-runtime-*.ts'
       - 'scripts/e2e/opencode-alice-bob-local-model.mjs'
@@ -87,6 +87,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
+          cache: pnpm
           node-version-file: .node-version
       - name: Verify FULL wrapper admission and cleanup guards offline
         run: node --test test/scripts/proveOpenCodeFullTeam.test.mjs
@@ -129,7 +130,7 @@ jobs:
           path: ${{ runner.temp }}/opencode-full-team-proof-*/
 
   real-runtime:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-heavy-e2e'))
     name: pinned CLI metadata (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
