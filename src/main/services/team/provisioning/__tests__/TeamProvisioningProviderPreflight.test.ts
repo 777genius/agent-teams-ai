@@ -208,7 +208,9 @@ describe('provider preflight model compatibility', () => {
         runtimeFacts: buildRuntimeFacts({
           modelIds: new Set(['claude-sonnet-4-6']),
           modelCatalog: compatibleCatalog('ready'),
-          runtimeCapabilities: { modelCatalog: { source: 'anthropic-compatible-api' } },
+          runtimeCapabilities: {
+            modelCatalog: { dynamic: false, source: 'anthropic-compatible-api' },
+          },
         }),
         limitContext: false,
       })
@@ -224,7 +226,9 @@ describe('provider preflight model compatibility', () => {
         runtimeFacts: buildRuntimeFacts({
           modelIds: new Set(['claude-sonnet-4-6']),
           modelCatalog: compatibleCatalog('stale'),
-          runtimeCapabilities: { modelCatalog: { source: 'anthropic-compatible-api' } },
+          runtimeCapabilities: {
+            modelCatalog: { dynamic: false, source: 'anthropic-compatible-api' },
+          },
         }),
         limitContext: false,
       })
