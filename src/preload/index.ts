@@ -283,6 +283,7 @@ import {
   UPDATER_CHECK,
   UPDATER_DOWNLOAD,
   UPDATER_INSTALL,
+  UPDATER_ROLLBACK,
   UPDATER_STATUS,
   WINDOW_CLOSE,
   WINDOW_FULLSCREEN_CHANGED,
@@ -790,6 +791,7 @@ const electronAPI: ElectronAPI = {
     check: () => ipcRenderer.invoke(UPDATER_CHECK),
     download: () => ipcRenderer.invoke(UPDATER_DOWNLOAD),
     install: () => ipcRenderer.invoke(UPDATER_INSTALL),
+    rollback: () => ipcRenderer.invoke(UPDATER_ROLLBACK),
     onStatus: (callback: (event: unknown, status: unknown) => void): (() => void) => {
       ipcRenderer.on(
         UPDATER_STATUS,
@@ -1229,7 +1231,13 @@ const electronAPI: ElectronAPI = {
       value: 'lead' | 'user' | null,
       expected?: { requestId: string; revision: number }
     ) => {
-      return invokeIpcWithResult<void>(TEAM_SET_TASK_CLARIFICATION, teamName, taskId, value, expected);
+      return invokeIpcWithResult<void>(
+        TEAM_SET_TASK_CLARIFICATION,
+        teamName,
+        taskId,
+        value,
+        expected
+      );
     },
     showMessageNotification: async (data: TeamMessageNotificationData) => {
       return invokeIpcWithResult<void>(TEAM_SHOW_MESSAGE_NOTIFICATION, data);
