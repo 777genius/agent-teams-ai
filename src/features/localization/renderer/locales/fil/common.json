@@ -670,6 +670,7 @@
     "deleteTask": "Tanggalin ang task"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "Isara ang dialog",
     "updateAvailable": "May available na update",
     "updateReady": "Handa na ang Update",
@@ -814,6 +815,10 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+    "restartToRollback": "Restart to finish rollback",
+    "rollbackToStable": "Back to stable",
+    "rollbackTooltip": "Download and install the last stable version",
     "restartToUpdate": "I-restart para mag-update",
     "updateApp": "I-update ang app",
     "downloadedRestartTooltip": "Na-download ang update, i-restart para ilapat",

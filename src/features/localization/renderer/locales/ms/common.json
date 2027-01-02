@@ -670,6 +670,7 @@
     "deleteTask": "Padam tugasan"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "Tutup dialog",
     "updateAvailable": "Kemas kini tersedia",
     "updateReady": "Kemas Kini Sedia",
@@ -814,6 +815,10 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+    "restartToRollback": "Restart to finish rollback",
+    "rollbackToStable": "Back to stable",
+    "rollbackTooltip": "Download and install the last stable version",
     "restartToUpdate": "Mulakan semula untuk mengemas kini",
     "updateApp": "Kemas kini aplikasi",
     "downloadedRestartTooltip": "Kemas kini dimuat turun, mulakan semula untuk menerapkan",

@@ -18,6 +18,8 @@ import { isLeadMember } from '@shared/utils/leadDetection';
 import { deriveTaskDisplayId } from '@shared/utils/taskIdentity';
 import { buildTeamMemberColorMap } from '@shared/utils/teamMemberColors';
 
+import { normalizeTaskDependencyIds, unescapeLiteralNewlines } from './teamFsWorkerNormalization';
+
 import type { TeamTask } from '@shared/types';
 
 interface ListTeamsPayload {
@@ -48,14 +50,6 @@ type WorkerRequest =
 type WorkerResponse =
   | { id: string; ok: true; result: unknown; diag?: unknown }
   | { id: string; ok: false; error: string };
-
-/**
- * Normalise escaped newline sequences (`\\n`) that some MCP/CLI sources
- * write as literal two-character strings instead of real line-breaks.
- */
-function unescapeLiteralNewlines(text: string): string {
-  return text.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
-}
 
 function compactWorkerTaskProjection<T extends Record<string, unknown>>(task: T): T {
   return compactTeamTaskForSnapshot(task as unknown as TeamTask) as unknown as T;
@@ -840,8 +834,8 @@ function restorePersistentTaskProjectionShape(
     workIntervals: normalizeWorkIntervals(task),
     reviewIntervals: normalizeReviewIntervals(task),
     historyEvents: normalizeHistoryEvents(task),
-    blocks: Array.isArray(task.blocks) ? task.blocks : undefined,
-    blockedBy: Array.isArray(task.blockedBy) ? task.blockedBy : undefined,
+    blocks: normalizeTaskDependencyIds(task.blocks),
+    blockedBy: normalizeTaskDependencyIds(task.blockedBy),
     related: Array.isArray(task.related)
       ? (task.related as unknown[]).filter((id): id is string => typeof id === 'string')
       : undefined,
@@ -1643,7 +1637,10 @@ function normalizeFallbackReviewState(value: unknown, status: string): string {
   if (status === 'in_progress' || status === 'deleted') return 'none';
   if (status === 'pending') return reviewState === 'needsFix' ? 'needsFix' : 'none';
   if (status === 'completed') {
-    return reviewState === 'review' || reviewState === 'approved' || reviewState === 'reviewed' || reviewState === 'needsFix'
+    return reviewState === 'review' ||
+      reviewState === 'approved' ||
+      reviewState === 'reviewed' ||
+      reviewState === 'needsFix'
       ? reviewState
       : 'none';
   }
@@ -1944,8 +1941,8 @@ async function readTasksDirForTeam(
         workIntervals: normalizeWorkIntervals(parsed),
         reviewIntervals: normalizeReviewIntervals(parsed),
         historyEvents,
-        blocks: Array.isArray(parsed.blocks) ? (parsed.blocks as unknown[]) : undefined,
-        blockedBy: Array.isArray(parsed.blockedBy) ? (parsed.blockedBy as unknown[]) : undefined,
+        blocks: normalizeTaskDependencyIds(parsed.blocks),
+        blockedBy: normalizeTaskDependencyIds(parsed.blockedBy),
         related: Array.isArray(parsed.related)
           ? (parsed.related as unknown[]).filter((id): id is string => typeof id === 'string')
           : undefined,

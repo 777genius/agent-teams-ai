@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { useStore } from '@renderer/store';
+import { getPrereleaseLabel } from '@shared/utils/appVersion';
 import { ArrowUpCircle, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -50,6 +51,7 @@ export const DashboardUpdateBanner = (): React.JSX.Element | null => {
   };
 
   const isDownloaded = updateStatus === 'downloaded';
+  const prereleaseLabel = availableVersion ? getPrereleaseLabel(availableVersion) : null;
 
   return (
     <div
@@ -65,7 +67,23 @@ export const DashboardUpdateBanner = (): React.JSX.Element | null => {
           ? commonT('updates.updateFailed')
           : t('updateBanner.newVersionAvailable')}{' '}
         {availableVersion && (
-          <span className="font-medium text-[var(--color-positive-text)]">v{availableVersion}</span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="font-medium text-[var(--color-positive-text)]">
+              v{availableVersion}
+            </span>
+            {prereleaseLabel && (
+              <span
+                data-testid="update-banner-prerelease-badge"
+                className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                style={{
+                  backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                  color: '#fbbf24',
+                }}
+              >
+                {prereleaseLabel}
+              </span>
+            )}
+          </span>
         )}
       </span>
       <button

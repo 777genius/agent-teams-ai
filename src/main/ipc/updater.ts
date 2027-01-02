@@ -5,6 +5,7 @@
  * - updater:check: Check for available updates
  * - updater:download: Download the available update
  * - updater:install: Quit and install the downloaded update
+ * - updater:rollback: Roll back a prerelease install to the latest stable release
  */
 
 import { getErrorMessage } from '@shared/utils/errorHandling';
@@ -31,6 +32,7 @@ export function registerUpdaterHandlers(ipcMain: IpcMain): void {
   ipcMain.handle('updater:check', handleCheck);
   ipcMain.handle('updater:download', handleDownload);
   ipcMain.handle('updater:install', handleInstall);
+  ipcMain.handle('updater:rollback', handleRollback);
 
   logger.info('Updater handlers registered');
 }
@@ -42,6 +44,7 @@ export function removeUpdaterHandlers(ipcMain: IpcMain): void {
   ipcMain.removeHandler('updater:check');
   ipcMain.removeHandler('updater:download');
   ipcMain.removeHandler('updater:install');
+  ipcMain.removeHandler('updater:rollback');
 
   logger.info('Updater handlers removed');
 }
@@ -73,6 +76,15 @@ async function handleInstall(_event: IpcMainInvokeEvent): Promise<void> {
     await updaterService.quitAndInstall();
   } catch (error) {
     logger.error('Error in updater:install:', getErrorMessage(error));
+    throw error;
+  }
+}
+
+async function handleRollback(_event: IpcMainInvokeEvent): Promise<void> {
+  try {
+    await updaterService.rollbackToStable();
+  } catch (error) {
+    logger.error('Error in updater:rollback:', getErrorMessage(error));
     throw error;
   }
 }
