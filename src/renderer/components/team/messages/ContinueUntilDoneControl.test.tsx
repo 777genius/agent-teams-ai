@@ -221,6 +221,17 @@ describe('original continuation controls', () => {
     }
   });
 
+  it('shows the concrete Host attention reason instead of the generic fallback', () => {
+    const detail = 'No verified progress after two recovery attempts: Continue task-12.';
+    const { host, root } = render({ ...goal, reason: detail });
+    try {
+      expect(host.textContent).toContain(detail);
+      expect(host.textContent).not.toContain('Check the team messages for details');
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
   it('does not send a control after the selected team changes', async () => {
     const { host, root } = render();
     try {

@@ -35,8 +35,7 @@ export function createGoalWorkSync(options: {
     entry.binding.teamId === teamId && options.isCurrent(entry));
 
   function ready(entry: MemberEntry): boolean {
-    if (options.isSealed() || !options.isCurrent(entry) || !entry.provider?.isReady() ||
-        (entry.profile.provider === 'opencode' && entry.profile.nativeGeneration === 'v2')) return false;
+    if (options.isSealed() || !options.isCurrent(entry) || !entry.provider?.isReady()) return false;
     const current = options.readRuntime(entry.binding), record = current.record;
     return !!current.attached && !!record && record.phase === 'allocated' && !record.sealed &&
       record.custody === 'owned' && record.nativeReady && !record.control &&
@@ -286,6 +285,14 @@ export function createGoalWorkSync(options: {
         return team.owner.withLaunchAuthority(goal!.rootPrincipalId, 'read', () => {
           assertCurrent();
           const freshHistory = goals.continuations();
+          const inputPhases = new Map(currentRecords.flatMap(row =>
+            row.inputs.map(input => [input.intent.inputId, input.phase] as const)));
+          // Lead escalation only counts recovery attempts that actually settled; a still queued or
+          // running recovery must not look exhausted while the worker is about to make progress.
+          const settledHistory = freshHistory.filter(row => {
+            const phase = inputPhases.get(row.inputId);
+            return phase === 'terminal' || phase === 'cancelled' || phase === 'rejected' || phase === 'not-sent';
+          });
           const memberHistory = freshHistory.filter(row => row.target.memberId === entry.binding.memberId);
           const prior = memberHistory.filter(row => row.source.inputId === source.inputId &&
             row.source.operationRef === source.operationRef).sort((a, b) => a.sequence - b.sequence).at(-1);
@@ -320,6 +327,7 @@ export function createGoalWorkSync(options: {
             goalId: goal!.goalId, teamName: team.definition.binding.teamName,
             memberName: member.name, role: member.role, nowMs: Date.now(),
             requiredTaskIds, members, reviewers: kanban.reviewers, tasks, history: memberHistory,
+            allHistory: settledHistory,
             waits: waits.map(wait => {
               const observer = resolveGoalWaitObserver(wait, tasks, members);
               const awaitingInput = freshHistory.filter(row => row.obligationKey === `wait:${wait.key}`).some(attempt => {

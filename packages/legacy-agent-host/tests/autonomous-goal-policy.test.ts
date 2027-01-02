@@ -156,6 +156,75 @@ for (const kind of ['coordinate', 'external-result'] as const) {
   });
 }
 
+test('an exhausted worker obligation becomes a bounded lead coordination obligation', () => {
+  const selected = input(), workerHistory: GoalWorkHistory[] = [];
+  for (let step = 0; step < 3; step++) next(selected, workerHistory);
+  assert.equal(decideGoalContinuation({ ...selected, history: workerHistory }).kind, 'attention');
+
+  const leadInput: GoalWorkDecisionInput = {
+    ...selected,
+    memberName: 'lead',
+    role: 'lead',
+    history: [],
+    allHistory: workerHistory,
+  };
+  const lead = decideGoalContinuation(leadInput);
+  assert.equal(lead.kind, 'continue');
+  if (lead.kind !== 'continue') assert.fail();
+  assert.match(lead.obligationKey, /^lead:TEST-goal:stuck:task:TEST-task:work:work:worker$/u);
+  assert.equal(lead.reason, 'productive');
+  assert.equal(goalLeadObligationCurrent(leadInput, lead.obligationKey), true);
+
+  // Lead retries are bounded by the same recovery rule.
+  const leadHistory: GoalWorkHistory[] = [lead];
+  const firstRecovery = next({ ...leadInput, history: leadHistory }, leadHistory);
+  assert.equal(firstRecovery.reason, 'recovery');
+  const secondRecovery = next({ ...leadInput, history: leadHistory }, leadHistory);
+  assert.equal(secondRecovery.reason, 'recovery');
+  assert.equal(decideGoalContinuation({ ...leadInput, history: leadHistory }).kind, 'attention');
+
+  // A finished task needs no escalation; the lead can move to verify instead.
+  selected.tasks[0]!.status = 'completed';
+  const verified = decideGoalContinuation({ ...leadInput, history: [] });
+  assert.equal(verified.kind, 'continue');
+  if (verified.kind !== 'continue') assert.fail();
+  assert.equal(verified.obligationKey, 'lead:TEST-goal:verify');
+});
+
+test('historical exhaustion does not escalate work the owner no longer acts on', () => {
+  const selected = input(), workerHistory: GoalWorkHistory[] = [];
+  for (let step = 0; step < 3; step++) next(selected, workerHistory);
+  const leadInput: GoalWorkDecisionInput = {
+    ...selected,
+    memberName: 'lead',
+    role: 'lead',
+    history: [],
+    allHistory: workerHistory,
+  };
+  const escalated = decideGoalContinuation(leadInput);
+  assert.equal(escalated.kind, 'continue');
+  if (escalated.kind !== 'continue') assert.fail();
+  assert.match(escalated.obligationKey, /^lead:TEST-goal:stuck:/u);
+
+  // A review handoff leaves no actionable item for the owner.
+  const reviewTask = selected.tasks[0]!;
+  reviewTask.status = 'completed';
+  reviewTask.reviewState = 'review';
+  reviewTask.kanbanColumn = 'review';
+  reviewTask.historyEvents = [{ id: 'TEST-review-request', type: 'review_requested',
+    actor: 'worker', reviewer: 'reviewer', timestamp: '2026-11-27T11:59:00.000Z' }];
+  selected.members.push({ name: 'reviewer', agentType: 'general-purpose' });
+  selected.reviewers[reviewTask.id] = 'reviewer';
+  assert.equal(decideGoalContinuation(leadInput).kind, 'waiting');
+
+  // A required user clarification is a pause, not an owner failure.
+  reviewTask.reviewState = null;
+  reviewTask.kanbanColumn = null;
+  reviewTask.status = 'in_progress';
+  reviewTask.needsClarification = 'user';
+  assert.equal(decideGoalContinuation(leadInput).kind, 'waiting');
+});
+
 test('a long supported task title does not make its next original continuation too large', () => {
   const selected = input();
   const subject = 'TEST long subject ' + 'x'.repeat(48_000 - 'TEST long subject '.length);

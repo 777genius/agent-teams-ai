@@ -38,6 +38,8 @@ export interface GoalWorkDecisionInput {
   members: MemberWorkSyncMemberLike[];
   reviewers: Record<string, string | null | undefined>;
   history: readonly GoalWorkHistory[];
+  /** Full continuation history (all members), used only for lead escalation. */
+  allHistory?: readonly GoalWorkHistory[] | undefined;
   waits: readonly GoalWorkWait[];
   progressReferences: readonly string[];
   hash(value: string): string;
@@ -154,6 +156,7 @@ function addLeadObligations(input: GoalWorkDecisionInput, required: GoalWorkTask
       references: coordination.map(task => `${task.id}:${task.owner ?? 'unassigned'}:${isTeamTaskDeleted(task) ? 'deleted' : 'open'}`),
       instruction: 'Resolve required unassigned/deleted work, unavailable owners/reviewers or cyclic dependencies. Keep the original objective scope; deletion is not completion.' });
   }
+  obligations.push(...stuckTaskObligations(input, required, waits));
   if (!required.length && !waits.some(wait => wait.pending && wait.taskIds.length === 0) && !failedWaits.length)
     obligations.push({ key: `lead:${input.goalId}:plan`, references: input.progressReferences,
       instruction: 'Continue the accepted objective. Create only necessary tasks, or produce and verify the task-free result. Propose the final result when its criteria are met.' });
@@ -161,6 +164,65 @@ function addLeadObligations(input: GoalWorkDecisionInput, required: GoalWorkTask
     obligations.push({ key: `lead:${input.goalId}:verify`,
       references: [...input.progressReferences, ...required.flatMap(task => [`completed:${task.id}`, ...task.progressReferences])],
       instruction: 'Verify the completed objective against its original criteria and current artifacts/checks. Use goal_propose to propose the final result; the Host waits for settled inputs before acceptance.' });
+}
+
+/** A required task owned by an active member whose recovery is exhausted still needs the lead. */
+function stuckTaskObligations(
+  input: GoalWorkDecisionInput,
+  required: readonly GoalWorkTask[],
+  waits: readonly GoalWorkWait[]
+): Obligation[] {
+  if (!input.allHistory?.length) return [];
+  const blocked = new Set(waits.filter(wait => wait.pending).flatMap(wait => wait.taskIds));
+  const members = new Set(input.members.filter(member => !member.removedAt).map(member => member.name));
+  const histories = new Map<string, GoalWorkHistory[]>();
+  for (const row of input.allHistory) {
+    if (!row.obligationKey.startsWith('task:')) continue;
+    const rows = histories.get(row.obligationKey) ?? [];
+    rows.push(row);
+    histories.set(row.obligationKey, rows);
+  }
+  const obligations: Obligation[] = [];
+  const agendas = new Map<string, ReturnType<typeof buildActionableWorkAgenda> | null>();
+  const agendaFor = (owner: string) => {
+    if (!agendas.has(owner)) {
+      const agenda = buildActionableWorkAgenda({
+        teamName: input.teamName,
+        memberName: owner,
+        generatedAt: new Date(input.nowMs).toISOString(),
+        tasks: [...input.tasks],
+        members: [...input.members],
+        kanbanReviewersByTaskId: input.reviewers,
+        hash: input.hash,
+      });
+      agendas.set(owner, agenda.diagnostics.length ? null : agenda);
+    }
+    return agendas.get(owner) ?? null;
+  };
+  for (const task of required) {
+    if (blocked.has(task.id) || isTeamTaskFinishedForDependency(task)) continue;
+    if (!task.owner || task.owner === input.memberName || !members.has(task.owner)) continue;
+    const ownerAgenda = agendaFor(task.owner);
+    if (!ownerAgenda) continue;
+    for (const [key, rows] of histories) {
+      if (!key.startsWith(`task:${task.id}:`) || !key.endsWith(`:${task.owner}`)) continue;
+      let recoveries = 0;
+      for (const row of [...rows].sort((a, b) => a.sequence - b.sequence)) {
+        if (row.reason === 'productive') recoveries = 0;
+        else if (row.reason === 'recovery') recoveries++;
+      }
+      if (recoveries < 2) continue;
+      // Paused, handed-off or review work is no longer this owner's actionable obligation.
+      if (!ownerAgenda.items.some(item =>
+        item.taskId === task.id && goalTaskObligationKey(item, task.owner!) === key)) continue;
+      obligations.push({
+        key: `lead:${input.goalId}:stuck:${key}`,
+        references: [`stuck:${key}`],
+        instruction: `Task ${task.displayId ?? task.id} assigned to ${task.owner} has no verified progress after two recovery attempts. Inspect it, then reassign, clarify or complete it within the objective scope; do not invent progress.`,
+      });
+    }
+  }
+  return obligations;
 }
 
 function nextSequence(history: readonly GoalWorkHistory[]): number {
