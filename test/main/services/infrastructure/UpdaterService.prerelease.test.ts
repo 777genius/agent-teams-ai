@@ -258,6 +258,7 @@ describe('UpdaterService prerelease channel', () => {
           json: () =>
             Promise.resolve([
               { tag_name: 'v2.20.0-beta.2', prerelease: false, draft: false, body: 'Beta.' },
+              { tag_name: 'v2.19.1', prerelease: false, draft: false, body: '[skip-updater]' },
               { tag_name: 'v2.19.0', prerelease: false, draft: false, body: 'Stable notes.' },
               { tag_name: 'v2.18.7', prerelease: false, draft: false, body: 'Older notes.' },
             ]),

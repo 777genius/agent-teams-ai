@@ -526,7 +526,7 @@ export async function promoteExistingDraft({
           '--repo',
           config.repository,
           '--draft=false',
-          ...(publishAsPrerelease ? ['--prerelease'] : ['--latest']),
+          ...(publishAsPrerelease ? ['--prerelease'] : ['--prerelease=false', '--latest']),
         ],
         { environment }
       );

@@ -198,17 +198,51 @@ export function sameProof(actual: FileProof, expected: FileProof): void {
     `Byte proof mismatch: ${expected.name}`
   );
 }
+const SEMANTIC_TAG = /^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+
+interface SemanticTag {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string[];
+}
+
+function parseSemanticTag(tag: string): SemanticTag {
+  const match = tag.match(SEMANTIC_TAG);
+  requireThat(match, `Semantic tag required: ${tag}`);
+  const [, major, minor, patch, prerelease] = match;
+  return {
+    major: Number(major),
+    minor: Number(minor),
+    patch: Number(patch),
+    prerelease: prerelease ? prerelease.split('.') : [],
+  };
+}
+
 export function version(tag: string): string {
-  requireThat(/^v\d+\.\d+\.\d+$/.test(tag), `Stable semantic tag required: ${tag}`);
+  parseSemanticTag(tag);
   return tag.slice(1);
 }
 export function older(source: string, target: string): boolean {
-  const a = version(source).split('.').map(Number);
-  const b = version(target).split('.').map(Number);
-  for (const [i, left] of a.entries()) {
-    const right = b.at(i);
-    requireThat(typeof right === 'number', 'Invalid version component');
-    if (left !== right) return left < right;
+  const a = parseSemanticTag(source);
+  const b = parseSemanticTag(target);
+  for (const key of ['major', 'minor', 'patch'] as const) {
+    if (a[key] !== b[key]) return a[key] < b[key];
+  }
+  if (a.prerelease.length === 0 || b.prerelease.length === 0)
+    return a.prerelease.length > 0 && b.prerelease.length === 0;
+  const length = Math.max(a.prerelease.length, b.prerelease.length);
+  for (let i = 0; i < length; i += 1) {
+    const left = a.prerelease[i];
+    const right = b.prerelease[i];
+    if (left === undefined) return true;
+    if (right === undefined) return false;
+    if (left === right) continue;
+    const leftNumeric = /^\d+$/.test(left);
+    const rightNumeric = /^\d+$/.test(right);
+    if (leftNumeric && rightNumeric) return Number(left) < Number(right);
+    if (leftNumeric !== rightNumeric) return leftNumeric;
+    return left < right;
   }
   return false;
 }

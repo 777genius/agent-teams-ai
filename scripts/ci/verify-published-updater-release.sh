@@ -27,26 +27,44 @@ if [[ "$tag_kind" == stable && "$RELEASE_PUBLISH_MODE" == prerelease ]]; then
   fail_usage 'Stable tag cannot use prerelease publish mode'
 fi
 
-if [[ "$tag_kind" == beta ]]; then
+redraft_incomplete_release() {
+  local actual_tag
+  actual_tag="$(gh api "repos/${REPOSITORY}/releases/${RELEASE_ID}" --jq .tag_name)"
+  [[ "$actual_tag" == "$TAG" ]] || {
+    echo "[release-updater-guard] Refusing to redraft a different release ID" >&2
+    return 1
+  }
+  gh api --method PATCH "repos/${REPOSITORY}/releases/${RELEASE_ID}" -F draft=true -f make_latest=false >/dev/null
+}
+
+fail_prerelease() {
+  echo "[release-updater-guard] $*" >&2
+  if [[ "$REDRAFT_ON_FAILURE" == true ]]; then
+    redraft_incomplete_release || true
+  fi
+  exit 1
+}
+
+if [[ "$tag_kind" == beta && "$RELEASE_PUBLISH_MODE" == prerelease ]]; then
   version="${TAG#v}"
   state="$(gh api "repos/${REPOSITORY}/releases/${RELEASE_ID}" --jq '[.draft, .prerelease, .tag_name] | @tsv')"
   IFS=$'\t' read -r is_draft is_prerelease actual_tag <<<"$state"
-  if [[ "$RELEASE_PUBLISH_MODE" == prerelease ]]; then
-    [[ "$is_draft" == false && "$is_prerelease" == true && "$actual_tag" == "$TAG" ]] || fail_usage 'Prerelease publication state is invalid'
-    feed_label='Prerelease'
-  else
-    [[ "$is_draft" == false && "$is_prerelease" == false && "$actual_tag" == "$TAG" ]] || fail_usage 'Beta release publication state is invalid'
-    latest_tag="$(gh api "repos/${REPOSITORY}/releases/latest" --jq .tag_name)"
-    [[ "$latest_tag" == "$TAG" ]] || fail_usage 'Beta release is not GitHub latest'
-    feed_label='Beta'
+  if [[ "$is_draft" != false || "$is_prerelease" != true || "$actual_tag" != "$TAG" ]]; then
+    fail_prerelease 'Prerelease publication state is invalid'
   fi
   feed_dir="$(mktemp -d)"
-  trap 'rm -rf "$feed_dir"' EXIT
   for feed in latest.yml latest-linux.yml latest-mac.yml; do
-    gh release download "$TAG" --repo "$REPOSITORY" --pattern "$feed" --dir "$feed_dir" --clobber
-    grep -Fqx "version: ${version}" "$feed_dir/$feed" || fail_usage "${feed_label} feed ${feed} has a mismatched version"
+    if ! gh release download "$TAG" --repo "$REPOSITORY" --pattern "$feed" --dir "$feed_dir" --clobber; then
+      rm -rf "$feed_dir"
+      fail_prerelease "Prerelease feed ${feed} could not be downloaded"
+    fi
+    if ! grep -Fqx "version: ${version}" "$feed_dir/$feed"; then
+      rm -rf "$feed_dir"
+      fail_prerelease "Prerelease feed ${feed} has a mismatched version"
+    fi
   done
-  echo "[release-updater-guard] ${TAG} is a public ${RELEASE_PUBLISH_MODE} release with matching updater feeds"
+  rm -rf "$feed_dir"
+  echo "[release-updater-guard] ${TAG} is a public prerelease with matching updater feeds"
   exit 0
 fi
 
@@ -63,10 +81,8 @@ for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1)); do
   sleep "$RETRY_SECONDS"
 done
 if [[ "$REDRAFT_ON_FAILURE" == true ]]; then
-  actual_tag="$(gh api "repos/${REPOSITORY}/releases/${RELEASE_ID}" --jq .tag_name)"
-  [[ "$actual_tag" == "$TAG" ]] || fail_usage 'Refusing to redraft a different release ID'
   echo "[release-updater-guard] Returning incomplete release ${TAG} to draft" >&2
-  gh api --method PATCH "repos/${REPOSITORY}/releases/${RELEASE_ID}" -F draft=true -f make_latest=false >/dev/null
+  redraft_incomplete_release || fail_usage 'Refusing to redraft a different release ID'
 fi
 echo "[release-updater-guard] ${TAG} is not safe for in-app updates" >&2
 exit 1

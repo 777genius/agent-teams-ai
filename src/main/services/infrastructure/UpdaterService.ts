@@ -360,7 +360,7 @@ export class UpdaterService {
       for (const value of releases) {
         if (!value || typeof value !== 'object') continue;
         const release = value as GithubReleaseMetadata;
-        if (typeof release.tag_name !== 'string' || release.draft || release.prerelease) continue;
+        if (typeof release.tag_name !== 'string' || shouldSkipReleaseForUpdater(release)) continue;
         const parsed = parseAppVersion(release.tag_name);
         if (!parsed || parsed.prerelease.length > 0) continue;
         return formatParsedAppVersion(parsed);
