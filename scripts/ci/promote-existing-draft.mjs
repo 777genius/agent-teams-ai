@@ -291,10 +291,11 @@ function validateRelease(release, config) {
   if (!release.isDraft && !config.allowPublishedRecovery) {
     throw new Error(`${config.tag} is not a draft`);
   }
-  if (release.isPrerelease !== config.isPrerelease) {
-    throw new Error(
-      `${config.tag} ${config.isPrerelease ? 'must be marked as a prerelease' : 'is a prerelease'}`
-    );
+  if (release.isPrerelease && !config.isPrerelease) {
+    throw new Error(`${config.tag} is a prerelease`);
+  }
+  if (!release.isDraft && !release.isPrerelease && config.isPrerelease) {
+    throw new Error(`${config.tag} must be marked as a prerelease`);
   }
   if (UPDATER_SKIP_MARKER.test(`${release.name || ''}\n${release.body || ''}`)) {
     throw new Error(`${config.tag} contains an updater skip marker`);
