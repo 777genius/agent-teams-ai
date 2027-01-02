@@ -77,6 +77,7 @@ jobs:
         continue-on-error: true
         env:
           PR_MONITOR_E2E_OUTPUT_DIR: ${{ runner.temp }}/pr-monitor-evidence/cohort
+          GH_TOKEN: ${{ github.token }}
         run: |
           git -c core.hooksPath=/dev/null fetch --no-tags --depth=1 origin cab27298860f03c78f932b6b452e87e442e78966
           node scripts/e2e/pr-monitor/cohort-rollback.ts

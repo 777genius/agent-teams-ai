@@ -157,7 +157,11 @@ import {
   storeShortLivedProviderPrepareModelResults,
 } from './providerPrepareShortLivedCache';
 import { getProvisioningModelIssue } from './provisioningModelIssues';
-import { alignProvisioningChecks } from './provisioningProviderChecks';
+import {
+  alignProvisioningChecks,
+  retainEqualProvisioningChecks,
+  retainEqualProvisioningWarnings,
+} from './provisioningProviderChecks';
 import { ProvisioningProviderRuntimeSettingsDialog } from './ProvisioningProviderRuntimeSettingsDialog';
 import {
   deriveEffectiveProvisioningPrepareState,
@@ -1525,8 +1529,8 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
       prepareProviderRequestSeqByIdRef.current.clear();
       prepareWarningsByProviderIdRef.current.clear();
       setPrepareState('failed');
-      setPrepareWarnings([]);
-      setPrepareChecks([]);
+      setPrepareWarnings((previous) => retainEqualProvisioningWarnings(previous, []));
+      setPrepareChecks((previous) => retainEqualProvisioningChecks(previous, []));
       setPrepareMessage(t('launch.prepare.unsupportedPreload'));
       return;
     }
@@ -1565,15 +1569,18 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
         (providerId) => prepareWarningsByProviderIdRef.current.get(providerId) ?? []
       );
     const commitChecks = (nextChecks: ProvisioningProviderCheck[]): void => {
-      prepareChecksRef.current = nextChecks;
-      setPrepareChecks(nextChecks);
+      prepareChecksRef.current = retainEqualProvisioningChecks(
+        prepareChecksRef.current,
+        nextChecks
+      );
+      setPrepareChecks((previous) => retainEqualProvisioningChecks(previous, nextChecks));
     };
     const applyPrepareOutcome = (
       nextChecks: ProvisioningProviderCheck[],
       pendingMessage: string | null
     ): void => {
       const selectedWarnings = getSelectedWarnings();
-      setPrepareWarnings(selectedWarnings);
+      setPrepareWarnings((previous) => retainEqualProvisioningWarnings(previous, selectedWarnings));
       if (nextChecks.some((check) => check.status === 'pending' || check.status === 'checking')) {
         setPrepareState('loading');
         setPrepareMessage(pendingMessage);
