@@ -932,6 +932,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   onOpenCodeProviderScopedStatusChange,
 }) => {
   const { t } = useAppTranslation('team');
+  const customModelInputId = React.useId();
   const getTok = useGetTokModelPicker({
     target: getTokRecipient,
     initiallyInspectGetTok,
@@ -3327,13 +3328,13 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   {showAnthropicCustomModelInput ? (
                     <div className="mb-2 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-2">
                       <Label
-                        htmlFor="anthropic-custom-model"
+                        htmlFor={customModelInputId}
                         className="mb-1 block text-[11px] font-medium"
                       >
                         {t('modelSelector.customModelId')}
                       </Label>
                       <Input
-                        id="anthropic-custom-model"
+                        id={customModelInputId}
                         data-testid="team-model-selector-anthropic-custom-model"
                         value={anthropicCustomModelValue}
                         onChange={(event) => {

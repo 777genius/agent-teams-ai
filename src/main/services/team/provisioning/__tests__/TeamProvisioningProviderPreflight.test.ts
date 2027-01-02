@@ -169,6 +169,21 @@ describe('provider preflight model compatibility', () => {
       reason:
         'Selected model claude-sonnet-4-20250514[1m] is no longer supported by the current Claude Code runtime.',
     });
+
+    expect(
+      resolveProviderCompatibilityModel({
+        providerId: 'anthropic',
+        requestedModelId: 'claude-custom-compatible',
+        runtimeFacts: buildRuntimeFacts({
+          modelIds: new Set(['claude-sonnet-4-6']),
+          runtimeCapabilities: { modelCatalog: { source: 'anthropic-compatible-api' } },
+        }),
+        limitContext: false,
+      })
+    ).toEqual({
+      kind: 'unavailable',
+      reason: 'Selected model claude-custom-compatible was not found in the live provider catalog.',
+    });
   });
 });
 

@@ -184,8 +184,8 @@ export function resolveProviderCompatibilityModel(params: {
     };
   }
 
-  // Anthropic accepts explicit model ids that the live catalog does not list yet.
-  if (params.providerId === 'anthropic' && resolvedModelId) {
+  // First-party Anthropic accepts explicit model ids that the live catalog does not list yet.
+  if (params.providerId === 'anthropic' && !anthropicCompatibleEndpoint && resolvedModelId) {
     return {
       kind: 'available',
       resolvedModelId,
