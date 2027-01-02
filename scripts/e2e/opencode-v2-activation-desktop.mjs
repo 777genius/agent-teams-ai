@@ -28,7 +28,7 @@ assert(runtime && path.isAbsolute(runtime), 'Set the exact orchestrator source l
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'agent-teams-v2-desktop-')));
 const evidence = path.resolve(process.env.OPENCODE_V2_E2E_EVIDENCE ?? path.join(root, 'evidence'));
 await mkdir(evidence, { recursive: true });
-const lock = JSON.parse(await readFile(path.join(repo, 'runtime.lock.json'), 'utf8'));
+const lock = JSON.parse(await readFile(path.join(repo, 'opencode-v2.lock.json'), 'utf8'));
 const expectedVersion = lock.opencodeV2.qualified[`${process.platform}-${process.arch}`]?.at(-1);
 assert(expectedVersion, 'This platform must have an explicitly qualified V2 version');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });

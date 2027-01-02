@@ -12,13 +12,6 @@ export function verifyExternalOpenCodeV2Base(
   const descriptors = readOpenCodeV2DeliveryMap(lock);
   if (descriptors === null) return false;
   const descriptor = descriptors[platformKey];
-  // Even an unqualified/base-only target must belong to this same source build.
-  const sourceCommit = Object.values(descriptors)[0]?.sourceCommit;
-  if (
-    !sourceCommit ||
-    fs.readFileSync(path.join(runtime, 'COMMIT_SHA'), 'utf8').trim() !== sourceCommit
-  )
-    throw new Error('OpenCode V2 support and base runtime source identities differ');
   const baseDelivery = JSON.parse(
     fs.readFileSync(path.join(runtime, 'opencode-delivery.json'), 'utf8')
   ) as { bunVersion?: unknown };

@@ -26,7 +26,7 @@ import type {
 
 // Contract decoding must be portable even on platforms where the real app ships no V2 engine.
 // Native/runtime integration is qualified separately against the actual release lock.
-vi.mock('../../../runtime.lock.json', () => ({
+vi.mock('../../../opencode-v2.lock.json', () => ({
   default: {
     opencodeV2: {
       cliVersionPolicy: 'stable-v2-qualified-engine',
@@ -53,10 +53,7 @@ function native(version = '2.0.0'): NativeIdentity {
         generation: 'v2',
         // The CLI version and mock runtime-qualified engine are independent identities.
         // The 2.37.105 fixture uses the separate mocked 2.0.32 engine below.
-        apiDialect:
-          version === '2.37.105'
-            ? 'v2-2.0.32'
-            : 'v2-2.1.4',
+        apiDialect: version === '2.37.105' ? 'v2-2.0.32' : 'v2-2.1.4',
         version,
         executablePath: '/TEST/bin/opencode-native',
         executableSha256: sha,
@@ -170,40 +167,67 @@ function context(version = '2.0.0'): Protocol2CommandContext {
 
 // These protect absent/new strict decoding, not an implemented permission transport.
 describe('bounded protocol2 public contracts', () => {
-  it.each(['2.0.0', '2.0.32'])('decodes pinned-engine %s native contracts across public boundaries', (version) => {
-    expect(decodeProtocol2Offer(offer(version)).ok).toBe(true);
-    expect(decodeProtocol2Handshake(handshake(version)).ok).toBe(true);
-    expect(decodeProtocol2CommandContext(context(version)).ok).toBe(true);
-    expect(decodeOwnerPermissionReply(permission(version)).ok).toBe(true);
-    const original = offer(version);
-    const mismatched = { ...original, selected: {
-      ...original.selected, apiDialect: version === '2.0.0' ? 'v2-2.0.32' : 'v2-2.0.0',
-    } };
-    expect(decodeProtocol2Offer(mismatched).ok).toBe(false);
-  });
+  it.each(['2.0.0', '2.0.32'])(
+    'decodes pinned-engine %s native contracts across public boundaries',
+    (version) => {
+      expect(decodeProtocol2Offer(offer(version)).ok).toBe(true);
+      expect(decodeProtocol2Handshake(handshake(version)).ok).toBe(true);
+      expect(decodeProtocol2CommandContext(context(version)).ok).toBe(true);
+      expect(decodeOwnerPermissionReply(permission(version)).ok).toBe(true);
+      const original = offer(version);
+      const mismatched = {
+        ...original,
+        selected: {
+          ...original.selected,
+          apiDialect: version === '2.0.0' ? 'v2-2.0.32' : 'v2-2.0.0',
+        },
+      };
+      expect(decodeProtocol2Offer(mismatched).ok).toBe(false);
+    }
+  );
 
   it('refuses out-of-range and inconsistent dialects even with claimed ready authority', () => {
     const outOfRange = { ...native('2.0.32'), version: '3.0.0', apiDialect: 'v2-3.0.0' };
     expect(decodeProtocol2Offer({ ...offer('2.0.32'), selected: outOfRange }).ok).toBe(false);
     // An in-range native CLI must still identify the runtime-qualified engine dialect.
-    expect(decodeProtocol2Offer({ ...offer('2.0.32'), selected: {
-      ...native('2.0.32'), apiDialect: 'v2-2.0.21',
-    } }).ok).toBe(false);
-    expect(decodeProtocol2Handshake({ ...handshake('2.0.32'), selectedNative: outOfRange,
-      selectedAuthority: { ...endpoint('2.0.32'), native: outOfRange } }).ok).toBe(false);
-    expect(decodeProtocol2CommandContext({ ...context('2.0.32'), native: outOfRange }).ok).toBe(false);
+    expect(
+      decodeProtocol2Offer({
+        ...offer('2.0.32'),
+        selected: {
+          ...native('2.0.32'),
+          apiDialect: 'v2-2.0.21',
+        },
+      }).ok
+    ).toBe(false);
+    expect(
+      decodeProtocol2Handshake({
+        ...handshake('2.0.32'),
+        selectedNative: outOfRange,
+        selectedAuthority: { ...endpoint('2.0.32'), native: outOfRange },
+      }).ok
+    ).toBe(false);
+    expect(decodeProtocol2CommandContext({ ...context('2.0.32'), native: outOfRange }).ok).toBe(
+      false
+    );
     const current = handshake('2.0.32');
     for (const key of ['v2-3.0.0', 'v2-2.0.32-rc.1', 'v2-next']) {
-      expect(decodeProtocol2Handshake({ ...current, dialects: {
-        [key]: current.dialects[native('2.0.32').apiDialect],
-      } }).ok).toBe(false);
+      expect(
+        decodeProtocol2Handshake({
+          ...current,
+          dialects: {
+            [key]: current.dialects[native('2.0.32').apiDialect],
+          },
+        }).ok
+      ).toBe(false);
     }
     expect(negotiateOpenCodeProtocol({ version: '3.0.0' })).toEqual({
-      kind: 'blocked', reason: 'Unsupported native generation',
+      kind: 'blocked',
+      reason: 'Unsupported native generation',
     });
     // Recognized in-range V2 still never negotiates without an upgraded qualified owner.
     expect(negotiateOpenCodeProtocol({ version: '2.0.21' })).toEqual({
-      kind: 'blocked', reason: 'V2 requires an upgraded qualified owner',
+      kind: 'blocked',
+      reason: 'V2 requires an upgraded qualified owner',
     });
   });
 
@@ -380,15 +404,16 @@ describe('bounded protocol2 public contracts', () => {
     // Group support intentionally adds these capabilities to the existing v1 identity.
     const { groupChatProtocolVersion, ...legacyProtocol } = identity.bridgeProtocol;
     expect(groupChatProtocolVersion).toBe(1);
-    expect(legacyProtocol.supportedCommands).toEqual(expect.arrayContaining([
-      'opencode.sendMessage', 'opencode.observeMessageDelivery',
-    ]));
+    expect(legacyProtocol.supportedCommands).toEqual(
+      expect.arrayContaining(['opencode.sendMessage', 'opencode.observeMessageDelivery'])
+    );
     const legacyIdentity = {
       ...identity,
       bridgeProtocol: {
         ...legacyProtocol,
-        supportedCommands: legacyProtocol.supportedCommands.filter((command) =>
-          command !== 'opencode.sendMessage' && command !== 'opencode.observeMessageDelivery'
+        supportedCommands: legacyProtocol.supportedCommands.filter(
+          (command) =>
+            command !== 'opencode.sendMessage' && command !== 'opencode.observeMessageDelivery'
         ),
       },
     };
@@ -409,7 +434,7 @@ describe('bounded protocol2 public contracts', () => {
 describe('native identity and qualified engine dialect pairing', () => {
   it('refuses a different native/dialect pair without the new runtime capability', async () => {
     vi.resetModules();
-    vi.doMock('../../../runtime.lock.json', () => ({
+    vi.doMock('../../../opencode-v2.lock.json', () => ({
       default: {
         opencodeV2: {
           range: { minimum: '2.0.0', below: '3.0.0' },
@@ -422,7 +447,7 @@ describe('native identity and qualified engine dialect pairing', () => {
         await import('../../../src/features/opencode-compatibility/core/domain/protocol2');
       expect(protocol.decodeProtocol2Offer(offer('2.37.105')).ok).toBe(false);
     } finally {
-      vi.doUnmock('../../../runtime.lock.json');
+      vi.doUnmock('../../../opencode-v2.lock.json');
       vi.resetModules();
     }
   });
@@ -430,7 +455,7 @@ describe('native identity and qualified engine dialect pairing', () => {
   it('requires a qualified engine dialect in flexible mode even without selected native authority', async () => {
     for (const flexible of [false, true]) {
       vi.resetModules();
-      vi.doMock('../../../runtime.lock.json', () => ({
+      vi.doMock('../../../opencode-v2.lock.json', () => ({
         default: {
           opencodeV2: {
             range: { minimum: '2.0.0', below: '3.0.0' },
@@ -452,7 +477,7 @@ describe('native identity and qualified engine dialect pairing', () => {
         };
         expect(protocol.decodeProtocol2Handshake(noAuthority).ok).toBe(!flexible);
       } finally {
-        vi.doUnmock('../../../runtime.lock.json');
+        vi.doUnmock('../../../opencode-v2.lock.json');
         vi.resetModules();
       }
     }
@@ -460,7 +485,7 @@ describe('native identity and qualified engine dialect pairing', () => {
 
   it('decodes actual stable V2 identity with its selected engine dialect and rejects mismatches', async () => {
     vi.resetModules();
-    vi.doMock('../../../runtime.lock.json', () => ({
+    vi.doMock('../../../opencode-v2.lock.json', () => ({
       default: {
         opencodeV2: {
           range: { minimum: '2.0.0', below: '3.0.0' },
@@ -492,7 +517,7 @@ describe('native identity and qualified engine dialect pairing', () => {
         }).kind
       ).toBe('blocked');
     } finally {
-      vi.doUnmock('../../../runtime.lock.json');
+      vi.doUnmock('../../../opencode-v2.lock.json');
       vi.resetModules();
     }
   });

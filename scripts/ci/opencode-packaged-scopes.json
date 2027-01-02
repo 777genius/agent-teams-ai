@@ -47,6 +47,7 @@
     "scripts/e2e/opencode-diagnostics/packaged.mjs",
     "scripts/e2e/opencode-diagnostics/v2-support-repair*.mjs",
     "runtime.lock.json",
+    "opencode-v2.lock.json",
     "src/renderer/components/dashboard/ProviderConnectionCounts.tsx",
     "src/features/runtime-provider-management/renderer/hooks/useOpenCodeDashboardConnectedCountProbe.ts",
     "src/features/runtime-provider-management/renderer/connectedCountObservationPolicy.ts",

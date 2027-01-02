@@ -582,6 +582,9 @@ jobs:
       - name: Verify runtime lock pins on the release ref
         run: node ./scripts/ci/verify-runtime-lock.mjs
 
+      - name: Verify OpenCode V2 engine pins on the release ref
+        run: node ./scripts/ci/verify-opencode-v2-lock.mjs
+
       - name: Verify draft runtime archive before packaging
         if: ${{ !inputs.publish_release }}
         env:

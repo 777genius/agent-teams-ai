@@ -684,8 +684,10 @@ export async function smokePackagedRuntime(bundle: string, platform: string) {
     version: string;
     cliVersion: string;
     assets: Record<string, { sha256: string; binaryName: string }>;
-    opencodeV2?: { qualified?: Record<string, unknown> };
   };
+  const engineLock = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'opencode-v2.lock.json'), 'utf8')
+  ) as { opencodeV2?: { qualified?: Record<string, unknown> } };
   const asset = lock.assets[platformKey];
   assert(asset && /^[a-f0-9]{64}$/.test(asset.sha256), 'Missing immutable runtime archive pin');
   assert.equal(
@@ -697,16 +699,16 @@ export async function smokePackagedRuntime(bundle: string, platform: string) {
     .trim();
   assert.match(sourceCommit, /^[a-f0-9]{40}$/);
   const frontdoor = stagedFile(runtime, staged, asset.binaryName);
-  const externalSupport = verifyExternalOpenCodeV2Base(runtime, lock, platformKey);
+  const externalSupport = verifyExternalOpenCodeV2Base(runtime, engineLock, platformKey);
   if (externalSupport) {
-    verifyExternalOpenCodeV2Base(staged, lock, platformKey);
+    verifyExternalOpenCodeV2Base(staged, engineLock, platformKey);
   }
   if (!fs.existsSync(path.join(runtime, 'opencode-delivery.json'))) {
     const evidence = smokeRuntimeWithoutOpenCodeV2({
       runtime,
       frontdoor,
       cliVersion: lock.cliVersion,
-      opencodeV2: lock.opencodeV2,
+      opencodeV2: engineLock.opencodeV2,
     });
     console.log(
       `[smokePackagedRuntime] OK ${platform}: ${JSON.stringify({ runtimeVersion: lock.version, archiveSha256: asset.sha256, sourceCommit, frontdoor, openCodeV2: 'not shipped', evidence })}`

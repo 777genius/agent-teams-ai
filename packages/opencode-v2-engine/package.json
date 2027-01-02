@@ -1,0 +1,27 @@
+{
+  "name": "opencode-v2-engine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Builds the OpenCode V2 engine support archive published as opencode-v2-v<version>.",
+  "type": "module",
+  "packageManager": "bun@1.4.2",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "scripts": {
+    "postinstall": "bun run ./scripts/ensure-graph-isolation.ts",
+    "build:support": "bun run ./scripts/build-support.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "4.0.1",
+    "@effect/platform-node-shared": "4.0.1",
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "@opencode/client-v2.1.4": "npm:@opencode/client@2.1.4",
+    "@opencode/schema": "2.0.32",
+    "@opencode/server-v2.1.4": "npm:@opencode/server@2.1.4",
+    "effect": "4.0.1"
+  },
+  "overrides": {
+    "bun-pty": "0.4.11"
+  }
+}

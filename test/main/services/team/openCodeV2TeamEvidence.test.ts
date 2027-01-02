@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import runtimeLock from '../../../../runtime.lock.json';
+import runtimeLock from '../../../../opencode-v2.lock.json';
 
 import { successfulTools } from './openCodeMixedTeamEvidence';
 import {
@@ -106,7 +106,9 @@ describe('V2 composite team evidence', () => {
 
   it('treats an unreported V1 adapter version as legacy only for a measured 1.x native', () => {
     const unreported = { ok: true, runtime: { version: null } };
-    expect(classifyTeamTranscriptGeneration(unreported, { measuredNativeVersion: '1.18.31' })).toBe('v1');
+    expect(classifyTeamTranscriptGeneration(unreported, { measuredNativeVersion: '1.18.31' })).toBe(
+      'v1'
+    );
     for (const measuredNativeVersion of [undefined, '', '2.0.32', '1.18', 'opencode v1.18.31'])
       expect(() => classifyTeamTranscriptGeneration(unreported, { measuredNativeVersion })).toThrow(
         'V2 original team evidence unavailable'
@@ -284,7 +286,10 @@ describe('V2 composite team evidence', () => {
     const commentCall = structuredClone(current.toolCalls[2]);
     commentCall.toolName = 'agent-teams.task_add_comment';
     commentCall.input = {
-      teamName: binding.teamName, taskId: task.id, from: 'alice', text: expected.text,
+      teamName: binding.teamName,
+      taskId: task.id,
+      from: 'alice',
+      text: expected.text,
     };
     commentCall.source.index = 3;
     current.toolCalls.push(commentCall);

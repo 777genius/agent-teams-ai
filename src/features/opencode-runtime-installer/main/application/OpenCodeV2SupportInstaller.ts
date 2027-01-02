@@ -5,7 +5,7 @@ import path from 'node:path';
 import { atomicWriteAsync, renamePathWithRetry } from '@main/utils/atomicWrite';
 import { getAppDataPath } from '@main/utils/pathDecoder';
 
-import runtimeLock from '../../../../../runtime.lock.json';
+import runtimeLock from '../../../../../opencode-v2.lock.json';
 import {
   parseOpenCodeV2InstalledReceipt,
   readOpenCodeV2DeliveryMap,
@@ -207,20 +207,14 @@ export class OpenCodeV2SupportInstaller {
       throw new Error('Invalid OpenCode V2 support instance');
     const manifest = await readV2SupportManifest(root, descriptor);
     if (full) await verifyV2SupportFiles(root, manifest);
-    else
-      for (const helper of [
-        'opencodeV2Server.js',
-        'opencodeV2ExecutionServer.js',
-        'opencodeV2RunOwner.js',
-        'opencode-v2-graphs.json',
-      ]) {
-        const relative = `local-cli/${helper}`;
-        const file = await regularV2SupportFile(root, relative);
-        if (
-          (await fs.lstat(file)).size !== manifest.files.find((row) => row.path === relative)?.bytes
-        )
-          throw new Error('Incomplete OpenCode V2 support instance');
-      }
+    else {
+      const relative = 'local-cli/opencode-v2-graphs.json';
+      const file = await regularV2SupportFile(root, relative);
+      if (
+        (await fs.lstat(file)).size !== manifest.files.find((row) => row.path === relative)?.bytes
+      )
+        throw new Error('Incomplete OpenCode V2 support instance');
+    }
     return root;
   }
 
@@ -243,8 +237,8 @@ export class OpenCodeV2SupportInstaller {
       await fs.mkdir(staging, { mode: 0o700 });
       const lock = this.lock as { releaseRepository: string; releaseTag: string };
       if (
-        lock.releaseRepository !== '777genius/agent_teams_orchestrator_binaries' ||
-        lock.releaseTag !== `runtime-v${descriptor.runtimeVersion}`
+        lock.releaseRepository !== '777genius/agent-teams-ai' ||
+        lock.releaseTag !== `opencode-v2-v${descriptor.runtimeVersion}`
       )
         throw new Error('Invalid OpenCode V2 support release identity');
       const url = `https://github.com/${lock.releaseRepository}/releases/download/${lock.releaseTag}/${encodeURIComponent(descriptor.archive.file)}`;

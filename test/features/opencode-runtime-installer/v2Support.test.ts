@@ -101,12 +101,10 @@ function fixture(
   const platformKey = `${process.platform}-${process.arch}`;
   const lock = {
     version: '0.0.999',
-    releaseRepository: '777genius/agent_teams_orchestrator_binaries',
-    releaseTag: 'runtime-v0.0.999',
-    assets: { [platformKey]: { sha256: 'b'.repeat(64) } },
+    releaseRepository: '777genius/agent-teams-ai',
+    releaseTag: 'opencode-v2-v0.0.999',
     opencodeV2Executors: {
       [platformKey]: {
-        baseArchiveSha256: 'b'.repeat(64),
         archive: {
           file: `${executorDirectory}.zip`,
           sha256: sha(executorArchive),
@@ -189,37 +187,35 @@ describe('external OpenCode V2 support installation', () => {
     expect((await service.withStatus(native)).v2Support).toBe('ready');
   });
 
-  it.each([
-    ['opencodeV2Server.js', 'opencodev2server.js'],
-    ['opencodeV2ExecutionServer.js', 'opencodev2executionserver.js'],
-    ['opencodeV2RunOwner.js', 'opencodev2runowner.js'],
-    ['opencode-v2-graphs.json', 'Opencode-v2-graphs.json'],
-  ])('refuses a fully hashed manifest with the wrong case for %s', async (required, wrongCase) => {
-    const { lock, descriptor, archive } = fixture((entries, pinned) => {
-      const manifestEntry = entries.find((entry) => entry.name === V2_MANIFEST_FILE);
-      const helperEntry = entries.find((entry) => entry.name === `local-cli/${required}`);
-      if (!manifestEntry || !helperEntry) throw new Error('Missing required TEST fixture entry');
-      const manifest = JSON.parse(manifestEntry.data.toString('utf8')) as {
-        files: { path: string }[];
-      };
-      const row = manifest.files.find((file) => file.path === helperEntry.name);
-      if (!row) throw new Error('Missing required TEST manifest row');
-      helperEntry.name = `local-cli/${wrongCase}`;
-      row.path = helperEntry.name;
-      manifest.files.sort((left, right) =>
-        Buffer.compare(Buffer.from(left.path), Buffer.from(right.path))
+  it.each([['opencode-v2-graphs.json', 'Opencode-v2-graphs.json']])(
+    'refuses a fully hashed manifest with the wrong case for %s',
+    async (required, wrongCase) => {
+      const { lock, descriptor, archive } = fixture((entries, pinned) => {
+        const manifestEntry = entries.find((entry) => entry.name === V2_MANIFEST_FILE);
+        const helperEntry = entries.find((entry) => entry.name === `local-cli/${required}`);
+        if (!manifestEntry || !helperEntry) throw new Error('Missing required TEST fixture entry');
+        const manifest = JSON.parse(manifestEntry.data.toString('utf8')) as {
+          files: { path: string }[];
+        };
+        const row = manifest.files.find((file) => file.path === helperEntry.name);
+        if (!row) throw new Error('Missing required TEST manifest row');
+        helperEntry.name = `local-cli/${wrongCase}`;
+        row.path = helperEntry.name;
+        manifest.files.sort((left, right) =>
+          Buffer.compare(Buffer.from(left.path), Buffer.from(right.path))
+        );
+        manifestEntry.data = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
+        pinned.manifest.bytes = manifestEntry.data.length;
+        pinned.manifest.sha256 = sha(manifestEntry.data);
+        pinned.archive.expandedBytes = entries.reduce((sum, entry) => sum + entry.data.length, 0);
+      });
+      download(archive);
+      await expect(installer(lock).install(native.version!, vi.fn())).rejects.toThrow(
+        'Invalid pinned OpenCode V2 support delivery'
       );
-      manifestEntry.data = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
-      pinned.manifest.bytes = manifestEntry.data.length;
-      pinned.manifest.sha256 = sha(manifestEntry.data);
-      pinned.archive.expandedBytes = entries.reduce((sum, entry) => sum + entry.data.length, 0);
-    });
-    download(archive);
-    await expect(installer(lock).install(native.version!, vi.fn())).rejects.toThrow(
-      'Invalid pinned OpenCode V2 support delivery'
-    );
-    await expect(readFile(path.join(directory(descriptor), 'installed.json'))).rejects.toThrow();
-  });
+      await expect(readFile(path.join(directory(descriptor), 'installed.json'))).rejects.toThrow();
+    }
+  );
 
   it('refuses graph metadata above the 32 MiB inventory JSON budget without publishing', async () => {
     const graphMetadata =
@@ -255,17 +251,9 @@ describe('external OpenCode V2 support installation', () => {
       'different base Bun version'
     );
     descriptor.requiredBunVersion = '1.3.11';
+    // A platform without a delivery descriptor still only proves the base stays graph-free.
     const baseOnlyKey = platformKey === 'win32-arm64' ? 'darwin-x64' : 'win32-arm64';
-    const baseOnly = {
-      ...lock,
-      assets: { ...lock.assets, [baseOnlyKey]: {} },
-      opencodeV2: { qualified: { ...lock.opencodeV2.qualified, [baseOnlyKey]: [] } },
-    };
-    expect(verifyExternalOpenCodeV2Base(root, baseOnly, baseOnlyKey)).toBe(true);
-    await writeFile(path.join(root, 'COMMIT_SHA'), 'b'.repeat(40));
-    expect(() => verifyExternalOpenCodeV2Base(root, baseOnly, baseOnlyKey)).toThrow(
-      'source identities differ'
-    );
+    expect(verifyExternalOpenCodeV2Base(root, lock, baseOnlyKey)).toBe(true);
   });
 
   it('preserves native identity, installs verified support once and repairs corruption without in-place edits', async () => {
@@ -325,14 +313,13 @@ describe('external OpenCode V2 support installation', () => {
 
   // A malformed executor pin must fail before downloading or publishing even a
   // valid graph. This preserves the complete support-install admission boundary.
-  it.each(['missing', 'base', 'path', 'hash'] as const)(
+  it.each(['missing', 'path', 'hash'] as const)(
     'refuses invalid executor %s before effects',
     async (kind) => {
       const { lock, archive } = fixture();
       const row = lock.opencodeV2Executors[`${process.platform}-${process.arch}`];
       if (kind === 'missing')
         delete (lock as { opencodeV2Executors?: unknown }).opencodeV2Executors;
-      if (kind === 'base') row.baseArchiveSha256 = 'c'.repeat(64);
       if (kind === 'path') row.binary.path = '../bun';
       if (kind === 'hash') row.binary.sha256 = 'not-a-digest';
       const fetchMock = download(archive);

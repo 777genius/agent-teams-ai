@@ -7,6 +7,7 @@ on:
       # The preflight test reads the actual Stage1 runtime lock and builds
       # the pinned provider package; changing either must invalidate its proof.
       - runtime.lock.json
+      - opencode-v2.lock.json
       - pnpm-lock.yaml
       # Root manifest/workspace membership and Host TS project files affect
       # this exact pinned install, build and source test, even without a lock change.
@@ -40,6 +41,8 @@ on:
       - scripts/ci/install-dependencies-with-retry.mjs
       - test/scripts/installDependenciesWithRetry.test.mjs
       - .github/workflows/opencode-v2-stage1-preflight.yml
+      - .github/workflows/opencode-v2-engine-release.yml
+      - packages/opencode-v2-engine/**
   workflow_dispatch:
   # Intel macOS (darwin-x64) coverage outside PRs: docs/ci-qualification.md#intel-macos-lanes.
   schedule:
@@ -89,7 +92,9 @@ jobs:
           ref: main
           path: .current-product-lock
           persist-credentials: false
-          sparse-checkout: runtime.lock.json
+          sparse-checkout: |
+            runtime.lock.json
+            opencode-v2.lock.json
           sparse-checkout-cone-mode: false
       - name: Record exact current product commit
         shell: bash
@@ -121,7 +126,7 @@ jobs:
         run: pnpm exec vitest run test/features/opencode-runtime-installer/installPolicy.test.ts test/main/services/infrastructure/OpenCodeRuntimeInstallerService.test.ts
       - name: Execute V2 static preflight, current-main lock and FIFO negatives
         env:
-          OPENCODE_V2_CURRENT_PRODUCT_LOCK: ${{ github.workspace }}/.current-product-lock/runtime.lock.json
+          OPENCODE_V2_CURRENT_PRODUCT_LOCK: ${{ github.workspace }}/.current-product-lock/opencode-v2.lock.json
         run: node --test packages/legacy-agent-host/tests/opencode-v2-static-preflight.test.ts packages/legacy-agent-host/tests/opencode-v2-static-capture.test.ts packages/legacy-agent-host/tests/opencode-v2-host-spi.test.ts packages/legacy-agent-host/tests/opencode-v2-native-receipt.test.mjs packages/legacy-agent-host/tests/opencode-v2-native-process-guard.test.mjs packages/legacy-agent-host/tests/opencode-v2-request-admission.test.ts packages/legacy-agent-host/tests/opencode-v1-version-receipt.test.ts packages/legacy-agent-host/tests/opencode-v1-version-source.test.ts
       - name: Native V1 baseline and latest Host compatibility (Linux TEST)
         if: matrix.os == 'ubuntu-24.04'

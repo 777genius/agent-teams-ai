@@ -1,0 +1,97 @@
+name: OpenCode V2 engine support release
+
+on:
+  push:
+    tags:
+      - 'opencode-v2-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing opencode-v2-v* tag to rebuild
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build engine ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            os: ${{ vars.CI_MACOS_ARM_RUNNER || 'macos-15' }}
+          - platform: darwin-x64
+            os: macos-15-intel
+          - platform: linux-x64
+            os: ubuntu-24.04
+          - platform: win32-x64
+            os: windows-2022
+          - platform: win32-arm64
+            os: windows-11-arm
+    steps:
+      - name: Enable Windows long paths
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Install the exact engine graph
+        working-directory: packages/opencode-v2-engine
+        run: bun install --frozen-lockfile --linker hoisted --backend=copyfile
+      - name: Build the support archive
+        working-directory: packages/opencode-v2-engine
+        run: bun run ./scripts/build-support.ts ${{ matrix.platform }}
+      - name: Name the platform descriptor
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd packages/opencode-v2-engine/dist
+          cp opencode-v2-delivery.json "opencode-v2-delivery-${{ matrix.platform }}.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: opencode-v2-engine-${{ matrix.platform }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            packages/opencode-v2-engine/dist/*.zip
+            packages/opencode-v2-engine/dist/opencode-v2-delivery-*.json
+
+  publish:
+    name: Publish engine release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          # Engine archives are never the desktop app release feed.
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --prerelease --title "OpenCode V2 engine $RELEASE_TAG" \
+              --notes "OpenCode V2 engine support archives built from this tag."
+          fi
+          gh release edit "$RELEASE_TAG" --prerelease
+          gh release upload "$RELEASE_TAG" dist/* --clobber

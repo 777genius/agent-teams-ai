@@ -118,7 +118,7 @@ export function readOpenCodeV2DeliveryMap(
   if (!Object.hasOwn(lock, 'opencodeV2Delivery')) return null;
   const map = record(lock.opencodeV2Delivery);
   const qualified = record(record(lock.opencodeV2).qualified);
-  const platforms = Object.keys(record(lock.assets)).filter(
+  const platforms = Object.keys(qualified).filter(
     (key) => Array.isArray(qualified[key]) && (qualified[key] as unknown[]).length > 0
   );
   keys(map, platforms);
@@ -226,13 +226,7 @@ export function parseOpenCodeV2DeliveryManifest(
     bytes += file.bytes;
   }
   if (bytes !== descriptor.archive.expandedBytes) invalid();
-  for (const required of [
-    'opencodeV2Server.js',
-    'opencodeV2ExecutionServer.js',
-    'opencodeV2RunOwner.js',
-    'opencode-v2-graphs.json',
-  ])
-    if (!exactPaths.has(`local-cli/${required}`)) invalid();
+  if (!exactPaths.has('local-cli/opencode-v2-graphs.json')) invalid();
   return manifest as unknown as OpenCodeV2DeliveryManifest;
 }
 

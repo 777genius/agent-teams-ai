@@ -18,6 +18,7 @@ import { verifyExternalOpenCodeV2Base } from './lib/opencode-v2-base-inventory.m
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '..');
 const runtimeLockPath = path.join(repoRoot, 'runtime.lock.json');
+const openCodeV2LockPath = path.join(repoRoot, 'opencode-v2.lock.json');
 const runtimeDir = path.join(repoRoot, 'resources', 'runtime');
 const downloadRoot = path.join(repoRoot, '.runtime-download');
 
@@ -223,10 +224,11 @@ function verifyStagedRuntime(runtimeLock, asset, platformKey) {
 
 async function stageRuntime(options) {
   const runtimeLock = readRuntimeLock();
-  // Validate a present external map before any network or cleanup effect.
+  const openCodeV2Lock = JSON.parse(fs.readFileSync(openCodeV2LockPath, 'utf8'));
+  // Validate a present engine map before any network or cleanup effect.
   const { readOpenCodeV2DeliveryMap } =
     await import('../src/features/opencode-runtime-installer/core/domain/v2Delivery.ts');
-  readOpenCodeV2DeliveryMap(runtimeLock);
+  readOpenCodeV2DeliveryMap(openCodeV2Lock);
   const platformKey = options.platform?.trim() || getDefaultPlatformKey();
   const asset = runtimeLock.assets?.[platformKey];
   if (!asset) {
@@ -264,7 +266,7 @@ async function stageRuntime(options) {
     extractArchive(archivePath, extractDir, asset.archiveKind);
 
     const payloadDir = findRuntimePayloadDir(extractDir, asset.binaryName);
-    verifyExternalOpenCodeV2Base(payloadDir, runtimeLock, platformKey);
+    verifyExternalOpenCodeV2Base(payloadDir, openCodeV2Lock, platformKey);
     cleanRuntimeDir();
     fs.cpSync(payloadDir, runtimeDir, { recursive: true });
     if (process.platform !== 'win32' && !platformKey.startsWith('win32-')) {

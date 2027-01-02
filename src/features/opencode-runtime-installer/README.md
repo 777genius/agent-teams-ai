@@ -34,14 +34,14 @@ External V2 support keeps these resources distinct:
 | Resource        | Selection and custody                                                                                                  |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Native CLI      | Discovery measures the installed CLI and selects the supported generation. V1 executes that CLI.                       |
-| V2 engine graph | The optional support descriptor pins the complete graph manifest and platform delivery.                                |
+| V2 engine graph | The optional support archive built by `packages/opencode-v2-engine` pins the complete graph manifest and delivery.     |
 | V2 executor     | The support installer captures a separate Bun executable whose bytes match the same platform's qualified base runtime. |
 
 Normal V2 Host startup uses the verified executor to run the embedded JavaScript
 engine. No ambient Bun or legacy runtime launcher participates in this selection.
 The existing Install transport with `supportOnly: true` acquires both the graph
 and executor; native Update retains its existing intent. Executor archives come
-from the official Bun release, with archive and binary digests in `runtime.lock.json`.
+from the official Bun release, with archive and binary digests in `opencode-v2.lock.json`.
 The required version comes from the existing platform support descriptor. Updating
 those pins requires matching the official binary to the checksum-verified base archive.
 

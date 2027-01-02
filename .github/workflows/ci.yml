@@ -157,6 +157,9 @@ jobs:
       - name: Verify runtime lock
         run: node ./scripts/ci/verify-runtime-lock.mjs
 
+      - name: Verify OpenCode V2 engine lock
+        run: node ./scripts/ci/verify-opencode-v2-lock.mjs
+
       - name: Restore pnpm node-gyp executable bit
         run: |
           PNPM_STORE="$(pnpm store path)"
