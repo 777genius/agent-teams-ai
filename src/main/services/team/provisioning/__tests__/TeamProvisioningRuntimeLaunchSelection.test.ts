@@ -187,6 +187,128 @@ describe('validateRuntimeLaunchSelection typed validation errors', () => {
   });
 });
 
+describe('validateRuntimeLaunchSelection explicit Anthropic model ids', () => {
+  function createAnthropicFacts(
+    source: 'anthropic-models-api' | 'anthropic-compatible-api' = 'anthropic-models-api'
+  ): RuntimeProviderLaunchFacts {
+    return {
+      defaultModel: 'claude-opus-4-8',
+      modelIds: new Set(['claude-opus-4-8']),
+      modelListParsed: true,
+      modelCatalog: {
+        schemaVersion: 1,
+        providerId: 'anthropic',
+        source,
+        status: 'ready',
+        fetchedAt: '2026-12-20T10:00:00.000Z',
+        staleAt: '2026-12-20T10:10:00.000Z',
+        defaultModelId: 'claude-opus-4-8',
+        defaultLaunchModel: 'claude-opus-4-8',
+        models: [
+          {
+            id: 'claude-opus-4-8',
+            launchModel: 'claude-opus-4-8',
+            displayName: 'Opus 4.8',
+            hidden: false,
+            supportedReasoningEfforts: ['low', 'medium', 'high'],
+            defaultReasoningEffort: null,
+            inputModalities: ['text', 'image'],
+            supportsPersonality: false,
+            isDefault: true,
+            upgrade: false,
+            source,
+          },
+        ],
+        diagnostics: { configReadState: 'ready', appServerState: 'healthy' },
+      },
+      runtimeCapabilities: null,
+    };
+  }
+
+  it('accepts an explicit Anthropic model id the live catalog does not list yet', () => {
+    expect(() =>
+      validateRuntimeLaunchSelection({
+        actorLabel: 'Team lead',
+        providerId: 'anthropic',
+        model: 'claude-opus-5-5',
+        facts: createAnthropicFacts(),
+        anthropicFastModeDefault: false,
+        getProviderLabel: () => 'Claude',
+      })
+    ).not.toThrow();
+  });
+
+  it('rejects a removed Anthropic model id even when the catalog omits it', () => {
+    const run = (): void =>
+      validateRuntimeLaunchSelection({
+        actorLabel: 'Team lead',
+        providerId: 'anthropic',
+        model: 'claude-opus-4-1-20250805',
+        facts: createAnthropicFacts(),
+        anthropicFastModeDefault: false,
+        getProviderLabel: () => 'Claude',
+      });
+
+    expect(run).toThrow(TeamLaunchValidationError);
+    expect(run).toThrow('which Claude Code no longer supports');
+  });
+
+  it('rejects a removed Anthropic id that carries the [1m] suffix', () => {
+    const run = (): void =>
+      validateRuntimeLaunchSelection({
+        actorLabel: 'Team lead',
+        providerId: 'anthropic',
+        model: 'claude-sonnet-4-20250514[1m]',
+        facts: createAnthropicFacts(),
+        anthropicFastModeDefault: false,
+        getProviderLabel: () => 'Claude',
+      });
+
+    expect(run).toThrow('which Claude Code no longer supports');
+  });
+
+  it('keeps a removed id listed by an Anthropic-compatible endpoint launchable', () => {
+    const facts = createAnthropicFacts('anthropic-compatible-api');
+    facts.modelIds = new Set(['claude-opus-4-1-20250805']);
+    facts.modelCatalog = {
+      ...facts.modelCatalog!,
+      models: [
+        {
+          ...facts.modelCatalog!.models[0],
+          id: 'claude-opus-4-1-20250805',
+          launchModel: 'claude-opus-4-1-20250805',
+          displayName: 'Opus 4.1',
+        },
+      ],
+    };
+
+    expect(() =>
+      validateRuntimeLaunchSelection({
+        actorLabel: 'Team lead',
+        providerId: 'anthropic',
+        model: 'claude-opus-4-1-20250805',
+        facts,
+        anthropicFastModeDefault: false,
+        getProviderLabel: () => 'Claude',
+      })
+    ).not.toThrow();
+  });
+
+  it('keeps the compatible endpoint restricted to its listed models', () => {
+    const run = (): void =>
+      validateRuntimeLaunchSelection({
+        actorLabel: 'Team lead',
+        providerId: 'anthropic',
+        model: 'claude-opus-5-5',
+        facts: createAnthropicFacts('anthropic-compatible-api'),
+        anthropicFastModeDefault: false,
+        getProviderLabel: () => 'Claude',
+      });
+
+    expect(run).toThrow('does not list it as launchable');
+  });
+});
+
 describe('validateRuntimeLaunchSelection Codex ChatGPT model gate', () => {
   const emptyFacts: RuntimeProviderLaunchFacts = {
     defaultModel: null,

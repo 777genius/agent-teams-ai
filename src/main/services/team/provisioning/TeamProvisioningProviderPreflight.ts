@@ -9,6 +9,7 @@ import {
 } from '@shared/utils/codexChatGptModelSupport';
 import { getErrorMessage } from '@shared/utils/errorHandling';
 import { isDefaultProviderModelSelection } from '@shared/utils/providerModelSelection';
+import { isAnthropicClaudeCodeRemovedModel } from '@shared/utils/providerModelVisibility';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -162,7 +163,37 @@ export function resolveProviderCompatibilityModel(params: {
     }
   }
 
+  const anthropicCompatibleEndpoint =
+    params.runtimeFacts.modelCatalog?.source === 'anthropic-compatible-api' ||
+    params.runtimeFacts.runtimeCapabilities?.modelCatalog?.source === 'anthropic-compatible-api';
+  const anthropicCompatibleCatalogReady =
+    params.runtimeFacts.modelCatalog?.source === 'anthropic-compatible-api' &&
+    params.runtimeFacts.modelCatalog.status === 'ready';
+  if (
+    params.providerId === 'anthropic' &&
+    !anthropicCompatibleEndpoint &&
+    isAnthropicClaudeCodeRemovedModel(trimmedModelId)
+  ) {
+    return {
+      kind: 'unavailable',
+      reason: `Selected model ${trimmedModelId} is no longer supported by the current Claude Code runtime.`,
+    };
+  }
+
   if (resolvedModelId && (availableModels.size === 0 || availableModels.has(resolvedModelId))) {
+    return {
+      kind: 'available',
+      resolvedModelId,
+    };
+  }
+
+  // First-party Anthropic and non-authoritative compatible catalogs accept explicit model ids
+  // that the live catalog does not list yet.
+  if (
+    params.providerId === 'anthropic' &&
+    (!anthropicCompatibleEndpoint || !anthropicCompatibleCatalogReady) &&
+    resolvedModelId
+  ) {
     return {
       kind: 'available',
       resolvedModelId,

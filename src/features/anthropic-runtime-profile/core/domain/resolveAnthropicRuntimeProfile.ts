@@ -107,7 +107,8 @@ function isKnownAnthropicReasoningModel(model: string | null | undefined): boole
     normalized === 'claude-opus-4-6' ||
     normalized.startsWith('claude-opus-4-6-') ||
     normalized === 'claude-sonnet-4-6' ||
-    normalized.startsWith('claude-sonnet-4-6-')
+    normalized.startsWith('claude-sonnet-4-6-') ||
+    /^claude-(?:opus|sonnet|fable)-\d/.test(normalized)
   );
 }
 
