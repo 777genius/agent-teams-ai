@@ -13,6 +13,7 @@ import {
   getMacUpdaterMinimumSystemVersion,
   getPromotionLayout,
   parsePromotionConfig,
+  validateRelease,
 } from '../../scripts/ci/promote-existing-draft.mjs';
 
 const temporaryDirectories: string[] = [];
@@ -117,6 +118,24 @@ describe('promote-existing-draft', () => {
     expect(beta.version).toBe('2.20.0-beta.1');
     expect(getPromotionLayout(beta.version).feedSources.windowsX64).toBe(
       'Agent.Teams.AI.Setup.2.20.0-beta.1.exe'
+    );
+  });
+
+  it('publishes a prerelease-tagged app version as a normal GitHub release', () => {
+    const config = parsePromotionConfig({
+      RELEASE_REPOSITORY: '777genius/agent-teams-ai',
+      RELEASE_TAG: 'v2.20.0-beta.1',
+    });
+    const release = {
+      tagName: 'v2.20.0-beta.1',
+      isDraft: true,
+      isPrerelease: false,
+      name: 'v2.20.0-beta.1',
+      body: 'Beta release',
+    };
+    expect(() => validateRelease(release, config)).not.toThrow();
+    expect(() => validateRelease({ ...release, isPrerelease: true }, config)).toThrow(
+      'must be published as a normal release'
     );
   });
 

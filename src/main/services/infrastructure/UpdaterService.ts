@@ -31,10 +31,10 @@ import electronUpdater from 'electron-updater';
 import {
   getExpectedReleaseAssetUrls,
   getLatestMacMetadataUrls,
-  getLatestStableReleaseApiUrls,
   getReleaseApiUrls,
   getReleaseAtomUrls,
   getReleaseHistoryApiUrl,
+  getStableReleaseListApiUrls,
   getUpdaterAtomHistory,
   getUpdaterReleaseHistory,
   isLatestMacMetadataCompatible,
@@ -347,12 +347,17 @@ export class UpdaterService {
   }
 
   private async fetchLatestStableVersion(): Promise<string | null> {
-    for (const url of getLatestStableReleaseApiUrls()) {
-      const release = await fetchJson<GithubReleaseMetadata>(url);
-      if (!release || release.draft || release.prerelease) continue;
-      const parsed = parseAppVersion(release.tag_name);
-      if (!parsed || parsed.prerelease.length > 0) continue;
-      return formatParsedAppVersion(parsed);
+    for (const url of getStableReleaseListApiUrls()) {
+      const releases = await fetchJson<unknown>(url);
+      if (!Array.isArray(releases)) continue;
+      for (const value of releases) {
+        if (!value || typeof value !== 'object') continue;
+        const release = value as GithubReleaseMetadata;
+        if (typeof release.tag_name !== 'string' || release.draft || release.prerelease) continue;
+        const parsed = parseAppVersion(release.tag_name);
+        if (!parsed || parsed.prerelease.length > 0) continue;
+        return formatParsedAppVersion(parsed);
+      }
     }
     return null;
   }

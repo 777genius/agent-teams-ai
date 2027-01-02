@@ -284,18 +284,15 @@ async function uploadWithRetry({ repository, tag, filePath, environment }) {
   }
 }
 
-function validateRelease(release, config) {
+export function validateRelease(release, config) {
   if (release.tagName !== config.tag) {
     throw new Error(`Release tag is ${release.tagName}, expected ${config.tag}`);
   }
   if (!release.isDraft && !config.allowPublishedRecovery) {
     throw new Error(`${config.tag} is not a draft`);
   }
-  if (release.isPrerelease && !config.isPrerelease) {
-    throw new Error(`${config.tag} is a prerelease`);
-  }
-  if (!release.isDraft && !release.isPrerelease && config.isPrerelease) {
-    throw new Error(`${config.tag} must be marked as a prerelease`);
+  if (release.isPrerelease) {
+    throw new Error(`${config.tag} must be published as a normal release`);
   }
   if (UPDATER_SKIP_MARKER.test(`${release.name || ''}\n${release.body || ''}`)) {
     throw new Error(`${config.tag} contains an updater skip marker`);
@@ -506,22 +503,15 @@ export async function promoteExistingDraft({
     }
 
     if (config.publishRelease) {
-      const publishArgs = [
-        'release',
-        'edit',
-        config.tag,
-        '--repo',
-        config.repository,
-        '--draft=false',
-        ...(config.isPrerelease ? ['--prerelease'] : ['--latest']),
-      ];
-      runGh(publishArgs, { environment });
+      runGh(
+        ['release', 'edit', config.tag, '--repo', config.repository, '--draft=false', '--latest'],
+        { environment }
+      );
       runCommand('bash', ['scripts/ci/verify-published-updater-release.sh'], {
         environment: {
           ...environment,
           RELEASE_REPOSITORY: config.repository,
           RELEASE_TAG: config.tag,
-          RELEASE_PRERELEASE: config.isPrerelease ? 'true' : 'false',
           REDRAFT_INCOMPLETE_RELEASE: 'true',
         },
       });

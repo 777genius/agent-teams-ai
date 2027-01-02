@@ -55,7 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RELEASE_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
-          [[ "$RELEASE_ID" =~ ^[0-9]+$ && "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ && "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
           endpoint="repos/${RELEASE_REPOSITORY}/releases/${RELEASE_ID}"
           state="$(gh api "$endpoint" --jq '[.tag_name, .draft] | @tsv')"
           IFS=$'\t' read -r actual_tag actual_draft <<< "$state"
