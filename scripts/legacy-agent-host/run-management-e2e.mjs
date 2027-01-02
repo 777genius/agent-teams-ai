@@ -6,16 +6,15 @@ import { spawnSyncWithWindowsShell } from '../lib/windows-shell-spawn.mjs';
 
 /**
  * Local entrypoint for the captured provider-management Desktop e2e.
- * Runs on the Node in use when it is inside the supported Host range; otherwise it
+ * Runs on the Node in use when the Host accepts it (Node 24.21+); otherwise it
  * stages the pinned Host Node from legacy-host.lock.json. The Host is rebuilt first,
  * and the scenario gets a local-machine budget instead of the CI one.
  */
 const repository = fileURLToPath(new URL('../../', import.meta.url));
+// The Host entry stays byte-identical to its checkpoint donor and admits Node 24.21+ only.
 const supported = (version) => {
   const match = /^v(\d+)\.(\d+)\.(\d+)$/u.exec(version);
-  if (!match) return false;
-  const [major, minor, patch] = match.slice(1).map(Number);
-  return major === 24 ? minor >= 21 : major === 26 ? minor > 15 || (minor === 15 && patch >= 1) : false;
+  return match !== null && Number(match[1]) === 24 && Number(match[2]) >= 21;
 };
 const run = (command, args, options = {}) => {
   const result = spawnSyncWithWindowsShell(command, args, {

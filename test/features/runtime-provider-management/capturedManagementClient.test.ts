@@ -163,6 +163,7 @@ it('maps native catalogs/models without private metadata or invented model execu
     actions: [
       { id: 'connect', enabled: true, ownershipScope: 'runtime' },
       { id: 'test', enabled: true, requiresSecret: false, ownershipScope: 'runtime' },
+      { id: 'forget', enabled: true, requiresSecret: false, ownershipScope: 'local' },
     ],
   });
   const configuredModels = await configured.port.loadModels({
@@ -363,7 +364,7 @@ it('contains raw failures and does not dispatch another owner or legacy CLI afte
   expect(f.capture).toHaveBeenCalledTimes(1);
 });
 
-it('V2 preserves native plain-key setup and its announced model verification without offering V1 forget', async () => {
+it('V2 preserves native plain-key setup, its announced model verification and an explicit key removal', async () => {
   const f = fixture(undefined, 'v2');
   const form = await f.port.loadSetupForm({ runtimeId: 'opencode', providerId: 'TEST-provider' });
   expect(form.setupForm).toMatchObject({
@@ -378,17 +379,19 @@ it('V2 preserves native plain-key setup and its announced model verification wit
     apiKey: 'TEST-key',
   });
   expect(connected.provider?.state).toBe('connected');
-  expect(connected.provider?.actions.some((action) => action.id === 'forget')).toBe(false);
+  expect(connected.provider?.actions.some((action) => action.id === 'forget')).toBe(true);
   expect(f.calls.filter((call) => call.operation === 'credential')).toHaveLength(1);
   const forgotten = await f.port.forgetCredential({
     runtimeId: 'opencode',
     providerId: 'TEST-provider',
   });
-  expect(forgotten.error).toMatchObject({
-    code: 'unsupported-action',
-    message: 'Forgetting a saved key is not available yet for OpenCode V2 providers.',
+  expect(forgotten.error).toBeUndefined();
+  expect(forgotten.provider?.state).toBe('not-connected');
+  expect(f.calls.filter((call) => call.operation === 'credential')).toHaveLength(2);
+  expect(f.calls.filter((call) => call.operation === 'credential')[1]?.payload).toMatchObject({
+    kind: 'credential.forget',
+    providerId: 'TEST-provider',
   });
-  expect(f.calls.filter((call) => call.operation === 'credential')).toHaveLength(1);
   const nativeRequest = f.target.request.bind(f.target);
   f.target.request = async (operation, payload): Promise<JsonValue> => {
     const reply = await nativeRequest(operation, payload);
@@ -414,7 +417,7 @@ it('V2 preserves native plain-key setup and its announced model verification wit
   expect(rejected.error).toMatchObject({ code: 'auth-failed', recoverable: true });
   expect(rejected.error?.message).toContain('Check the key and connect again');
   expect(rejected.provider).toBeUndefined();
-  expect(f.calls.filter((call) => call.operation === 'credential')).toHaveLength(2);
+  expect(f.calls.filter((call) => call.operation === 'credential')).toHaveLength(3);
 });
 
 it('cancels only the original model-load subscribers and hides their late catalog result', async () => {

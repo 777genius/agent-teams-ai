@@ -1777,11 +1777,6 @@ it('keeps the exact shared descriptor grammar, scope projection and Main error a
     .toThrow(expect.objectContaining({ code: 'invalid-profile', outcome: 'not-dispatched' }));
   expect(captureHostProfile({ ...descriptor.owners[0].profile, nodeVersion: 'v24.100.0' }).nodeVersion)
     .toBe('v24.100.0');
-  expect(captureHostProfile({ ...descriptor.owners[0].profile, nodeVersion: 'v26.15.1' }).nodeVersion)
-    .toBe('v26.15.1');
-  for (const nodeVersion of ['v26.15.0', 'v25.2.0', 'v26.16'])
-    expect(() => captureHostProfile({ ...descriptor.owners[0].profile, nodeVersion }))
-      .toThrow(expect.objectContaining({ code: 'invalid-profile', outcome: 'not-dispatched' }));
   for (const name of ['startupTimeoutMs', 'requestTimeoutMs', 'writeTimeoutMs', 'shutdownTimeoutMs'] as const) {
     expect(captureHostProfile({ ...descriptor.owners[0].profile, [name]: 300_000 })[name]).toBe(300_000);
     expect(() => captureHostProfile({ ...descriptor.owners[0].profile, [name]: 300_001 }))

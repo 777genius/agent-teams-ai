@@ -63,12 +63,8 @@ import type {
 } from '../../../src/shared/types';
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron';
 
-const supportedTestNode = (version: string): boolean => {
-  const [major, minor, patch] = version.replace(/^v/u, '').split('.').map(Number);
-  if (![major, minor, patch].every((value) => Number.isInteger(value))) return false;
-  return major === 24 ? minor >= 21
-    : major === 26 ? minor > 15 || (minor === 15 && patch! >= 1) : false;
-};
+const supportedTestNode = (version: string): boolean =>
+  /^v24\.(?:2[1-9]|[3-9]\d|\d{3,})\.\d+$/u.test(version);
 const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const digest = async (path: string) => hash(await readFile(path));
 const sourcePaths = [
@@ -348,7 +344,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   phase = 'fixture';
   const node = await realpath(process.env.AGENT_BACKEND_TEST_NODE ?? process.execPath);
   const nodeVersion = execFileSync(node, ['--version'], { env: {}, encoding: 'utf8' }).trim();
-  // Any Node the repository declares runs this journey; the descriptor records the one in use.
+  // The Host entry admits Node 24.21+ only; the descriptor records the exact one in use.
   expect(supportedTestNode(nodeVersion)).toBe(true);
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-oauth-host-desktop-management-')));
   console.log(`TEST management E2E receipt: ${join(root, 'desktop-management-receipt.json')}`);
