@@ -195,8 +195,18 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   proof.phase = 'resume-submit-attempted';
   try {
   await ui.click('[role="dialog"][data-host-launch-plan="resume"] button', 'original Launch submit exactly once', launchLabels);
+  const configuredResumeTimeoutMs = Number(
+    process.env.LEGACY_DESKTOP_RESUME_READY_TIMEOUT_MS ?? ''
+  );
   await waitForDesktopResumeReadyUi(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step,
-    ...(opencode ? { timeoutMs: 180_000 } : {}) });
+    ...(opencode
+      ? {
+          timeoutMs:
+            Number.isFinite(configuredResumeTimeoutMs) && configuredResumeTimeoutMs > 0
+              ? configuredResumeTimeoutMs
+              : 180_000,
+        }
+      : {}) });
   const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true), 'one new technical Runtime generation');
   const old = restored.find(row => record(row.binding).generation === sourceBinding.generation)!;
   const active = restored.find(row => record(row.binding).generation !== sourceBinding.generation)!;

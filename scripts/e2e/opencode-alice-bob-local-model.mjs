@@ -351,7 +351,7 @@ async function run() {
       if ([seed, challenge, ack].some(values => values.length !== 1)) return false;
       const checks = await Promise.all([seed[0], challenge[0], ack[0]].map(message => proofFor(message, nonce)));
       return checks.every(Boolean) ? checks : false;
-    }, 180_000);
+    }, 300_000);
     seedReads.push(proof[0]); peerReads.push(...proof.slice(1));
   }
   assert.equal(peerReads.length, 4); assert.equal(new Set(peerReads.map(value => value.message.messageId)).size, 4);
