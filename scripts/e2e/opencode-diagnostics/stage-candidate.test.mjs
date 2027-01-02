@@ -201,6 +201,10 @@ test('complete candidate publication replaces stale published JS/Bun and detects
     await assert.rejects(verifyCandidatePayload(source, expected));
     const macVerified = await verifyCandidatePayload(source, { ...expected, bunVersion: '1.4.4' });
     assert.equal(macVerified.bunVersion, '1.4.4');
+    delivery.bunVersion = '1.4.2';
+    await writeFile(path.join(source, 'opencode-delivery.json'), JSON.stringify(delivery));
+    const linuxCandidate = await verifyCandidatePayload(source, { ...expected, bunVersion: '1.4.2' });
+    assert.equal(linuxCandidate.bunVersion, '1.4.2');
     delivery.bunVersion = '1.3.11';
     await writeFile(path.join(source, 'opencode-delivery.json'), JSON.stringify(delivery));
     await publishRuntimePayload(

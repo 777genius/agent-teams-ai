@@ -7,6 +7,10 @@ on:
     paths:
       - 'scripts/e2e/provider-real-runtime-*.ts'
       - 'scripts/e2e/opencode-alice-bob-local-model.mjs'
+      - 'scripts/e2e/opencode-peer-model-fixture.ts'
+      - 'scripts/e2e/group-chat-model-server.ts'
+      - 'scripts/e2e/group-chat-model-server.test.ts'
+      - 'test/scripts/opencodePeerModelFixture.test.ts'
       - 'scripts/prove-opencode-full-team.mjs'
       - 'scripts/lib/opencode-full-free-admission.mjs'
       - 'test/scripts/proveOpenCodeFullTeam.test.mjs'
@@ -33,6 +37,10 @@ on:
     paths:
       - 'scripts/e2e/provider-real-runtime-*.ts'
       - 'scripts/e2e/opencode-alice-bob-local-model.mjs'
+      - 'scripts/e2e/opencode-peer-model-fixture.ts'
+      - 'scripts/e2e/group-chat-model-server.ts'
+      - 'scripts/e2e/group-chat-model-server.test.ts'
+      - 'test/scripts/opencodePeerModelFixture.test.ts'
       - 'scripts/prove-opencode-full-team.mjs'
       - 'scripts/lib/opencode-full-free-admission.mjs'
       - 'test/scripts/proveOpenCodeFullTeam.test.mjs'
@@ -142,7 +150,7 @@ jobs:
         with:
           node-version-file: .node-version
       - name: Verify pure provider-count contract
-        run: node --test scripts/e2e/provider-real-runtime-policy.test.ts scripts/e2e/opencode-diagnostics/real-runtime.test.mjs scripts/e2e/opencode-diagnostics/startup-resources.test.mjs
+        run: node --test scripts/e2e/provider-real-runtime-policy.test.ts scripts/e2e/opencode-diagnostics/real-runtime.test.mjs scripts/e2e/opencode-diagnostics/startup-resources.test.mjs scripts/e2e/group-chat-model-server.test.ts
       - name: Install genuine OpenCode V1 in runner-owned scratch
         shell: bash
         run: |
