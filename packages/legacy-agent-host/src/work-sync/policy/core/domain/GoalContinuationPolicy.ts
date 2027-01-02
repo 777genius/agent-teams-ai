@@ -183,9 +183,27 @@ function stuckTaskObligations(
     histories.set(row.obligationKey, rows);
   }
   const obligations: Obligation[] = [];
+  const agendas = new Map<string, ReturnType<typeof buildActionableWorkAgenda> | null>();
+  const agendaFor = (owner: string) => {
+    if (!agendas.has(owner)) {
+      const agenda = buildActionableWorkAgenda({
+        teamName: input.teamName,
+        memberName: owner,
+        generatedAt: new Date(input.nowMs).toISOString(),
+        tasks: [...input.tasks],
+        members: [...input.members],
+        kanbanReviewersByTaskId: input.reviewers,
+        hash: input.hash,
+      });
+      agendas.set(owner, agenda.diagnostics.length ? null : agenda);
+    }
+    return agendas.get(owner) ?? null;
+  };
   for (const task of required) {
     if (blocked.has(task.id) || isTeamTaskFinishedForDependency(task)) continue;
     if (!task.owner || task.owner === input.memberName || !members.has(task.owner)) continue;
+    const ownerAgenda = agendaFor(task.owner);
+    if (!ownerAgenda) continue;
     for (const [key, rows] of histories) {
       if (!key.startsWith(`task:${task.id}:`) || !key.endsWith(`:${task.owner}`)) continue;
       let recoveries = 0;
@@ -194,6 +212,9 @@ function stuckTaskObligations(
         else if (row.reason === 'recovery') recoveries++;
       }
       if (recoveries < 2) continue;
+      // Paused, handed-off or review work is no longer this owner's actionable obligation.
+      if (!ownerAgenda.items.some(item =>
+        item.taskId === task.id && goalTaskObligationKey(item, task.owner!) === key)) continue;
       obligations.push({
         key: `lead:${input.goalId}:stuck:${key}`,
         references: [`stuck:${key}`],
