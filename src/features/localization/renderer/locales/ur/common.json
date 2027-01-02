@@ -670,6 +670,7 @@
     "deleteTask": "کام حذف کریں"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "بند کریں",
     "updateAvailable": "تجدید دستیاب",
     "updateReady": "تیار دیکھو",
@@ -814,6 +815,10 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+    "restartToRollback": "Restart to finish rollback",
+    "rollbackToStable": "Back to stable",
+    "rollbackTooltip": "Download and install the last stable version",
     "restartToUpdate": "تجدید کے لیے دوبارہ شروع کریں",
     "updateApp": "طےشدہ",
     "downloadedRestartTooltip": "ڈاؤن لوڈ کیا گیا، دوبارہ شروع کرے",

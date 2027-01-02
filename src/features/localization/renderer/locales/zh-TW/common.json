@@ -676,6 +676,7 @@
     "deleteTask": "刪除任務"
   },
   "updateDialog": {
+    "prereleaseNotice": "This is a {{label}} pre-release build. It is experimental and may be less stable than a regular release.",
     "closeDialog": "關閉對話方塊",
     "updateAvailable": "可用更新",
     "updateReady": "更新就緒",
@@ -836,6 +837,10 @@
     }
   },
   "updates": {
+    "prereleaseAvailable": "{{label}} pre-release available — experimental. You can roll back to the last stable release.",
+    "restartToRollback": "Restart to finish rollback",
+    "rollbackToStable": "Back to stable",
+    "rollbackTooltip": "Download and install the last stable version",
     "restartToUpdate": "重新啟動即可更新",
     "updateApp": "更新應用程式",
     "downloadedRestartTooltip": "更新已下載，重新啟動即可套用",
