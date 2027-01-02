@@ -4068,7 +4068,7 @@
     "restriction": {
       "restoreOriginal": "Restore the unchanged original objective to check its delivery.",
       "chooseMode": "Choose Do or Delegate to continue until done.",
-      "objectiveExists": "This team already has an objective. Close it first, or turn this option off.",
+      "objectiveExists": "The lead already has an active objective for this team. Close it first, or turn this option off.",
       "needsLead": "Continue until done needs a running team and a direct message to its lead."
     }
   },

@@ -35,8 +35,7 @@ export function createGoalWorkSync(options: {
     entry.binding.teamId === teamId && options.isCurrent(entry));
 
   function ready(entry: MemberEntry): boolean {
-    if (options.isSealed() || !options.isCurrent(entry) || !entry.provider?.isReady() ||
-        (entry.profile.provider === 'opencode' && entry.profile.nativeGeneration === 'v2')) return false;
+    if (options.isSealed() || !options.isCurrent(entry) || !entry.provider?.isReady()) return false;
     const current = options.readRuntime(entry.binding), record = current.record;
     return !!current.attached && !!record && record.phase === 'allocated' && !record.sealed &&
       record.custody === 'owned' && record.nativeReady && !record.control &&
