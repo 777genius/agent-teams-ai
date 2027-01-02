@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { constants, runInNewContext } from 'node:vm';
 
+import { verifyExternalOpenCodeV2Base } from './opencode-v2-base-inventory.mts';
 import { verifyRuntimeArchiveChecksum } from './runtime-archive-checksum.mjs';
 import { phase } from './runtime-bootstrap-diagnostics.mts';
 import { extractWindowsRuntimeZip } from './runtime-windows-zip-extraction.mts';
@@ -418,6 +419,8 @@ test('stager extraction failure preserves previous payload and removes only its 
       fs,
       path,
       downloadRoot,
+      openCodeV2LockPath: fileURLToPath(new URL('../../opencode-v2.lock.json', import.meta.url)),
+      verifyExternalOpenCodeV2Base,
       process: { pid: process.pid, stdout: { write() {} } },
       readRuntimeLock: () => ({ version: 'fixture', assets: { 'win32-x64': asset } }),
       getReleaseTag: () => 'fixture',
