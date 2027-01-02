@@ -501,6 +501,9 @@ jobs:
           LEGACY_DESKTOP_READBACK_RECEIPT_SHA256: ${{ steps.review.outputs.receipt_sha256 }}
         run: |
           set -euo pipefail
+          root="${{ steps.review.outputs.root }}"
+          cp "$root/sentinel-invocations.ndjson" "$root/sentinel-invocations-review-ui.ndjson"
+          : > "$root/sentinel-invocations.ndjson"
           xvfb-run --auto-servernum --server-args='-screen 0 1600x1000x24 -nolisten tcp' \
             bash -euo pipefail -c 'export LEGACY_DESKTOP_TEST_DISPLAY="$DISPLAY" LEGACY_DESKTOP_TEST_XAUTHORITY="$XAUTHORITY"; exec node scripts/legacy-agent-host/desktop-backend-smoke.ts' \
             2>&1 | tee "$RUNNER_TEMP/host-emulated-review-readback-ui.log"
@@ -1162,21 +1165,22 @@ jobs:
                 mode === 'review-ui' || mode === 'review-readback-ui' ||
                 mode === 'team-ui' || mode === 'emulated-collaboration-ui') {
               const census = receipt.finalSentinelCensus;
-              const log = join(root, 'sentinel-invocations.ndjson');
+              const modeLog = join(root, `sentinel-invocations-${mode}.ndjson`);
+              let log = join(root, 'sentinel-invocations.ndjson');
+              try { lstatSync(modeLog); log = modeLog; } catch { /* Single-run lanes retain the shared journal. */ }
               assert.ok(lstatSync(log).isFile());
               assert.equal(realpathSync(log), log);
               const actual = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
-              const entries = actual.slice(0, census.invocations.length);
-              assert.deepEqual(census.invocations, entries);
+              assert.deepEqual(census.invocations, actual);
               assert.equal(census.legacyForkInvocations, 0);
-              assert.ok(entries.every(row => row && typeof row === 'object' && !Array.isArray(row) && row.executable !== 'claude-multimodel' && row.allowed === true));
+              assert.ok(actual.every(row => row && typeof row === 'object' && !Array.isArray(row) && row.executable !== 'claude-multimodel' && row.allowed === true));
               assert.equal(receipt.sentinelCensusFailure, undefined);
               assert.ok(Array.isArray(receipt.sentinel));
               assert.equal(census.preQuitCount, receipt.preQuitSentinelCount);
               assert.equal(census.preQuitCount, receipt.sentinel.length);
-              assert.deepEqual(entries.slice(0, census.preQuitCount), receipt.sentinel);
-              assert.deepEqual(census.postQuitOrCleanupInvocations, entries.slice(census.preQuitCount));
-              assert.deepEqual(census.refusedInvocations, entries.filter(row => row.allowed !== true));
+              assert.deepEqual(actual.slice(0, census.preQuitCount), receipt.sentinel);
+              assert.deepEqual(census.postQuitOrCleanupInvocations, actual.slice(census.preQuitCount));
+              assert.deepEqual(census.refusedInvocations, actual.filter(row => row.allowed !== true));
               assert.deepEqual(census.refusedInvocations, []);
               if (mode === 'emulated-collaboration-ui') {
                 const descriptorPath = join(root, 'desktop-descriptor.json');
@@ -1185,7 +1189,7 @@ jobs:
                 const managed = JSON.parse(readFileSync(descriptorPath, 'utf8')).management.map(row => row.runtimeId);
                 assert.deepEqual([...new Set(managed)].sort(), ['claude', 'codex', 'opencode']);
                 const cliMaintenanceRead = { executable: 'opencode', allowed: true, argc: 1, flags: ['--version'], emulated: 'version-only' };
-                for (const row of entries) assert.deepEqual(row, cliMaintenanceRead, 'only the V1 CLI maintenance version read');
+                for (const row of actual) assert.deepEqual(row, cliMaintenanceRead, 'only the V1 CLI maintenance version read');
               }
             } else assert.ok(receipt.finalSentinelCensus.invocations.length > 0);
             const proof = mode === 'team-ui' ? receipt.userControlProof : taskboard ? receipt.taskBoardUiProof : skills ? receipt.skillsUiProof :
