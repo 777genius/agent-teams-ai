@@ -31,6 +31,37 @@ function buildRuntimeFacts(
   };
 }
 
+function compatibleCatalog(
+  status: 'ready' | 'stale'
+): NonNullable<RuntimeProviderLaunchFacts['modelCatalog']> {
+  return {
+    schemaVersion: 1,
+    providerId: 'anthropic',
+    source: 'anthropic-compatible-api',
+    status,
+    fetchedAt: '2026-12-20T10:00:00.000Z',
+    staleAt: '2026-12-20T10:10:00.000Z',
+    defaultModelId: 'claude-sonnet-4-6',
+    defaultLaunchModel: 'claude-sonnet-4-6',
+    models: [
+      {
+        id: 'claude-sonnet-4-6',
+        launchModel: 'claude-sonnet-4-6',
+        displayName: 'Sonnet 4.6',
+        hidden: false,
+        supportedReasoningEfforts: [],
+        defaultReasoningEffort: null,
+        inputModalities: ['text'],
+        supportsPersonality: false,
+        isDefault: true,
+        upgrade: false,
+        source: 'anthropic-compatible-api',
+      },
+    ],
+    diagnostics: { configReadState: 'ready', appServerState: 'healthy' },
+  };
+}
+
 describe('provider preflight model compatibility', () => {
   it('resolves exact and unambiguous provider-scoped model ids', () => {
     const facts = buildRuntimeFacts();
@@ -176,6 +207,7 @@ describe('provider preflight model compatibility', () => {
         requestedModelId: 'claude-custom-compatible',
         runtimeFacts: buildRuntimeFacts({
           modelIds: new Set(['claude-sonnet-4-6']),
+          modelCatalog: compatibleCatalog('ready'),
           runtimeCapabilities: { modelCatalog: { source: 'anthropic-compatible-api' } },
         }),
         limitContext: false,
@@ -183,6 +215,22 @@ describe('provider preflight model compatibility', () => {
     ).toEqual({
       kind: 'unavailable',
       reason: 'Selected model claude-custom-compatible was not found in the live provider catalog.',
+    });
+
+    expect(
+      resolveProviderCompatibilityModel({
+        providerId: 'anthropic',
+        requestedModelId: 'claude-custom-compatible',
+        runtimeFacts: buildRuntimeFacts({
+          modelIds: new Set(['claude-sonnet-4-6']),
+          modelCatalog: compatibleCatalog('stale'),
+          runtimeCapabilities: { modelCatalog: { source: 'anthropic-compatible-api' } },
+        }),
+        limitContext: false,
+      })
+    ).toEqual({
+      kind: 'available',
+      resolvedModelId: 'claude-custom-compatible',
     });
   });
 });

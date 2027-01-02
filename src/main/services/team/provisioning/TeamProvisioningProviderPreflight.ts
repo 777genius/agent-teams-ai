@@ -166,6 +166,9 @@ export function resolveProviderCompatibilityModel(params: {
   const anthropicCompatibleEndpoint =
     params.runtimeFacts.modelCatalog?.source === 'anthropic-compatible-api' ||
     params.runtimeFacts.runtimeCapabilities?.modelCatalog?.source === 'anthropic-compatible-api';
+  const anthropicCompatibleCatalogReady =
+    params.runtimeFacts.modelCatalog?.source === 'anthropic-compatible-api' &&
+    params.runtimeFacts.modelCatalog.status === 'ready';
   if (
     params.providerId === 'anthropic' &&
     !anthropicCompatibleEndpoint &&
@@ -184,8 +187,13 @@ export function resolveProviderCompatibilityModel(params: {
     };
   }
 
-  // First-party Anthropic accepts explicit model ids that the live catalog does not list yet.
-  if (params.providerId === 'anthropic' && !anthropicCompatibleEndpoint && resolvedModelId) {
+  // First-party Anthropic and non-authoritative compatible catalogs accept explicit model ids
+  // that the live catalog does not list yet.
+  if (
+    params.providerId === 'anthropic' &&
+    (!anthropicCompatibleEndpoint || !anthropicCompatibleCatalogReady) &&
+    resolvedModelId
+  ) {
     return {
       kind: 'available',
       resolvedModelId,
