@@ -11,6 +11,20 @@ function nonempty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+/** Internal command attribution never appears in the public tool receipt compared here. */
+function publicCommandReceipt(value: unknown): unknown {
+  const receipt = row(value);
+  if (!receipt) return value;
+  const {
+    hostCommand: _hostCommand,
+    workSyncNudge: _workSyncNudge,
+    nativeInputSource: _nativeInputSource,
+    recoverySource: _recoverySource,
+    ...projected
+  } = receipt;
+  return projected;
+}
+
 /** Count every physical reply linked to the original input before validating its content. */
 export function selectCorrelatedPeerReplies(
   inbox: readonly unknown[],
@@ -170,7 +184,7 @@ export function hasCommittedHostPeerRead(input: {
   if (kind !== 'seed' && (!sender || sender.completedToolResult !== true || sender.kind !== kind ||
       sender.nonce !== nonce || sender.commandId !== command.commandId || sender.messageId !== message.messageId ||
       sender.from !== message.from || sender.to !== message.to || sender.text !== message.text ||
-      !isDeepStrictEqual(sender.receipt, command))) return false;
+      !isDeepStrictEqual(sender.receipt, publicCommandReceipt(command)))) return false;
   if (kind === 'ack') return true; // Silent peer ACK still owes actual native terminal success above.
   const action = row(input.replyAction), reply = input.replies?.length === 1 ? row(input.replies[0]) : undefined,
     replyCommand = row(input.replyCommand), replyRequest = row(replyCommand?.command),
@@ -184,5 +198,5 @@ export function hasCommittedHostPeerRead(input: {
     replyRequest?.operation === 'message.send' && replyPayload?.to === reply.to && replyPayload.text === reply.text &&
     row(replyCommand.effects)?.messageId === reply.messageId && replyResult?.messageId === reply.messageId &&
     isDeepStrictEqual({ ...reply, read: false }, { ...row(replyResult.message), read: false }) &&
-    isDeepStrictEqual(action.receipt, replyCommand);
+    isDeepStrictEqual(action.receipt, publicCommandReceipt(replyCommand));
 }

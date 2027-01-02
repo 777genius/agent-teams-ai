@@ -97,6 +97,27 @@ test('Host committed peer read requires original physical message, native sessio
     const invalid=structuredClone(committedAck());mutate(invalid);assert.equal(hasCommittedHostPeerRead(invalid),false);
   }
 });
+test('Host peer proof compares public tool receipts without internal attribution',()=>{
+  const value=committedAck(), publicReceipt=structuredClone(value.command);
+  value.command={...value.command,nativeInputSource:{kind:'host-recovery',binding:{teamName},inputId:'ack'}};
+  value.senderAction.receipt=publicReceipt;
+  assert.equal(hasCommittedHostPeerRead(value),true);
+  const human=committedAck(), text='PEER_SEED:alice:bob:'+nonce;
+  human.message={...human.message,messageId:seed,from:'user',text};
+  human.command={...human.command,commandId:'TEST-human',command:{commandId:'TEST-human',operation:'message.send',payload:{to:'alice',text}},
+    effects:{messageId:seed,deliveryId:'delivery-seed'},result:{messageId:seed,message:human.message}};
+  human.senderAction.receipt=structuredClone(human.command);
+  human.command.nativeInputSource={kind:'host-recovery',binding:{teamName},inputId:'delivery-seed'};
+  const intent={...human.delivery,inputId:'delivery-seed',deliveryId:'delivery-seed',messageId:seed,content:text};
+  human.delivery={...intent,commandId:'TEST-human',runtimeReceipt:{...human.delivery.runtimeReceipt,inputId:'delivery-seed'}};
+  human.session.inputs=[{...human.session.inputs[0],intent}];human.observation={kind:'seed',actor:'alice',nonce,messageId:seed};
+  const report={messageId:'report',from:'alice',to:'user',text:`Sent the requested peer challenge CHALLENGE:${nonce} to bob.`,read:false};
+  human.replyCommand={schemaVersion:1,phase:'completed',commandId:'TEST-report',command:{commandId:'TEST-report',operation:'message.send',payload:{to:'user',text:report.text}},
+    effects:{messageId:'report'},result:{messageId:'report',message:report}};
+  human.replyAction={kind:'seed-report',nonce,completedToolResult:true,commandId:'TEST-report',sourceMessageId:seed,from:'alice',to:'user',text:report.text,messageId:'report',receipt:structuredClone(human.replyCommand)};
+  human.replyCommand.nativeInputSource={kind:'host-recovery',binding:{teamName},inputId:'report'};
+  human.replies=[report];assert.equal(hasCommittedHostPeerRead(human),true);
+});
 test('Host human reply proof is correlated to its exact original seed command, not a visible old response',()=>{
   const value=committedAck(), text='PEER_SEED:alice:bob:'+nonce;
   value.message={...value.message,messageId:seed,from:'user',text};
