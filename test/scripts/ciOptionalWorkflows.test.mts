@@ -78,7 +78,7 @@ for (const [name, job] of Object.entries(deferredJobs)) {
     const trigger = source.split('\njobs:')[0];
     assert.match(
       trigger,
-      /pull_request:\n {4}types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft\]/
+      /pull_request:\n {4}types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft(?:, labeled)?\]/
     );
     assert.match(trigger, /workflow_dispatch:/);
     assert.ok(isDraftDeferred(source, job), `${job} must defer Draft directly or through a Draft-gated need`);
@@ -223,18 +223,31 @@ test('Host Review verifies the complete real sentinel journal even with no provi
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('existing Darwin V2 UI lanes declare an exact TEST candidate without product admission', () => {
+test('existing Darwin V2 UI lanes declare an exact TEST candidate without product admission', async () => {
   const source = workflow('host-emulated-acceptance');
-  const matrix = source.slice(source.indexOf('      matrix:'), source.indexOf('    defaults:'));
-  const rows = matrix.split(/\n {10}- lane: /).slice(1);
+  const { hostEmulatedMatrix } = await import('../../scripts/ci/host-emulated-matrix.mjs');
+  const full = hostEmulatedMatrix({ eventName: 'workflow_dispatch', labels: [] });
+  const candidates = full.include.filter((row) => row['candidate-build']);
+  assert.deepEqual(
+    candidates.map((row) => row.lane),
+    ['opencode-v2-review-quit', 'opencode-v2-resume-chat']
+  );
   const lanes = ['opencode-v2-review', 'opencode-v2-quit-active', 'opencode-v2-quit-pending-open',
     'opencode-v2-resume', 'opencode-v2-chat-attachments'];
-  const candidates = rows.filter(row => row.includes('candidate-build:'));
-  assert.deepEqual(candidates.map(row => row.split('\n')[0]), ['opencode-v2-review-quit', 'opencode-v2-resume-chat']);
-  // Every original journey still runs, once, inside one of the two shared Darwin jobs.
-  assert.deepEqual(candidates.flatMap(row => [...row.matchAll(/\n {14}- \{ lane: ([\w-]+),/g)].map(match => match[1])), lanes);
-  for (const row of candidates) assert.match(row,
-    /\n {12}runner: macos-15\n {12}platform: darwin-arm64\n {12}candidate-build: 24H241\n/);
+  assert.deepEqual(
+    candidates.flatMap((row) => row.v2Journeys!.map((journey) => journey.lane)),
+    lanes
+  );
+  for (const row of candidates) {
+    assert.equal(row.runner, 'macos-15');
+    assert.equal(row.platform, 'darwin-arm64');
+    assert.equal(row['candidate-build'], '24H241');
+  }
+  const pr = hostEmulatedMatrix({ eventName: 'pull_request', labels: [] });
+  assert.ok(pr.lane.includes('opencode-v2-management'));
+  assert.ok(!pr.include || !pr.include.some((row) => row.runner === 'macos-15'));
+  assert.deepEqual(hostEmulatedMatrix({ eventName: 'pull_request', labels: ['full-e2e'] }), full);
+  assert.deepEqual(hostEmulatedMatrix({ eventName: 'schedule', labels: [] }), full);
   const prepare = source.split('      - name: Prepare exact OpenCode V2 Bun and engine graph\n')[1]?.split('\n      - name:')[0];
   assert.ok(prepare);
   assert.match(prepare, /OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD: \$\{\{ matrix\.candidate-build \}\}/);

@@ -53,7 +53,7 @@ on:
         type: string
         default: ''
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
     paths:
       - .github/workflows/opencode-packaged-e2e.yml
       - src/main/services/infrastructure/CliInstallerService.ts
@@ -112,7 +112,7 @@ permissions:
 
 jobs:
   validate-native-inputs:
-    if: github.event_name == 'workflow_dispatch' && (inputs.native_sdk_ref != '' || inputs.native_source_only || inputs.native_provider_only)
+    if: github.event_name == 'workflow_dispatch' && (inputs.native_sdk_ref != '' || inputs.native_source_only || inputs.native_provider_only) && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-heavy-e2e'))
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
@@ -143,7 +143,7 @@ jobs:
           fi
   native-real-tasks:
     needs: validate-native-inputs
-    if: github.event_name == 'workflow_dispatch' && (inputs.native_sdk_ref != '' || inputs.native_source_only || inputs.native_provider_only)
+    if: github.event_name == 'workflow_dispatch' && (inputs.native_sdk_ref != '' || inputs.native_source_only || inputs.native_provider_only) && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-heavy-e2e'))
     uses: ./.github/workflows/opencode-native-windows-e2e.yml
     with:
       arch: ${{ inputs.native_arch }}
@@ -158,7 +158,7 @@ jobs:
       RUNTIME_BUILD_DISPATCH_TOKEN: ${{ secrets.RUNTIME_BUILD_DISPATCH_TOKEN }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
   packaged-windows:
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && inputs.native_sdk_ref == '' && !inputs.native_source_only && !inputs.native_provider_only
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && inputs.native_sdk_ref == '' && !inputs.native_source_only && !inputs.native_provider_only && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-heavy-e2e'))
     # Keep reusable workflow calls isolated from their caller.
     concurrency:
       group: opencode-packaged-job-${{ inputs.v2_support_repair && 'v2' || 'v1' }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}

@@ -94,6 +94,7 @@ jobs:
         run: echo "LEGACY_DESKTOP_DEV_NODE=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v7.0.0
         with:
+          cache: pnpm
           node-version: 24.21.0
       - name: Genuine Host Node pidfs and cold-original gates
         env:
@@ -420,6 +421,7 @@ jobs:
       - name: Select supported Host Node runtime
         uses: actions/setup-node@v7.0.0
         with:
+          cache: pnpm
           node-version: 24.21.0
       - name: Genuine Host Node SDK facade and custody gates
         run: |
