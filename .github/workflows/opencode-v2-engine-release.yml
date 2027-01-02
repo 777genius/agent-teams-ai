@@ -88,8 +88,10 @@ jobs:
         run: |
           set -euo pipefail
           ls -l dist
+          # Engine archives are never the desktop app release feed.
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --title "OpenCode V2 engine $RELEASE_TAG" \
+            gh release create "$RELEASE_TAG" --prerelease --title "OpenCode V2 engine $RELEASE_TAG" \
               --notes "OpenCode V2 engine support archives built from this tag."
           fi
+          gh release edit "$RELEASE_TAG" --prerelease
           gh release upload "$RELEASE_TAG" dist/* --clobber
