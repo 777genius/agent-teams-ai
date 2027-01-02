@@ -202,13 +202,16 @@ function payload(
       };
     }
     case 'task.update': {
-      const p = object(value, ['taskId', 'subject', 'description']);
-      if (p.subject === undefined && p.description === undefined)
+      const p = object(value, ['taskId', 'subject', 'description', 'groupChatId']);
+      if (p.subject === undefined && p.description === undefined && p.groupChatId === undefined)
+        throw new InvalidBackendOperation();
+      if (p.groupChatId !== undefined && p.groupChatId !== null && !isGroupUuid(p.groupChatId))
         throw new InvalidBackendOperation();
       return {
         taskId: text(p.taskId),
         ...(p.subject === undefined ? {} : { subject: text(p.subject, 20_000) }),
         ...(p.description === undefined ? {} : { description: description(p.description) }),
+        ...(p.groupChatId === undefined ? {} : { groupChatId: p.groupChatId }),
       };
     }
     case 'task.board.clear': {

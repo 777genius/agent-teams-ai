@@ -1024,6 +1024,59 @@ test('human task edits notify the live canonical lead once with retained receipt
   assert.equal(readFileSync(f.inboxPath('Lead'), 'utf8'), bytes);
 });
 
+test('human group association edits notify the live lead and replay without duplicating delivery', (t) => {
+  const f = fixture(t);
+  const groupId = '10000000-0000-4000-8000-000000000001';
+  writeFileSync(
+    join(f.root, 'teams', f.binding.teamName, 'group-chats.json'),
+    JSON.stringify({
+      version: 1,
+      groups: [{
+        id: groupId,
+        name: 'TEST task group',
+        createdAt: '2026-10-27T00:00:00.000Z',
+        archivedAt: null,
+        membership: { kind: 'auto', excludedMemberNames: [] },
+      }],
+    })
+  );
+  const edits = [
+    { commandId: 'TEST-link-group', groupChatId: groupId, notice: 'group chat set' },
+    { commandId: 'TEST-clear-group', groupChatId: null, notice: 'group chat cleared' },
+  ] as const;
+  const commands: { command: TeamCommand; receipt: CommandReceipt }[] = [];
+  for (const edit of edits) {
+    const command: TeamCommand = {
+      commandId: edit.commandId,
+      operation: 'task.update',
+      payload: { taskId: f.taskId, groupChatId: edit.groupChatId },
+    };
+    const receipt = f.human.execute(command);
+    assert.equal(receipt.phase, 'completed');
+    const task = f.human.getTask(f.taskId);
+    assert.equal(task.subject, 'Original task');
+    assert.equal(task.description, 'Original details');
+    assert.equal(task.groupChatId, edit.groupChatId ?? undefined);
+    const messages = f.inbox('Lead').filter((row) => row.messageId === receipt.effects.messageId);
+    assert.equal(messages.length, 1);
+    assert.ok(messages[0]!.text.includes(`(changed: ${edit.notice}).`));
+    assert.equal(messages[0]!.timestamp, receipt.createdAt);
+    const delivery = f.human.pendingDeliveries().filter((row) => row.commandId === edit.commandId);
+    assert.equal(delivery.length, 1);
+    assert.equal(delivery[0]!.binding.memberId, 'Lead-id');
+    assert.equal(delivery[0]!.messageId, receipt.effects.messageId);
+    commands.push({ command, receipt });
+  }
+  const bytes = readFileSync(f.inboxPath('Lead'), 'utf8');
+  const reopened = f.reopen().connect('user');
+  for (const { command, receipt } of commands) {
+    assert.deepEqual(reopened.execute(command), receipt);
+    assert.equal(reopened.pendingDeliveries().filter((row) => row.commandId === command.commandId).length, 1);
+  }
+  assert.equal(reopened.getTask(f.taskId).groupChatId, undefined);
+  assert.equal(readFileSync(f.inboxPath('Lead'), 'utf8'), bytes);
+});
+
 test('human edit by an existing short task ref retains canonical task resolution and notice', (t) => {
   const f = fixture(t);
   const task = f.human.getTask(f.taskId);

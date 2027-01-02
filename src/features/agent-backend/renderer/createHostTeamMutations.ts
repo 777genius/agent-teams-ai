@@ -408,9 +408,9 @@ export function createHostTeamMutations(options: {
     async updateTaskFields(
       key: string,
       taskId: string,
-      fields: { subject?: string; description?: string }
+      fields: { subject?: string; description?: string; groupChatId?: string | null }
     ) {
-      object(fields, ['subject', 'description']);
+      object(fields, ['subject', 'description', 'groupChatId']);
       await execute(key, {
         commandId: crypto.randomUUID(),
         operation: 'task.update',

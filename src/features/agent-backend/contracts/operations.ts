@@ -136,7 +136,7 @@ export interface BackendOperationPayloads
     expectedRecipient?: BackendTaskRecipient;
     descriptionTaskRefs?: BackendTaskRef[];
   };
-  'task.update': { taskId: string; subject?: string; description?: string };
+  'task.update': { taskId: string; subject?: string; description?: string; groupChatId?: string | null };
   'task.start': {
     taskId: string;
     notification: 'legacy' | 'user';

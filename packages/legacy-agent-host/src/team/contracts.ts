@@ -89,7 +89,7 @@ export type TeamCommand = { commandId: string } & (
     }
   | {
       operation: 'task.update';
-      payload: { taskId: string; subject?: string; description?: string };
+      payload: { taskId: string; subject?: string; description?: string; groupChatId?: string | null };
     }
   | {
       operation: 'task.board.clear';

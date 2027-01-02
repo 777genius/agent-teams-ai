@@ -195,6 +195,14 @@ function captureTeamCommand(options: TeamCommandExecution, principalId: string, 
       throw new TeamOwnerError('hold');
     if (command.operation === 'task.create' && command.payload.groupChatId !== undefined)
       options.assertTaskGroupAssociation(principalId, command.payload.groupChatId);
+    if (command.operation === 'task.update') {
+      const { taskId, groupChatId } = command.payload;
+      // As in Main, existing-link edits and unlink need no live catalog; only a new
+      // association must be admitted by the captured team's existing authority.
+      if (groupChatId !== undefined && groupChatId !== null &&
+          options.policy.taskBoard(grant.memberName).getTask(taskId).groupChatId !== groupChatId)
+        options.assertTaskGroupAssociation(principalId, groupChatId);
+    }
     const seed = [options.binding.backendId, options.binding.teamId, command.commandId];
     receipt = {
       schemaVersion: 1,
