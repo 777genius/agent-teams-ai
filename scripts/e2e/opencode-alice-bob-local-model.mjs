@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,11 +13,10 @@ import { fileURLToPath } from 'node:url';
 
 import { getExpectedRuntimeCliVersion, matchesRuntimeCliVersion } from '../lib/runtime-cli-version.mjs';
 import { removeOwnedRuntimePayload } from '../lib/runtime-payload-inventory.mts';
-import { DefaultProcessLedger, stopUnregisteredApp } from './anthropic-compatible-status/packaged-default-processes.ts';
 import { CdpClient } from './comment-notification/cdp.mjs';
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
-import { correlatedPeerReply, expectedPeerOutcome } from './opencode-peer-receipt.mjs';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
+import { createPeerModelFixture } from './opencode-peer-model-fixture.ts';
 
 assert.equal(process.platform, 'linux', 'This synthetic OpenCode peer E2E requires Linux');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -29,102 +28,34 @@ assert.equal(version.status, 0);
 assert(matchesRuntimeCliVersion(version.stdout, getExpectedRuntimeCliVersion(runtimeLock)),
   'Staged orchestrator CLI version mismatch');
 
-const outputBase = process.env.OPENCODE_PEER_E2E_EVIDENCE ||
-  path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'opencode-peer-e2e-' + randomUUID());
-await mkdir(outputBase, { recursive: true });
-const output = await mkdtemp(path.join(outputBase, 'run-'));
-const ledgerOutput = path.join(output, 'peer-read-receipts.json');
-await writeFile(ledgerOutput, JSON.stringify({ schemaVersion: 1, success: false, phase: 'in_progress' }) + '\n', { flag: 'wx' });
 const { root, projectPath, teamName, env } = await prepareNativeDesktopEnvironment();
+const output = process.env.OPENCODE_PEER_E2E_EVIDENCE ||
+  path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'opencode-peer-e2e-' + randomUUID());
+await mkdir(output, { recursive: true });
+const ledgerOutput = path.join(output, 'peer-read-receipts.json');
 const modelOutput = path.join(output, 'model-requests.ndjson');
 const screenshot = path.join(output, 'alice-bob-desktop.png');
 const candidates = new Map();
 const actions = new Map();
+const seedReports = new Map();
+const seedReads = [];
+let peerSnapshot;
 let model;
 let client;
 let app;
-const processLedger = new DefaultProcessLedger();
-let processLedgerRegistered = false;
 let launched = false;
+let stopped = false;
 let stopSubmitted = false;
 let phase = 'setup';
 let logs = '';
 let creationResponse;
 let latestRuntime;
-let resultEvidence;
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-const isRecord = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const literal = v => JSON.stringify(v);
 
-function textOf(v) {
-  if (typeof v === 'string') return v;
-  if (Array.isArray(v)) return v.map(textOf).join('\n');
-  if (isRecord(v)) return typeof v.text === 'string' ? v.text : textOf(v.content);
-  return '';
-}
-function toolMessageResult(messages, id) {
-  return messages.some(m =>
-    (m?.role === 'tool' && m.tool_call_id === id) ||
-    (Array.isArray(m?.content) && m.content.some(block =>
-      block?.type === 'tool_result' && block.tool_use_id === id))
-  );
-}
-function syntheticModelTurn(body) {
-  const messages = Array.isArray(body.messages) ? body.messages : [];
-  const last = [...messages].reverse().find(m =>
-    m?.role === 'user' && textOf(m.content).trim() &&
-    !(Array.isArray(m.content) && m.content.every(p => p?.type === 'tool_result')));
-  const active = textOf(last?.content);
-  const seed = [...active.matchAll(/PEER_SEED:(alice|bob):(alice|bob):([0-9a-f-]{36})/g)].at(-1);
-  const challenge = [...active.matchAll(/CHALLENGE:([0-9a-f-]{36})/g)].at(-1);
-  const ack = [...active.matchAll(/ACK:([0-9a-f-]{36})/g)].at(-1);
-  if (!seed && !challenge && !ack) return undefined;
-  if (ack && !seed && !challenge && candidates.has(ack[1])) {
-    // Silent ACK read: native OpenCode must commit this real turn.
-    return { id: 'silent_' + ack[1].replaceAll('-', ''), text: '' };
-  }
-  let directive;
-  if (seed) {
-    const from = seed[1], to = seed[2], nonce = seed[3];
-    if (!candidates.has(nonce) || candidates.get(nonce).from !== from ||
-        candidates.get(nonce).to !== to || from === to)
-      return { id: 'rejected_' + nonce, text: 'Unowned peer directive' };
-    directive = { kind: 'challenge', from, to, nonce, text: 'CHALLENGE:' + nonce };
-  } else if (challenge && candidates.has(challenge[1])) {
-    const nonce = challenge[1], initial = candidates.get(nonce);
-    directive = { kind: 'ack', from: initial.to, to: initial.from,
-      nonce, text: 'ACK:' + nonce };
-  } else return undefined;
-  const key = directive.kind + ':' + directive.nonce;
-  const id = 'call_' + directive.nonce.replaceAll('-', '') + '_' + directive.kind;
-  const names = (Array.isArray(body.tools) ? body.tools : [])
-    .map(t => t?.function?.name ?? t?.name)
-    .filter(v => typeof v === 'string');
-  const tool = names.find(name =>
-    name === 'message_send' || /(?:^|__|_)message_send$/.test(name));
-  assert(tool, 'Real OpenCode runtime did not expose message_send');
-  const origin = /"relayOfMessageId":"([^"\n]+)"/.exec(active)?.[1];
-  if (toolMessageResult(messages, id)) {
-    actions.set(key, { ...directive, completedToolResult: true, callId: id });
-    // The seed is a user message. Completing a peer send does not answer that
-    // user; leave no pending user delivery blocking the next peer challenge.
-    if (directive.kind === 'challenge') {
-      assert(origin, 'Seed message must carry its actual delivery identity');
-      const replyId = id + '_user';
-      if (!toolMessageResult(messages, replyId)) return { id: replyId, name: tool, input: {
-        teamName, from: directive.from, to: 'user', text: 'Challenge sent.',
-        summary: 'Challenge sent.', source: 'runtime_delivery', relayOfMessageId: origin,
-      } };
-    }
-    return { id: 'done_' + directive.nonce, text: '' };
-  }
-  return { id, name: tool, input: {
-    teamName, from: directive.from, to: directive.to, text: directive.text,
-    ...(directive.kind === 'ack' && origin ? {
-      source: 'runtime_delivery', relayOfMessageId: origin,
-    } : {}),
-  } };
-}
+const syntheticModelTurn = createPeerModelFixture({
+  teamName, candidates, actions, seedReports, waitForChallengeReceipt: true,
+});
 async function wait(label, fn, ms = 180_000) {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
@@ -178,6 +109,75 @@ async function receiptFor(message, bound, runId) {
     r.runtimeSessionId === bound.runtimeSessionId &&
     r.replyRecipient === message.from) ?? null;
 }
+async function settleSeed(nonce, snapshot) {
+  const candidate = candidates.get(nonce);
+  const completed = seedReports.get('seed-report:' + nonce);
+  if (!candidate?.seedMessageId || !completed) return false;
+  const { from, to, seedMessageId } = candidate;
+  const seeds = (await inbox(from)).filter(m => m.messageId === seedMessageId &&
+    m.from === 'user' && m.to === from && m.text === 'PEER_SEED:' + from + ':' + to + ':' + nonce);
+  const reports = (await inbox('user')).filter(m => m.from === from &&
+    m.to === 'user' && m.source === 'runtime_delivery' && m.relayOfMessageId === seedMessageId);
+  if (seeds.length !== 1 || reports.length !== 1) return false;
+  const report = reports[0];
+  if (report.messageId !== completed.messageId || report.text !== completed.text ||
+      typeof report.summary !== 'string' || !report.summary.trim()) return false;
+  const receipt = await receiptFor(seeds[0], snapshot.members[from], snapshot.runId);
+  const promptId = receipt?.lastRuntimePromptMessageId ?? receipt?.runtimePromptMessageId;
+  // A visible reply can be read-committed by the destination proof before a
+  // runtime observation arrives; that valid record carries no delivered or
+  // observed message ids. Its durable proof is the accepted prompt plus the
+  // exact reply relayed to the original inbox message.
+  const committed = receipt?.acceptanceUnknown === false && Boolean(receipt.acceptedAt) &&
+    Boolean(promptId) &&
+    (receipt.deliveredUserMessageId === null || receipt.deliveredUserMessageId === promptId) &&
+    receipt.status === 'responded' && receipt.responseState === 'responded_visible_message' &&
+    receipt.visibleReplyMessageId === report.messageId && receipt.visibleReplyInbox === 'user' &&
+    receipt.visibleReplyCorrelation === 'relayOfMessageId' &&
+    Boolean(receipt.inboxReadCommittedAt) && receipt.inboxReadCommitError === null && !receipt.cancelledAt;
+  if (seeds[0].read !== true || !committed) return false;
+  return { nonce, seedMessageId, replyMessageId: report.messageId, member: from,
+    inboxRead: true, committed: true, ledgerStatus: receipt.status, responseState: receipt.responseState,
+    deliveredUserMessageId: receipt.deliveredUserMessageId ?? null,
+    observedAssistantMessageId: receipt.observedAssistantMessageId ?? null };
+}
+// Before cleanup, capture at most two original seed and four original peer
+// rows, using only allowlisted delivery facts from the TEST-owned run.
+async function ownedDeliveryDiagnostics(snapshot) {
+  if (!snapshot?.runId || !snapshot.members?.alice || !snapshot.members?.bob) return [];
+  const facts = [];
+  for (const [nonce, candidate] of candidates) {
+    const { from, to, seedMessageId } = candidate;
+    const messages = [
+      { member: from, sender: 'user', text: 'PEER_SEED:' + from + ':' + to + ':' + nonce,
+        id: seedMessageId },
+      { member: to, sender: from, text: 'CHALLENGE:' + nonce },
+      { member: from, sender: to, text: 'ACK:' + nonce },
+    ];
+    for (const expected of messages) {
+      const rows = (await inbox(expected.member)).filter(m => m.from === expected.sender &&
+        m.to === expected.member && m.text === expected.text &&
+        (expected.id === undefined || m.messageId === expected.id));
+      const row = rows.length === 1 ? rows[0] : null;
+      const receipt = row && await receiptFor(row, snapshot.members[expected.member], snapshot.runId);
+      facts.push({ nonce, member: expected.member, sender: expected.sender,
+        matches: rows.length, message: row && { messageId: row.messageId, from: row.from,
+          to: row.to, read: row.read, source: row.source ?? null, relayOfMessageId: row.relayOfMessageId ?? null },
+        receipt: receipt && { id: receipt.id, runId: receipt.runId, laneId: receipt.laneId,
+          runtimeSessionId: receipt.runtimeSessionId, inboxMessageId: receipt.inboxMessageId,
+          status: receipt.status, responseState: receipt.responseState, acceptedAt: receipt.acceptedAt,
+          acceptanceUnknown: receipt.acceptanceUnknown, deliveredUserMessageId: receipt.deliveredUserMessageId,
+          runtimePromptMessageId: receipt.lastRuntimePromptMessageId ?? receipt.runtimePromptMessageId,
+          observedAssistantMessageId: receipt.observedAssistantMessageId,
+          visibleReplyMessageId: receipt.visibleReplyMessageId, visibleReplyInbox: receipt.visibleReplyInbox,
+          visibleReplyCorrelation: receipt.visibleReplyCorrelation,
+          inboxReadCommittedAt: receipt.inboxReadCommittedAt,
+          inboxReadCommitError: receipt.inboxReadCommitError !== null,
+          cancelledAt: receipt.cancelledAt ?? null } });
+    }
+  }
+  return facts;
+}
 async function settleMessages(messages, snapshot) {
   return wait('four original peer read commits', async () => {
     const checks = await Promise.all(messages.map(async m => {
@@ -186,20 +186,35 @@ async function settleMessages(messages, snapshot) {
       const recipient = snapshot.members[m.to];
       const receipt = await receiptFor(m, recipient, snapshot.runId);
       const promptId = receipt?.lastRuntimePromptMessageId ?? receipt?.runtimePromptMessageId;
-      // A real correlated MCP reply can commit before the asynchronous
-      // assistant observation is persisted. Bind that proof to the physical
-      // reply, inbound message and accepted prompt; never infer it from idle.
-      const correlatedReply = correlatedPeerReply(m, messages, receipt);
-      const observedTurn = receipt?.deliveredUserMessageId === promptId &&
-        Boolean(receipt?.observedAssistantMessageId);
+      const replies = (await inbox(m.from)).filter(x => x.from === m.to &&
+        x.to === m.from && x.relayOfMessageId === m.messageId);
+      const reply = replies.length === 1 ? replies[0] : null;
+      const silentAck = m.text.startsWith('ACK:');
+      // The silent peer ACK must keep the runtime's completed-child proof. A
+      // visible peer reply may be committed by destination proof, which leaves
+      // the delivered and observed message ids unset; its proof is the exact
+      // reply relayed back to this inbox message.
       const accepted = receipt?.acceptanceUnknown === false && Boolean(receipt?.acceptedAt) &&
-        Boolean(promptId) && (observedTurn || correlatedReply);
-      const observed = expectedPeerOutcome(m, receipt);
+        Boolean(promptId) && (silentAck
+          ? receipt?.deliveredUserMessageId === promptId &&
+            Boolean(receipt?.observedAssistantMessageId)
+          : receipt?.deliveredUserMessageId === null ||
+            receipt?.deliveredUserMessageId === promptId);
+      const observed = silentAck
+        ? receipt?.status === 'unanswered' && receipt?.responseState === 'empty_assistant_turn'
+        : receipt?.status === 'responded' &&
+          receipt?.responseState === 'responded_visible_message' && reply !== null &&
+          receipt?.visibleReplyMessageId === reply.messageId &&
+          receipt?.visibleReplyInbox === m.from &&
+          receipt?.visibleReplyCorrelation === 'relayOfMessageId';
       return { id: m.messageId, from: m.from, to: m.to,
         inboxRead: physical.length === 1 && physical[0].read === true,
         committed: Boolean(accepted && observed && receipt?.inboxReadCommittedAt &&
           receipt?.inboxReadCommitError === null && !receipt?.cancelledAt),
-        ledgerStatus: receipt?.status ?? null, responseState: receipt?.responseState ?? null };
+        ledgerStatus: receipt?.status ?? null, responseState: receipt?.responseState ?? null,
+        deliveredUserMessageId: receipt?.deliveredUserMessageId ?? null,
+        observedAssistantMessageId: receipt?.observedAssistantMessageId ?? null,
+        replyMessageId: reply?.messageId ?? null };
     }));
     return checks.length === 4 && checks.every(c => c.inboxRead && c.committed) ? checks : false;
   }, 150_000);
@@ -246,9 +261,6 @@ async function run() {
   for (const stream of [app.stdout, app.stderr]) stream.on('data', b => {
     logs = (logs + b.toString()).slice(-30_000);
   });
-  await processLedger.register(app);
-  processLedgerRegistered = true;
-  processLedger.start();
   const address = await wait('owned Electron CDP', async () => {
     if (!logs.includes('DevTools listening on ws://127.0.0.1:' + port + '/')) return false;
     const list = await fetch('http://127.0.0.1:' + port + '/json/list')
@@ -317,37 +329,35 @@ async function run() {
       a.runtimeSessionId !== b.runtimeSessionId
       ? value : false;
   }, 240_000);
+  peerSnapshot = snapshot;
   await client.screenshot(screenshot);
   phase = 'peer-challenge-and-ack';
   const originalMessages = [];
-  const userReplies = [];
   for (const [from, to] of [['alice', 'bob'], ['bob', 'alice']]) {
     const nonce = randomUUID();
     candidates.set(nonce, { from, to });
-    const seed = await api(`window.electronAPI.teams.sendMessage(${literal(teamName)}, ${literal({
+    await api(`window.electronAPI.teams.sendMessage(${literal(teamName)}, ${literal({
       member: from, from: 'user', text: 'PEER_SEED:' + from + ':' + to + ':' + nonce,
     })})`);
-    assert(seed?.deliveredToInbox && typeof seed.messageId === 'string' && seed.messageId,
-      'Seed must have a physical inbox identity');
     const pair = await wait('physical peer challenge and ack ' + nonce, async () => {
       const challenge = (await inbox(to)).filter(m =>
         m.from === from && m.to === to && m.text === 'CHALLENGE:' + nonce);
       const ack = (await inbox(from)).filter(m =>
         m.from === to && m.to === from && m.text === 'ACK:' + nonce);
-      const userReply = (await inbox('user')).filter(m =>
-        m.from === from && m.to === 'user' && m.text === 'Challenge sent.' &&
-        m.source === 'runtime_delivery' && m.relayOfMessageId === seed.messageId &&
-        typeof m.messageId === 'string' && m.messageId);
-      if (challenge.length !== 1 || ack.length !== 1 || userReply.length !== 1) return false;
-      return { challenge: challenge[0], ack: ack[0], userReply: userReply[0] };
+      if (challenge.length !== 1 || ack.length !== 1) return false;
+      const seedRead = await settleSeed(nonce, snapshot);
+      if (!seedRead) return false;
+      seedReads.push(seedRead);
+      return [challenge[0], ack[0]];
     }, 180_000);
-    originalMessages.push(pair.challenge, pair.ack);
-    userReplies.push({ from, seedMessageId: seed.messageId, replyMessageId: pair.userReply.messageId });
+    originalMessages.push(...pair);
   }
   assert.equal(new Set(originalMessages.map(m => m.messageId)).size, 4);
-  assert.equal(new Set(userReplies.map(reply => reply.replyMessageId)).size, 2);
   const settlement = await settleMessages(originalMessages, snapshot);
   assert.equal(actions.size, 4, 'Four independent model-directed real message_send results required');
+  assert.equal(seedReports.size, 2, 'Two independent correlated human reports required');
+  assert.equal(seedReads.length, 2, 'Both original human inputs must have durable read commits');
+  assert.equal(new Set(seedReads.map(row => row.replyMessageId)).size, 2);
   assert.equal(model.errors.length, 0, 'Local model protocol rejected an OpenCode request');
   phase = 'normal-original-stop';
   stopSubmitted = true;
@@ -361,24 +371,26 @@ async function run() {
   const stopResult = await wait('original team Stop IPC',
     () => client.evaluate('window.__peerStop?.done ? window.__peerStop : null'), 120_000);
   if (stopResult.error) throw Error('Original Stop failed: ' + stopResult.error);
+  stopped = true;
   await wait('actual both OpenCode lanes stopped', async () => {
     const after = await api(`window.electronAPI.teams.getTeamAgentRuntime(${literal(teamName)})`);
     return after?.members?.alice?.alive !== true && after?.members?.bob?.alive !== true;
   }, 40_000);
-  resultEvidence = {
+  await writeFile(ledgerOutput, JSON.stringify({
     schemaVersion: 1, success: true, mode: 'real OpenCode with synthetic HTTP model',
     genuineOpenCodeProcessAndSessions: true,
-    testRoot: root,
     selectedModel: 'llama.cpp/group-e2e',
     runId: snapshot.runId,
     lanes: Object.fromEntries(['alice', 'bob'].map(name => [
       name, { laneId: snapshot.members[name].laneId,
         runtimeSessionId: snapshot.members[name].runtimeSessionId },
     ])),
-    peerReads: settlement, userReplies, actions: [...actions.values()],
+    peerReads: settlement, actions: [...actions.values()],
+    seedReads, seedReports: [...seedReports.values()],
     originalStopSubmitted: true, codingTaskAndRelaunchQualified: false,
     screenshot: path.basename(screenshot),
-  };
+  }, null, 2) + '\n');
+  console.log('Alice/Bob native peer proof:', ledgerOutput);
 }
 try { await run(); }
 catch (error) {
@@ -412,75 +424,64 @@ catch (error) {
       }))
       .catch(readError => ({ unavailable: String(readError) }))
     : null;
-  resultEvidence = {
-    schemaVersion: 1, success: false, testRoot: root, phase, error: String(error),
+  const ownedDeliveries = await ownedDeliveryDiagnostics(peerSnapshot)
+    .catch(readError => ({ unavailable: String(readError) }));
+  await writeFile(ledgerOutput, JSON.stringify({
+    schemaVersion: 1, success: false, phase, error: String(error),
+    seedReads, seedReports: [...seedReports.values()], ownedDeliveries,
     diagnosticBundle,
     creationResponse, latestRuntime, progress, persisted,
     modelErrors: model?.errors ?? [], actions: [...actions.values()],
     logTail: logs.slice(-4000),
-  };
+  }, null, 2) + '\n');
   process.exitCode = 1;
 } finally {
   if (launched && !stopSubmitted && client)
     await api(`window.electronAPI.teams.stop(${literal(teamName)})`).catch(() => undefined);
   await client?.close().catch(() => undefined);
-  let processesRetired = !app?.pid;
-  if (processLedgerRegistered) {
-    let rootObserved = false;
+  let processGroupRetired = true;
+  if (app?.pid) {
+    // detached:true creates this test's own process group. The launcher may exit
+    // before Electron/Vite descendants, so inspect the GROUP, not app.signalCode.
+    const groupId = app.pid;
+    const groupAlive = () => {
+      try { process.kill(-groupId, 0); return true; }
+      catch (error) {
+        if (error?.code === 'ESRCH') return false;
+        throw error; // EPERM and other failures are not proof of retirement.
+      }
+    };
+    const settleGroup = async (checks) => {
+      for (let attempt = 0; attempt < checks && groupAlive(); attempt++) await pause(200);
+    };
     try {
-      const current = processLedger.sample();
-      const identity = processLedger.roots.find(item => item.pid === app.pid);
-      rootObserved = Boolean(identity && current.some(item => item.pid === identity.pid && item.birth === identity.birth));
-      if (!rootObserved) {
-        process.stderr.write('Owned E2E launcher identity not present in final inventory\n');
+      if (groupAlive()) process.kill(-groupId, 'SIGTERM');
+      await settleGroup(10);
+      if (groupAlive()) process.kill(-groupId, 'SIGKILL');
+      await settleGroup(30);
+      if (groupAlive()) throw new Error('Test-owned Electron process group did not retire');
+    } catch (error) {
+      processGroupRetired = false;
+      process.stderr.write('Owned E2E process cleanup failed: ' + String(error) + '\n');
+      process.exitCode = 1;
+    }
+  }
+  await model?.close().catch((error) => {
+    process.stderr.write('Owned E2E model cleanup failed: ' + String(error) + '\n');
+    process.exitCode = 1;
+  });
+  // Never delete the disposable profile while an owned descendant may use it.
+  if (processGroupRetired && process.env.OPENCODE_PEER_E2E_KEEP !== '1') {
+    // A retiring descendant may still be removing its own profile entries, so
+    // an inventory walk can lose a directory between listing and reading it.
+    for (let attempt = 1; ; attempt++) {
+      try { await removeOwnedRuntimePayload(root); break; }
+      catch (error) {
+        if (attempt < 5) { await pause(400); continue; }
+        process.stderr.write('Owned E2E profile cleanup failed: ' + String(error) + '\n');
         process.exitCode = 1;
+        break;
       }
     }
-    catch (error) {
-      process.stderr.write('Owned E2E process inventory failed: ' + String(error) + '\n');
-      process.exitCode = 1;
-    }
-    try { await processLedger.stop(); processesRetired = rootObserved; }
-    catch (error) {
-      process.stderr.write('Owned E2E descendant cleanup failed: ' + String(error) + '\n');
-      process.exitCode = 1;
-    }
-  } else if (app?.pid) {
-    try { await stopUnregisteredApp(app); }
-    catch (error) { process.stderr.write('Owned E2E launcher cleanup failed: ' + String(error) + '\n'); }
-    // An unregistered launch has no proven descendant census.
-    process.exitCode = 1;
-  }
-  let modelClosed = !model;
-  if (model) {
-    try { await model.close(); modelClosed = true; }
-    catch (error) {
-      process.stderr.write('Owned E2E model cleanup failed: ' + String(error) + '\n');
-      process.exitCode = 1;
-    }
-  }
-  // Never delete the disposable profile while an owned descendant may use it.
-  let profileCleanup = processesRetired ? 'kept' : 'retained-processes';
-  if (processesRetired && process.env.OPENCODE_PEER_E2E_KEEP !== '1') {
-    try { await removeOwnedRuntimePayload(root); profileCleanup = 'removed'; }
-    catch (error) {
-      profileCleanup = 'failed';
-      process.stderr.write('Owned E2E profile cleanup failed: ' + String(error) + '\n');
-      process.exitCode = 1;
-    }
-  }
-  // Keep the initial receipt false until teardown and atomically publish the
-  // final outcome, including any cleanup failure.
-  try {
-    const evidence = resultEvidence ?? { schemaVersion: 1, success: false, testRoot: root, phase, error: 'E2E result unavailable' };
-    evidence.cleanup = { processesRetired, modelClosed, profile: profileCleanup };
-    if (process.exitCode) evidence.success = false;
-    const stagedReceipt = path.join(output, '.peer-read-' + randomUUID() + '.tmp');
-    await writeFile(stagedReceipt, JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });
-    await rename(stagedReceipt, ledgerOutput);
-    console.log('Alice/Bob native peer proof:', ledgerOutput);
-  } catch (error) {
-    process.stderr.write('Owned E2E receipt finalization failed: ' + String(error) + '\n');
-    process.exitCode = 1;
   }
 }
